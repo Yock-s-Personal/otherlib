@@ -82,6 +82,8 @@ namespace other {
 
     events.register_event("ls.windows");
     events.add_listener("ls.windows", [this](const value& data) { handle_ls_windows_event(&get_driver().get_kernel(), data); });
+    events.register_event("ls.menus");
+    events.add_listener("ls.menus", [this](const value& data) { handle_ls_menus_event(&get_driver().get_kernel(), data); });
 
     events.add_listener("rendering-pipeline.asset-loaded", [this](const value& data) { handle_rendering_pipeline_asset_loaded_event(&get_driver().get_kernel(), data); });
     events.add_listener("rendering-pipeline.asset-unloaded", [this](const value& data) { handle_rendering_pipeline_asset_unloaded_event(&get_driver().get_kernel(), data); });
@@ -255,43 +257,6 @@ namespace other {
   ImTextureID rendering_system::get_texture_id(const resource_handle& handle) const {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in rendering system get_ui_texture_id.");
     return renderer_ptr->get_texture_id(handle);
-  }
-
-  ui::menu rendering_system::build_menu(const std::string_view name, const sol::table& menu_table) {
-    ui::menu menu = {
-      .name = std::string{ name },
-      .sub_menus = {},
-      .items = {},
-    };
-
-    for (const auto& pair : menu_table) {
-      sol::table item = pair.second.as<sol::table>();
-
-      std::string item_name = item["Name"];
-      sol::optional<sol::function> action_fn = item["Action"];
-      sol::optional<sol::table> sub_items = item["SubItems"];
-
-      if (sub_items.has_value()) {
-        menu.sub_menus.push_back(build_menu(item_name, sub_items.value()));
-      } else if (action_fn.has_value()) {
-        menu.items.push_back(build_menu_item(item_name, action_fn.value()));
-      } else {
-        CORE_LOG_WARN("Menu item '{}' in menu '{}' has no action or sub-items defined.", item_name, name);
-      }
-    }
-    return menu;
-  }
-
-  ui::menu_item rendering_system::build_menu_item(const std::string_view name, sol::function action_fn) {
-    ui::menu_item item = {
-      .name = std::string(name),
-      .action = std::nullopt,
-    };
-    if (action_fn.valid()) {
-      item.action = action();
-      item.action->set_callback(make_ref<lua_callback>(action_fn, std::string(name) + "." + "action"));
-    }
-    return item;
   }
 
   scope<renderer>& rendering_system::get_renderer() {
@@ -623,6 +588,13 @@ namespace other {
       natural_t id = get_driver().begin_asset_load(resolved.resolved);
       ass.asset_id = id;
     }
+  }
+
+  void rendering_system::handle_ls_menus_event(driver_kernel* kernel, const value& data) {
+    if (driver_ui_ptr == nullptr) {
+      return;
+    }
+    get_driver().get_event_system()->trigger_event("console.output", driver_ui_ptr->menus_text());
   }
 
   void rendering_system::handle_ls_windows_event(driver_kernel* kernel, const value& data) {

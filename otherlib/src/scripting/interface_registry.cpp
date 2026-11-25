@@ -50,6 +50,16 @@ namespace other {
     return new_binding_id;
   }
 
+  bool interface_registry::unregister_interface_binding(natural_t binding_id) {
+    const auto found = bound_interfaces.find(binding_id);
+    if (found == bound_interfaces.end()) {
+      return false;
+    }
+    CORE_LOG_DEBUG("[INTERFACE BINDING: {}] taken back", binding_id);
+    bound_interfaces.erase(found);
+    return true;
+  }
+
   natural_t interface_registry::register_named_callback(const std::string_view callback_name, ref<callback> callback_ref) {
     natural_t new_id = generate_callback_id();
     auto [it, inserted] = bound_callbacks.emplace(FNV(callback_name), bound_callback{ .name = std::string{ callback_name }, .callback_ref = std::move(callback_ref) });

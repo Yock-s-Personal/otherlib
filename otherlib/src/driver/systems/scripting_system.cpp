@@ -27,6 +27,9 @@ namespace other {
       CORE_LOG_ERROR("Failed to load driver main Lua script.");
     }
 
+    engine_lua_listeners.attach(get_driver().get_event_system().get());
+    bind_lua_event_functions(get_lua_host().get_lua_state(), engine_lua_listeners);
+
     get_driver().get_event_system()->register_event("console.check-command");
     get_driver().get_event_system()->add_listener("console.check-command", [this](const value& data) {
       if (data.type() == value_type::STRING) {
@@ -106,6 +109,7 @@ namespace other {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scripting_system::tick");
     bindings::deliver_queued_script_events();
+    engine_lua_listeners.deliver_queued();
     bindings::begin_script_project_frame();
     reload_changed_modules(dt);
     if (environment_console::is_initialized()) {
@@ -119,6 +123,8 @@ namespace other {
     PROFILE_SECTION("scripting_system::shutdown");
 
     do_script_interface_unbinding();
+    /// the event system outlives the Lua state that listens on it
+    engine_lua_listeners.clear();
     for (dotnet_module& module : dotnet_modules) {
       if (module.loaded != nullptr) {
         unload_dotnet_module(module.loaded);

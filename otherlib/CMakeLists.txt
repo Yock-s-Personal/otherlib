@@ -41,6 +41,7 @@ target_sources(otherlib
     # src/object/...
 
     src/project/project.cpp
+    src/project/project_lua.cpp
     src/project/script_assembly.cpp
     src/project/pipeline_collector.cpp
     src/project/project_compiler.cpp
@@ -50,6 +51,8 @@ target_sources(otherlib
     src/render/default_pass_executor_resolver.cpp
 
     src/scripting/bindings.cpp
+    src/scripting/lua_environment_info.cpp
+    src/scripting/lua_event_listeners.cpp
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp
     src/scripting/lua_bindings/bind_glm_vectors.cpp

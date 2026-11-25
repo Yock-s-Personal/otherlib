@@ -51,6 +51,8 @@ local function _deduce_list_type(args)
     then return "driver-systems"
     elseif stripped_flag == "-w"
     then return "windows"
+    elseif stripped_flag == "-m"
+    then return "menus"
     elseif stripped_flag == "-s"
     then return "scenes"
     elseif stripped_flag == "-a"
@@ -267,9 +269,6 @@ local function _trigger_driver_event_impl(event_name, event_data)
 end
 local function _process_driver_event_impl(event)
   __other_native.__driver.process_driver_event(event)
-end
-local function _add_main_menu_bar_menu_item_impl(menu_name, items)
-  __other_native.__driver.add_main_menu_bar_menu_item(menu_name, items)
 end
 
 local function _validate_menu_bar_menu_items(items)
@@ -665,7 +664,8 @@ function _D:AddMainMenuBarMenu(menu_name, items)
     return
   end
 
-  _add_main_menu_bar_menu_item_impl(menu_name, items)
+  --- item by item, so a menu that is already there is added to
+  _Meta:Menus():AddMenu(menu_name, items)
 end
 
 function _D:BrowseFilesForProject()

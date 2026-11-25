@@ -372,6 +372,10 @@ namespace other {
       CORE_LOG_WARN("[PROJECT] The project file on disk names the starting scene '{}', which is not one of the open project's scenes.", starting_scene);
     }
 
+    /// read again whatever they were: the project system runs the project's Lua again
+    ///  when the list is not the one it ran
+    lua_files = read_project_lua_files(table);
+
     if (changes.needs_reopen.empty()) {
       project_file_notice.reset();
       return;
@@ -587,8 +591,40 @@ namespace other {
     }
   }
 
+  ostd::vector<filepath> read_project_lua_files(const toml::table& project_file) {
+    ostd::vector<filepath> files;
+    const toml::node_view listed = project_file.at_path("scripting.lua-files");
+    const opt<std::string> one = project_file.at_path("scripting.projectrc-path").value<std::string>();
+    if (!listed) {
+      if (one.has_value() && !one->empty()) {
+        files.emplace_back(*one);
+      }
+      return files;
+    }
+
+    if (one.has_value()) {
+      CORE_LOG_WARN("[PROJECT] The project file has both 'lua-files' and 'projectrc-path': 'lua-files' is what is read.");
+    }
+    const toml::array* paths = listed.as_array();
+    if (paths == nullptr) {
+      CORE_LOG_ERROR("[PROJECT] 'lua-files' is not a list of paths: the project runs no Lua.");
+      return files;
+    }
+    for (const toml::node& entry : *paths) {
+      const opt<std::string> path = entry.value<std::string>();
+      if (!path.has_value() || path->empty()) {
+        CORE_LOG_ERROR("[PROJECT] An entry of 'lua-files' is not a path and is left out.");
+        continue;
+      }
+      files.emplace_back(*path);
+    }
+    return files;
+  }
+
   bool project::process_scripting_sections(const toml::table& table, driver_kernel* kernel) {
     PROFILE_SECTION("project::process_scripting_sections");
+    lua_files = read_project_lua_files(table);
+    CORE_LOG_DEBUG("The project names {} Lua file(s)", lua_files.size());
     toml::node_view scripting_node = table.at_path("scripting");
     if (!scripting_node) {
       CORE_LOG_DEBUG("No 'scripting' section found in project file, skipping scripting data processing.");
@@ -636,14 +672,6 @@ namespace other {
       project_scripts.csproject_path.clear();
       waiting_for_script_load = true;
       CORE_LOG_DEBUG("Project script assembly set to '{}'; no C# project will be built", prebuilt_assembly.string());
-    }
-
-    auto rc_path = scripting_table->get("projectrc-path");
-    if (rc_path && rc_path->is_string()) {
-      this->rc_path = rc_path->as_string()->get();
-      CORE_LOG_DEBUG("Project runtime configuration script path set to '{}'", this->rc_path.string());
-    } else {
-      CORE_LOG_DEBUG("No 'projectrc-path' specified in project file. Driver environment runtime script will not be loaded.");
     }
 
     return waiting_for_script_load;

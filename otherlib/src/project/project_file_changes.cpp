@@ -24,6 +24,22 @@ namespace other {
       return text.str();
     }
 
+    /// the scripting table without the Lua files it names: an open project takes a change
+    ///  of those as it is
+    std::string scripting_read_at_load(const toml::table& table) {
+      const toml::table* scripting = table.at_path("scripting").as_table();
+      if (scripting == nullptr) {
+        return part_of(table, "scripting");
+      }
+
+      toml::table rest = *scripting;
+      rest.erase("lua-files");
+      rest.erase("projectrc-path");
+      std::ostringstream text;
+      text << toml::json_formatter{ rest };
+      return rest.empty() ? std::string{} : text.str();
+    }
+
   }  // namespace
 
   project_file_changes compare_project_files(const std::string_view loaded, const std::string_view on_disk) {
@@ -56,7 +72,8 @@ namespace other {
       { "filesystem", "the filesystem table" },
     };
     for (const auto& [path, words] : kReadAtLoad) {
-      if (part_of(before, path) != part_of(after, path)) {
+      const bool differs = path == "scripting" ? scripting_read_at_load(before) != scripting_read_at_load(after) : part_of(before, path) != part_of(after, path);
+      if (differs) {
         changes.needs_reopen.emplace_back(words);
       }
     }

@@ -66,13 +66,7 @@ namespace other {
       } break;
       case scene_device::GET_ACTIVE_SCENE_ID: {
         auto& kernel = device->host_driver->get_kernel();
-        auto& scene_sys = kernel.get_core_system<scene_system>();
-        auto* active_scene = scene_sys.get_active_scene();
-        if (active_scene == nullptr) {
-          device->write_return_register(0);
-        } else {
-          device->write_return_register(active_scene->id);
-        }
+        device->write_return_register(kernel.get_core_system<scene_system>().active_scene_id());
       } break;
       case scene_device::FIND_OBJECT: {
         std::string object_name = detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1);
@@ -160,14 +154,7 @@ namespace other {
         }
 
         auto& kernel = device->host_driver->get_kernel();
-        auto& scene_sys = kernel.get_core_system<scene_system>();
-        auto& scene_graph = scene_sys.get_scene_graph();
-        auto* scene = scene_graph.find_scene(scene_name);
-        if (scene == nullptr) {
-          device->write_return_register(0);
-        } else {
-          device->write_return_register(scene->id);
-        }
+        device->write_return_register(kernel.get_core_system<scene_system>().id_of_project_scene(scene_name));
       } break;
       default:
         OTHER_ASSERT(false, "Unknown function id");

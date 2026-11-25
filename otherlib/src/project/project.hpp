@@ -25,6 +25,11 @@ namespace other {
     std::string project_path;
   };
 
+  /// the Lua files a project file names, in the order they run: [scripting] lua-files, or
+  ///  the one file of projectrc-path, which is how a project named it before it could name
+  ///  several
+  ostd::vector<filepath> read_project_lua_files(const toml::table& project_file);
+
   struct load_error {
     /// scene name, csproj path or assembly path
     std::string subject;
@@ -128,7 +133,7 @@ namespace other {
     filepath script_project_path() const;
     inline const opt<script_failure>& get_script_failure() const { return script_project_failure; }
 
-    inline const filepath& get_project_rc_path() const { return rc_path; }
+    inline const ostd::vector<filepath>& get_lua_files() const { return lua_files; }
     inline const filepath get_csproj_path() const { return project_scripts.csproject_path; }
 
     inline void set_dotnet_assembly(ref<assembly> a) { project_assembly = a; }
@@ -171,7 +176,7 @@ namespace other {
     /// PROJECT-scope mount created at load, removed at unload
     std::string project_mount_name;
 
-    filepath rc_path;
+    ostd::vector<filepath> lua_files;
     ref<file_handle> project_file_handle;
     ref<assembly> project_assembly;
     script_data project_scripts;

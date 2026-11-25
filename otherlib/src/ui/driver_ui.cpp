@@ -20,31 +20,6 @@
 #include "ui/type_database.hpp"
 
 namespace other {
-  namespace {
-
-    bool erase_menu_item(ui::menu& menu, natural_t id) {
-      const auto found = std::ranges::find(menu.items, id, &ui::menu_item::id);
-      if (found != menu.items.end()) {
-        menu.items.erase(found);
-        return true;
-      }
-      return std::ranges::any_of(menu.sub_menus, [id](ui::menu& sub_menu) { return erase_menu_item(sub_menu, id); });
-    }
-
-    ui::menu_item* find_menu_item(ui::menu& menu, natural_t id) {
-      const auto found = std::ranges::find(menu.items, id, &ui::menu_item::id);
-      if (found != menu.items.end()) {
-        return &*found;
-      }
-      for (ui::menu& sub_menu : menu.sub_menus) {
-        if (ui::menu_item* item = find_menu_item(sub_menu, id); item != nullptr) {
-          return item;
-        }
-      }
-      return nullptr;
-    }
-
-  }  // namespace
 
   void driver_ui::initialize() {
     PROFILE_SECTION("driver_ui::initialize");
@@ -273,29 +248,13 @@ namespace other {
       register_main_menu_bar_menu(top);
       it = std::ranges::find_if(main_menu_bar_menus, [hash](const auto& menu) { return menu.hash == hash; });
       OTHER_ASSERT(it != main_menu_bar_menus.end(), "Failed to find or register main menu bar menu with name '{}'", top);
+      it->menu.added = true;
     }
 
     /// the rest of the path is menus inside that one, made as they are first named
-    ui::menu* target = &it->menu;
-    std::string_view rest = first == std::string_view::npos ? std::string_view{} : path.substr(first + 1);
-    while (!rest.empty()) {
-      const size_t next = rest.find('/');
-      const std::string_view part = rest.substr(0, next);
-      rest = next == std::string_view::npos ? std::string_view{} : rest.substr(next + 1);
-      if (part.empty()) {
-        continue;
-      }
-
-      auto sub_menu = std::ranges::find(target->sub_menus, part, &ui::menu::name);
-      if (sub_menu == target->sub_menus.end()) {
-        target->sub_menus.push_back(ui::menu{ .name = std::string{ part } });
-        sub_menu = std::prev(target->sub_menus.end());
-      }
-      target = &*sub_menu;
-    }
-
+    ui::menu& target = ui::menu_at(it->menu, first == std::string_view::npos ? std::string_view{} : path.substr(first + 1));
     const natural_t id = ++last_menu_item_id;
-    target->items.push_back(ui::menu_item{
+    target.items.push_back(ui::menu_item{
       .name = std::string{ label },
       .action = action{ std::function<void()>([id, on_click = std::move(on_click)]() { on_click(id); }) },
       .id = id,
@@ -306,19 +265,29 @@ namespace other {
 
   void driver_ui::remove_menu_item(natural_t id) {
     PROFILE_SECTION("driver_ui::remove_menu_item");
-    if (id == 0) {
+    for (auto menu = main_menu_bar_menus.begin(); menu != main_menu_bar_menus.end(); ++menu) {
+      if (!ui::take_menu_item(menu->menu, id)) {
+        continue;
+      }
+      /// a menu that adding an item made goes with the last thing in it
+      if (menu->menu.added && ui::menu_is_empty(menu->menu)) {
+        main_menu_bar_menus.erase(menu);
+      }
       return;
     }
-    for (main_menu_bar_menu& menu : main_menu_bar_menus) {
-      if (erase_menu_item(menu.menu, id)) {
-        return;
-      }
+  }
+
+  std::string driver_ui::menus_text() const {
+    std::string text = "Main menu bar:\n";
+    for (const main_menu_bar_menu& menu : main_menu_bar_menus) {
+      text += ui::menu_text(menu.menu, 1);
     }
+    return text;
   }
 
   void driver_ui::set_menu_item_shortcut(natural_t id, const std::string_view shortcut) {
     for (main_menu_bar_menu& menu : main_menu_bar_menus) {
-      if (ui::menu_item* item = id != 0 ? find_menu_item(menu.menu, id) : nullptr; item != nullptr) {
+      if (ui::menu_item* item = ui::find_menu_item(menu.menu, id); item != nullptr) {
         item->shortcut = shortcut;
         return;
       }
@@ -327,7 +296,7 @@ namespace other {
 
   void driver_ui::set_menu_item_enabled(natural_t id, bool enabled) {
     for (main_menu_bar_menu& menu : main_menu_bar_menus) {
-      if (ui::menu_item* item = id != 0 ? find_menu_item(menu.menu, id) : nullptr; item != nullptr) {
+      if (ui::menu_item* item = ui::find_menu_item(menu.menu, id); item != nullptr) {
         item->enabled = enabled;
         return;
       }

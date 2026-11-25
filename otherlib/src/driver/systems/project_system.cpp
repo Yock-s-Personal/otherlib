@@ -13,9 +13,14 @@
 
 #include "driver/driver.hpp"
 #include "driver/systems/project_system.hpp"
+#include "driver/systems/rendering_system.hpp"
 #include "driver/systems/scene_system.hpp"
+#include "ui/driver_ui.hpp"
 
 namespace other {
+
+  void bind_otherlib_driver_lua_functions(lua_host& lua_host, driver* host_driver);
+
   namespace detail {
 
     /**
@@ -42,7 +47,17 @@ namespace other {
     loaded_project = make_scope<project>(this);
     OTHER_ASSERT(loaded_project != nullptr, "Failed to create project instance");
 
+    lua = make_scope<project_lua>(get_driver().configuration());
+    lua->add_binder([this](project_lua& made) { bind_project_lua(made); });
+    lua->on_load([this](bool worked) { project_lua_loaded(worked); });
+    lua->listeners().attach(get_driver().get_event_system().get());
+
     auto& events = *get_driver().get_event_system();
+    events.register_event("project.lua-loaded");
+    events.register_event("project.lua-failed");
+    events.register_event("project.lua-command");
+    events.add_listener("project.lua-command", [this](const value& data) { handle_lua_command(data); });
+
     events.register_event("project.loaded");
     events.register_event("project.load-failed");
     events.register_event("project.unloaded");
@@ -132,6 +147,12 @@ namespace other {
       rebuild_script_project(kernel);
     }
 
+    /// a state that was closed while it was running something goes now that it is not
+    lua->finish_close();
+    if (get_driver().current_driver_state() == driver_state::DRIVER_STATE_RUNNING && loaded_project->is_loaded()) {
+      lua->tick(dt);
+    }
+
     if (get_driver().current_driver_state() == driver_state::DRIVER_STATE_SHUTTING_DOWN &&
         loaded_project->is_unloading()) {
       const bool script_unload_complete = loaded_project->script_project_unmounted();
@@ -148,7 +169,113 @@ namespace other {
   void project_system::shutdown(driver_kernel* kernel) {
     PROFILE_SECTION("project_system::shutdown");
     OTHER_ASSERT(loaded_project != nullptr, "No project loaded in project system shutdown.");
+    /// before the project: what its Lua registered is taken back while there is still
+    ///  something to take it back from
+    lua = nullptr;
     loaded_project = nullptr;
+  }
+
+  void project_system::open_project_lua() {
+    OTHER_ASSERT(loaded_project != nullptr && lua != nullptr, "No project in the project system to run the Lua of.");
+    PROFILE_SECTION("project_system::open_project_lua");
+    if (subsystem<scripting_environment>::inert) {
+      CORE_LOG_DEBUG("[PROJECT] Scripting is not part of this profile: the project's Lua is not run.");
+      return;
+    }
+
+    lua->set_files(loaded_project->get_lua_files());
+    lua->open();
+  }
+
+  void project_system::close_project_lua() {
+    if (lua != nullptr) {
+      lua->close();
+    }
+  }
+
+  void project_system::bind_project_lua(project_lua& made) {
+    PROFILE_SECTION("project_system::bind_project_lua");
+    driver* host = &get_driver();
+    bind_otherlib_driver_lua_functions(made.host(), host);
+
+    /// over the driver's own, which keep what they are given for good: what a project's
+    ///  state adds has to come out again when the state goes
+    sol::table driver_table = made.state()["__other_native"]["__driver"];
+    driver_table.set_function("add_menu_item", [&made, host](const std::string& path, const std::string& label, sol::protected_function action) -> natural_t {
+      driver_ui* menus = host->find_ui();
+      if (menus == nullptr) {
+        CORE_LOG_DEBUG("[PROJECT] Lua: the menu item '{}/{}' was not added: this driver draws no UI.", path, label);
+        return 0;
+      }
+
+      const natural_t run = made.keep(std::move(action));
+      const natural_t id = menus->add_menu_item(path, label, [&made, run](natural_t) { made.call(run); });
+      if (id == 0) {
+        made.drop(run);
+        return 0;
+      }
+      /// what Lua is given names the item among the state's own things, so it can take
+      ///  out no item but its own
+      return made.own([&made, host, id, run]() {
+        if (driver_ui* still_there = host->find_ui(); still_there != nullptr) {
+          still_there->remove_menu_item(id);
+        }
+        made.drop(run);
+      });
+    });
+    driver_table.set_function("remove_menu_item", [&made](natural_t owned_item) -> bool {
+      return made.take_back(owned_item);
+    });
+    driver_table.set_function("add_interface", [&made, host](const std::string& interface_name, sol::table interface_table) -> natural_t {
+      const natural_t binding = host->get_interface_registry().register_interface_binding(interface_name, std::move(interface_table));
+      if (binding != 0) {
+        made.own([host, binding]() { host->get_interface_registry().unregister_interface_binding(binding); });
+      }
+      return binding;
+    });
+  }
+
+  void project_system::project_lua_loaded(bool worked) {
+    auto& events = *get_driver().get_event_system();
+    if (worked) {
+      events.trigger_event("console.info", std::format("The project's Lua ran: {} file(s).", lua->files().size()));
+      events.trigger_event("project.lua-loaded");
+      return;
+    }
+    events.trigger_event("console.error", std::format("The project's Lua did not run: {}", lua->error()));
+    events.trigger_event("project.lua-failed", lua->error());
+  }
+
+  void project_system::handle_lua_command(const value& data) {
+    auto& events = *get_driver().get_event_system();
+    std::string asked = "list";
+    if (data.type() == value_type::STRING) {
+      asked = data.as_string();
+    }
+    if (loaded_project == nullptr || !loaded_project->is_loaded()) {
+      events.trigger_event("console.error", std::string{ "No project is open." });
+      return;
+    }
+
+    if (asked == "reload") {
+      /// on the next tick: the command may have been run by the project's own Lua
+      lua->request_reload();
+      return;
+    }
+    if (asked != "list") {
+      events.trigger_event("console.error", std::format("'lua {}' is not something the lua command does. See lua --help.", asked));
+      return;
+    }
+
+    if (lua->files().empty()) {
+      events.trigger_event("console.output", std::string{ "The project names no Lua files." });
+      return;
+    }
+    std::string text = lua->is_open() ? "The project's Lua files:\n" : std::format("The project's Lua files, which did not run: {}\n", lua->error());
+    for (const project_lua::file& entry : lua->files()) {
+      text += std::format("  - {}{}\n", entry.shown, entry.source == project_lua::file_source::REQUIRED ? " (asked for by another)" : "");
+    }
+    events.trigger_event("console.output", text);
   }
 
   bool project_system::project_empty() const {
@@ -305,6 +432,8 @@ namespace other {
       return;
     }
 
+    /// first: the scenes and scripts it may reach are about to go
+    close_project_lua();
     loaded_project->unload();
     // have to do this here because need access to scene system
     if (kernel->has_core_system<scene_system>()) {
@@ -350,6 +479,12 @@ namespace other {
       return;
     }
     loaded_project->refresh_from_file(*last_loaded_project_file);
+
+    if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files())) {
+      CORE_LOG_INFO("[PROJECT] The project file changed on disk: it names other Lua files, which are run again.");
+      lua->set_files(loaded_project->get_lua_files());
+      lua->request_reload();
+    }
   }
 
   void project_system::handle_project_event(driver_kernel* kernel, const project_event_data& data) {

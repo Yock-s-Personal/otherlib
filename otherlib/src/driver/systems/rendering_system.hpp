@@ -48,11 +48,10 @@ namespace other {
     std::span<viewport> get_viewports() { return viewports; }
     ImTextureID get_texture_id(const resource_handle& handle) const;
 
-    ui::menu build_menu(const std::string_view name, const sol::table& menu_table);
-    ui::menu_item build_menu_item(const std::string_view name, sol::function action);
-
     scope<renderer>& get_renderer();
     scope<driver_ui>& get_driver_ui();
+    /// false before the system is initialized and after it is shut down
+    inline bool has_driver_ui() const { return driver_ui_ptr != nullptr; }
 
     natural_t register_viewport(const std::string_view name, const viewport_definition& def);
     void remove_viewport(natural_t vp_id);
@@ -99,6 +98,7 @@ namespace other {
     void configure_pipelines(driver_kernel* kernel);
 
     void handle_ls_windows_event(driver_kernel* kernel, const value& data);
+    void handle_ls_menus_event(driver_kernel* kernel, const value& data);
     void handle_rendering_pipeline_asset_loaded_event(driver_kernel* kernel, const value& data);
     void handle_rendering_pipeline_asset_unloaded_event(driver_kernel* kernel, const value& data);
   };

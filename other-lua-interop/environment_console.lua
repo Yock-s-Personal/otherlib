@@ -107,6 +107,23 @@ function _Console:HandleCommand(command)
 end
 
 function _Console:RegisterConsoleCommand(command_name, description, handler, long_description)
+  --- a state that is not the console's own hands its commands to the one that is, which
+  --- takes them out again when that state goes
+  if not _Meta.__console_host
+  then
+    return __other_native.__environment_console.register_command(command_name, description, handler, long_description)
+  end
+
+  --- a second command of a name would replace the first, and nothing says which was meant
+  if self.commands[command_name] ~= nil
+  then
+    if OtherLog ~= nil
+    then
+      OtherLog.Error(string.format("The console command '%s' was not added: there is one of that name already.", tostring(command_name)))
+    end
+    return false
+  end
+
   self.num_commands = self.num_commands + 1
   self.command_order[self.num_commands] = command_name
   self.commands[command_name] = {
@@ -114,11 +131,43 @@ function _Console:RegisterConsoleCommand(command_name, description, handler, lon
     long_description = long_description,
     handler = handler
   }
+  return true
+end
+
+function _Console:UnregisterConsoleCommand(command_name)
+  if not _Meta.__console_host
+  then
+    return __other_native.__environment_console.unregister_command(command_name)
+  end
+
+  if self.commands[command_name] == nil
+  then
+    return false
+  end
+
+  self.commands[command_name] = nil
+  for i = 1, self.num_commands
+  do
+    if self.command_order[i] == command_name
+    then
+      table.remove(self.command_order, i)
+      break
+    end
+  end
+  self.num_commands = self.num_commands - 1
+  return true
 end
 
 _Console.__index = _Console
 function _Console:new()
   local obj = {}
+
+  --- the console's commands are in the state the console asks. another state has none
+  if not _Meta.__console_host
+  then
+    setmetatable(obj, self)
+    return obj
+  end
 
   self:RegisterConsoleCommand("help", "Displays this help message", function(...) self:HelpCommand(...) end)
   self:RegisterConsoleCommand("exit", "Exits the Other Environment runtime", function(...) self:ExitCommand(...) end)
@@ -153,6 +202,7 @@ function _Console:new()
       ls -s|--scenes            Lists all scenes in the scene graph
       ls -a|--assets            Lists all assets registered in the asset manager
       ls -w|--windows           Lists all registered UI windows
+      ls -m|--menus             Lists the main menu bar's menus and their items
   ]]
   self:RegisterConsoleCommand("ls", "Prints a list of items.", function(...) _Meta:Driver():ListCommand(...) end, ls_long_description)
 
@@ -217,6 +267,15 @@ function _Console:new()
       net journal               Dumps the session's scene-op journal
   ]]
   self:RegisterConsoleCommand("net", "Controls the default networking session.", function(args) _Meta:Driver().TriggerEvent("network.command", table.concat(args, " ")) end, net_long_description)
+
+  local lua_long_description = [[
+  [lua Command]
+    The open project's Lua files.
+    Usage:
+      lua              Lists the files and whether they ran
+      lua reload       Throws the project's Lua state away and runs the files again
+  ]]
+  self:RegisterConsoleCommand("lua", "Lists the open project's Lua files, or runs them again", function(args) _Meta:Driver().TriggerEvent("project.lua-command", args[1] or "list") end, lua_long_description)
 
   setmetatable(obj, self)
   return obj

@@ -496,7 +496,7 @@ namespace other {
     /// its paths are written from the folder that holds it, which is where they are read from
     EXPECT_TRUE(text.contains("path = \"probe-game/assets/scenes/main.oscn\""));
     EXPECT_TRUE(text.contains("cs_project = \"probe-game/ProbeGame.csproj\""));
-    EXPECT_TRUE(text.contains("projectrc-path = \"probe-game/probe-game.lua\""));
+    EXPECT_TRUE(text.contains("lua-files = [ \"probe-game/probe-game.lua\" ]"));
     EXPECT_TRUE(text.contains("Someone"));
     EXPECT_TRUE(text.contains("made by the suite"));
     EXPECT_TRUE(std::filesystem::exists(made / "ProbeGame.csproj"));

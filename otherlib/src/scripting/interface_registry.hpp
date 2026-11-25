@@ -16,6 +16,8 @@ namespace other {
    public:
     natural_t register_interface(const environment_interface& env_interface);
     natural_t register_interface_binding(const std::string_view interface_name, sol::table interface_table);
+    /// lets go of the table and its functions. false when there is no binding of that id
+    bool unregister_interface_binding(natural_t binding_id);
 
     natural_t register_named_callback(const std::string_view callback_name, ref<callback> callback_ref);
     void unregister_named_callback(const std::string_view callback_name);

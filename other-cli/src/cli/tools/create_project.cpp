@@ -44,7 +44,7 @@ metadata = [
 working-directory = "${project-name}"
 
 [scripting]
-projectrc-path = "${project-name}/${project-name}.lua"
+lua-files = [ "${project-name}/${project-name}.lua" ]
 ${cs-project-line}
 [scene-graph]
 starting-scene = "main"

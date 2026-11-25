@@ -145,6 +145,18 @@ namespace other {
     return project_scene_graph->find_scene(id);
   }
 
+  natural_t scene_system::id_of_project_scene(const std::string_view name) {
+    if (project_scene_graph == nullptr) {
+      return 0;
+    }
+    const scene* found = project_scene_graph->find_scene(std::string{ name });
+    return found != nullptr ? found->id : 0;
+  }
+
+  natural_t scene_system::active_scene_id() const {
+    return active_scene != nullptr ? active_scene->id : 0;
+  }
+
   void scene_system::set_scene_to_active(natural_t scene_id) {
     OTHER_ASSERT(project_scene_graph != nullptr, "Project scene graph is not initialized.");
     PROFILE_SECTION("scene_system::set_scene_to_active");

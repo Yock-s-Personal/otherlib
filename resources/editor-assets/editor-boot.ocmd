@@ -1,2 +1,3 @@
 # boots the editor into the test project
+core log "Hello Editor!" 2
 project load "test-project"

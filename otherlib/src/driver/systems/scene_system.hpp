@@ -50,6 +50,9 @@ namespace other {
     ///  nothing is in the middle of the scene that goes: the functions on the way out, the
     ///  scene left, the other entered, the functions on the way in
     scene_change_answer request_scene_change(const std::string_view scene_name);
+    /// the same for a change that names the edge it follows: refused as having no edge when
+    ///  the active scene is not the one that edge leaves
+    scene_change_answer request_scene_change_along(const std::string_view from, const std::string_view to);
     inline bool scene_change_waiting() const { return waiting_change.has_value(); }
     /// says in the log each function the project's scene graph names that is not there
     void check_transition_functions();
@@ -85,6 +88,9 @@ namespace other {
     natural_t play_began_in = 0;
 
     void carry_out_scene_change();
+    /// what the project's command-language sources handle of a change of scene. other is
+    ///  empty for the handlers of every way out of, or into, the scene
+    void run_scene_handlers(bool leaving, const std::string_view scene_name, const std::string_view other_name, natural_t from_id, natural_t to_id);
     bool has_transition_function(const transition_function& function);
     /// scene_name is the scene the function is run for and other_name the other end of the
     ///  change. false when it was not there or it failed, which is said in the log

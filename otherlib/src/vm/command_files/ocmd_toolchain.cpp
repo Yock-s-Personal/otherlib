@@ -381,7 +381,7 @@ namespace other {
   }
 
   ostd::vector<oasm_source> ocmd_toolchain::lower_command_units(const command_bus& bus, std::span<const command_unit> units, diagnostic_engine* diag,
-                                                                const command_build_options& options, ostd::vector<command_hook_record>* hooks) {
+                                                                const command_build_options& options, ostd::vector<command_hook_record>* hooks, ostd::vector<command_edge_record>* edges) {
     OTHER_ASSERT(diag != nullptr, "Diagnostic engine cannot be null");
     PROFILE_SECTION("ocmd_toolchain::lower_command_units");
 
@@ -455,6 +455,9 @@ namespace other {
       }
       if (hooks != nullptr) {
         hooks->append_range(std::move(lowered.hooks));
+      }
+      if (edges != nullptr) {
+        edges->append_range(std::move(lowered.edges));
       }
 
       /// the asset blocks go after the code, which keeps the lines the origins count
@@ -591,12 +594,13 @@ namespace other {
     ///  either it is exactly the program
     const bool has_debug_section = header.prog_header.has_debug_flag != 0;
     const bool has_asset_section = header.prog_header.has_assets_flag != 0;
+    const bool has_callable_section = header.prog_header.has_callables_flag != 0;
     const size_t bytes_after_header = bytes.size() - sizeof(ocmd_file_header);
     const size_t program_size = header.prog_header.program_size;
     const size_t code_start = header.prog_header.code_section_offset;
     const size_t data_start = header.prog_header.data_section_offset;
     const size_t entry_point = header.prog_header.entry_point_address;
-    if (has_debug_section || has_asset_section ? program_size > bytes_after_header : program_size != bytes_after_header) {
+    if (has_debug_section || has_asset_section || has_callable_section ? program_size > bytes_after_header : program_size != bytes_after_header) {
       return std::format("its header counts {} program bytes and the file holds {}", program_size, bytes_after_header);
     }
     if (has_debug_section && !obin_debug_info::decode(obin_debug_bytes(bytes)).has_value()) {
@@ -609,6 +613,15 @@ namespace other {
       }
       if (!std::ranges::all_of(assets->assets, [](const obin_asset& asset) { return read_asset_footprint(asset.footprint).has_value(); })) {
         return "one of its assets has a footprint this build cannot read";
+      }
+    }
+    if (has_callable_section) {
+      const opt<ostd::vector<callable_block>> callables = obin_callables::decode(obin_callable_bytes(bytes));
+      if (!callables.has_value()) {
+        return "its table of callable blocks is cut short or was written by tools this build does not match";
+      }
+      if (!std::ranges::all_of(*callables, [code_start, data_start](const callable_block& block) { return block.address >= code_start && block.address < data_start; })) {
+        return "one of its callable blocks is outside the code section";
       }
     }
     if (program_size > other_command_device::kMaxProgramSize) {

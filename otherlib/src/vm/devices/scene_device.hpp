@@ -20,6 +20,10 @@ namespace other {
       SET_OBJECT_VISIBLE = 0x05,
       PLAYBACK_FUNCTION = 0x06,
       GET_SCENE_ID = 0x07,
+      /// asks for a change to a scene of the project, by its name
+      CHANGE = 0x08,
+      /// the same along one edge: refused when the active scene is not the one it leaves
+      FOLLOW = 0x09,
       NUM_FUNCTIONS,
     };
 

@@ -101,13 +101,13 @@ namespace other {
     load_builtin_control_table(device, table);
   }
 
-  void vm::load_program_from_file(other_command_device* device, const filepath& file_path) {
+  ostd::vector<uint8_t> vm::load_program_from_file(other_command_device* device, const filepath& file_path) {
     ASSERT_MAIN_THREAD();
     OTHER_ASSERT(device != nullptr, "Null VM device!");
     PROFILE_SECTION("vm::load_program_from_file");
     if (!std::filesystem::exists(file_path)) {
       CORE_LOG_ERROR("[VM] : {} does not exist. can not load file", file_path.string());
-      return;
+      return {};
     }
 
     const std::string extension = file_path.extension().string();
@@ -120,23 +120,43 @@ namespace other {
       bytes = ocmd_toolchain{}.read_obin(file_path);
     } else {
       CORE_LOG_ERROR("[VM] : Unsupported file type for VM program: {}", extension);
-      return;
+      return {};
     }
 
     /// the toolchain logged the reason; either way nothing was loaded and the device stays stopped
     if (bytes.empty()) {
       CORE_LOG_ERROR("[VM] : Failed to load program from file {}", file_path.string());
-      return;
+      return {};
     }
 
     /// load_bytes_to_address asserts on a program that does not fit, so it is refused here
     const size_t program_size = obin_program_bytes(bytes).size();
     if (device->program_load_cursor + program_size >= other_command_device::kMemorySize) {
       CORE_LOG_ERROR("[VM] : {} needs {} bytes at {:#06x}, past the end of device memory", file_path.string(), program_size, device->program_load_cursor);
-      return;
+      return {};
     }
 
     load_program_from_bytes(device, bytes);
+    return bytes;
+  }
+
+  void vm::unload_program(other_command_device* device) {
+    ASSERT_MAIN_THREAD();
+    OTHER_ASSERT(device != nullptr && device->memory != nullptr, "Only a device that was initialized holds a program to take out.");
+    PROFILE_SECTION("vm::unload_program");
+    std::ranges::fill(std::span(device->memory->data, other_command_device::kMemorySize), uint8_t{ 0 });
+    std::ranges::fill(device->stack, uint16_t{ 0 });
+    for (uint8_t i = 0; i <= vm_register_idx::VM_RFLAG; ++i) {
+      device->write_register_from_u64(i, 0);
+    }
+    device->program_load_cursor = other_command_device::kProgramStartAddress;
+    device->pc = other_command_device::kProgramStartAddress;
+    device->index = 0;
+    device->sp = 0;
+    device->stopped = true;
+    device->current_instruction = 0x0;
+    device->current_program_metadata = {};
+    device->current_state = static_cast<other_command_device::state>(other_command_device::STOPPED | other_command_device::INITIALIZED | other_command_device::IDLE);
   }
 
   void vm::load_program_from_bytes(other_command_device* device, const std::span<const uint8_t> bytes) {
@@ -234,6 +254,90 @@ namespace other {
     (*device->control_table)[instr_nib](device);
 
     device->current_instruction = { opcode_read_program_counter(device) };
+  }
+
+  vm::call_result vm::call(other_command_device* device, uint16_t address, std::span<const uint64_t> arguments, uint32_t max_instructions) {
+    ASSERT_MAIN_THREAD();
+    OTHER_ASSERT(device != nullptr, "Null VM device!");
+    OTHER_ASSERT(arguments.size() <= kCallArguments, "A call into a program hands over at most {} values, not {}.", kCallArguments, arguments.size());
+    PROFILE_SECTION("vm::call");
+    call_result result;
+
+    const ocmd_file_header& header = device->current_program_metadata.header;
+    if (device->memory == nullptr || device->current_program_metadata.code_size == 0) {
+      result.stopped_by = "the device holds no program";
+      return result;
+    }
+    if (address < header.prog_header.code_section_offset || address >= header.prog_header.data_section_offset) {
+      result.stopped_by = "the address is not in the program's code";
+      return result;
+    }
+    if (device->sp + 1 >= other_command_device::kStackSize) {
+      result.stopped_by = "the program's call stack is full";
+      return result;
+    }
+
+    /// kept whole: the program may be in the middle of its own work, waiting or stopped
+    vm_register kept_registers[vm_register::kNumRegisters + 1];
+    std::ranges::copy(device->registers, kept_registers);
+    const uint16_t kept_pc = device->pc;
+    const uint8_t kept_sp = device->sp;
+    const other_command_device::state kept_state = device->current_state;
+    const bool kept_stopped = device->stopped;
+    const instruction kept_instruction = device->current_instruction;
+
+    for (size_t i = 0; i < arguments.size(); ++i) {
+      device->write_register_from_u64(static_cast<uint8_t>(i), arguments[i]);
+    }
+    device->write_flag_register(0);
+    remove_flag(device, other_command_device::STOPPED);
+    remove_flag(device, other_command_device::YIELDED);
+    remove_flag(device, other_command_device::VM_ERROR);
+    device->stopped = false;
+
+    /// as the program's own call does: where it was is what the block returns to
+    device->stack[device->sp] = device->pc;
+    ++device->sp;
+    device->pc = device->globalize_address(&device->current_program_metadata, address);
+    device->current_instruction = { opcode_read_program_counter(device) };
+
+    while (true) {
+      if (device->sp <= kept_sp) {
+        result.returned = true;
+        break;
+      }
+      if (has_flag(device, other_command_device::VM_ERROR)) {
+        result.stopped_by = "it hit an error";
+        break;
+      }
+      if (device->stopped || has_flag(device, other_command_device::STOPPED)) {
+        result.stopped_by = "it stopped the device";
+        break;
+      }
+      if (has_flag(device, other_command_device::YIELDED)) {
+        result.stopped_by = "it gave up the frame, which a block that is called cannot";
+        break;
+      }
+      if (result.executed >= max_instructions) {
+        result.stopped_by = "it did not end within the limit of instructions";
+        break;
+      }
+      execute_current_instruction(device);
+      ++result.executed;
+    }
+    result.value = device->read_return_register();
+    result.flag = device->read_flag_register();
+
+    for (uint8_t i = kept_sp; i < device->sp && i < other_command_device::kStackSize; ++i) {
+      device->stack[i] = 0;
+    }
+    std::ranges::copy(kept_registers, device->registers);
+    device->pc = kept_pc;
+    device->sp = kept_sp;
+    device->current_state = kept_state;
+    device->stopped = kept_stopped;
+    device->current_instruction = kept_instruction;
+    return result;
   }
 
   void vm::shutdown_device(other_command_device* device) {

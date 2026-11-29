@@ -19,6 +19,7 @@
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
 #include "driver/systems/project_system.hpp"
+#include "driver/systems/vm_system.hpp"
 #include "scripting/scene_interface.hpp"
 
 namespace other {
@@ -340,6 +341,27 @@ namespace other {
     return scene_change_answer::ACCEPTED;
   }
 
+  scene_change_answer scene_system::request_scene_change_along(const std::string_view from, const std::string_view to) {
+    auto& kernel = get_driver().get_kernel();
+    const bool open = active_scene != nullptr && kernel.has_core_system<project_system>() && kernel.get_core_system<project_system>().has_project();
+    /// by the scene and not by the name: two of the project's names can be one scene's
+    if (!open || kernel.get_core_system<project_system>().get_project().scene_id_of(from) != active_scene->id) {
+      CORE_LOG_ERROR("[SCENE] The change from '{}' to '{}' was refused: the active scene is not '{}'.", from, to, from);
+      return scene_change_answer::NO_EDGE;
+    }
+    return request_scene_change(to);
+  }
+
+  void scene_system::run_scene_handlers(bool leaving, const std::string_view scene_name, const std::string_view other_name, natural_t from_id, natural_t to_id) {
+    auto& kernel = get_driver().get_kernel();
+    if (!kernel.has_core_system<vm_system>()) {
+      return;
+    }
+    /// as a function a transition names is: the scene left, then the scene entered
+    const uint64_t scenes[] = { from_id, to_id };
+    kernel.get_core_system<vm_system>().project_program().call_all(leaving ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER, scene_name, other_name, scenes);
+  }
+
   void scene_system::carry_out_scene_change() {
     PROFILE_SECTION("scene_system::carry_out_scene_change");
     const accepted_change change = std::move(*waiting_change);
@@ -350,9 +372,19 @@ namespace other {
       return;
     }
 
-    for (const transition_function& function : plan.on_exit) {
-      run_transition_function(function, kOnTheWayOut, plan.from, plan.to);
+    /// at each step what the project file names runs first, then what the project's
+    ///  command-language sources handle of the same step
+    const natural_t from_id = active_scene->id;
+    for (size_t i = 0; i < plan.on_exit.size(); ++i) {
+      if (i == plan.scene_exits) {
+        run_scene_handlers(true, plan.from, {}, from_id, change.to_id);
+      }
+      run_transition_function(plan.on_exit[i], kOnTheWayOut, plan.from, plan.to);
     }
+    if (plan.scene_exits >= plan.on_exit.size()) {
+      run_scene_handlers(true, plan.from, {}, from_id, change.to_id);
+    }
+    run_scene_handlers(true, plan.from, plan.to, from_id, change.to_id);
 
     /// a scene that is played is left for one that plays: a driver that plays every scene
     ///  it makes active has done so already
@@ -363,9 +395,16 @@ namespace other {
       get_driver().on_scene_played(active_scene->id);
     }
 
-    for (const transition_function& function : plan.on_enter) {
-      run_transition_function(function, kOnTheWayIn, plan.to, plan.from);
+    for (size_t i = 0; i < plan.on_enter.size(); ++i) {
+      if (i == plan.edge_enters) {
+        run_scene_handlers(false, plan.to, plan.from, from_id, change.to_id);
+      }
+      run_transition_function(plan.on_enter[i], kOnTheWayIn, plan.to, plan.from);
     }
+    if (plan.edge_enters >= plan.on_enter.size()) {
+      run_scene_handlers(false, plan.to, plan.from, from_id, change.to_id);
+    }
+    run_scene_handlers(false, plan.to, {}, from_id, change.to_id);
     CORE_LOG_INFO("[SCENE] Changed from '{}' to '{}'.", plan.from, plan.to);
   }
 
@@ -384,8 +423,7 @@ namespace other {
         return env != nullptr && env->call_static_dotnet_method<int32_t>("Other.Scenes", "HasTransition", static_cast<const void*>(function.name.data()), static_cast<int32_t>(function.name.size())) == 1;
       }
 
-      /// a block of the project's program cannot be asked for by name yet
-      case transition_function::language::OCMD: return false;
+      case transition_function::language::OCMD: return kernel.has_core_system<vm_system>() && kernel.get_core_system<vm_system>().project_program().has(callable_kind::FUNCTION, function.name);
       default: return false;
     }
   }
@@ -428,9 +466,20 @@ namespace other {
         return true;
       }
 
-      case transition_function::language::OCMD:
-        CORE_LOG_ERROR("[SCENE] {} was not run: a function of the project's command-language sources cannot be called by name yet.", what);
-        return false;
+      case transition_function::language::OCMD: {
+        if (!has_transition_function(function)) {
+          CORE_LOG_ERROR("[SCENE] {} was not run: the project's command-language sources have no function of that name, or did not build.", what);
+          return false;
+        }
+        /// a number is what a program can be handed: the two scenes by their ids
+        const project& open = kernel.get_core_system<project_system>().get_project();
+        const uint64_t scenes[] = { open.scene_id_of(from), open.scene_id_of(to) };
+        if (kernel.get_core_system<vm_system>().project_program().call_all(callable_kind::FUNCTION, function.name, {}, scenes) == 0) {
+          CORE_LOG_ERROR("[SCENE] {} failed. The change goes on.", what);
+          return false;
+        }
+        return true;
+      }
 
       default: return false;
     }
@@ -446,8 +495,7 @@ namespace other {
 
     const auto check = [this](const ostd::vector<transition_function>& functions, const std::string_view where) {
       for (const transition_function& function : functions) {
-        /// command-language functions are not looked for until they can be called
-        if (function.written_in != transition_function::language::OCMD && !has_transition_function(function)) {
+        if (!has_transition_function(function)) {
           CORE_LOG_ERROR("[SCENE] The {} function '{}', named by {}, is not there. It will not be run.", transition_language_key(function.written_in), function.name, where);
         }
       }

@@ -29,8 +29,9 @@ namespace other {
       return std::format("r{:x}", index);
     }
 
+    /// an edge is one too: it is written out, and giving it to a variable runs nothing
     bool is_literal(const command_expr& expr) {
-      return expr.kind == CMD_EXPR_INTEGER || expr.kind == CMD_EXPR_STRING || expr.kind == CMD_EXPR_BOOL || expr.kind == CMD_EXPR_NULL;
+      return expr.kind == CMD_EXPR_INTEGER || expr.kind == CMD_EXPR_STRING || expr.kind == CMD_EXPR_BOOL || expr.kind == CMD_EXPR_NULL || expr.kind == CMD_EXPR_EDGE;
     }
 
     bool contains_call(const command_expr& expr) {
@@ -143,6 +144,7 @@ namespace other {
     result.success = !failed;
     if (result.success) {
       result.oasm = assemble(result.origins);
+      result.edges = std::move(named_edges);
     }
     return result;
   }
@@ -273,6 +275,11 @@ namespace other {
       scopes.front()[stmt.name] = { .constant_text = intern(value.text) };
       return;
     }
+    if (value.kind == CMD_EXPR_EDGE) {
+      scopes.front()[stmt.name] = { .edge = std::pair{ intern(value.text), intern(value.member) } };
+      named_edges.push_back({ .from = value.text, .to = value.member, .unit = unit, .at = value.span.start });
+      return;
+    }
 
     const std::string field = std::format("v_{}", stmt.name);
     uint64_t start = 0;
@@ -316,7 +323,32 @@ namespace other {
   }
 
   void command_lowering::lower_hook(const command_hook& hook, ostd::vector<command_hook_record>& records) {
-    if (!hook.engine_event && !get_hook_id(hook.name).has_value()) {
+    command_hook_record record = { .name = hook.name, .engine_event = hook.engine_event, .unit = unit, .moment = hook.moment, .at = hook.span.start };
+    if (hook.moment != CMD_SCENE_MOMENT_NONE) {
+      /// what was written is a scene, or the scene an edge leaves and the one it leads to
+      std::string first = hook.name;
+      std::string second = hook.to;
+      if (hook.by_variable) {
+        const variable* held = find_variable(hook.name);
+        if (held == nullptr || (!held->edge.has_value() && !held->constant_text.has_value())) {
+          fail(SEMA_UNKNOWN_NAME, hook.span,
+               std::format("'{0}' is not a scene or an edge. give it one outside every block: 'let {0} = \"A\"' or 'let {0} = \"A\" |> \"B\"'", hook.name));
+        }
+        first = held->edge.has_value() ? texts[held->edge->first].text : texts[*held->constant_text].text;
+        second = held->edge.has_value() ? texts[held->edge->second].text : std::string{};
+      } else if (!second.empty()) {
+        named_edges.push_back({ .from = first, .to = second, .unit = unit, .at = hook.span.start });
+      }
+
+      /// leaving is told by the scene left, entering by the scene entered
+      const bool leaving = hook.moment == CMD_SCENE_MOMENT_EXIT;
+      const bool one_edge = !second.empty();
+      record.scene = leaving || !one_edge ? first : second;
+      record.other = !one_edge ? std::string{} : (leaving ? second : first);
+      record.name = one_edge ? std::format("{} \"{}\" |> \"{}\"", leaving ? "exit" : "enter", first, second) : std::format("{} \"{}\"", leaving ? "exit" : "enter", first);
+      record.block = one_edge ? std::format("h_{}_{}_{}_to_{}", stem, leaving ? "exit" : "enter", sanitize(first), sanitize(second)) :
+                                std::format("h_{}_{}_{}", stem, leaving ? "exit" : "enter", sanitize(first));
+    } else if (!hook.engine_event && !get_hook_id(hook.name).has_value()) {
       std::string names;
       for (const auto& h : vm_hooks()) {
         names += std::format("{}{}", names.empty() ? "" : ", ", h.name);
@@ -324,9 +356,12 @@ namespace other {
       fail(SEMA_UNKNOWN_NAME, hook.span, std::format("'{}' is not a VM hook. the hooks are: {}; an engine event is written in quotes", hook.name, names));
     }
 
-    const std::string block = std::format("h_{}_{}", stem, sanitize(hook.name));
+    if (record.block.empty()) {
+      record.block = std::format("h_{}_{}", stem, sanitize(hook.name));
+    }
+    const std::string& block = record.block;
     if (std::ranges::find(records, block, &command_hook_record::block) != records.end()) {
-      fail(SEMA_DUPLICATE_NAME, hook.span, std::format("this file already has a handler for '{}'", hook.name));
+      fail(SEMA_DUPLICATE_NAME, hook.span, std::format("this file already has a handler for '{}'", record.name));
     }
     in_function = true;
 
@@ -338,7 +373,7 @@ namespace other {
     emit("ret");
     add_line("end");
     add_line("");
-    records.push_back({ .name = hook.name, .engine_event = hook.engine_event, .block = block, .unit = unit });
+    records.push_back(std::move(record));
   }
 
   void command_lowering::lower_file_statements(const command_file& file) {
@@ -435,6 +470,9 @@ namespace other {
         }
         if (target->constant_text.has_value()) {
           fail(SEMA_NOT_SUPPORTED, stmt.span, std::format("'{}' is a file-level text and cannot be given a new value yet", stmt.name));
+        }
+        if (target->edge.has_value()) {
+          fail(SEMA_NOT_SUPPORTED, stmt.span, std::format("'{}' is an edge between two scenes and cannot be given a new value", stmt.name));
         }
         const std::string field = target->field;
         const lowered value = lower_expression(stmt.exprs.front());
@@ -570,6 +608,9 @@ namespace other {
         if (source == nullptr) {
           fail(SEMA_UNKNOWN_NAME, expr.span, std::format("'{}' is not a variable. a command used as a value is written '{}()'", expr.text, expr.text));
         }
+        if (source->edge.has_value()) {
+          fail(SEMA_BAD_CALL, expr.span, std::format("'{}' is a way between two scenes, not a value; it can be given to 'scene change', 'on exit' and 'on enter'", expr.text));
+        }
         const uint8_t target = take_temp(expr.span);
         if (source->constant_text.has_value()) {
           load_text(reg(target), *source->constant_text);
@@ -596,6 +637,8 @@ namespace other {
       case CMD_EXPR_BINARY: return lower_binary(expr);
 
       case CMD_EXPR_CALL: return { .reg = *lower_call(expr, true) };
+
+      case CMD_EXPR_EDGE: fail(SEMA_NOT_SUPPORTED, expr.span, "an edge can be given to a variable only by a 'let' outside every block");
 
       default: OTHER_ASSERT(false, "Unhandled expression kind {}", static_cast<uint32_t>(expr.kind));
     }
@@ -713,6 +756,31 @@ namespace other {
     fail(SEMA_UNKNOWN_NAME, call.span, std::format("driver '{}' has no command '{}'; it has: {}", call.text, verb, list_functions(*device)));
   }
 
+  /// a command handed a variable that holds an edge: 'scene change door' is the one there is,
+  ///  and it is the command that follows that edge and no other way to the same scene
+  opt<command_expr> command_lowering::edge_command(const command_expr& call) const {
+    const auto holds_edge = [this](const command_expr& operand) -> bool {
+      const variable* held = operand.kind == CMD_EXPR_NAME ? find_variable(operand.text) : nullptr;
+      return held != nullptr && held->edge.has_value();
+    };
+    const auto found = std::ranges::find_if(call.operands, holds_edge);
+    if (found == call.operands.end()) {
+      return std::nullopt;
+    }
+
+    const call_target target = resolve(call);
+    const bool its_only_argument = call.operands.size() == target.first_argument + 1 && found == call.operands.begin() + static_cast<std::ptrdiff_t>(target.first_argument);
+    if (target.symbol != "scene.change" || !its_only_argument) {
+      fail(SEMA_BAD_CALL, found->span, std::format("'{}' is a way between two scenes; it can be given to 'scene change', 'on exit' and 'on enter' and to nothing else", found->text));
+    }
+
+    const std::pair<size_t, size_t> edge = *find_variable(found->text)->edge;
+    command_expr follow = { .kind = CMD_EXPR_CALL, .span = call.span, .text = "scene", .member = "follow" };
+    follow.operands.push_back({ .kind = CMD_EXPR_STRING, .span = found->span, .text = texts[edge.first].text });
+    follow.operands.push_back({ .kind = CMD_EXPR_STRING, .span = found->span, .text = texts[edge.second].text });
+    return follow;
+  }
+
   /// one script argument per parameter, except that a text fills a pointer and the length after it
   ostd::vector<command_lowering::machine_argument> command_lowering::match_arguments(const command_expr& call, const call_target& target) const {
     const std::span<const command_expr> sources = std::span<const command_expr>{ call.operands }.subspan(target.first_argument);
@@ -772,6 +840,9 @@ namespace other {
   opt<uint8_t> command_lowering::lower_call(const command_expr& call, bool want_result) {
     /// a call gets its own column, so two commands on one line can be told apart
     const origin_scope origin(*this, call.span.start);
+    if (const opt<command_expr> follow = edge_command(call); follow.has_value()) {
+      return lower_call(*follow, want_result);
+    }
     const call_target target = resolve(call);
     ostd::vector<machine_argument> arguments = match_arguments(call, target);
 

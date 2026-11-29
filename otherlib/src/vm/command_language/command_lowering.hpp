@@ -29,6 +29,21 @@ namespace other {
     /// the OASM block that holds the handler
     std::string block;
     std::string unit;
+    /// a handler of a change of scene: which side of it, the scene left or entered, and,
+    ///  when it is for one edge, the scene at that edge's other end
+    command_scene_moment moment = CMD_SCENE_MOMENT_NONE;
+    std::string scene;
+    std::string other;
+    source_location at = {};
+  };
+
+  /// a way between two scenes that a file names. the build of a project holds each to the
+  ///  edges the project has
+  struct command_edge_record {
+    std::string from;
+    std::string to;
+    std::string unit;
+    source_location at = {};
   };
 
   struct command_lowering_options {
@@ -52,6 +67,8 @@ namespace other {
     ///  for a line that stands for no statement, such as a block's name or a data field
     ostd::vector<source_location> origins;
     ostd::vector<command_hook_record> hooks;
+    /// every edge the file gives a variable or a handler
+    ostd::vector<command_edge_record> edges;
     bool success = false;
   };
 
@@ -78,6 +95,8 @@ namespace other {
       std::string field;
       /// set for a file-level 'let name = "text"': the name stands for that text and has no field
       opt<size_t> constant_text = std::nullopt;
+      /// set for a file-level 'let name = "A" |> "B"': the texts of the two scenes. no field
+      opt<std::pair<size_t, size_t>> edge = std::nullopt;
     };
 
     struct pooled_text {
@@ -183,6 +202,7 @@ namespace other {
     void invert(uint8_t reg);
 
     call_target resolve(const command_expr& call) const;
+    opt<command_expr> edge_command(const command_expr& call) const;
     ostd::vector<machine_argument> match_arguments(const command_expr& call, const call_target& target) const;
     void load_argument(std::string_view target, const machine_argument& argument);
     opt<uint8_t> lower_call(const command_expr& call, bool want_result);
@@ -201,6 +221,7 @@ namespace other {
     /// what the lines being written are for: the statement, or the call inside it
     source_location current_origin = {};
     ostd::vector<pooled_text> texts;
+    ostd::vector<command_edge_record> named_edges;
     ostd::vector<ostd::unordered_map<std::string, variable>> scopes;
     ostd::unordered_map<std::string, size_t> functions;
     /// script function -> the script functions it calls

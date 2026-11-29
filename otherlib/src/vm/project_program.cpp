@@ -13,6 +13,7 @@
 #include "core/profiler.hpp"
 #include "file/path_helpers.hpp"
 
+#include "project/scene_transitions.hpp"
 #include "vm/command_files/ocmd_toolchain.hpp"
 #include "vm/command_language/command_lowering.hpp"
 #include "vm/diagnostics/diagnostic_engine.hpp"
@@ -59,6 +60,19 @@ namespace other {
 
     bool is_stop(const instruction& instr) {
       return instr.opcode == opcode_stop_device();
+    }
+
+    /// the scenes and edges of a project file. empty, with nothing in it, when it cannot be read
+    scene_graph_description scene_graph_of(const filepath& project_file) {
+      const opt<std::string> text = read_text(project_file);
+      if (!text.has_value()) {
+        return {};
+      }
+      try {
+        return read_scene_graph(toml::parse(*text)).graph;
+      } catch (const std::exception&) {
+        return {};
+      }
     }
 
   }  // namespace
@@ -225,14 +239,41 @@ namespace other {
     }
 
     ostd::vector<command_hook_record> handlers;
+    ostd::vector<command_edge_record> edges;
     const size_t assembly_count = assembly.size();
     if (!scripts.empty()) {
       const command_build_options build_options = { .has_entry_unit = false, .name_by_path = true, .strict = options.link.strict };
-      ostd::vector<oasm_source> lowered = toolchain.lower_command_units(bus, scripts, diag, build_options, &handlers);
+      ostd::vector<oasm_source> lowered = toolchain.lower_command_units(bus, scripts, diag, build_options, &handlers, &edges);
       if (lowered.empty()) {
         return result;
       }
       assembly.append_range(std::move(lowered));
+    }
+
+    /// a scene or an edge a script names is one the project has, or the script does not build:
+    ///  a handler of a change that cannot happen would wait without a word
+    if (!handlers.empty() || !edges.empty()) {
+      const scene_graph_description graph = scene_graph_of(project_file);
+      bool names_hold = true;
+      const auto refuse = [&names_hold](const std::string_view unit, const source_location& at, const std::string& message) {
+        CORE_LOG_ERROR("[VM] : {} line {}: {}", unit, at.line, message);
+        names_hold = false;
+      };
+      for (const command_hook_record& handler : handlers) {
+        if (handler.moment != CMD_SCENE_MOMENT_NONE && graph.scene(handler.scene) == nullptr) {
+          refuse(handler.unit, handler.at, std::format("the handler 'on {}' is for the scene '{}', and the project has no scene of that name", handler.name, handler.scene));
+        }
+      }
+      for (const command_edge_record& edge : edges) {
+        if (graph.scene(edge.from) == nullptr || graph.scene(edge.to) == nullptr) {
+          refuse(edge.unit, edge.at, std::format("the edge '\"{}\" |> \"{}\"' names the scene '{}', and the project has no scene of that name", edge.from, edge.to, graph.scene(edge.from) == nullptr ? edge.from : edge.to));
+        } else if (graph.transition(edge.from, edge.to) == nullptr) {
+          refuse(edge.unit, edge.at, std::format("the project has no way from '{}' to '{}'; its ways are the transitions of [scene-graph] in the project file", edge.from, edge.to));
+        }
+      }
+      if (!names_hold) {
+        return result;
+      }
     }
 
     ostd::vector<ocmd_unit> units;
@@ -285,14 +326,36 @@ namespace other {
       CORE_LOG_ERROR("[VM] : the build is strict, so its warnings stop it");
       return result;
     }
-    /// in a script a hook is an 'on' handler. one for an engine event is linked in, and waits
-    ///  for the engine to be able to call a block by name
+    /// what the engine calls by what it is for: a script's functions by their names and a
+    ///  block of hand-written assembly by its own, then the handlers, in the order of their files
+    for (const command_unit& script : scripts) {
+      for (const command_function& function : script.file.functions) {
+        result.callables.push_back({ .kind = callable_kind::FUNCTION, .key = function.name, .block = std::format("f_{}", function.name) });
+      }
+    }
+    for (size_t i = 0; i < assembly_count; ++i) {
+      for (const compiled_code_block& block : units[i].program.compiled_blocks) {
+        /// a hook is the entry's to call, and a name that starts '__' is the compiler's own
+        if (get_hook_id(block.name).has_value() || block.name.starts_with("__")) {
+          continue;
+        }
+        if (std::ranges::contains(result.callables, block.name, &callable_request::key)) {
+          CORE_LOG_ERROR("[VM] : block '{}' in '{}' has the name of a function of the project's scripts; one of the two needs another name", block.name, units[i].name);
+          return result;
+        }
+        result.callables.push_back({ .kind = callable_kind::FUNCTION, .key = block.name, .block = block.name });
+      }
+    }
+    /// in a script a hook is an 'on' handler. one for a hook of the load is called by the
+    ///  generated entry, and one for an engine event or a change of scene by the engine
     for (const command_hook_record& handler : handlers) {
-      const opt<hook_id> hook = handler.engine_event ? std::nullopt : get_hook_id(handler.name);
-      if (hook.has_value()) {
+      if (handler.moment != CMD_SCENE_MOMENT_NONE) {
+        const callable_kind kind = handler.moment == CMD_SCENE_MOMENT_EXIT ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER;
+        result.callables.push_back({ .kind = kind, .key = handler.scene, .other = handler.other, .block = handler.block });
+      } else if (handler.engine_event) {
+        result.callables.push_back({ .kind = callable_kind::EVENT, .key = handler.name, .block = handler.block });
+      } else if (const opt<hook_id> hook = get_hook_id(handler.name); hook.has_value()) {
         result.hooks.push_back({ .hook = *hook, .block = handler.block, .unit = handler.unit });
-      } else {
-        result.uncalled_handlers.push_back(std::format("{} in {}", handler.name, handler.unit));
       }
     }
     /// several files may each have a handler for one hook; they run in the order of their names
@@ -307,7 +370,11 @@ namespace other {
     }
     units.append_range(std::move(boot_unit));
 
-    obin_build_result linked = toolchain.link_units(bus, units, diag, options.link);
+    /// the table is written even when it is empty: it is how a driver knows the program it
+    ///  booted from is a project's own
+    ocmd_link_options link = options.link;
+    link.callables = result.callables;
+    obin_build_result linked = toolchain.link_units(bus, units, diag, link);
     result.bytes = std::move(linked.bytes);
     result.success = linked.success;
     return result;

@@ -41,6 +41,7 @@ namespace other {
 
     command_function parse_function();
     command_hook parse_hook();
+    command_expr parse_edge(command_expr from);
     command_use parse_use();
     command_enum parse_enum();
     command_struct parse_struct();

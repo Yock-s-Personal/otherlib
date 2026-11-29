@@ -119,6 +119,7 @@ target_sources(otherlib
     src/vm/command_language/command_assets.cpp
     src/vm/command_files/asset_block.cpp
     src/vm/command_files/asset_footprint.cpp
+    src/vm/command_files/callable_blocks.cpp
     src/render/pipeline_declarations.cpp
     src/render/material_declarations.cpp
     src/vm/devices/core_command_device.cpp
@@ -140,6 +141,7 @@ target_sources(otherlib
     src/vm/decompiler.cpp
     src/vm/hooks.cpp
     src/vm/project_program.cpp
+    src/vm/callable_program.cpp
     src/vm/vm.cpp
 
     src/tools/environment_console.cpp

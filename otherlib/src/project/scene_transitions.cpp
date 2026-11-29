@@ -422,6 +422,8 @@ namespace other {
 
     plan.answer = scene_change_answer::ACCEPTED;
     plan.on_exit = left->on_exit;
+    plan.scene_exits = left->on_exit.size();
+    plan.edge_enters = edge->on_enter.size();
     plan.on_exit.insert(plan.on_exit.end(), edge->on_exit.begin(), edge->on_exit.end());
     plan.on_enter = edge->on_enter;
     plan.on_enter.insert(plan.on_enter.end(), entered->on_enter.begin(), entered->on_enter.end());

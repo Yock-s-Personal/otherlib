@@ -111,6 +111,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_declaration_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_block_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_footprint_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/callable_blocks_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_pipeline_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/project_program_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/vm_tests.cpp

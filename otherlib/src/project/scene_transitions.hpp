@@ -111,6 +111,10 @@ namespace other {
     ostd::vector<transition_function> on_exit;
     /// the enter functions of the edge, then the functions of the scene entered
     ostd::vector<transition_function> on_enter;
+    /// how many of on_exit are the scene's own, and how many of on_enter the edge's: where
+    ///  what a script handles of the same moment runs
+    size_t scene_exits = 0;
+    size_t edge_enters = 0;
   };
 
   scene_change_plan plan_scene_change(const scene_graph_description& graph, const std::string_view from, const std::string_view to);

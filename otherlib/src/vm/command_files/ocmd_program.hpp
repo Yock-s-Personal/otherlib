@@ -7,6 +7,7 @@
 #include <string>
 
 #include "vm/command_files/asset_block.hpp"
+#include "vm/command_files/callable_blocks.hpp"
 #include "vm/command_files/code_generator.hpp"
 #include "vm/command_files/compiler_definition.hpp"
 #include "vm/command_files/data_block.hpp"
@@ -55,6 +56,10 @@ namespace other {
     /// write the names of blocks, labels and fields after the program. on while the tools are
     ///  young; this default is the one to flip when a build should carry them only on request
     bool debug_info = true;
+    /// the blocks the engine is to be able to call by what they are for. given, even
+    ///  empty, the linked file gets a table of them, which is how a driver tells a project's
+    ///  own program from any other
+    opt<ostd::vector<callable_request>> callables = std::nullopt;
   };
 
 }  // namespace other

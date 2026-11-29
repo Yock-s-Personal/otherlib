@@ -68,9 +68,9 @@ namespace other {
     ///  every declaration outside a block is checked and written as an asset block of its unit
     ostd::vector<oasm_source> lower_command_units(const command_bus& bus, std::span<const command_unit> units, diagnostic_engine* diag, ocmd_link_options options = {});
     /// the same, for a build that chooses what its entry is. hooks, when given, receives every
-    ///  'on' handler the units hold
+    ///  'on' handler the units hold, and edges every way between two scenes they name
     ostd::vector<oasm_source> lower_command_units(const command_bus& bus, std::span<const command_unit> units, diagnostic_engine* diag, const command_build_options& options,
-                                                  ostd::vector<command_hook_record>* hooks);
+                                                  ostd::vector<command_hook_record>* hooks, ostd::vector<command_edge_record>* edges = nullptr);
 
     /// build_obin in its two halves, for a build that looks at the compiled units before it
     ///  links them. compile_units gives back nothing when a source fails

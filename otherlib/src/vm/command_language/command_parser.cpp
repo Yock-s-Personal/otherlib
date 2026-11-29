@@ -197,6 +197,36 @@ namespace other {
   command_hook command_parser::parse_hook() {
     const command_token& keyword = expect(CMD_TOKEN_KW_ON, "'on'");
     command_hook hook = { .span = keyword.span };
+
+    /// 'exit' and 'enter' with something after them are a change of scene. with the block
+    ///  straight after, the word is a hook's name as any other word is
+    const bool scene_moment = check(CMD_TOKEN_NAME) && (peek().text == "exit" || peek().text == "enter") && peek(1).type != CMD_TOKEN_LEFT_BRACE;
+    if (scene_moment) {
+      hook.moment = tokens[cursor++].text == "exit" ? CMD_SCENE_MOMENT_EXIT : CMD_SCENE_MOMENT_ENTER;
+      if (check(CMD_TOKEN_NAME)) {
+        hook.by_variable = true;
+        hook.name = tokens[cursor++].text;
+      } else {
+        const command_token& scene = expect(CMD_TOKEN_STRING, "a scene's name in quotes, an edge written '\"A\" |> \"B\"', or the variable that holds one");
+        hook.name = scene.text;
+        if (match(CMD_TOKEN_PIPE_GREATER)) {
+          hook.to = expect(CMD_TOKEN_STRING, "the name in quotes of the scene the edge leads to, after '|>'").text;
+          if (hook.to.empty()) {
+            fail(tokens[cursor - 1], "a scene's name cannot be empty");
+          }
+        }
+        if (hook.name.empty()) {
+          fail(scene, "a scene's name cannot be empty");
+        }
+        if (check(CMD_TOKEN_PIPE_GREATER)) {
+          fail(peek(), "an edge joins two scenes, and a handler is for one edge; write one handler for each");
+        }
+      }
+      hook.body = parse_block();
+      end_statement();
+      return hook;
+    }
+
     if (check(CMD_TOKEN_STRING)) {
       hook.engine_event = true;
     } else if (!check(CMD_TOKEN_NAME)) {
@@ -207,6 +237,25 @@ namespace other {
     hook.body = parse_block();
     end_statement();
     return hook;
+  }
+
+  /// '"A" |> "B"', with the first scene already read
+  command_expr command_parser::parse_edge(command_expr from) {
+    const command_token& arrow = expect(CMD_TOKEN_PIPE_GREATER, "'|>'");
+    if (from.kind != CMD_EXPR_STRING) {
+      fail(arrow, "an edge is written between two scenes' names in quotes: '\"A\" |> \"B\"'");
+    }
+    if (block_depth > 0) {
+      fail(arrow, "an edge can be given to a variable only outside every block");
+    }
+    const command_token& to = expect(CMD_TOKEN_STRING, "the name in quotes of the scene the edge leads to, after '|>'");
+    if (from.text.empty() || to.text.empty()) {
+      fail(arrow, "a scene's name cannot be empty");
+    }
+    if (check(CMD_TOKEN_PIPE_GREATER)) {
+      fail(peek(), "an edge joins two scenes; give each edge of a path its own variable");
+    }
+    return { .kind = CMD_EXPR_EDGE, .span = { from.span.start, to.span.end }, .text = std::move(from.text), .member = to.text };
   }
 
   command_use command_parser::parse_use() {
@@ -481,6 +530,9 @@ namespace other {
           stmt.declared.push_back(parse_declaration(false));
         } else {
           stmt.exprs.push_back(parse_value());
+          if (check(CMD_TOKEN_PIPE_GREATER)) {
+            stmt.exprs.back() = parse_edge(std::move(stmt.exprs.back()));
+          }
         }
         break;
 

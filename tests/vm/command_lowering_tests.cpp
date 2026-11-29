@@ -358,4 +358,86 @@ namespace other {
     EXPECT_EQ(entry_line->line, 5);
   }
 
+  TEST_F(command_lowering_tests, a_handler_of_a_change_of_scene_says_which_scene_and_which_edge) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    const opt<command_file> file = ocmd_toolchain{}.parse_command_source("menu.ocmd",
+                                                                         "let door = \"Menu\" |> \"Level\"\n"
+                                                                         "let lobby = \"Menu\"\n"
+                                                                         "on exit \"Menu\" { }\n"
+                                                                         "on exit \"Menu\" |> \"Side\" { }\n"
+                                                                         "on exit door { }\n"
+                                                                         "on enter door { }\n"
+                                                                         "on enter lobby { }\n",
+                                                                         &diag);
+    ASSERT_TRUE(file.has_value());
+
+    const command_lowering_result result = command_lowering{ bus, "menu.ocmd", {} }.lower(*file, &diag);
+    ASSERT_TRUE(result.success);
+    ASSERT_EQ(result.hooks.size(), 5);
+    const auto is = [&result](size_t at, command_scene_moment moment, const std::string_view scene, const std::string_view other, const std::string_view block) -> bool {
+      const command_hook_record& hook = result.hooks[at];
+      return hook.moment == moment && hook.scene == scene && hook.other == other && hook.block == block && !hook.engine_event;
+    };
+    EXPECT_TRUE(is(0, CMD_SCENE_MOMENT_EXIT, "Menu", "", "h_menu_exit_Menu"));
+    EXPECT_TRUE(is(1, CMD_SCENE_MOMENT_EXIT, "Menu", "Side", "h_menu_exit_Menu_to_Side"));
+    EXPECT_TRUE(is(2, CMD_SCENE_MOMENT_EXIT, "Menu", "Level", "h_menu_exit_Menu_to_Level"));
+    /// entering is told by the scene entered, and the edge's other end is the scene left
+    EXPECT_TRUE(is(3, CMD_SCENE_MOMENT_ENTER, "Level", "Menu", "h_menu_enter_Menu_to_Level"));
+    EXPECT_TRUE(is(4, CMD_SCENE_MOMENT_ENTER, "Menu", "", "h_menu_enter_Menu"));
+    EXPECT_TRUE(result.oasm.contains("$h_menu_exit_Menu_to_Level:"));
+
+    /// every edge the file names, for a build to hold to the project's: the variable's, and
+    ///  the one written on a handler
+    ASSERT_EQ(result.edges.size(), 2);
+    EXPECT_EQ(result.edges[0].from, "Menu");
+    EXPECT_EQ(result.edges[0].to, "Level");
+    EXPECT_EQ(result.edges[0].at.line, 1u);
+    EXPECT_EQ(result.edges[1].to, "Side");
+
+    EXPECT_TRUE(lower("on exit nothing { }\n").empty());
+    EXPECT_TRUE(lower("let count = 5\non exit count { }\n").empty());
+    EXPECT_TRUE(lower("on exit \"Menu\" { }\non exit \"Menu\" { }\n").empty());
+    EXPECT_FALSE(lower("on exit \"Menu\" { }\non enter \"Menu\" { }\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, an_edge_is_followed_by_scene_change_and_is_no_value) {
+    const std::string oasm = lower("let door = \"Menu\" |> \"Level\"\nscene change door\nscene change \"Side\"\n");
+    ASSERT_FALSE(oasm.empty());
+    EXPECT_TRUE(oasm.contains("syscall scene.follow"));
+    EXPECT_TRUE(oasm.contains("syscall scene.change"));
+    /// giving it to a variable runs nothing
+    EXPECT_FALSE(oasm.contains("v_door"));
+    EXPECT_FALSE(lower("let door = \"Menu\" |> \"Level\"\nscene.change(door)\n").empty());
+
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\ncore log door 2\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nlet other_door = door\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\ndoor = 5\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nscene change door \"more\"\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nfn f(a) { return a }\nf(door)\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, a_device_named_with_a_word_the_assembler_keeps_can_be_called) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    ocmd_toolchain toolchain;
+    opt<command_file> file = toolchain.parse_command_source("test.ocmd",
+                                                            "let door = \"Menu\" |> \"Level\"\n"
+                                                            "fn f() {\n"
+                                                            "  scene change door\n"
+                                                            "  scene change \"Side\"\n"
+                                                            "  asset get_asset_id \"a\"\n"
+                                                            "  return scene.get_active_scene_id()\n"
+                                                            "}\n",
+                                                            &diag);
+    ASSERT_TRUE(file.has_value());
+    const command_unit unit = { .name = "test.ocmd", .file = std::move(*file) };
+    const ostd::vector<oasm_source> sources = toolchain.lower_command_units(bus, std::span{ &unit, 1 }, &diag);
+    ASSERT_FALSE(sources.empty());
+    /// 'scene' and 'asset' begin a block of assembly, and are still the names of two devices
+    EXPECT_TRUE(toolchain.build_obin(bus, sources, &diag).success);
+  }
+
 }  // namespace other

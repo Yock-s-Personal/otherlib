@@ -16,6 +16,7 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/scripting_system.hpp"
+#include "driver/systems/vm_system.hpp"
 #include "scripting/interfaces/networking_interfaces.hpp"
 #include "scripting/interfaces/rendering_interfaces.hpp"
 #include "scripting/lua_environment_info.hpp"
@@ -727,8 +728,13 @@ namespace other {
     /// after the starting scene is active: the project's Lua may ask what the scene is
     driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
 
-    /// the scripts are loaded and the Lua has run: a transition that names a function
-    ///  neither has is said now, and not only when the change is made
+    /// the project's own program, where the driver did not boot from it
+    if (const opt<filepath>& project_file = driver_kernel_ptr->get_core_system<project_system>().get_project_file(); project_file.has_value() && driver_kernel_ptr->has_core_system<vm_system>()) {
+      driver_kernel_ptr->get_core_system<vm_system>().open_project_program(*project_file);
+    }
+
+    /// the scripts are loaded, the Lua has run and the program is built: a transition that
+    ///  names a function none of them has is said now, and not only when the change is made
     if (driver_kernel_ptr->has_core_system<scene_system>()) {
       driver_kernel_ptr->get_core_system<scene_system>().check_transition_functions();
     }
@@ -743,6 +749,9 @@ namespace other {
     CORE_LOG_DEBUG("Project unloaded.");
     if (driver_kernel_ptr->has_core_system<project_system>()) {
       driver_kernel_ptr->get_core_system<project_system>().close_project_lua();
+    }
+    if (driver_kernel_ptr->has_core_system<vm_system>()) {
+      driver_kernel_ptr->get_core_system<vm_system>().close_project_program();
     }
     shutdown_state.project_unloaded = true;
 

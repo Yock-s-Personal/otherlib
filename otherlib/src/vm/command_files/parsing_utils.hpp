@@ -58,6 +58,11 @@ namespace other {
     template <typename R>
       requires std::ranges::input_range<R> && std::is_same_v<std::ranges::range_value_t<R>, token>
     ostd::vector<token> recombine_parameter_tokens(R token_view) {
+      /// a word that is a keyword where a block begins is a name inside a parameter: the
+      ///  devices 'scene' and 'asset' are called by those words
+      const auto is_name_part = [](const token& tok) -> bool {
+        return tok.type == TOKEN_TYPE_IDENTIFIER || (tok.type > TOKEN_TYPE_KW_END && tok.type <= TOKEN_TYPE_KW_DATA);
+      };
       ostd::vector<token> combined_tokens;
       for (auto it = std::ranges::begin(token_view); it != std::ranges::end(token_view);) {
         if (it->type == TOKEN_TYPE_LEFT_BRACKET) {
@@ -96,7 +101,7 @@ namespace other {
           combined_tokens.push_back(*it);
           ++it;
           continue;
-        } else if ((it->type != TOKEN_TYPE_IDENTIFIER && it->type != TOKEN_TYPE_KW_DATA)) {
+        } else if (!is_name_part(*it)) {
           combined_tokens.push_back(*it);
           ++it;
           continue;
@@ -113,7 +118,7 @@ namespace other {
           if (next_it->type == TOKEN_TYPE_DOT) {
             combined_text += '.';
             ++next_it;
-            if (next_it != std::ranges::end(token_view) && (next_it->type == TOKEN_TYPE_IDENTIFIER || next_it->type == TOKEN_TYPE_KW_DATA)) {
+            if (next_it != std::ranges::end(token_view) && is_name_part(*next_it)) {
               combined_text += next_it->text;
               ++next_it;
             } else {

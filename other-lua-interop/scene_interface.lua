@@ -128,6 +128,42 @@ function _SceneInterface:new()
   return obj
 end
 
+--- the scene that is the active one, wherever it is asked from: its Id, its Name and
+--- whether it is Playing, as a copy. nil when no scene is the active one
+function _SceneInterface:Active()
+  local read = __other_native.__driver.active_scene
+  if read == nil
+  then
+    return nil
+  end
+  return read()
+end
+
+--- 0, "" and false when no scene is the active one
+function _SceneInterface:Id()
+  local active = self:Active()
+  return active ~= nil and active.Id or 0
+end
+function _SceneInterface:Name()
+  local active = self:Active()
+  return active ~= nil and active.Name or ""
+end
+function _SceneInterface:IsPlaying()
+  local active = self:Active()
+  return active ~= nil and active.Playing
+end
+
+--- the id of the project's scene that calls itself that (a scene's SceneName in
+--- Other:Project():Scenes()), 0 when none does
+function _SceneInterface:IdOf(name)
+  local read = __other_native.__driver.scene_id
+  if read == nil or type(name) ~= "string"
+  then
+    return 0
+  end
+  return read(name)
+end
+
 function _SceneInterface:GetNativeScenePointer()
   local scene_handle = _get_active_scene()
   if scene_handle == nil

@@ -4,6 +4,7 @@
  * what differs between the project file a project was loaded from and the one on disk:
  * what an open project takes as it is, and what waits until the project is opened again
  **/
+#include "project/project.hpp"
 #include "project/project_file_changes.hpp"
 
 #include "other_test.hpp"
@@ -94,6 +95,42 @@ namespace other {
     EXPECT_FALSE(broken.starting_scene.has_value());
     EXPECT_TRUE(broken.needs_reopen.empty());
     EXPECT_TRUE(broken.any());
+  }
+
+  TEST_F(project_file_changes_tests, the_lua_files_a_project_names_are_not_a_reason_to_open_it_again) {
+    const std::string named = with("cs_project = \"game/Game.csproj\"\n", "cs_project = \"game/Game.csproj\"\nlua-files = [ \"game/main.lua\" ]\n");
+    EXPECT_FALSE(compare_project_files(kLoaded, named).any());
+
+    const std::string another = with("cs_project = \"game/Game.csproj\"\n", "cs_project = \"game/Game.csproj\"\nlua-files = [ \"game/main.lua\", \"game/menus.lua\" ]\n");
+    EXPECT_FALSE(compare_project_files(named, another).any());
+
+    const std::string old_key = with("cs_project = \"game/Game.csproj\"\n", "cs_project = \"game/Game.csproj\"\nprojectrc-path = \"game/main.lua\"\n");
+    EXPECT_FALSE(compare_project_files(kLoaded, old_key).any());
+
+    /// the rest of the table is still read only when the project is opened
+    const project_file_changes scripts = compare_project_files(named, with("game/Game.csproj", "game/Other.csproj"));
+    ASSERT_EQ(scripts.needs_reopen.size(), 1u);
+    EXPECT_EQ(scripts.needs_reopen[0], "the scripting table");
+  }
+
+  TEST_F(project_file_changes_tests, a_project_names_its_lua_files_in_the_order_they_run) {
+    const auto files_of = [](const std::string_view scripting) -> std::vector<std::string> {
+      const toml::table table = toml::parse(std::format("[scripting]\n{}\n", scripting));
+      std::vector<std::string> files;
+      for (const filepath& file : read_project_lua_files(table)) {
+        files.push_back(file.generic_string());
+      }
+      return files;
+    };
+
+    EXPECT_EQ(files_of("lua-files = [ \"game/main.lua\", \"game/lua/menus.lua\" ]"), (std::vector<std::string>{ "game/main.lua", "game/lua/menus.lua" }));
+    /// how a project named its one file before it could name several
+    EXPECT_EQ(files_of("projectrc-path = \"game/project.lua\""), (std::vector<std::string>{ "game/project.lua" }));
+    EXPECT_EQ(files_of("lua-files = [ \"game/main.lua\" ]\nprojectrc-path = \"game/project.lua\""), (std::vector<std::string>{ "game/main.lua" }));
+    EXPECT_EQ(files_of("lua-files = [ \"game/main.lua\", 3, \"\" ]"), (std::vector<std::string>{ "game/main.lua" }));
+    EXPECT_TRUE(files_of("lua-files = \"game/main.lua\"").empty());
+    EXPECT_TRUE(files_of("cs_project = \"game/Game.csproj\"").empty());
+    EXPECT_TRUE(read_project_lua_files(toml::parse("[project]\n")).empty());
   }
 
 }  // namespace other

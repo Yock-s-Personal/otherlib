@@ -24,6 +24,11 @@ namespace other {
       /// code of OtherEditor.dll: set by it, and taken back by it before it is unloaded
       void (*frame_function)() = nullptr;
       void (*scene_view_function)() = nullptr;
+      /// kept here as well as in the services: the list can be there before the services are
+      outside_commands::add_function command_add = nullptr;
+      outside_commands::remove_function command_remove = nullptr;
+      outside_commands::run_function command_run = nullptr;
+      outside_commands::list_function command_list = nullptr;
 
       template <auto Fn>
       void bind(dotnet_host& host, const std::string_view name, size_t& refused) {
@@ -36,6 +41,9 @@ namespace other {
 
     void set_editor_services(editor_services* services) {
       editor = services;
+      if (editor != nullptr) {
+        editor->commands.set_list(command_add, command_remove, command_run, command_list);
+      }
     }
 
     editor_services* get_editor_services() {
@@ -48,6 +56,7 @@ namespace other {
       /// an assembly that was just loaded has given no function yet
       frame_function = nullptr;
       scene_view_function = nullptr;
+      native_editor_set_command_functions(nullptr, nullptr, nullptr, nullptr);
 
       size_t refused = 0;
       /// Selection.
@@ -76,6 +85,8 @@ namespace other {
       /// SceneViewport.
       bind<native_editor_view_camera>(host, "EditorViewCamera", refused);
       bind<native_editor_view_focus_selection>(host, "EditorViewFocusSelection", refused);
+      bind<native_editor_view_orbit>(host, "EditorViewOrbit", refused);
+      bind<native_editor_view_look_along>(host, "EditorViewLookAlong", refused);
       bind<native_editor_view_state>(host, "EditorViewState", refused);
       bind<native_editor_view_ray>(host, "EditorViewRay", refused);
       bind<native_editor_view_place>(host, "EditorViewPlace", refused);
@@ -109,6 +120,10 @@ namespace other {
       bind<native_editor_scenes_activate>(host, "EditorScenesActivate", refused);
       /// Commands.
       bind<native_editor_set_frame_function>(host, "EditorSetFrameFunction", refused);
+      bind<native_editor_set_command_functions>(host, "EditorSetCommandFunctions", refused);
+      bind<native_editor_outside_command_run>(host, "EditorOutsideCommandRun", refused);
+      bind<native_editor_outside_command_enabled>(host, "EditorOutsideCommandEnabled", refused);
+      bind<native_editor_command_listed>(host, "EditorCommandListed", refused);
       /// Compile.
       bind<native_editor_compile_poll>(host, "EditorCompilePoll", refused);
       bind<native_editor_compile_refresh>(host, "EditorCompileRefresh", refused);
@@ -301,6 +316,39 @@ namespace other {
 
     void native_editor_set_frame_function(void* fn) {
       frame_function = reinterpret_cast<void (*)()>(fn);
+    }
+
+    void native_editor_set_command_functions(void* add, void* remove, void* run, void* list) {
+      command_add = reinterpret_cast<outside_commands::add_function>(add);
+      command_remove = reinterpret_cast<outside_commands::remove_function>(remove);
+      command_run = reinterpret_cast<outside_commands::run_function>(run);
+      command_list = reinterpret_cast<outside_commands::list_function>(list);
+      if (editor != nullptr) {
+        editor->commands.set_list(command_add, command_remove, command_run, command_list);
+      }
+    }
+
+    void native_editor_outside_command_run(uint64_t id) {
+      if (editor != nullptr) {
+        editor->commands.run_outside(id);
+      }
+    }
+
+    nbool32 native_editor_outside_command_enabled(uint64_t id) {
+      return editor != nullptr && editor->commands.outside_enabled(id);
+    }
+
+    void native_editor_command_listed(const char* name, const char* label, const char* keys, nbool32 enabled, nbool32 outside) {
+      if (editor == nullptr) {
+        return;
+      }
+      editor->commands.note_listed({
+        .name = name != nullptr ? name : "",
+        .label = label != nullptr ? label : "",
+        .keys = keys != nullptr ? keys : "",
+        .enabled = static_cast<bool>(enabled),
+        .outside = static_cast<bool>(outside),
+      });
     }
 
     void native_editor_set_scene_view_function(void* fn) {

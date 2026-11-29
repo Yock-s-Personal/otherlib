@@ -11,6 +11,7 @@
 
 #include "driver/systems/core_system.hpp"
 #include "project/project.hpp"
+#include "project/project_lua.hpp"
 
 namespace other {
 
@@ -57,6 +58,16 @@ namespace other {
     /// goes up each time that happens, for whoever shows what the file says
     inline uint64_t project_file_revision() const { return file_revision; }
 
+    /// runs the Lua files the loaded project names, in a Lua state of their own. the driver
+    ///  asks for it once the starting scene is active
+    void open_project_lua();
+    void close_project_lua();
+    inline bool has_project_lua() const { return lua != nullptr; }
+    inline project_lua& get_project_lua() {
+      OTHER_ASSERT(lua != nullptr, "The project system has no project Lua: it is not initialized.");
+      return *lua;
+    }
+
     /// false before the system is initialized and after it is shut down
     inline bool has_project() const { return loaded_project != nullptr; }
     inline project& get_project() {
@@ -73,6 +84,7 @@ namespace other {
     bool script_rebuild_requested = false;
     uint64_t file_revision = 0;
     scope<project> loaded_project = nullptr;
+    scope<project_lua> lua = nullptr;
 
     /// asset ids from scene.asset-load-failed; their scenes are dropped on the next tick
     ostd::vector<natural_t> failed_scene_assets;
@@ -92,6 +104,10 @@ namespace other {
     void handle_script_source_unloaded(driver_kernel* kernel, const value& data);
     void handle_script_file_loaded(driver_kernel* kernel, const value& data);
     void handle_script_file_unloaded(driver_kernel* kernel, const value& data);
+
+    void bind_project_lua(project_lua& made);
+    void project_lua_loaded(bool worked);
+    void handle_lua_command(const value& data);
 
     void load_plugin(const std::string& plugin_name, const filepath& plugin_path);
     void unload_plugins();

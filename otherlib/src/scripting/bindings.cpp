@@ -318,6 +318,7 @@ namespace other {
       .bind<bindings::native_ui_get_item_rect_min>("UIGetItemRectMin")
       .bind<bindings::native_ui_get_item_rect_max>("UIGetItemRectMax")
       .bind<bindings::native_ui_get_item_rect_size>("UIGetItemRectSize")
+      .bind<bindings::native_ui_calc_text_size>("UICalcTextSize")
       /// UI - Numbers.
       .bind<bindings::native_ui_drag_int>("UIDragInt")
       .bind<bindings::native_ui_drag_float2>("UIDragFloat2")
@@ -591,7 +592,7 @@ namespace other {
     bindings::attach_behavior_runtime();
   }
 
-  void bind_otherlib_lua_functions(lua_host& lua_host) {
+  void bind_otherlib_lua_functions(lua_host& lua_host, bool console_host) {
     PROFILE_SECTION("bind_otherlib_lua_functions");
     filepath lua_defs_path = lua_host.retrieve_script_path("global_definitions.lua");
     filepath lua_bridge_path = lua_host.retrieve_script_path("other_bridge.lua");
@@ -613,6 +614,7 @@ namespace other {
       "__log", lua_state.create_table_with(),
       "__driver", lua_state.create_table_with(),
       "__environment_console", lua_state.create_table_with(),
+      "__events", lua_state.create_table_with(),
       "__native_scene", lua_state.create_table_with(),
       "__scene_interface", lua_state.create_table_with(),
       "__component_names", lua_state.create_table_with(),
@@ -622,6 +624,7 @@ namespace other {
       "__lua_bridge_metadata",
       "__paths", lua_state.create_table_with());
 
+    lua_state["__lua_bridge_metadata"]["__console_host"] = console_host;
     sol::table paths_table = lua_state["__lua_bridge_metadata"]["__paths"];
     paths_table["script_directory"] = lua_host.get_environment_script_directory().string();
     paths_table["global_definitions"] = lua_defs_path.string();

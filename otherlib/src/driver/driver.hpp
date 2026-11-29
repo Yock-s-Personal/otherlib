@@ -181,6 +181,15 @@ namespace other {
       return driver_kernel_ptr->get_core_system<rendering_system>().get_driver_ui();
     }
 
+    /// null when this driver draws no UI, or not yet, or no longer
+    inline driver_ui* find_ui() {
+      if (driver_kernel_ptr == nullptr || !driver_kernel_ptr->has_core_system<rendering_system>()) {
+        return nullptr;
+      }
+      auto& rendering = driver_kernel_ptr->get_core_system<rendering_system>();
+      return rendering.has_driver_ui() ? rendering.get_driver_ui().get() : nullptr;
+    }
+
     inline interface_registry& get_interface_registry() {
       return interfaces;
     }

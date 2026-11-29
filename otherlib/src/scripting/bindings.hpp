@@ -14,7 +14,9 @@ namespace other {
   class dotnet_object;
 
   void bind_otherlib_dotnet_functions(dotnet_host& dn_host);
-  void bind_otherlib_lua_functions(lua_host& lua_host);
+  /// console_host: whether this is the state the console asks for its commands. a state
+  ///  that is not hands its commands to the one that is
+  void bind_otherlib_lua_functions(lua_host& lua_host, bool console_host = true);
 
   void do_script_interface_bindings(driver* drv);
   void do_script_interface_unbinding();

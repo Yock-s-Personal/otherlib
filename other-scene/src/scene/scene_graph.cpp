@@ -37,7 +37,7 @@ namespace other {
       CORE_LOG_WARN("Scene with name [{}] already exists in the scene graph. Cannot load duplicate scene.", scene_path.stem().string());
       const scene* existing_scene = g.find_item([&scene_path](const scene& s) { return s.name == scene_path.stem().string(); });
       OTHER_ASSERT(existing_scene != nullptr, "Scene with name [{}] not found in scene graph after confirming its existence.", scene_path.stem().string());
-      return { existing_scene->id, g.ptr_to_node_value(existing_scene->id) };
+      return { existing_scene->id, find_scene(existing_scene->id) };
     }
 
     auto [scene_id, scene_ptr] = create_new_scene(scene_path.stem().string());
@@ -64,11 +64,13 @@ namespace other {
   }
 
   scene* scene_graph::find_scene(const std::string& name) {
-    natural_t id = get_id_of_scene(name);
-    if (id == 0) {
+    /// a scene's id is made from its name; where it sits in the graph is another number.
+    ///  a name no scene has is what is being asked, not an error
+    const natural_t id = get_id_of_scene(name);
+    if (id == 0 || !has_scene(id)) {
       return nullptr;
     }
-    return get_scene(id);
+    return find_scene(id);
   }
 
   scene* scene_graph::find_scene(natural_t id) {
@@ -86,11 +88,7 @@ namespace other {
   }
 
   scene* scene_graph::get_scene(const std::string_view id) {
-    natural_t scene_id = get_id_of_scene(id);
-    if (scene_id == 0) {
-      return nullptr;
-    }
-    return get_scene(scene_id);
+    return find_scene(std::string{ id });
   }
 
   scene* scene_graph::get_scene(natural_t id) {

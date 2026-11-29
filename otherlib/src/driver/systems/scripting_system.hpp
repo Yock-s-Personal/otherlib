@@ -12,6 +12,7 @@
 #include "lua/lua_host.hpp"
 
 #include "driver/systems/core_system.hpp"
+#include "scripting/lua_event_listeners.hpp"
 
 namespace other {
 
@@ -39,6 +40,8 @@ namespace other {
    private:
     // dotnet_object* dotnet_window_registry = nullptr;
     lua_script* driver_main_lua_script = nullptr;
+    /// what the engine's own Lua state listens to: the driver's start-up file, a scene's hooks
+    lua_event_listeners engine_lua_listeners;
     lua_script* envrc = nullptr;
 
     /// one of the driver's own assemblies, from scripting.dotnet-modules

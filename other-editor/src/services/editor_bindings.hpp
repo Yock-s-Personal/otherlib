@@ -59,6 +59,10 @@ namespace other {
     nbool32 native_editor_view_camera(float* position, float* direction, float* focus_point);
     /// brings the selection to the middle of the view. false with nothing selected
     nbool32 native_editor_view_focus_selection();
+    /// turns the view's camera round the point it turns round, by degrees to the right and down
+    void native_editor_view_orbit(float right, float down);
+    /// turns it round that point until it looks the given way
+    void native_editor_view_look_along(float x, float y, float z);
     /// where the view's picture is on the screen and its size, four floats, and what is
     ///  true of it: bit 0 it is on the screen, bit 1 the pointer is over it, bit 2 it was
     ///  clicked this frame
@@ -108,6 +112,17 @@ namespace other {
     void native_editor_handles_quad(float* a, float* b, float* c, float* d, uint32_t color);
     void native_editor_handles_dot(float* at, float radius_pixels, uint32_t color);
     void native_editor_handles_label(float* at, const char* text, uint32_t color);
+
+    /// the four functions the C# command list hands the editor when the list is there, and
+    ///  takes back (as nulls) before it goes: how a command whose code is not C#'s is put
+    ///  in the list, taken out, run by its name, and how the list is read. see
+    ///  services/outside_commands.hpp for what each is
+    void native_editor_set_command_functions(void* add, void* remove, void* run, void* list);
+    /// what the list calls for a command it was given from outside C#
+    void native_editor_outside_command_run(uint64_t id);
+    nbool32 native_editor_outside_command_enabled(uint64_t id);
+    /// one command of the list, said while the list is being read
+    void native_editor_command_listed(const char* name, const char* label, const char* keys, nbool32 enabled, nbool32 outside);
 
     /// fn is a void (*)(), called while the view's window is drawn, after its picture:
     ///  where the C# side runs its scene tools. null for none

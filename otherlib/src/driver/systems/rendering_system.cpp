@@ -8,6 +8,7 @@
 #include <SDL3/SDL_dialog.h>
 
 #include "file/path_helpers.hpp"
+#include "math/euler.hpp"
 
 #include "gpu_resource/framebuffer.hpp"
 #include "renderer/gpu_structs.hpp"
@@ -34,6 +35,7 @@ namespace other {
     render_graph::pass_executor make_noop(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene_transparent(const pipeline_pass_definition&, render_pipeline*);
+    render_graph::pass_executor make_draw_scene_transparent_summed(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_fullscreen_quad(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_window_sized_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
@@ -80,6 +82,8 @@ namespace other {
 
     events.register_event("ls.windows");
     events.add_listener("ls.windows", [this](const value& data) { handle_ls_windows_event(&get_driver().get_kernel(), data); });
+    events.register_event("ls.menus");
+    events.add_listener("ls.menus", [this](const value& data) { handle_ls_menus_event(&get_driver().get_kernel(), data); });
 
     events.add_listener("rendering-pipeline.asset-loaded", [this](const value& data) { handle_rendering_pipeline_asset_loaded_event(&get_driver().get_kernel(), data); });
     events.add_listener("rendering-pipeline.asset-unloaded", [this](const value& data) { handle_rendering_pipeline_asset_unloaded_event(&get_driver().get_kernel(), data); });
@@ -255,43 +259,6 @@ namespace other {
     return renderer_ptr->get_texture_id(handle);
   }
 
-  ui::menu rendering_system::build_menu(const std::string_view name, const sol::table& menu_table) {
-    ui::menu menu = {
-      .name = std::string{ name },
-      .sub_menus = {},
-      .items = {},
-    };
-
-    for (const auto& pair : menu_table) {
-      sol::table item = pair.second.as<sol::table>();
-
-      std::string item_name = item["Name"];
-      sol::optional<sol::function> action_fn = item["Action"];
-      sol::optional<sol::table> sub_items = item["SubItems"];
-
-      if (sub_items.has_value()) {
-        menu.sub_menus.push_back(build_menu(item_name, sub_items.value()));
-      } else if (action_fn.has_value()) {
-        menu.items.push_back(build_menu_item(item_name, action_fn.value()));
-      } else {
-        CORE_LOG_WARN("Menu item '{}' in menu '{}' has no action or sub-items defined.", item_name, name);
-      }
-    }
-    return menu;
-  }
-
-  ui::menu_item rendering_system::build_menu_item(const std::string_view name, sol::function action_fn) {
-    ui::menu_item item = {
-      .name = std::string(name),
-      .action = std::nullopt,
-    };
-    if (action_fn.valid()) {
-      item.action = action();
-      item.action->set_callback(make_ref<lua_callback>(action_fn, std::string(name) + "." + "action"));
-    }
-    return item;
-  }
-
   scope<renderer>& rendering_system::get_renderer() {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in rendering system.");
     return renderer_ptr;
@@ -455,9 +422,9 @@ namespace other {
     field_editors.register_editor<glm::quat>([](const std::string_view label, void* d, const ui::field_context& c) {
       auto& q = *static_cast<glm::quat*>(d);
 
-      glm::vec3 euler = glm::degrees(glm::eulerAngles(q));
+      glm::vec3 euler = euler_from_quat(q);
       if (ui::inspector::property_vec3(label, euler, c.flags.speed.value_or(0.01f))) {
-        q = glm::quat(glm::radians(euler));
+        q = quat_from_euler(euler);
         return true;
       }
       return false;
@@ -550,6 +517,7 @@ namespace other {
     reg.register_executor("noop", &detail::make_noop);
     reg.register_executor("draw_scene", &detail::make_draw_scene);
     reg.register_executor("draw_scene_transparent", &detail::make_draw_scene_transparent);
+    reg.register_executor("draw_scene_transparent_summed", &detail::make_draw_scene_transparent_summed);
     reg.register_executor("fullscreen_quad", &detail::make_fullscreen_quad);
     reg.register_executor("compute_dispatch", &detail::make_compute_dispatch);
     reg.register_executor("window_sized_compute_dispatch", &detail::make_window_sized_compute_dispatch);
@@ -620,6 +588,13 @@ namespace other {
       natural_t id = get_driver().begin_asset_load(resolved.resolved);
       ass.asset_id = id;
     }
+  }
+
+  void rendering_system::handle_ls_menus_event(driver_kernel* kernel, const value& data) {
+    if (driver_ui_ptr == nullptr) {
+      return;
+    }
+    get_driver().get_event_system()->trigger_event("console.output", driver_ui_ptr->menus_text());
   }
 
   void rendering_system::handle_ls_windows_event(driver_kernel* kernel, const value& data) {
@@ -729,6 +704,23 @@ namespace other {
 
         api->set_depth_mask(true);
         api->set_blending(false);
+      };
+    }
+
+    /// the transparent draws summed up and not laid over one another: the pass's shader
+    ///  writes each surface's share of the picture and the sum is the same whatever order
+    ///  they come in. laid over one another, the near and the far side of one see-through
+    ///  thing came in the order its mesh lists them, which is right from one side only
+    render_graph::pass_executor make_draw_scene_transparent_summed(const pipeline_pass_definition&, render_pipeline*) {
+      return [](pass_context& ctx) {
+        auto& api = ctx.get_renderer().rendering()->api();
+        api->set_additive_blending(true);
+        api->set_depth_mask(false);
+
+        ctx.draw_stream(draw_set::kTransparent);
+
+        api->set_depth_mask(true);
+        api->set_additive_blending(false);
       };
     }
 

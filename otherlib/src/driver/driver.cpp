@@ -18,6 +18,7 @@
 #include "driver/systems/scripting_system.hpp"
 #include "scripting/interfaces/networking_interfaces.hpp"
 #include "scripting/interfaces/rendering_interfaces.hpp"
+#include "scripting/lua_environment_info.hpp"
 #include "tools/environment_console_sink.hpp"
 #include "tools/scene_cli_tool.hpp"
 
@@ -723,26 +724,8 @@ namespace other {
       }
     }
 
-    filepath rc_path = p.get_project_rc_path();
-    if (!rc_path.empty() && std::filesystem::exists(rc_path)) {
-      PROFILE_SECTION("driver::on_project_loaded--run-project-rc");
-      /// run driver envrc file if it exists
-      auto* env = subsystem<scripting_environment>::get();
-      OTHER_ASSERT(env != nullptr, "scripting_environment null in on_project_loaded!");
-
-      /// this one has to be loaded into the host without the sandboxing of the environment
-      ///  as this is supposed to be the user's customization of the environment
-      auto& lua_host = env->get_lua_host();
-      sol::state& lua_state = lua_host.get_lua_state();
-
-      try {
-        lua_state.script_file(rc_path.string());
-      } catch (const sol::error& e) {
-        CORE_LOG_ERROR("Failed to run driver environment runtime script: {}\nLua Error: {}", rc_path.string(), e.what());
-      } catch (...) {
-        CORE_LOG_ERROR("Failed to run driver environment runtime script: {}", rc_path.string());
-      }
-    }
+    /// after the starting scene is active: the project's Lua may ask what the scene is
+    driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
 
     if (runtime_state.shutdown_requested) {
       begin_shutdown_sequence();
@@ -752,6 +735,9 @@ namespace other {
   void driver::on_project_unloaded() {
     OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
     CORE_LOG_DEBUG("Project unloaded.");
+    if (driver_kernel_ptr->has_core_system<project_system>()) {
+      driver_kernel_ptr->get_core_system<project_system>().close_project_lua();
+    }
     shutdown_state.project_unloaded = true;
 
     if (runtime_state.shutdown_requested) {
@@ -827,6 +813,75 @@ namespace other {
     }
   }
 
+  namespace {
+
+    lua_project_info project_info_of(driver& host) {
+      lua_project_info info;
+      auto& kernel = host.get_kernel();
+      if (!kernel.has_core_system<project_system>()) {
+        return info;
+      }
+      auto& projects = kernel.get_core_system<project_system>();
+      if (!projects.has_project() || !projects.get_project().is_loaded()) {
+        return info;
+      }
+
+      project& open = projects.get_project();
+      info.loaded = true;
+      info.name = open.get_project_name();
+      if (const opt<filepath>& file = projects.get_project_file(); file.has_value()) {
+        info.file = file->generic_string();
+        info.folder = file->parent_path().generic_string();
+      }
+      for (const filepath& lua_file : open.get_lua_files()) {
+        info.lua_files.push_back(lua_file.generic_string());
+      }
+
+      scene_system* scenes = kernel.has_core_system<scene_system>() ? &kernel.get_core_system<scene_system>() : nullptr;
+      const natural_t active = scenes != nullptr ? scenes->active_scene_id() : 0;
+      for (const project::scene& listed : open.get_scenes()) {
+        /// a scene that was dropped at load has no id and is not in the graph
+        const scene* in_graph = scenes != nullptr && listed.scene_id != 0 ? scenes->get_scene(listed.scene_id) : nullptr;
+        const bool starting = listed.scene_id != 0 && listed.scene_id == open.get_starting_scene_id();
+        info.scenes.push_back({
+          .name = listed.name,
+          .scene_name = in_graph != nullptr ? in_graph->name : std::string{},
+          .path = listed.path.generic_string(),
+          .id = listed.scene_id,
+          .loaded = listed.scene_loaded,
+          .active = listed.scene_id != 0 && listed.scene_id == active,
+          .starting = starting,
+        });
+        if (starting) {
+          info.starting_scene = listed.name;
+        }
+      }
+      return info;
+    }
+
+    opt<lua_active_scene_info> active_scene_of(driver& host) {
+      auto& kernel = host.get_kernel();
+      scene* active = kernel.has_core_system<scene_system>() ? kernel.get_core_system<scene_system>().get_active_scene() : nullptr;
+      if (active == nullptr) {
+        return std::nullopt;
+      }
+      return lua_active_scene_info{ .id = active->id, .name = active->name, .playing = active->is_playing() };
+    }
+
+    ostd::vector<lua_window_info> windows_of(driver& host) {
+      ostd::vector<lua_window_info> windows;
+      driver_ui* ui = host.find_ui();
+      if (ui == nullptr) {
+        return windows;
+      }
+      for (const std::string& name : ui->get_available_window_names()) {
+        windows.push_back({ .name = name, .open = ui->is_window_open(name) });
+      }
+      return windows;
+    }
+
+  }  // namespace
+
   void bind_otherlib_driver_lua_functions(lua_host& lua_host, driver* host_driver) {
     PROFILE_SECTION("bind_otherlib_driver_lua_functions");
     sol::state& lua_state = lua_host.get_lua_state();
@@ -876,12 +931,49 @@ namespace other {
     driver_table.set_function("process_driver_event", [host_driver](driver_event event) {
       host_driver->process_driver_event(event);
     });
-    driver_table.set_function("add_main_menu_bar_menu_item", [host_driver](const std::string& menu_name, sol::object menu_item_table) {
-      auto& rendering_sys = host_driver->get_kernel().get_core_system<rendering_system>();
-      auto& driver_ui = rendering_sys.get_driver_ui();
+    /// what Lua asks is answered with a copy: nothing it is handed is the thing itself
+    driver_table.set_function("project_info", [host_driver](sol::this_state lua) {
+      return lua_table_of(sol::state_view{ lua }, project_info_of(*host_driver));
+    });
+    driver_table.set_function("active_scene", [host_driver](sol::this_state lua) {
+      return lua_table_of(sol::state_view{ lua }, active_scene_of(*host_driver));
+    });
+    driver_table.set_function("scene_id", [host_driver](const std::string& name) -> int64_t {
+      auto& kernel = host_driver->get_kernel();
+      return kernel.has_core_system<scene_system>() ? lua_id(kernel.get_core_system<scene_system>().id_of_project_scene(name)) : 0;
+    });
+    driver_table.set_function("windows", [host_driver](sol::this_state lua) {
+      const ostd::vector<lua_window_info> windows = windows_of(*host_driver);
+      return lua_table_of(sol::state_view{ lua }, std::span<const lua_window_info>{ windows });
+    });
+    driver_table.set_function("is_window_open", [host_driver](const std::string& name) -> bool {
+      driver_ui* ui = host_driver->find_ui();
+      return ui != nullptr && ui->is_window_open(name);
+    });
+    driver_table.set_function("add_menu_item", [host_driver](const std::string& path, const std::string& label, sol::function action) -> natural_t {
+      driver_ui* menus = host_driver->find_ui();
+      if (menus == nullptr) {
+        CORE_LOG_DEBUG("[Lua] The menu item '{}/{}' was not added: this driver draws no UI.", path, label);
+        return 0;
+      }
 
-      sol::table t = menu_item_table.as<sol::table>();
-      driver_ui->register_main_menu_bar_menu(rendering_sys.build_menu(menu_name, t));
+      /// the menu bar copies its items as it draws them: what is copied is a count, not the function
+      ref<callback> run = make_ref<lua_callback>(std::move(action), std::format("{}/{}", path, label));
+      return menus->add_menu_item(path, label, [run, path, label](natural_t) mutable {
+        try {
+          run->call<void>();
+        } catch (const std::exception& e) {
+          CORE_LOG_ERROR("[Lua] The menu item '{}/{}' failed: {}", path, label, e.what());
+        }
+      });
+    });
+    driver_table.set_function("remove_menu_item", [host_driver](natural_t id) -> bool {
+      driver_ui* menus = host_driver->find_ui();
+      if (menus == nullptr) {
+        return false;
+      }
+      menus->remove_menu_item(id);
+      return true;
     });
     driver_table.set_function("add_interface", [host_driver](const std::string& interface_name, sol::table interface_table) {
       return host_driver->add_interface(interface_name, interface_table);

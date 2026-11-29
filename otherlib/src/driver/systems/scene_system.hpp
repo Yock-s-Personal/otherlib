@@ -34,6 +34,12 @@ namespace other {
     natural_t get_id_of_scene(const std::string_view name);
     scene* get_scene(natural_t id);
 
+    /// what every language is given when it asks: the VM's scene device and Lua read these
+    ///  two. the id of the project's scene that calls itself that, 0 when none does
+    natural_t id_of_project_scene(const std::string_view name);
+    /// 0 when no scene is the active one
+    natural_t active_scene_id() const;
+
     void set_scene_to_active(natural_t scene_id);
     void unload_active_scene();
 

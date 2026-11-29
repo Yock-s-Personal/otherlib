@@ -63,6 +63,10 @@ _Meta._scene_interface = _Meta:get_script("scene_interface")
 _Meta._scene_object_interface = _Meta:get_script("scene_object_interface")
 _Meta._driver_interface = _Meta:get_script("driver_interface")
 _Meta._console = _Meta:get_script("environment_console")
+_Meta._menus = _Meta:get_script("menu_interface")
+_Meta._events = _Meta:get_script("event_interface")
+_Meta._project = _Meta:get_script("project_interface")
+_Meta._windows = _Meta:get_script("window_interface")
 
 function _Meta:String() return self._string_utils end
 function _Meta:File() return self._file_utils end
@@ -71,6 +75,12 @@ function _Meta:Scene() return self._scene_interface end
 function _Meta:SceneObject() return self._scene_object_interface end
 function _Meta:Driver() return self._driver_interface end
 function _Meta:Console() return self._console end
+function _Meta:Menus() return self._menus end
+function _Meta:Events() return self._events end
+function _Meta:Project() return self._project end
+function _Meta:Windows() return self._windows end
+--- the editor's own services. nil anywhere but in a project's Lua while the editor runs it
+function _Meta:Editor() return self._editor end
 
 OtherLog = {
   Trace = function(...)    _send_log_impl(LogLevel.Trace, ...)    end,

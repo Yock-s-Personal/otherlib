@@ -386,6 +386,8 @@ namespace other {
       .bind<bindings::native_scene_destroy_object>("SceneDestroyObject")
       .bind<bindings::native_scene_has_object>("SceneHasObject")
       .bind<bindings::native_scene_change>("SceneChange")
+      .bind<bindings::native_scene_load>("SceneLoad")
+      .bind<bindings::native_scene_state_of>("SceneStateOf")
       .bind<bindings::native_scene_get_object_name>("SceneGetObjectName")
       .bind<bindings::native_scene_set_object_name>("SceneSetObjectName")
       .bind<bindings::native_scene_get_object_ids>("SceneGetObjectIds")

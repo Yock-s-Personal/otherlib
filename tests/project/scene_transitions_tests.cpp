@@ -318,4 +318,64 @@ namespace other {
     EXPECT_FALSE(write_scene_graph(kProject, wrong).has_value());
   }
 
+  TEST_F(scene_transitions_tests, what_is_loaded_is_the_active_scene_and_what_its_edges_lead_to) {
+    const scene_graph_description graph = read(kProject).graph;
+    /// the edge to Credits loads only when asked
+    EXPECT_EQ(scenes_wanted(graph, "Menu"), (ostd::vector<std::string>{ "Menu", "Level" }));
+    /// in the order the project lists its scenes, whichever is active
+    EXPECT_EQ(scenes_wanted(graph, "Level"), (ostd::vector<std::string>{ "Menu", "Level" }));
+    /// an edge has a direction: nothing leads on from Credits
+    EXPECT_EQ(scenes_wanted(graph, "Credits"), (ostd::vector<std::string>{ "Credits" }));
+    EXPECT_TRUE(scenes_wanted(graph, "Cellar").empty());
+    EXPECT_TRUE(scenes_wanted(graph, "").empty());
+  }
+
+  TEST_F(scene_transitions_tests, a_scene_that_was_asked_for_is_kept_while_an_edge_leads_to_it) {
+    const scene_graph_description graph = read(kProject).graph;
+    const std::vector<std::string> asked = { "Credits", "Cellar" };
+    EXPECT_EQ(scenes_wanted(graph, "Menu", asked), (ostd::vector<std::string>{ "Menu", "Level", "Credits" }));
+    /// from Level no edge leads to it, asked for or not
+    EXPECT_EQ(scenes_wanted(graph, "Level", asked), (ostd::vector<std::string>{ "Menu", "Level" }));
+    /// asking for what is loaded anyway changes nothing
+    const std::vector<std::string> already = { "Level" };
+    EXPECT_EQ(scenes_wanted(graph, "Menu", already), (ostd::vector<std::string>{ "Menu", "Level" }));
+  }
+
+  TEST_F(scene_transitions_tests, a_scene_two_edges_away_is_not_loaded) {
+    const scene_graph_description graph = read(
+                                            "[scene-graph]\n"
+                                            "starting-scene = \"One\"\n"
+                                            "scenes = [\n"
+                                            "  { name = \"One\", path = \"one.oscn\" },\n"
+                                            "  { name = \"Two\", path = \"two.oscn\" },\n"
+                                            "  { name = \"Three\", path = \"three.oscn\" },\n"
+                                            "  { name = \"Four\", path = \"four.oscn\" },\n"
+                                            "  { name = \"Side\", path = \"side.oscn\" },\n"
+                                            "]\n"
+                                            "transitions = [\n"
+                                            "  { from = \"One\", to = \"Two\" },\n"
+                                            "  { from = \"Two\", to = \"Three\" },\n"
+                                            "  { from = \"Three\", to = \"Four\" },\n"
+                                            "  { from = \"Two\", to = \"Side\", load = \"when-asked\" },\n"
+                                            "]\n")
+                                            .graph;
+    EXPECT_EQ(scenes_wanted(graph, "One"), (ostd::vector<std::string>{ "One", "Two" }));
+    /// after one change the next is loaded, and the one left behind is no neighbour
+    EXPECT_EQ(scenes_wanted(graph, "Two"), (ostd::vector<std::string>{ "Two", "Three" }));
+    EXPECT_EQ(scenes_wanted(graph, "Three"), (ostd::vector<std::string>{ "Three", "Four" }));
+    EXPECT_EQ(scenes_wanted(graph, "Four"), (ostd::vector<std::string>{ "Four" }));
+    const std::vector<std::string> asked = { "Side" };
+    EXPECT_EQ(scenes_wanted(graph, "Two", asked), (ostd::vector<std::string>{ "Two", "Three", "Side" }));
+    EXPECT_EQ(scenes_wanted(graph, "Three", asked), (ostd::vector<std::string>{ "Three", "Four" }));
+  }
+
+  TEST_F(scene_transitions_tests, a_scenes_state_has_a_word_for_each_language) {
+    EXPECT_EQ(scene_load_state_name(scene_load_state::NOT_LOADED), "not-loaded");
+    EXPECT_EQ(scene_load_state_name(scene_load_state::LOADING), "loading");
+    EXPECT_EQ(scene_load_state_name(scene_load_state::LOADED), "loaded");
+    EXPECT_EQ(scene_load_state_name(scene_load_state::UNLOADING), "unloading");
+    EXPECT_EQ(scene_load_state_name(scene_load_state::FAILED), "failed");
+    EXPECT_EQ(scene_load_state_name(scene_load_state::UNKNOWN), "unknown");
+  }
+
 }  // namespace other

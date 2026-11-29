@@ -177,6 +177,29 @@ function _SceneInterface:Change(name)
   return change(name)
 end
 
+--- asks for a scene an edge leads to from the active scene to be loaded, which an edge
+--- that loads only when asked needs. false when it was refused, and the log says why: the
+--- project has no such scene, or no edge leads to it
+function _SceneInterface:Load(name)
+  local load = __other_native.__driver.load_scene_named
+  if load == nil or type(name) ~= "string"
+  then
+    return false
+  end
+  return load(name)
+end
+
+--- where the project's scene of that name is: "not-loaded", "loading", "loaded",
+--- "unloading", "failed", or "unknown" when the project has no scene of that name
+function _SceneInterface:StateOf(name)
+  local state = __other_native.__driver.scene_state
+  if state == nil or type(name) ~= "string"
+  then
+    return "unknown"
+  end
+  return state(name)
+end
+
 function _SceneInterface:GetNativeScenePointer()
   local scene_handle = _get_active_scene()
   if scene_handle == nil

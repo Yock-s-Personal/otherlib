@@ -57,8 +57,10 @@ namespace other {
    private:
     other_command_device core_device;
     /// holds a project's program when the boot program is not it
-    /// \todo one device: the boot program and a project's own in the same device, with the
-    ///  line between what is the driver's and what is the project's drawn in one place
+    /// \todo one device that holds several programs, or swaps between programs kept in
+    ///  memory: the boot program and a project's own, with the line between what is the
+    ///  driver's and what is the project's drawn in one place. it is also what waiting
+    ///  without blocking and calls between programs need
     other_command_device project_device;
     callable_program callable;
     bool boot_is_project_program = false;

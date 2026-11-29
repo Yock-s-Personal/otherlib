@@ -51,6 +51,14 @@ namespace other {
 
     events->register_event("scene.activated");
     events->register_event("scene.deactivated");
+    /// a scene of the project came into, or went out of, memory: its id
+    events->register_event("scene.loaded");
+    events->register_event("scene.unloaded");
+    /// a change that waits for the scene it leads to: when the wait begins, when the scene
+    ///  is ready, and when it could not be loaded. each with that scene's id
+    events->register_event("scene.change-waiting");
+    events->register_event("scene.change-ready");
+    events->register_event("scene.change-failed");
 
     events->register_event("ls.scenes");
     events->add_listener("ls.scenes", [this](const value& data) { handle_ls_scenes_event(&get_driver().get_kernel(), data); });
@@ -62,8 +70,12 @@ namespace other {
 
   void scene_system::tick(driver_kernel* kernel, double dt) {
     PROFILE_SECTION("scene_system::tick");
+    if (graph_stale) {
+      graph_stale = false;
+      follow_scene_graph();
+    }
     if (waiting_change.has_value()) {
-      carry_out_scene_change();
+      settle_waiting_change();
     }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
@@ -85,6 +97,10 @@ namespace other {
   void scene_system::load_project_scene_graph(project& p) {
     PROFILE_SECTION("scene_system::load_project_scene_graph");
     for (auto& scene_data : p.get_scenes()) {
+      /// the rest are loaded as the active scene comes to have an edge to them
+      if (!scene_data.wanted) {
+        continue;
+      }
       if (!std::filesystem::exists(scene_data.path)) {
         CORE_LOG_ERROR("Scene file '{}' for scene '{}' in project does not exist. Skipping loading this scene.", scene_data.path.string(), scene_data.name);
         continue;
@@ -154,7 +170,16 @@ namespace other {
       return 0;
     }
     const scene* found = project_scene_graph->find_scene(std::string{ name });
-    return found != nullptr ? found->id : 0;
+    if (found != nullptr) {
+      return found->id;
+    }
+    /// a scene that is not loaded is not in the graph, and a script still has to be able to
+    ///  tell which scene an event is about
+    auto& kernel = get_driver().get_kernel();
+    if (!kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project()) {
+      return 0;
+    }
+    return kernel.get_core_system<project_system>().get_project().scene_id_of(name);
   }
 
   natural_t scene_system::active_scene_id() const {
@@ -238,6 +263,108 @@ namespace other {
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
     }
+    /// by whatever route it became active, its neighbours are what is to be loaded now
+    graph_stale = true;
+  }
+
+  void scene_system::follow_scene_graph() {
+    PROFILE_SECTION("scene_system::follow_scene_graph");
+    auto& kernel = get_driver().get_kernel();
+    if (!kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project()) {
+      return;
+    }
+    project& open = kernel.get_core_system<project_system>().get_project();
+    if (!open.is_loaded()) {
+      return;
+    }
+
+    const natural_t active_id = active_scene != nullptr ? active_scene->id : 0;
+    open.want_scenes_for(active_id);
+
+    bool changed = false;
+    ostd::vector<natural_t> seen;
+    for (const project::scene& entry : open.get_scenes()) {
+      const natural_t id = entry.scene_id;
+      if (id == 0 || std::ranges::contains(seen, id)) {
+        continue;
+      }
+      seen.push_back(id);
+      /// two of the project's names can be one scene's: wanted by either is wanted
+      const bool wanted = std::ranges::any_of(open.get_scenes(), [id](const project::scene& other) -> bool { return other.scene_id == id && other.wanted; });
+
+      if (wanted && entry.load_state == scene_load_state::NOT_LOADED) {
+        if (add_scene_to_scene_graph(entry.path) == 0) {
+          continue;
+        }
+        CORE_LOG_INFO("[SCENE] '{}' is being loaded.", entry.name);
+        open.set_scene_load_state(id, scene_load_state::LOADING);
+        changed = true;
+      } else if (!wanted && entry.load_state == scene_load_state::LOADED && id != active_id) {
+        scene* loaded = project_scene_graph->find_scene(id);
+        if (loaded == nullptr || loaded->asset_id == 0) {
+          continue;
+        }
+        CORE_LOG_INFO("[SCENE] '{}' is being unloaded: no edge leads to it from the active scene.", entry.name);
+        open.set_scene_load_state(id, scene_load_state::UNLOADING);
+        get_driver().begin_asset_unload(loaded->asset_id);
+        changed = true;
+      }
+    }
+    /// the files a scene needs come and go with it, but for what another scene still needs
+    if (changed && kernel.has_core_system<asset_system>()) {
+      kernel.get_core_system<asset_system>().change_roots(open.resolve_roots());
+    }
+  }
+
+  bool scene_system::request_scene_load(const std::string_view scene_name) {
+    PROFILE_SECTION("scene_system::request_scene_load");
+    auto& kernel = get_driver().get_kernel();
+    if (active_scene == nullptr || !kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project() ||
+        !kernel.get_core_system<project_system>().get_project().is_loaded()) {
+      CORE_LOG_ERROR("[SCENE] '{}' was not loaded: no project is open, or no scene is active.", scene_name);
+      return false;
+    }
+    project& open = kernel.get_core_system<project_system>().get_project();
+    if (open.scene_id_of(scene_name) == 0) {
+      CORE_LOG_ERROR("[SCENE] '{}' was not loaded: the project has no scene '{}'.", scene_name, scene_name);
+      return false;
+    }
+    if (!open.ask_for_scene(scene_name, active_scene->id)) {
+      CORE_LOG_ERROR("[SCENE] '{}' was not loaded: there is no way to it from '{}' in the project's scene graph.", scene_name, open.scene_name_of(active_scene->id));
+      return false;
+    }
+    graph_stale = true;
+    return true;
+  }
+
+  scene_load_state scene_system::load_state_of(const std::string_view scene_name) {
+    auto& kernel = get_driver().get_kernel();
+    if (!kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project()) {
+      return scene_load_state::UNKNOWN;
+    }
+    return kernel.get_core_system<project_system>().get_project().load_state_of(scene_name);
+  }
+
+  void scene_system::settle_waiting_change() {
+    if (!waiting_change->waits_for_load) {
+      carry_out_scene_change();
+      return;
+    }
+
+    auto& kernel = get_driver().get_kernel();
+    const std::string to = waiting_change->plan.to;
+    const natural_t to_id = waiting_change->to_id;
+    const bool open = kernel.has_core_system<project_system>() && kernel.get_core_system<project_system>().has_project() && kernel.get_core_system<project_system>().get_project().is_loaded();
+    const scene_load_state state = open ? kernel.get_core_system<project_system>().get_project().load_state_of(to) : scene_load_state::UNKNOWN;
+    if (state == scene_load_state::LOADED && project_scene_graph->has_scene(to_id)) {
+      CORE_LOG_INFO("[SCENE] '{}' is loaded: the change that waited for it happens now.", to);
+      get_driver().get_event_system()->trigger_event("scene.change-ready", to_id);
+      carry_out_scene_change();
+    } else if (state == scene_load_state::FAILED || state == scene_load_state::UNKNOWN) {
+      CORE_LOG_ERROR("[SCENE] The change from '{}' to '{}' was called off: '{}' could not be loaded.", waiting_change->plan.from, to, to);
+      waiting_change.reset();
+      get_driver().get_event_system()->trigger_event("scene.change-failed", to_id);
+    }
   }
 
   void scene_system::unload_active_scene() {
@@ -316,7 +443,7 @@ namespace other {
       return refused(scene_change_answer::NOTHING_TO_LEAVE, {});
     }
 
-    const project& open = projects.get_project();
+    project& open = projects.get_project();
     const std::string from = open.scene_name_of(active_scene->id);
     if (waiting_change.has_value()) {
       return refused(scene_change_answer::ANOTHER_WAITING, from);
@@ -326,9 +453,9 @@ namespace other {
     if (plan.answer != scene_change_answer::ACCEPTED) {
       return refused(plan.answer, from);
     }
-    /// a scene that did not load is in the project file and not in the graph
+    /// a scene that could not be loaded was dropped from the project
     const natural_t to_id = open.scene_id_of(scene_name);
-    if (to_id == 0 || !project_scene_graph->has_scene(to_id)) {
+    if (to_id == 0) {
       return refused(scene_change_answer::NO_SUCH_SCENE, from);
     }
     /// two of the project's names can be one scene's
@@ -337,7 +464,15 @@ namespace other {
     }
 
     CORE_LOG_INFO("[SCENE] A change from '{}' to '{}' was asked for.", from, scene_name);
-    waiting_change = accepted_change{ .plan = std::move(plan), .to_id = to_id };
+    /// one that is not loaded is loaded first: the change waits and the game goes on
+    const bool loaded = open.load_state_of(scene_name) == scene_load_state::LOADED && project_scene_graph->has_scene(to_id);
+    if (!loaded) {
+      open.ask_for_scene(scene_name, active_scene->id);
+      graph_stale = true;
+      CORE_LOG_INFO("[SCENE] '{}' is not loaded: the change waits for it.", scene_name);
+      get_driver().get_event_system()->trigger_event("scene.change-waiting", to_id);
+    }
+    waiting_change = accepted_change{ .plan = std::move(plan), .to_id = to_id, .waits_for_load = !loaded };
     return scene_change_answer::ACCEPTED;
   }
 
@@ -651,12 +786,14 @@ namespace other {
 
     if (get_driver().get_kernel().has_core_system<project_system>()) {
       auto& project_sys = get_driver().get_kernel().get_core_system<project_system>();
-      if (project_sys.project_loading()) {
+      /// while the project loads, and after it: a scene is loaded as an edge comes to lead to it.
+      ///  a scene loaded from a file by hand is not one of the project's
+      const bool counted = (project_sys.project_loading() || project_sys.is_project_loaded()) && project_sys.get_project().has_scene_id(s->id);
+      if (counted) {
         project_sys.get_project().add_loaded_scene(s->id);
-      }
-      /// TODO:
-      else {
-        CORE_LOG_WARN("Unimplemented handling of scene asset loaded event in project for project state {}", project_sys.get_project().get_state());
+        get_driver().get_event_system()->trigger_event("scene.loaded", s->id);
+        /// one that stopped being wanted while it loaded goes again
+        graph_stale = true;
       }
     }
 
@@ -692,12 +829,23 @@ namespace other {
         return;
       }
     }
-    OTHER_ASSERT(s != nullptr, "Scene with asset ID '{}' not found in scene graph.", scene_asset_id);
+    /// a document that went because its scene is no longer wanted has left the snapshot
+    ///  before its unload is heard, and a scene that failed has left the graph: neither is
+    ///  a scene of the graph to take out
+    if (s == nullptr) {
+      CORE_LOG_DEBUG("Scene asset {} unloaded; no graph scene attached.", scene_asset_id);
+      return;
+    }
 
     if (get_driver().get_kernel().has_core_system<project_system>()) {
       auto& project_sys = get_driver().get_kernel().get_core_system<project_system>();
-      if (project_sys.is_project_loaded() || project_sys.is_project_unloading()) {
+      if ((project_sys.is_project_loaded() || project_sys.is_project_unloading()) && project_sys.get_project().has_scene_id(s->id)) {
         project_sys.get_project().remove_loaded_scene(s->id);
+        if (project_sys.is_project_loaded()) {
+          get_driver().get_event_system()->trigger_event("scene.unloaded", s->id);
+          /// one that was asked for again while it went is loaded again
+          graph_stale = true;
+        }
       }
     }
 

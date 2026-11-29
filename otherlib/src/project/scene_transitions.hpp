@@ -6,6 +6,7 @@
 #ifndef OTHERLIB_PROJECT_SCENE_TRANSITIONS_HPP
 #define OTHERLIB_PROJECT_SCENE_TRANSITIONS_HPP
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -118,6 +119,27 @@ namespace other {
   };
 
   scene_change_plan plan_scene_change(const scene_graph_description& graph, const std::string_view from, const std::string_view to);
+
+  /// where a scene of a project is, between its file and the game
+  enum class scene_load_state : uint8_t {
+    NOT_LOADED,
+    LOADING,
+    LOADED,
+    UNLOADING,
+    /// its file is missing or could not be read. its edges refuse
+    FAILED,
+    /// the project has no scene of that name
+    UNKNOWN,
+  };
+
+  /// "not-loaded", "loading", "loaded", "unloading", "failed", "unknown"
+  std::string_view scene_load_state_name(scene_load_state state);
+
+  /// the scenes that are to be loaded while one is active, in the order the project lists
+  ///  them: the scene itself, each scene an edge leads to from it unless that edge loads
+  ///  only when asked, and each scene of asked that an edge of either kind leads to from it.
+  ///  none when the graph has no such scene
+  ostd::vector<std::string> scenes_wanted(const scene_graph_description& graph, const std::string_view active, std::span<const std::string> asked = {});
 
   /// the [scene-graph] table as a project file writes it
   std::string scene_graph_text(const scene_graph_description& graph, const std::string_view line_end = "\n");

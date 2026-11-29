@@ -499,4 +499,30 @@ namespace other {
     EXPECT_EQ(other.hooks.size(), 1);
   }
 
+  TEST_F(command_lowering_tests, a_script_asks_for_a_scene_and_for_where_it_is) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    ocmd_toolchain toolchain;
+    opt<command_file> file = toolchain.parse_command_source("test.ocmd",
+                                                            "scene load \"Level\"\n"
+                                                            "if (scene.state(\"Level\") == SceneState.LOADED) {\n"
+                                                            "  scene change \"Level\"\n"
+                                                            "}\n",
+                                                            &diag);
+    ASSERT_TRUE(file.has_value());
+    const command_unit unit = { .name = "test.ocmd", .file = std::move(*file) };
+    const ostd::vector<oasm_source> sources = toolchain.lower_command_units(bus, std::span{ &unit, 1 }, &diag);
+    ASSERT_FALSE(sources.empty());
+    EXPECT_TRUE(sources.front().text.contains("syscall scene.load"));
+    EXPECT_TRUE(sources.front().text.contains("syscall scene.state"));
+    EXPECT_TRUE(toolchain.build_obin(bus, sources, &diag).success);
+
+    /// the states are the engine's enum, by the numbers a scene's state has in the engine
+    EXPECT_EQ(run("out(SceneState.NOT_LOADED)\n"), 0);
+    EXPECT_EQ(run("out(SceneState.LOADED)\n"), 2);
+    EXPECT_EQ(run("out(SceneState.UNKNOWN)\n"), 5);
+    EXPECT_TRUE(lower("let state = SceneState.GONE\n").empty());
+  }
+
 }  // namespace other

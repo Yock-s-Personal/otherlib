@@ -30,6 +30,9 @@ namespace other {
     void shutdown(driver_kernel* kernel) override;
 
     void resolve_and_load_roots(std::span<const filepath> roots);
+    /// for an open project whose scenes come and go: loads what the new roots reach and
+    ///  unloads what only the old ones did
+    void change_roots(std::span<const filepath> roots);
     /// structural watch signal (created/deleted/unknown path) routed to the resolver
     void file_changed(const filepath& path);
     /// a watched file changed, appeared or went. nothing reacts until it has stopped

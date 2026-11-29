@@ -343,6 +343,35 @@ namespace other {
     return neighbours;
   }
 
+  std::string_view scene_load_state_name(scene_load_state state) {
+    switch (state) {
+      case scene_load_state::NOT_LOADED: return "not-loaded";
+      case scene_load_state::LOADING: return "loading";
+      case scene_load_state::LOADED: return "loaded";
+      case scene_load_state::UNLOADING: return "unloading";
+      case scene_load_state::FAILED: return "failed";
+      default: return "unknown";
+    }
+  }
+
+  ostd::vector<std::string> scenes_wanted(const scene_graph_description& graph, const std::string_view active, std::span<const std::string> asked) {
+    ostd::vector<std::string> wanted;
+    if (graph.scene(active) == nullptr) {
+      return wanted;
+    }
+    for (const project_scene_row& row : graph.scenes) {
+      if (row.name == active) {
+        wanted.push_back(row.name);
+        continue;
+      }
+      const scene_transition* edge = graph.transition(active, row.name);
+      if (edge != nullptr && (!edge->load_when_asked || std::ranges::contains(asked, row.name))) {
+        wanted.push_back(row.name);
+      }
+    }
+    return wanted;
+  }
+
   scene_graph_reading read_scene_graph(const toml::table& project_file) {
     PROFILE_SECTION("read_scene_graph");
     scene_graph_reading reading;

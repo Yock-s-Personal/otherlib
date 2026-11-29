@@ -5,10 +5,53 @@ using OtherCsBindings;
 
 namespace Other
 {
+  /// where a scene of the project is, between its file and the game
+  public enum SceneLoadState
+  {
+    NotLoaded = 0,
+    Loading = 1,
+    Loaded = 2,
+    Unloading = 3,
+    /// its file is missing or could not be read
+    Failed = 4,
+    /// the project has no scene of that name
+    Unknown = 5,
+  }
+
   /// the project's scenes and the change from one to another. a change follows an edge of
   ///  the project's scene graph or is refused
   public static class Scenes
   {
+    [NativeFunction("SceneLoad")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeLoad;
+
+    [NativeFunction("SceneStateOf")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, int> NativeStateOf;
+
+    /// asks for a scene an edge leads to from the active scene to be loaded. a scene is
+    ///  loaded with the scene that leads to it unless the edge says only when asked, and
+    ///  this is the asking. false when it was refused, and the log says why: the project
+    ///  has no such scene, or no edge leads to it. StateOf says when it is there
+    public static bool Load(string scene_name)
+    {
+      unsafe
+      {
+        using var name = new Utf8Arg(scene_name, stackalloc byte[Utf8Arg.StackSize]);
+        return NativeLoad(name.Pointer);
+      }
+    }
+
+    /// where the project's scene of that name is
+    public static SceneLoadState StateOf(string scene_name)
+    {
+      unsafe
+      {
+        using var name = new Utf8Arg(scene_name, stackalloc byte[Utf8Arg.StackSize]);
+        int state = NativeStateOf(name.Pointer);
+        return state >= 0 && state <= (int)SceneLoadState.Unknown ? (SceneLoadState)state : SceneLoadState.Unknown;
+      }
+    }
+
     [NativeFunction("SceneChange")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeChange;
 
@@ -16,7 +59,9 @@ namespace Other
     ///  was refused, and the log says why: there is no way there from the scene that is
     ///  active, there is no such scene, or a change is already waiting. one that is taken
     ///  happens after the frame: first the functions on the way out, then the scene is
-    ///  left and the other entered, then the functions on the way in
+    ///  left and the other entered, then the functions on the way in. a change to a scene
+    ///  that is not loaded is taken too: the scene is loaded first, the game goes on
+    ///  meanwhile, and the change happens when it is there
     public static bool Change(string scene_name)
     {
       unsafe

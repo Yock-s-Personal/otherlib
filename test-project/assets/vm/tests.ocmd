@@ -8,7 +8,7 @@
 # scenes, or an edge it has not, fails the build and the log says which
 let to_table = "SpinningDonut" |> "PokerTable"
 
-core log "Hello from Test Project OCMD!" Log.DEBUG
+core log "Hello from Test Project OCMD!" Log.INFO
 
 # every way out of the donut scene
 on exit "SpinningDonut" {
@@ -17,5 +17,5 @@ on exit "SpinningDonut" {
 
 # that one edge, once the poker table is the active scene
 on enter to_table {
-  core log "tests.ocmd: at the poker table, from the donut" 2
+  core log "tests.ocmd: at the poker table, from the donut" Log.DEBUG
 }

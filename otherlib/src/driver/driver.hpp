@@ -124,6 +124,10 @@ namespace other {
     std::string get_project_author() const;
     std::string get_project_version() const;
     bool should_auto_play_scenes() const;
+    /// every scene of a project is kept loaded while it is open, as an editor wants. without
+    ///  it a project's loading follows its scene graph: the active scene and the scenes
+    ///  its edges lead to. [application] load-every-scene
+    bool loads_every_scene() const;
 
     bool project_loaded() const;
 

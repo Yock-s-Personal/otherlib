@@ -40,6 +40,8 @@ namespace other {
       { "scene",   "set_object_visible",  "", "a scene's objects are not Lua's outside a scene's own hooks" },
       { "scene",   "change",              "Other:Scene().Change" },
       { "scene",   "follow",              "", "an edge is named where a script is compiled; Lua asks for a scene by its name" },
+      { "scene",   "load",                "Other:Scene().Load" },
+      { "scene",   "state",               "Other:Scene().StateOf" },
       { "project", "loaded",              "Other:Project().IsLoaded" },
       { "project", "load",                "Other:Project().Load" },
       { "project", "unload",              "", "the device's own does nothing yet" },

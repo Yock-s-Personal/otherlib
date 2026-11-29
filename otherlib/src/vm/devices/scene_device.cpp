@@ -54,6 +54,20 @@ namespace other {
       { scene_device::GET_SCENE_ID, "get_scene_id", kGetSceneIdFromNameParams, kU64Ret, VM_SE_PURE },
       { scene_device::CHANGE, "change", kChangeParams, kU64Ret, VM_SE_WRITES_HOST },
       { scene_device::FOLLOW, "follow", kFollowParams, kU64Ret, VM_SE_WRITES_HOST },
+      { scene_device::LOAD, "load", kChangeParams, kU64Ret, VM_SE_WRITES_HOST },
+      { scene_device::STATE, "state", kChangeParams, kU64Ret, VM_SE_READS_HOST },
+    };
+
+    constexpr enum_value_descriptor kSceneStates[] = {
+      { "NOT_LOADED", static_cast<uint64_t>(scene_load_state::NOT_LOADED) },
+      { "LOADING", static_cast<uint64_t>(scene_load_state::LOADING) },
+      { "LOADED", static_cast<uint64_t>(scene_load_state::LOADED) },
+      { "UNLOADING", static_cast<uint64_t>(scene_load_state::UNLOADING) },
+      { "FAILED", static_cast<uint64_t>(scene_load_state::FAILED) },
+      { "UNKNOWN", static_cast<uint64_t>(scene_load_state::UNKNOWN) },
+    };
+    constexpr enum_descriptor kEnums[] = {
+      { "SceneState", kSceneStates },
     };
 
     /// 1 when the change was taken. a refusal, which the scene system says in the log,
@@ -70,6 +84,10 @@ namespace other {
 
   std::span<const function_descriptor> scene_device::functions() const {
     return kFunctions;
+  }
+
+  std::span<const enum_descriptor> scene_device::enums() const {
+    return kEnums;
   }
 
   void scene_device::dispatch(uint8_t function_id, other_command_device* device) {
@@ -198,6 +216,28 @@ namespace other {
 
         auto& kernel = device->host_driver->get_kernel();
         answer_change(device, kernel.get_core_system<scene_system>().request_scene_change_along(from, to));
+      } break;
+      case scene_device::LOAD: {
+        const std::string scene_name = detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1);
+        if (device->read_flag_register() != VM_OK) {
+          return;
+        }
+
+        auto& kernel = device->host_driver->get_kernel();
+        const bool taken = kernel.get_core_system<scene_system>().request_scene_load(scene_name);
+        device->write_return_register(taken ? 1 : 0);
+        if (!taken) {
+          device->write_flag_register(vm_error::VM_BAD_ARGUMENT);
+        }
+      } break;
+      case scene_device::STATE: {
+        const std::string scene_name = detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1);
+        if (device->read_flag_register() != VM_OK) {
+          return;
+        }
+
+        auto& kernel = device->host_driver->get_kernel();
+        device->write_return_register(static_cast<uint64_t>(kernel.get_core_system<scene_system>().load_state_of(scene_name)));
       } break;
       default:
         OTHER_ASSERT(false, "Unknown function id");

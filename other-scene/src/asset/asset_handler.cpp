@@ -133,6 +133,28 @@ namespace other {
     execute_plan();
   }
 
+  void asset_handler::change_roots(std::span<const filepath> roots) {
+    PROFILE_SECTION("asset_handler::change_roots");
+    ostd::vector<natural_t> reached_before;
+    reached_before.reserve(snapshot.nodes.size());
+    for (const dependency_snapshot::node& n : snapshot.nodes) {
+      reached_before.push_back(n.stable_id);
+    }
+
+    snapshot = resolver.resolve(roots);
+    /// as a file that was deleted goes. one that is still loading goes when it has loaded
+    for (const natural_t stable : reached_before) {
+      if (snapshot.find(stable) != nullptr) {
+        continue;
+      }
+      if (const natural_t id = runtime_id(stable); id != 0) {
+        unload_asset(id);
+        runtime_by_stable.erase(stable);
+      }
+    }
+    execute_plan();
+  }
+
   void asset_handler::re_resolve(const filepath& changed) {
     PROFILE_SECTION("asset_handler::re_resolve");
     const resolve_delta delta = resolver.re_resolve(snapshot, changed);

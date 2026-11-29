@@ -428,6 +428,10 @@ namespace other {
     return get_config_value<bool>("application.auto-play-loaded-scenes", true);
   }
 
+  bool driver::loads_every_scene() const {
+    return get_config_value<bool>("application.load-every-scene", false);
+  }
+
   bool driver::project_loaded() const {
     OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
     return driver_kernel_ptr->get_core_system<project_system>().project_loaded();
@@ -961,6 +965,14 @@ namespace other {
     driver_table.set_function("change_scene", [host_driver](const std::string& name) -> bool {
       auto& kernel = host_driver->get_kernel();
       return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_change(name) == scene_change_answer::ACCEPTED;
+    });
+    driver_table.set_function("load_scene_named", [host_driver](const std::string& name) -> bool {
+      auto& kernel = host_driver->get_kernel();
+      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_load(name);
+    });
+    driver_table.set_function("scene_state", [host_driver](const std::string& name) -> std::string {
+      auto& kernel = host_driver->get_kernel();
+      return std::string{ scene_load_state_name(kernel.has_core_system<scene_system>() ? kernel.get_core_system<scene_system>().load_state_of(name) : scene_load_state::UNKNOWN) };
     });
     driver_table.set_function("windows", [host_driver](sol::this_state lua) {
       const ostd::vector<lua_window_info> windows = windows_of(*host_driver);

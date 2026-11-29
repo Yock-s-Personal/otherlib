@@ -61,6 +61,11 @@ namespace other {
     /// asks for the project's scene of that name to become the active one. false when it
     ///  was refused, which the log says why
     nbool32 native_scene_change(const char* scene_name);
+    /// asks for a scene an edge leads to from the active scene to be loaded. false when it
+    ///  was refused, which the log says why
+    nbool32 native_scene_load(const char* scene_name);
+    /// a scene_load_state as its number. UNKNOWN when the project has no scene of that name
+    int32_t native_scene_state_of(const char* scene_name);
 
     nbool32 native_scene_get_object_visible(natural_t id);
     void native_scene_set_object_visible(natural_t id, nbool32 visible);

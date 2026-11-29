@@ -296,5 +296,21 @@ namespace other {
       return native_driver->get_kernel().get_core_system<scene_system>().request_scene_change(scene_name) == scene_change_answer::ACCEPTED;
     }
 
+    nbool32 native_scene_load(const char* scene_name) {
+      driver* native_driver = detail::get_dotnet_native_driver_unchecked();
+      if (native_driver == nullptr || scene_name == nullptr || !native_driver->get_kernel().has_core_system<scene_system>()) {
+        return false;
+      }
+      return native_driver->get_kernel().get_core_system<scene_system>().request_scene_load(scene_name);
+    }
+
+    int32_t native_scene_state_of(const char* scene_name) {
+      driver* native_driver = detail::get_dotnet_native_driver_unchecked();
+      if (native_driver == nullptr || scene_name == nullptr || !native_driver->get_kernel().has_core_system<scene_system>()) {
+        return static_cast<int32_t>(scene_load_state::UNKNOWN);
+      }
+      return static_cast<int32_t>(native_driver->get_kernel().get_core_system<scene_system>().load_state_of(scene_name));
+    }
+
   }  // namespace bindings
 }  // namespace other

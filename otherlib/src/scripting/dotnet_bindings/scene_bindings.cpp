@@ -288,5 +288,13 @@ namespace other {
       }
     }
 
+    nbool32 native_scene_change(const char* scene_name) {
+      driver* native_driver = detail::get_dotnet_native_driver_unchecked();
+      if (native_driver == nullptr || scene_name == nullptr || !native_driver->get_kernel().has_core_system<scene_system>()) {
+        return false;
+      }
+      return native_driver->get_kernel().get_core_system<scene_system>().request_scene_change(scene_name) == scene_change_answer::ACCEPTED;
+    }
+
   }  // namespace bindings
 }  // namespace other

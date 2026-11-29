@@ -164,6 +164,19 @@ function _SceneInterface:IdOf(name)
   return read(name)
 end
 
+--- asks for the project's scene of that name (what the project calls it) to become the
+--- active one. false when it was refused, and the log says why: there is no way there
+--- from the scene that is active, there is no such scene, or a change is already waiting.
+--- one that is taken happens after the frame, with the functions on the way out and in
+function _SceneInterface:Change(name)
+  local change = __other_native.__driver.change_scene
+  if change == nil or type(name) ~= "string"
+  then
+    return false
+  end
+  return change(name)
+end
+
 function _SceneInterface:GetNativeScenePointer()
   local scene_handle = _get_active_scene()
   if scene_handle == nil

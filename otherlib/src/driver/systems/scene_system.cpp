@@ -61,6 +61,9 @@ namespace other {
 
   void scene_system::tick(driver_kernel* kernel, double dt) {
     PROFILE_SECTION("scene_system::tick");
+    if (waiting_change.has_value()) {
+      carry_out_scene_change();
+    }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
       active_scene->update(dt, sibling<asset_system>(*kernel).get_asset_manager());
@@ -279,8 +282,184 @@ namespace other {
       CORE_LOG_WARN("Scene native binding table '__other_native' is invalid.");
     }
 
+    get_driver().get_event_system()->trigger_event("scene.deactivated", active_scene->id);
     get_driver().on_scene_deactivated(active_scene->id);
     active_scene = nullptr;
+  }
+
+  namespace {
+
+    /// "the lua function 'fade_out', on the way out of 'Menu' to 'Level',"
+    std::string described(const transition_function& function, const std::string_view when, const std::string_view from, const std::string_view to) {
+      return std::format("the {} function '{}', {} '{}' {} '{}',", transition_language_key(function.written_in), function.name, when, from, when == "on the way out of" ? "to" : "from", to);
+    }
+
+    constexpr std::string_view kOnTheWayOut = "on the way out of";
+    constexpr std::string_view kOnTheWayIn = "on the way into";
+
+  }  // namespace
+
+  scene_change_answer scene_system::request_scene_change(const std::string_view scene_name) {
+    PROFILE_SECTION("scene_system::request_scene_change");
+    auto& kernel = get_driver().get_kernel();
+    const auto refused = [scene_name](scene_change_answer answer, const std::string_view from) -> scene_change_answer {
+      CORE_LOG_ERROR("[SCENE] The change to '{}' was refused: {}.", scene_name, scene_change_refusal(answer, from, scene_name));
+      return answer;
+    };
+
+    if (active_scene == nullptr || !kernel.has_core_system<project_system>()) {
+      return refused(scene_change_answer::NOTHING_TO_LEAVE, {});
+    }
+    auto& projects = kernel.get_core_system<project_system>();
+    if (!projects.has_project() || !projects.get_project().is_loaded()) {
+      return refused(scene_change_answer::NOTHING_TO_LEAVE, {});
+    }
+
+    const project& open = projects.get_project();
+    const std::string from = open.scene_name_of(active_scene->id);
+    if (waiting_change.has_value()) {
+      return refused(scene_change_answer::ANOTHER_WAITING, from);
+    }
+
+    scene_change_plan plan = plan_scene_change(open.get_graph_description(), from, scene_name);
+    if (plan.answer != scene_change_answer::ACCEPTED) {
+      return refused(plan.answer, from);
+    }
+    /// a scene that did not load is in the project file and not in the graph
+    const natural_t to_id = open.scene_id_of(scene_name);
+    if (to_id == 0 || !project_scene_graph->has_scene(to_id)) {
+      return refused(scene_change_answer::NO_SUCH_SCENE, from);
+    }
+    /// two of the project's names can be one scene's
+    if (to_id == active_scene->id) {
+      return refused(scene_change_answer::ALREADY_THERE, from);
+    }
+
+    CORE_LOG_INFO("[SCENE] A change from '{}' to '{}' was asked for.", from, scene_name);
+    waiting_change = accepted_change{ .plan = std::move(plan), .to_id = to_id };
+    return scene_change_answer::ACCEPTED;
+  }
+
+  void scene_system::carry_out_scene_change() {
+    PROFILE_SECTION("scene_system::carry_out_scene_change");
+    const accepted_change change = std::move(*waiting_change);
+    waiting_change.reset();
+    const scene_change_plan& plan = change.plan;
+    if (active_scene == nullptr || !project_scene_graph->has_scene(change.to_id)) {
+      CORE_LOG_ERROR("[SCENE] The change from '{}' to '{}' was called off: one of the two scenes is no longer there.", plan.from, plan.to);
+      return;
+    }
+
+    for (const transition_function& function : plan.on_exit) {
+      run_transition_function(function, kOnTheWayOut, plan.from, plan.to);
+    }
+
+    /// a scene that is played is left for one that plays: a driver that plays every scene
+    ///  it makes active has done so already
+    const bool was_playing = active_scene->is_playing();
+    set_scene_to_active(change.to_id);
+    if (was_playing && active_scene != nullptr && !active_scene->is_playing()) {
+      active_scene->play();
+      get_driver().on_scene_played(active_scene->id);
+    }
+
+    for (const transition_function& function : plan.on_enter) {
+      run_transition_function(function, kOnTheWayIn, plan.to, plan.from);
+    }
+    CORE_LOG_INFO("[SCENE] Changed from '{}' to '{}'.", plan.from, plan.to);
+  }
+
+  bool scene_system::has_transition_function(const transition_function& function) {
+    auto& kernel = get_driver().get_kernel();
+    switch (function.written_in) {
+      case transition_function::language::LUA:
+        return kernel.has_core_system<project_system>() && kernel.get_core_system<project_system>().has_project_lua() &&
+          kernel.get_core_system<project_system>().get_project_lua().has_function(function.name);
+
+      case transition_function::language::DOTNET: {
+        if (subsystem<scripting_environment>::inert) {
+          return false;
+        }
+        auto* env = subsystem<scripting_environment>::get();
+        return env != nullptr && env->call_static_dotnet_method<int32_t>("Other.Scenes", "HasTransition", static_cast<const void*>(function.name.data()), static_cast<int32_t>(function.name.size())) == 1;
+      }
+
+      /// a block of the project's program cannot be asked for by name yet
+      case transition_function::language::OCMD: return false;
+      default: return false;
+    }
+  }
+
+  bool scene_system::run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name) {
+    PROFILE_SECTION("scene_system::run_transition_function");
+    /// what a function is handed is always the scene left and then the scene entered
+    const bool leaving = when == kOnTheWayOut;
+    const std::string from{ leaving ? scene_name : other_name };
+    const std::string to{ leaving ? other_name : scene_name };
+    const std::string what = described(function, when, scene_name, other_name);
+
+    auto& kernel = get_driver().get_kernel();
+    switch (function.written_in) {
+      case transition_function::language::LUA: {
+        if (!has_transition_function(function)) {
+          CORE_LOG_ERROR("[SCENE] {} was not run: the project's Lua files have no function of that name.", what);
+          return false;
+        }
+        if (!kernel.get_core_system<project_system>().get_project_lua().call_function(function.name, from, to)) {
+          CORE_LOG_ERROR("[SCENE] {} failed. The change goes on.", what);
+          return false;
+        }
+        return true;
+      }
+
+      case transition_function::language::DOTNET: {
+        auto* env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
+        const int32_t ran = env == nullptr ? 0 :
+                                             env->call_static_dotnet_method<int32_t>("Other.Scenes", "RunTransition", static_cast<const void*>(function.name.data()), static_cast<int32_t>(function.name.size()), static_cast<const void*>(from.data()),
+                                                                                     static_cast<int32_t>(from.size()), static_cast<const void*>(to.data()), static_cast<int32_t>(to.size()));
+        if (ran == 0) {
+          CORE_LOG_ERROR("[SCENE] {} was not run: no script assembly has a static method of that name that takes the two scenes' names or nothing.", what);
+          return false;
+        }
+        if (ran != 1) {
+          CORE_LOG_ERROR("[SCENE] {} failed. The change goes on.", what);
+          return false;
+        }
+        return true;
+      }
+
+      case transition_function::language::OCMD:
+        CORE_LOG_ERROR("[SCENE] {} was not run: a function of the project's command-language sources cannot be called by name yet.", what);
+        return false;
+
+      default: return false;
+    }
+  }
+
+  void scene_system::check_transition_functions() {
+    PROFILE_SECTION("scene_system::check_transition_functions");
+    auto& kernel = get_driver().get_kernel();
+    if (!kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project()) {
+      return;
+    }
+    const scene_graph_description& graph = kernel.get_core_system<project_system>().get_project().get_graph_description();
+
+    const auto check = [this](const ostd::vector<transition_function>& functions, const std::string_view where) {
+      for (const transition_function& function : functions) {
+        /// command-language functions are not looked for until they can be called
+        if (function.written_in != transition_function::language::OCMD && !has_transition_function(function)) {
+          CORE_LOG_ERROR("[SCENE] The {} function '{}', named by {}, is not there. It will not be run.", transition_language_key(function.written_in), function.name, where);
+        }
+      }
+    };
+    for (const project_scene_row& row : graph.scenes) {
+      check(row.on_exit, std::format("the scene '{}'", row.name));
+      check(row.on_enter, std::format("the scene '{}'", row.name));
+    }
+    for (const scene_transition& edge : graph.transitions) {
+      check(edge.on_exit, std::format("the transition from '{}' to '{}'", edge.from, edge.to));
+      check(edge.on_enter, std::format("the transition from '{}' to '{}'", edge.from, edge.to));
+    }
   }
 
   void scene_system::push_scene_object_to_context_stack(scene_object* object) {
@@ -522,6 +701,10 @@ namespace other {
 
     std::string command = data.as_string();
     if (command == "play") {
+      /// where a play began is where a stop comes back to, however many scenes it crossed
+      if (!active_scene->is_playing() && !active_scene->is_paused()) {
+        play_began_in = active_scene->id;
+      }
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
     } else if (command == "pause") {
@@ -529,6 +712,14 @@ namespace other {
       get_driver().on_scene_paused(active_scene->id);
     } else if (command == "stop") {
       active_scene->stop();
+      /// each scene the play left was put back as it left it. this is not a change of
+      ///  scene: no edge is needed and no function runs
+      const natural_t began_in = play_began_in;
+      play_began_in = 0;
+      waiting_change.reset();
+      if (began_in != 0 && began_in != active_scene->id && project_scene_graph->has_scene(began_in)) {
+        set_scene_to_active(began_in);
+      }
       get_driver().on_scene_stopped(active_scene->id);
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();

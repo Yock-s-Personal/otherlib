@@ -727,6 +727,12 @@ namespace other {
     /// after the starting scene is active: the project's Lua may ask what the scene is
     driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
 
+    /// the scripts are loaded and the Lua has run: a transition that names a function
+    ///  neither has is said now, and not only when the change is made
+    if (driver_kernel_ptr->has_core_system<scene_system>()) {
+      driver_kernel_ptr->get_core_system<scene_system>().check_transition_functions();
+    }
+
     if (runtime_state.shutdown_requested) {
       begin_shutdown_sequence();
     }
@@ -941,6 +947,10 @@ namespace other {
     driver_table.set_function("scene_id", [host_driver](const std::string& name) -> int64_t {
       auto& kernel = host_driver->get_kernel();
       return kernel.has_core_system<scene_system>() ? lua_id(kernel.get_core_system<scene_system>().id_of_project_scene(name)) : 0;
+    });
+    driver_table.set_function("change_scene", [host_driver](const std::string& name) -> bool {
+      auto& kernel = host_driver->get_kernel();
+      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_change(name) == scene_change_answer::ACCEPTED;
     });
     driver_table.set_function("windows", [host_driver](sol::this_state lua) {
       const ostd::vector<lua_window_info> windows = windows_of(*host_driver);

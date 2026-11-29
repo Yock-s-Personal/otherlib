@@ -12,6 +12,7 @@
 
 #include "dotnet/dotnet_assembly.hpp"
 
+#include "project/scene_transitions.hpp"
 #include "tools/project_tool.hpp"
 
 namespace other {
@@ -70,9 +71,6 @@ namespace other {
 
       bool scene_loaded;
       natural_t scene_id;
-
-      ostd::vector<std::string> incoming_scenes;
-      ostd::vector<std::string> outgoing_scenes;
     };
     struct script_data {
       filepath csproject_path;
@@ -156,6 +154,13 @@ namespace other {
     inline bool scene_graph_unloaded() const { return all_scenes_unloaded; }
 
     inline natural_t get_starting_scene_id() const { return starting_scene_id; }
+    /// the scenes and the ways between them as the project file writes them, by name
+    inline const scene_graph_description& get_graph_description() const { return graph_description; }
+    /// what the project calls the scene of that id: the first of its rows that names the
+    ///  scene's file. empty when none does
+    std::string scene_name_of(natural_t scene_id) const;
+    /// 0 when the project has no scene of that name
+    natural_t scene_id_of(const std::string_view name) const;
     inline std::span<project::scene> get_scenes() { return scenes_in_project; }
     inline const std::span<const project::scene> get_scenes() const { return scenes_in_project; }
 
@@ -182,6 +187,7 @@ namespace other {
     script_data project_scripts;
 
     natural_t starting_scene_id = 0;
+    scene_graph_description graph_description;
     ostd::vector<scene> scenes_in_project;
     bool all_scenes_loaded = false;
     bool all_scenes_unloaded = true;
@@ -214,7 +220,8 @@ namespace other {
     bool process_scripting_sections(const toml::table& table, driver_kernel* kernel);
     bool process_scene_sections(const toml::table& table);
     bool process_scenes_table(toml::node_view<const toml::node> scenes_node);
-    void process_scene_graph(toml::node_view<const toml::node> graph_node);
+    /// reads the transitions and each scene's own functions, and says what is wrong in them
+    void read_graph_description(const toml::table& table);
   };
 
   // struct project_description {

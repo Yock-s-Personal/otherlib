@@ -372,6 +372,16 @@ namespace other {
       CORE_LOG_WARN("[PROJECT] The project file on disk names the starting scene '{}', which is not one of the open project's scenes.", starting_scene);
     }
 
+    /// the ways between the scenes are taken as the file has them now, while its scenes
+    ///  are the ones that were loaded
+    if (!std::ranges::contains(changes.needs_reopen, std::string_view{ "the scene list" })) {
+      const scene_graph_description was = graph_description;
+      read_graph_description(table);
+      if (!(was == graph_description)) {
+        CORE_LOG_INFO("[PROJECT] The project file changed on disk: its transitions were read again.");
+      }
+    }
+
     /// read again whatever they were: the project system runs the project's Lua again
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
@@ -411,8 +421,6 @@ namespace other {
     CORE_LOG_DEBUG("[PROJECT] Removing loaded scene with ID '{}'.", scene_id);
 
     it->scene_loaded = false;
-    it->incoming_scenes.clear();
-    it->outgoing_scenes.clear();
     all_scenes_unloaded = std::ranges::all_of(scenes_in_project, [](const scene& s) { return !s.scene_loaded; });
     all_scenes_loaded = false;
     CORE_LOG_DEBUG(" - scene removed. all_scenes_unloaded: {}", all_scenes_unloaded);
@@ -685,7 +693,7 @@ namespace other {
       return false;
     }
 
-    process_scene_graph(table.at_path("scene-graph.graph"));
+    read_graph_description(table);
 
     auto starting_scene_node = table.at_path("scene-graph.starting-scene");
     if (starting_scene_node) {
@@ -759,79 +767,30 @@ namespace other {
     return true;
   }
 
-  void project::process_scene_graph(toml::node_view<const toml::node> graph_node) {
-    if (!graph_node) {
-      CORE_LOG_DEBUG("No 'graph' section found in project file, skipping scene graph processing.");
-      return;
+  void project::read_graph_description(const toml::table& table) {
+    PROFILE_SECTION("project::read_graph_description");
+    scene_graph_reading reading = read_scene_graph(table);
+    /// read again for a file that changed: what was wrong before is said afresh
+    std::erase_if(load_errors, [](const load_error& said) -> bool { return said.subject == "scene graph"; });
+    for (const std::string& problem : reading.problems) {
+      CORE_LOG_ERROR("[PROJECT] The scene graph: {}.", problem);
+      load_errors.push_back({ .subject = "scene graph", .message = problem });
     }
-
-    if (!graph_node.is_array_of_tables()) {
-      CORE_LOG_ERROR("Expected 'graph' section to be an array of tables.");
-      return;
+    for (const std::string& note : reading.notes) {
+      CORE_LOG_WARN("[PROJECT] The scene graph: {}.", note);
     }
+    graph_description = std::move(reading.graph);
+    CORE_LOG_DEBUG("[PROJECT] The scene graph has {} scene(s) and {} transition(s).", graph_description.scenes.size(), graph_description.transitions.size());
+  }
 
-    const auto* graph_array = graph_node.as_array();
-    if (graph_array == nullptr) {
-      CORE_LOG_ERROR("'graph' section is not a valid array of tables.");
-      return;
-    }
+  std::string project::scene_name_of(natural_t scene_id) const {
+    const auto found = std::ranges::find(scenes_in_project, scene_id, &scene::scene_id);
+    return found != scenes_in_project.end() && scene_id != 0 ? found->name : std::string{};
+  }
 
-    for (const auto& item : *graph_array) {
-      if (!item.is_table()) {
-        CORE_LOG_ERROR("Expected each item in 'graph' array to be a table.");
-        continue;
-      }
-      const auto* graph_table = item.as_table();
-      OTHER_ASSERT(graph_table != nullptr, "Graph item is not a table.");
-
-      toml::node_view name_node = graph_table->at_path("name");
-      toml::node_view incoming_node = graph_table->at_path("incoming");
-      toml::node_view outgoing_node = graph_table->at_path("outgoing");
-
-      if (!name_node || !incoming_node || !outgoing_node) {
-        CORE_LOG_ERROR("Graph entry is missing required 'name', 'incoming', or 'outgoing' field.");
-        CORE_LOG_ERROR("!name_node: {}, !incoming_node: {}, !outgoing_node: {}", !name_node, !incoming_node, !outgoing_node);
-        continue;
-      }
-      if (!name_node.is_string() || !incoming_node.is_array() || !outgoing_node.is_array()) {
-        CORE_LOG_ERROR("Graph entry 'name' must be a string and 'incoming'/'outgoing' must be arrays of strings.");
-        CORE_LOG_ERROR("name_node type: {}, incoming_node type: {}, outgoing_node type: {}", name_node.type(), incoming_node.type(), outgoing_node.type());
-        continue;
-      }
-
-      std::string scene_name = name_node.as_string()->get();
-      auto it = std::ranges::find_if(scenes_in_project, [&scene_name](const project::scene& data) { return data.name == scene_name; });
-      if (it == scenes_in_project.end()) {
-        CORE_LOG_ERROR("Scene with name '{}' referenced in graph section does not exist in scenes list.", scene_name);
-        continue;
-      }
-
-      for (const auto& incoming : *incoming_node.as_array()) {
-        if (!incoming.is_string()) {
-          CORE_LOG_ERROR("Expected 'incoming' array items to be strings.");
-          CORE_LOG_ERROR("incoming item type: {}", incoming.type());
-          continue;
-        }
-        it->incoming_scenes.push_back(incoming.as_string()->get());
-      }
-
-      for (const auto& outgoing : *outgoing_node.as_array()) {
-        if (!outgoing.is_string()) {
-          CORE_LOG_ERROR("Expected 'outgoing' array items to be strings.");
-          CORE_LOG_ERROR("outgoing item type: {}", outgoing.type());
-          continue;
-        }
-        it->outgoing_scenes.push_back(outgoing.as_string()->get());
-      }
-
-      CORE_LOG_DEBUG(" - Processed graph entry for scene '{}'. Incoming: {}, Outgoing: {}", scene_name, it->incoming_scenes.size(), it->outgoing_scenes.size());
-    }
-
-    CORE_LOG_DEBUG("Finished processing 'graph' section.");
-    CORE_LOG_DEBUG("Scene graph details:");
-    for (const auto& scene : scenes_in_project) {
-      CORE_LOG_DEBUG(" - Scene '{}': Incoming [{}], Outgoing [{}]", scene.name, scene.incoming_scenes, scene.outgoing_scenes);
-    }
+  natural_t project::scene_id_of(const std::string_view name) const {
+    const auto found = std::ranges::find(scenes_in_project, name, &scene::name);
+    return found != scenes_in_project.end() ? found->scene_id : 0;
   }
 
   namespace detail {

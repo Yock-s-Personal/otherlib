@@ -863,4 +863,32 @@ namespace other {
     EXPECT_TRUE(global(lua, "reached", false));
   }
 
+  TEST_F(project_lua_tests, a_file_asks_for_a_change_of_scene_and_is_told_whether_it_was_taken) {
+    const filepath main = write("game/main.lua",
+                                "taken = Other:Scene():Change('Level')\n"
+                                "refused = Other:Scene():Change('Nowhere')\n"
+                                "not_a_name = Other:Scene():Change(5)\n");
+
+    /// what the driver gives a state, stood in for: it takes a change to one scene only
+    std::vector<std::string> asked;
+    project_lua lua(environment->config);
+    lua.add_binder([&asked](project_lua& made) {
+      sol::table driver_table = made.state()["__other_native"]["__driver"];
+      driver_table.set_function("change_scene", [&asked](const std::string& scene_name) -> bool {
+        asked.push_back(scene_name);
+        return scene_name == "Level";
+      });
+    });
+    ASSERT_TRUE(open(lua, { main })) << lua.error();
+    EXPECT_TRUE(global(lua, "taken", false));
+    EXPECT_FALSE(global(lua, "refused", true));
+    EXPECT_FALSE(global(lua, "not_a_name", true));
+    EXPECT_EQ(asked, (std::vector<std::string>{ "Level", "Nowhere" }));
+
+    /// where nothing can take one, as in a state with no driver, it is refused
+    project_lua alone(environment->config);
+    ASSERT_TRUE(open(alone, { write("game/alone.lua", "taken = Other:Scene():Change('Level')\n") })) << alone.error();
+    EXPECT_FALSE(global(alone, "taken", true));
+  }
+
 }  // namespace other

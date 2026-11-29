@@ -12,6 +12,7 @@
 
 #include "driver/systems/core_system.hpp"
 #include "project/project.hpp"
+#include "project/scene_transitions.hpp"
 
 namespace other {
 
@@ -43,6 +44,16 @@ namespace other {
     void set_scene_to_active(natural_t scene_id);
     void unload_active_scene();
 
+    /// asks for the project's scene of that name to become the active one. a change follows
+    ///  an edge of the project's scene graph or is refused, and a refusal is said in the
+    ///  log. one that is accepted is carried out at the start of the next tick, when
+    ///  nothing is in the middle of the scene that goes: the functions on the way out, the
+    ///  scene left, the other entered, the functions on the way in
+    scene_change_answer request_scene_change(const std::string_view scene_name);
+    inline bool scene_change_waiting() const { return waiting_change.has_value(); }
+    /// says in the log each function the project's scene graph names that is not there
+    void check_transition_functions();
+
     void push_scene_object_to_context_stack(scene_object* object);
     scene_object* pop_scene_object_from_context_stack();
 
@@ -63,6 +74,21 @@ namespace other {
 
     scene* active_scene = nullptr;
     scope<scene_graph> project_scene_graph = nullptr;
+
+    /// a change that was accepted and has not been carried out
+    struct accepted_change {
+      scene_change_plan plan;
+      natural_t to_id = 0;
+    };
+    opt<accepted_change> waiting_change;
+    /// the scene a play was started in by hand, for a stop to come back to. 0 for none
+    natural_t play_began_in = 0;
+
+    void carry_out_scene_change();
+    bool has_transition_function(const transition_function& function);
+    /// scene_name is the scene the function is run for and other_name the other end of the
+    ///  change. false when it was not there or it failed, which is said in the log
+    bool run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name);
 
     void register_components();
 

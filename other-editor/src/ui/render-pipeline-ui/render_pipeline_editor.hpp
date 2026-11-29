@@ -6,7 +6,6 @@
 
 #include "data-structures/std_container.hpp"
 
-#include "ui/node-editor/node_editor_display.hpp"
 #include "ui/node_editor.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_widgets.hpp"
 #include "ui/ui_window.hpp"

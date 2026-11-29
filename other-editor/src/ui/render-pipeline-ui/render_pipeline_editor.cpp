@@ -16,6 +16,12 @@ namespace other {
 
     render_pipeline_editor::render_pipeline_editor(editor_context& ctx, event_system& events)
         : ui_window(&events, "Render Pipeline Editor"), editor_ctx(ctx) {
+      /// its links are the pipeline's resources, read from the definition each frame: one
+      ///  drawn by hand, or pulled off its pin, has nowhere to go
+      working_editor.config.can_link = [](natural_t, natural_t) -> bool {
+        return false;
+      };
+      working_editor.config.detach_links_from_inputs = false;
     }
 
     void render_pipeline_editor::on_render_header() {

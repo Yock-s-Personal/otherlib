@@ -24,6 +24,8 @@ namespace other {
     float tangent = 50.f;
 
     bool arrow_head = false;
+    /// drawn in dashes
+    bool dashed = false;
 
     std::string_view label = {};
   };

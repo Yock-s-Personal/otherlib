@@ -20,6 +20,11 @@ cs_project = "test-project/TestProject.csproj"
 # [networking]
 # session-host = "manet-sample"
 
+[vm]
+# the script whose statements outside its functions run when the project has loaded,
+# before the project's Lua
+main-file = "test-project/assets/vm/tests.ocmd"
+
 [scene-graph]
 starting-scene = "SpinningDonut"
 scenes = [

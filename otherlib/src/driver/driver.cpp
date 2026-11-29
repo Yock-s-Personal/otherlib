@@ -16,6 +16,7 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/scripting_system.hpp"
+#include "driver/systems/vm_system.hpp"
 #include "scripting/interfaces/networking_interfaces.hpp"
 #include "scripting/interfaces/rendering_interfaces.hpp"
 #include "scripting/lua_environment_info.hpp"
@@ -427,6 +428,10 @@ namespace other {
     return get_config_value<bool>("application.auto-play-loaded-scenes", true);
   }
 
+  bool driver::loads_every_scene() const {
+    return get_config_value<bool>("application.load-every-scene", false);
+  }
+
   bool driver::project_loaded() const {
     OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
     return driver_kernel_ptr->get_core_system<project_system>().project_loaded();
@@ -724,8 +729,20 @@ namespace other {
       }
     }
 
-    /// after the starting scene is active: the project's Lua may ask what the scene is
+    /// the project's own program, built here where the driver did not boot from it, and
+    ///  its main file run. the command language is first: before the project's Lua, and
+    ///  after the starting scene is active, which either may ask about
+    if (const opt<filepath>& project_file = driver_kernel_ptr->get_core_system<project_system>().get_project_file(); project_file.has_value() && driver_kernel_ptr->has_core_system<vm_system>()) {
+      driver_kernel_ptr->get_core_system<vm_system>().open_project_program(*project_file);
+    }
+
     driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
+
+    /// the scripts are loaded, the Lua has run and the program is built: a transition that
+    ///  names a function none of them has is said now, and not only when the change is made
+    if (driver_kernel_ptr->has_core_system<scene_system>()) {
+      driver_kernel_ptr->get_core_system<scene_system>().check_transition_functions();
+    }
 
     if (runtime_state.shutdown_requested) {
       begin_shutdown_sequence();
@@ -737,6 +754,9 @@ namespace other {
     CORE_LOG_DEBUG("Project unloaded.");
     if (driver_kernel_ptr->has_core_system<project_system>()) {
       driver_kernel_ptr->get_core_system<project_system>().close_project_lua();
+    }
+    if (driver_kernel_ptr->has_core_system<vm_system>()) {
+      driver_kernel_ptr->get_core_system<vm_system>().close_project_program();
     }
     shutdown_state.project_unloaded = true;
 
@@ -941,6 +961,18 @@ namespace other {
     driver_table.set_function("scene_id", [host_driver](const std::string& name) -> int64_t {
       auto& kernel = host_driver->get_kernel();
       return kernel.has_core_system<scene_system>() ? lua_id(kernel.get_core_system<scene_system>().id_of_project_scene(name)) : 0;
+    });
+    driver_table.set_function("change_scene", [host_driver](const std::string& name) -> bool {
+      auto& kernel = host_driver->get_kernel();
+      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_change(name) == scene_change_answer::ACCEPTED;
+    });
+    driver_table.set_function("load_scene_named", [host_driver](const std::string& name) -> bool {
+      auto& kernel = host_driver->get_kernel();
+      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_load(name);
+    });
+    driver_table.set_function("scene_state", [host_driver](const std::string& name) -> std::string {
+      auto& kernel = host_driver->get_kernel();
+      return std::string{ scene_load_state_name(kernel.has_core_system<scene_system>() ? kernel.get_core_system<scene_system>().load_state_of(name) : scene_load_state::UNKNOWN) };
     });
     driver_table.set_function("windows", [host_driver](sol::this_state lua) {
       const ostd::vector<lua_window_info> windows = windows_of(*host_driver);

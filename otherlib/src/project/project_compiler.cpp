@@ -1114,6 +1114,8 @@ namespace other {
         }
       }
       text = set_toml_string(text, "vm", "boot-file", kBootProgram);
+      /// the main file's statements are in the program; the source it names is not packaged
+      text = remove_toml_key(text, "vm", "main-file");
       text = remove_toml_key(text, "scripting", "cs_project");
       if (!packaged_assembly.empty()) {
         text = set_toml_string(text, "scripting", "assembly", packaged_assembly);

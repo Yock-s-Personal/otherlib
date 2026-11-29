@@ -482,6 +482,10 @@ function _Driver._parse_scene_op_args(args)
   elseif first_arg == "play" or first_arg == "pause" or first_arg == "stop"
   then
     result.operation = first_arg
+  elseif first_arg == "change"
+  then
+    result.operation = "change"
+    result.scene_name = args[2] or nil
   else
     _Meta:Console().PushError("Unknown operation for scene command.")
     return {}, false
@@ -596,6 +600,21 @@ function _D:_SceneOp(args)
     end
 
     _Meta:LoadScene(_Meta._string_utils.strip_leading_and_ending_whitespace(scene_path))
+  elseif parsed_args.operation == "change"
+  then
+    local scene_name = parsed_args.scene_name
+    if scene_name == nil or scene_name == ""
+    then
+      _Meta:Console().PushError("No scene name provided for the change: scene change <scene-name>")
+      return
+    end
+
+    if _Meta:Scene():Change(_Meta._string_utils.strip_leading_and_ending_whitespace(scene_name))
+    then
+      _Meta:Console().PushInfo("The change to '" .. scene_name .. "' happens after this frame.")
+    else
+      _Meta:Console().PushError("The change to '" .. scene_name .. "' was refused. The log says why.")
+    end
   elseif parsed_args.operation == "unload"
   then
     -- _Meta:Driver().TriggerEvent("scene.unload-scene")

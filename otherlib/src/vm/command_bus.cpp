@@ -41,6 +41,20 @@ namespace other {
     return nullptr;
   }
 
+  const enum_descriptor* command_bus::find_enum(std::string_view name) const {
+    for (uint16_t i = 0; i < kMaxDevices; ++i) {
+      if (devices[i] == nullptr) {
+        continue;
+      }
+      for (const enum_descriptor& described : devices[i]->enums()) {
+        if (described.name == name) {
+          return &described;
+        }
+      }
+    }
+    return nullptr;
+  }
+
   bool command_bus::dispatch(uint16_t syscall_id, other_command_device* device) {
     OTHER_ASSERT(device != nullptr, "Device cannot be null for dispatch");
     PROFILE_SECTION("command_bus::dispatch");

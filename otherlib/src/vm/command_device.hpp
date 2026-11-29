@@ -20,6 +20,8 @@ namespace other {
     virtual uint8_t device_id() const = 0;
 
     virtual std::span<const function_descriptor> functions() const = 0;
+    /// the enums its functions take values of. a name is one enum for every device
+    virtual std::span<const enum_descriptor> enums() const { return {}; }
     virtual void dispatch(uint8_t function_id, other_command_device* device) = 0;
 
     virtual bool ready() const { return true; }

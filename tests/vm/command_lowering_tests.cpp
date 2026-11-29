@@ -358,4 +358,171 @@ namespace other {
     EXPECT_EQ(entry_line->line, 5);
   }
 
+  TEST_F(command_lowering_tests, a_handler_of_a_change_of_scene_says_which_scene_and_which_edge) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    const opt<command_file> file = ocmd_toolchain{}.parse_command_source("menu.ocmd",
+                                                                         "let door = \"Menu\" |> \"Level\"\n"
+                                                                         "let lobby = \"Menu\"\n"
+                                                                         "on exit \"Menu\" { }\n"
+                                                                         "on exit \"Menu\" |> \"Side\" { }\n"
+                                                                         "on exit door { }\n"
+                                                                         "on enter door { }\n"
+                                                                         "on enter lobby { }\n",
+                                                                         &diag);
+    ASSERT_TRUE(file.has_value());
+
+    const command_lowering_result result = command_lowering{ bus, "menu.ocmd", {} }.lower(*file, &diag);
+    ASSERT_TRUE(result.success);
+    ASSERT_EQ(result.hooks.size(), 5);
+    const auto is = [&result](size_t at, command_scene_moment moment, const std::string_view scene, const std::string_view other, const std::string_view block) -> bool {
+      const command_hook_record& hook = result.hooks[at];
+      return hook.moment == moment && hook.scene == scene && hook.other == other && hook.block == block && !hook.engine_event;
+    };
+    EXPECT_TRUE(is(0, CMD_SCENE_MOMENT_EXIT, "Menu", "", "h_menu_exit_Menu"));
+    EXPECT_TRUE(is(1, CMD_SCENE_MOMENT_EXIT, "Menu", "Side", "h_menu_exit_Menu_to_Side"));
+    EXPECT_TRUE(is(2, CMD_SCENE_MOMENT_EXIT, "Menu", "Level", "h_menu_exit_Menu_to_Level"));
+    /// entering is told by the scene entered, and the edge's other end is the scene left
+    EXPECT_TRUE(is(3, CMD_SCENE_MOMENT_ENTER, "Level", "Menu", "h_menu_enter_Menu_to_Level"));
+    EXPECT_TRUE(is(4, CMD_SCENE_MOMENT_ENTER, "Menu", "", "h_menu_enter_Menu"));
+    EXPECT_TRUE(result.oasm.contains("$h_menu_exit_Menu_to_Level:"));
+
+    /// every edge the file names, for a build to hold to the project's: the variable's, and
+    ///  the one written on a handler
+    ASSERT_EQ(result.edges.size(), 2);
+    EXPECT_EQ(result.edges[0].from, "Menu");
+    EXPECT_EQ(result.edges[0].to, "Level");
+    EXPECT_EQ(result.edges[0].at.line, 1u);
+    EXPECT_EQ(result.edges[1].to, "Side");
+
+    EXPECT_TRUE(lower("on exit nothing { }\n").empty());
+    EXPECT_TRUE(lower("let count = 5\non exit count { }\n").empty());
+    EXPECT_TRUE(lower("on exit \"Menu\" { }\non exit \"Menu\" { }\n").empty());
+    EXPECT_FALSE(lower("on exit \"Menu\" { }\non enter \"Menu\" { }\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, an_edge_is_followed_by_scene_change_and_is_no_value) {
+    const std::string oasm = lower("let door = \"Menu\" |> \"Level\"\nscene change door\nscene change \"Side\"\n");
+    ASSERT_FALSE(oasm.empty());
+    EXPECT_TRUE(oasm.contains("syscall scene.follow"));
+    EXPECT_TRUE(oasm.contains("syscall scene.change"));
+    /// giving it to a variable runs nothing
+    EXPECT_FALSE(oasm.contains("v_door"));
+    EXPECT_FALSE(lower("let door = \"Menu\" |> \"Level\"\nscene.change(door)\n").empty());
+
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\ncore log door 2\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nlet other_door = door\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\ndoor = 5\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nscene change door \"more\"\n").empty());
+    EXPECT_TRUE(lower("let door = \"A\" |> \"B\"\nfn f(a) { return a }\nf(door)\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, a_device_named_with_a_word_the_assembler_keeps_can_be_called) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    ocmd_toolchain toolchain;
+    opt<command_file> file = toolchain.parse_command_source("test.ocmd",
+                                                            "let door = \"Menu\" |> \"Level\"\n"
+                                                            "fn f() {\n"
+                                                            "  scene change door\n"
+                                                            "  scene change \"Side\"\n"
+                                                            "  asset get_asset_id \"a\"\n"
+                                                            "  return scene.get_active_scene_id()\n"
+                                                            "}\n",
+                                                            &diag);
+    ASSERT_TRUE(file.has_value());
+    const command_unit unit = { .name = "test.ocmd", .file = std::move(*file) };
+    const ostd::vector<oasm_source> sources = toolchain.lower_command_units(bus, std::span{ &unit, 1 }, &diag);
+    ASSERT_FALSE(sources.empty());
+    /// 'scene' and 'asset' begin a block of assembly, and are still the names of two devices
+    EXPECT_TRUE(toolchain.build_obin(bus, sources, &diag).success);
+  }
+
+  TEST_F(command_lowering_tests, a_value_of_an_enum_is_its_number) {
+    /// the engine's own: the levels of the log, by the numbers the logger has for them
+    const std::string oasm = lower("core log \"x\" Log.DEBUG\ncore.log(\"y\", Log.CRITICAL)\ncore log_u64 7 Log.ERROR\n");
+    ASSERT_FALSE(oasm.empty());
+    EXPECT_TRUE(oasm.contains("set r2, 1\n"));
+    EXPECT_TRUE(oasm.contains("set r2, 5\n"));
+    EXPECT_TRUE(oasm.contains("set r1, 4\n"));
+    EXPECT_EQ(run("out(Log.TRACE)\n"), 0);
+    EXPECT_EQ(run("out(Log.ERROR + 1)\n"), 5);
+
+    /// a script's own: a value is its place in the declaration
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nout(Mode.HARD)\n"), 2);
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nlet mode = Mode.NORMAL\nif (mode == Mode.NORMAL) { out(7) } else { out(8) }\n"), 7);
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nfn hardest() { return Mode.HARD }\nout(hardest() + Mode.NORMAL)\n"), 3);
+    /// given to a variable outside every block it is written out, and runs nothing
+    const std::string held = lower("let level = Log.WARN\n");
+    EXPECT_TRUE(held.contains(".v_level : = 3"));
+    EXPECT_FALSE(held.contains("write "));
+  }
+
+  TEST_F(command_lowering_tests, what_is_not_a_value_of_the_enum_is_an_error) {
+    EXPECT_TRUE(lower("core log \"x\" Log.LOUD\n").empty());
+    EXPECT_TRUE(lower("core log \"x\" Volume.HIGH\n").empty());
+    EXPECT_TRUE(lower("let level = Volume.HIGH\n").empty());
+    EXPECT_TRUE(lower("Log.DEBUG\n").empty());
+    EXPECT_TRUE(lower("enum Log { QUIET }\n").empty());
+    /// a value of one enum where another's is taken; a number is still a number
+    EXPECT_TRUE(lower("enum Mode { EASY }\ncore log \"x\" Mode.EASY\n").empty());
+    EXPECT_FALSE(lower("core log \"x\" 2\n").empty());
+    /// and a driver is still a driver, with no fields to read
+    EXPECT_FALSE(lower("core.yield\n").empty());
+    EXPECT_TRUE(lower("let x = scene.name + 1\n").empty());
+    EXPECT_TRUE(lower("let ship = 1\ncore log_u64 ship.speed 2\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, a_main_files_statements_are_a_block_that_comes_back) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    const opt<command_file> file = ocmd_toolchain{}.parse_command_source("start.ocmd", "let count = 0\ncount = count + 1\non pre_load { }\n", &diag);
+    ASSERT_TRUE(file.has_value());
+
+    const command_lowering_result result = command_lowering{ bus, "start.ocmd", {}, { .entry_unit = false, .main_unit = true } }.lower(*file, &diag);
+    ASSERT_TRUE(result.success);
+    EXPECT_TRUE(result.oasm.contains("$m_start:"));
+    EXPECT_FALSE(result.oasm.contains("/entry:"));
+    EXPECT_FALSE(result.oasm.contains("stopdev"));
+    ASSERT_EQ(result.hooks.size(), 2);
+    EXPECT_FALSE(result.hooks[0].main);
+    EXPECT_TRUE(result.hooks[1].main);
+    EXPECT_EQ(result.hooks[1].block, "m_start");
+
+    /// in any other file of a build they are still not run, and no block is made of them
+    const command_lowering_result other = command_lowering{ bus, "start.ocmd", {}, { .entry_unit = false } }.lower(*file, &diag);
+    ASSERT_TRUE(other.success);
+    EXPECT_FALSE(other.oasm.contains("$m_start:"));
+    EXPECT_EQ(other.hooks.size(), 1);
+  }
+
+  TEST_F(command_lowering_tests, a_script_asks_for_a_scene_and_for_where_it_is) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    ocmd_toolchain toolchain;
+    opt<command_file> file = toolchain.parse_command_source("test.ocmd",
+                                                            "scene load \"Level\"\n"
+                                                            "if (scene.state(\"Level\") == SceneState.LOADED) {\n"
+                                                            "  scene change \"Level\"\n"
+                                                            "}\n",
+                                                            &diag);
+    ASSERT_TRUE(file.has_value());
+    const command_unit unit = { .name = "test.ocmd", .file = std::move(*file) };
+    const ostd::vector<oasm_source> sources = toolchain.lower_command_units(bus, std::span{ &unit, 1 }, &diag);
+    ASSERT_FALSE(sources.empty());
+    EXPECT_TRUE(sources.front().text.contains("syscall scene.load"));
+    EXPECT_TRUE(sources.front().text.contains("syscall scene.state"));
+    EXPECT_TRUE(toolchain.build_obin(bus, sources, &diag).success);
+
+    /// the states are the engine's enum, by the numbers a scene's state has in the engine
+    EXPECT_EQ(run("out(SceneState.NOT_LOADED)\n"), 0);
+    EXPECT_EQ(run("out(SceneState.LOADED)\n"), 2);
+    EXPECT_EQ(run("out(SceneState.UNKNOWN)\n"), 5);
+    EXPECT_TRUE(lower("let state = SceneState.GONE\n").empty());
+  }
+
 }  // namespace other

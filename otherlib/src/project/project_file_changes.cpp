@@ -3,6 +3,7 @@
  **/
 #include "project/project_file_changes.hpp"
 
+#include <format>
 #include <sstream>
 
 #include <toml++/toml.hpp>
@@ -22,6 +23,23 @@ namespace other {
       std::ostringstream text;
       text << toml::json_formatter{ *part.node() };
       return text.str();
+    }
+
+    /// the scenes a project has, by what a loaded project read of each: its name and its
+    ///  file. the functions written on a scene are taken as the file has them
+    std::string scenes_read_at_load(const toml::table& table) {
+      std::string scenes;
+      if (const toml::array* rows = table.at_path("scene-graph.scenes").as_array(); rows != nullptr) {
+        for (const toml::node& row : *rows) {
+          const toml::table* written = row.as_table();
+          if (written == nullptr) {
+            scenes += "?\n";
+            continue;
+          }
+          scenes += std::format("{}|{}\n", (*written)["name"].value_or(std::string{ "?" }), (*written)["path"].value_or(std::string{ "?" }));
+        }
+      }
+      return scenes;
     }
 
     /// the scripting table without the Lua files it names: an open project takes a change
@@ -66,13 +84,19 @@ namespace other {
 
     constexpr std::pair<std::string_view, std::string_view> kReadAtLoad[] = {
       { "scene-graph.scenes", "the scene list" },
-      { "scene-graph.graph", "the scene graph" },
       { "scripting", "the scripting table" },
       { "project.plugins", "the plugins" },
       { "filesystem", "the filesystem table" },
     };
     for (const auto& [path, words] : kReadAtLoad) {
-      const bool differs = path == "scripting" ? scripting_read_at_load(before) != scripting_read_at_load(after) : part_of(before, path) != part_of(after, path);
+      /// the ways between the scenes, the older `graph` among them, are not here: an open
+      ///  project takes a change of those as it is
+      bool differs = part_of(before, path) != part_of(after, path);
+      if (path == "scripting") {
+        differs = scripting_read_at_load(before) != scripting_read_at_load(after);
+      } else if (path == "scene-graph.scenes") {
+        differs = scenes_read_at_load(before) != scenes_read_at_load(after);
+      }
       if (differs) {
         changes.needs_reopen.emplace_back(words);
       }

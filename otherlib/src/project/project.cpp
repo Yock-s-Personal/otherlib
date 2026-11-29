@@ -73,6 +73,9 @@ namespace other {
     script_project_failure.reset();
     prebuilt_assembly.clear();
     project_file_notice.reset();
+    asked_scenes.clear();
+    failed_scenes.clear();
+    script_resolve_root.clear();
 
     /// the project root mount anchors every canonical virtual path (=> stable_id) the
     //  resolver produces; it must exist before anything under it is registered or virtualized
@@ -158,26 +161,29 @@ namespace other {
     for (const natural_t id : unusable) {
       drop_scene(id, "scene file is missing or is not a scene document");
     }
-    waiting_for_scene_load = !scenes_in_project.empty();
-
-    /// one resolve over everything the project declares: the csproj (scripts) and every
-    //  scene document (models/textures/hook scripts ride the scene's manifest edges)
-    ostd::vector<filepath> resolve_roots = {};
-    if (waiting_for_script_load && prebuilt) {
-      CORE_LOG_INFO("Loading script assembly from '{}'", prebuilt_assembly.string());
-      resolve_roots.push_back(prebuilt_assembly);
-    } else if (waiting_for_script_load) {
-      CORE_LOG_INFO("Loading .NET project from '{}'", project_scripts.csproject_path.string());
-      resolve_roots.push_back(project_scripts.csproject_path);
-    }
-
-    for (const project::scene& scene_data : scenes_in_project) {
-      if (std::filesystem::exists(scene_data.path) && serialization::is_scene_file_extension(scene_data.path.extension().string())) {
-        resolve_roots.push_back(scene_data.path);
+    /// what is loaded with the project: the starting scene and the scenes its edges lead
+    ///  to, or every scene for a driver that keeps them all
+    want_scenes_for(0);
+    for (project::scene& scene_data : scenes_in_project) {
+      if (scene_data.wanted) {
+        scene_data.load_state = scene_load_state::LOADING;
       }
     }
-    if (!resolve_roots.empty()) {
-      system->sibling<asset_system>(*kernel).resolve_and_load_roots(resolve_roots);
+    waiting_for_scene_load = std::ranges::any_of(scenes_in_project, &scene::wanted);
+
+    /// one resolve over what is loaded now: the csproj (scripts) and each of those scenes'
+    //  documents (models/textures/hook scripts ride the scene's manifest edges)
+    if (waiting_for_script_load && prebuilt) {
+      CORE_LOG_INFO("Loading script assembly from '{}'", prebuilt_assembly.string());
+      script_resolve_root = prebuilt_assembly;
+    } else if (waiting_for_script_load) {
+      CORE_LOG_INFO("Loading .NET project from '{}'", project_scripts.csproject_path.string());
+      script_resolve_root = project_scripts.csproject_path;
+    }
+
+    const ostd::vector<filepath> roots = resolve_roots();
+    if (!roots.empty()) {
+      system->sibling<asset_system>(*kernel).resolve_and_load_roots(roots);
     }
 
     process_project_plugins(table);
@@ -372,6 +378,16 @@ namespace other {
       CORE_LOG_WARN("[PROJECT] The project file on disk names the starting scene '{}', which is not one of the open project's scenes.", starting_scene);
     }
 
+    /// the ways between the scenes are taken as the file has them now, while its scenes
+    ///  are the ones that were loaded
+    if (!std::ranges::contains(changes.needs_reopen, std::string_view{ "the scene list" })) {
+      const scene_graph_description was = graph_description;
+      read_graph_description(table);
+      if (!(was == graph_description)) {
+        CORE_LOG_INFO("[PROJECT] The project file changed on disk: its transitions were read again.");
+      }
+    }
+
     /// read again whatever they were: the project system runs the project's Lua again
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
@@ -398,9 +414,10 @@ namespace other {
     for (scene& entry : scenes_in_project) {
       if (entry.scene_id == scene_id) {
         entry.scene_loaded = true;
+        entry.load_state = scene_load_state::LOADED;
       }
     }
-    all_scenes_loaded = std::ranges::all_of(scenes_in_project, &scene::scene_loaded);
+    recount_scenes();
     all_scenes_unloaded = false;
     CORE_LOG_DEBUG(" - scene loaded. all_scenes_loaded: {}", all_scenes_loaded);
   }
@@ -410,11 +427,14 @@ namespace other {
     OTHER_ASSERT(it != scenes_in_project.end(), "Scene with ID '{}' not found in project.", scene_id);
     CORE_LOG_DEBUG("[PROJECT] Removing loaded scene with ID '{}'.", scene_id);
 
-    it->scene_loaded = false;
-    it->incoming_scenes.clear();
-    it->outgoing_scenes.clear();
+    for (scene& entry : scenes_in_project) {
+      if (entry.scene_id == scene_id) {
+        entry.scene_loaded = false;
+        entry.load_state = scene_load_state::NOT_LOADED;
+      }
+    }
     all_scenes_unloaded = std::ranges::all_of(scenes_in_project, [](const scene& s) { return !s.scene_loaded; });
-    all_scenes_loaded = false;
+    recount_scenes();
     CORE_LOG_DEBUG(" - scene removed. all_scenes_unloaded: {}", all_scenes_unloaded);
   }
 
@@ -432,8 +452,96 @@ namespace other {
       starting_scene_id = 0;
     }
 
+    failed_scenes.push_back(it->name);
     scenes_in_project.erase(it);
-    all_scenes_loaded = std::ranges::all_of(scenes_in_project, &scene::scene_loaded);
+    recount_scenes();
+  }
+
+  void project::recount_scenes() {
+    all_scenes_loaded = std::ranges::all_of(scenes_in_project, [](const scene& s) -> bool { return !s.wanted || s.scene_loaded; });
+  }
+
+  void project::want_scenes_for(natural_t active_scene_id) {
+    PROFILE_SECTION("project::want_scenes_for");
+    if (load_every_scene) {
+      for (scene& entry : scenes_in_project) {
+        entry.wanted = true;
+      }
+      recount_scenes();
+      return;
+    }
+
+    const natural_t active = active_scene_id != 0 ? active_scene_id : starting_scene_id;
+    /// two of the project's names can be one scene's: an edge from either leads on from it
+    ostd::vector<std::string> names;
+    for (const scene& entry : scenes_in_project) {
+      if (entry.scene_id == active && active != 0) {
+        names.push_back(entry.name);
+      }
+    }
+    std::erase_if(asked_scenes, [this, &names](const std::string& asked) -> bool {
+      return std::ranges::none_of(names, [&](const std::string& name) { return graph_description.transition(name, asked) != nullptr; });
+    });
+
+    ostd::vector<natural_t> wanted;
+    for (const std::string& name : names) {
+      for (const std::string& neighbour : scenes_wanted(graph_description, name, asked_scenes)) {
+        wanted.push_back(scene_id_of(neighbour));
+      }
+    }
+    for (scene& entry : scenes_in_project) {
+      entry.wanted = entry.scene_id != 0 && (entry.scene_id == active || std::ranges::contains(wanted, entry.scene_id));
+    }
+    recount_scenes();
+  }
+
+  bool project::ask_for_scene(const std::string_view name, natural_t active_scene_id) {
+    if (scene_id_of(name) == 0) {
+      return false;
+    }
+    if (load_every_scene) {
+      return true;
+    }
+    const bool led_to = std::ranges::any_of(scenes_in_project, [&](const scene& entry) -> bool {
+      return entry.scene_id == active_scene_id && active_scene_id != 0 && graph_description.transition(entry.name, name) != nullptr;
+    });
+    if (!led_to) {
+      return false;
+    }
+    if (!std::ranges::contains(asked_scenes, name)) {
+      asked_scenes.emplace_back(name);
+    }
+    return true;
+  }
+
+  scene_load_state project::load_state_of(const std::string_view name) const {
+    const auto found = std::ranges::find(scenes_in_project, name, &scene::name);
+    if (found != scenes_in_project.end()) {
+      return found->load_state;
+    }
+    return std::ranges::contains(failed_scenes, name) ? scene_load_state::FAILED : scene_load_state::UNKNOWN;
+  }
+
+  void project::set_scene_load_state(natural_t scene_id, scene_load_state load_state) {
+    for (scene& entry : scenes_in_project) {
+      if (entry.scene_id == scene_id) {
+        entry.load_state = load_state;
+      }
+    }
+  }
+
+  ostd::vector<filepath> project::resolve_roots() const {
+    ostd::vector<filepath> roots;
+    if (!script_resolve_root.empty() && std::filesystem::exists(script_resolve_root)) {
+      roots.push_back(script_resolve_root);
+    }
+    for (const scene& entry : scenes_in_project) {
+      const bool held = entry.load_state == scene_load_state::LOADING || entry.load_state == scene_load_state::LOADED;
+      if (held && std::filesystem::exists(entry.path) && !std::ranges::contains(roots, entry.path)) {
+        roots.push_back(entry.path);
+      }
+    }
+    return roots;
   }
 
   void project::drop_script_project(const std::string_view reason, const std::string_view details, bool can_retry) {
@@ -685,7 +793,7 @@ namespace other {
       return false;
     }
 
-    process_scene_graph(table.at_path("scene-graph.graph"));
+    read_graph_description(table);
 
     auto starting_scene_node = table.at_path("scene-graph.starting-scene");
     if (starting_scene_node) {
@@ -759,79 +867,30 @@ namespace other {
     return true;
   }
 
-  void project::process_scene_graph(toml::node_view<const toml::node> graph_node) {
-    if (!graph_node) {
-      CORE_LOG_DEBUG("No 'graph' section found in project file, skipping scene graph processing.");
-      return;
+  void project::read_graph_description(const toml::table& table) {
+    PROFILE_SECTION("project::read_graph_description");
+    scene_graph_reading reading = read_scene_graph(table);
+    /// read again for a file that changed: what was wrong before is said afresh
+    std::erase_if(load_errors, [](const load_error& said) -> bool { return said.subject == "scene graph"; });
+    for (const std::string& problem : reading.problems) {
+      CORE_LOG_ERROR("[PROJECT] The scene graph: {}.", problem);
+      load_errors.push_back({ .subject = "scene graph", .message = problem });
     }
-
-    if (!graph_node.is_array_of_tables()) {
-      CORE_LOG_ERROR("Expected 'graph' section to be an array of tables.");
-      return;
+    for (const std::string& note : reading.notes) {
+      CORE_LOG_WARN("[PROJECT] The scene graph: {}.", note);
     }
+    graph_description = std::move(reading.graph);
+    CORE_LOG_DEBUG("[PROJECT] The scene graph has {} scene(s) and {} transition(s).", graph_description.scenes.size(), graph_description.transitions.size());
+  }
 
-    const auto* graph_array = graph_node.as_array();
-    if (graph_array == nullptr) {
-      CORE_LOG_ERROR("'graph' section is not a valid array of tables.");
-      return;
-    }
+  std::string project::scene_name_of(natural_t scene_id) const {
+    const auto found = std::ranges::find(scenes_in_project, scene_id, &scene::scene_id);
+    return found != scenes_in_project.end() && scene_id != 0 ? found->name : std::string{};
+  }
 
-    for (const auto& item : *graph_array) {
-      if (!item.is_table()) {
-        CORE_LOG_ERROR("Expected each item in 'graph' array to be a table.");
-        continue;
-      }
-      const auto* graph_table = item.as_table();
-      OTHER_ASSERT(graph_table != nullptr, "Graph item is not a table.");
-
-      toml::node_view name_node = graph_table->at_path("name");
-      toml::node_view incoming_node = graph_table->at_path("incoming");
-      toml::node_view outgoing_node = graph_table->at_path("outgoing");
-
-      if (!name_node || !incoming_node || !outgoing_node) {
-        CORE_LOG_ERROR("Graph entry is missing required 'name', 'incoming', or 'outgoing' field.");
-        CORE_LOG_ERROR("!name_node: {}, !incoming_node: {}, !outgoing_node: {}", !name_node, !incoming_node, !outgoing_node);
-        continue;
-      }
-      if (!name_node.is_string() || !incoming_node.is_array() || !outgoing_node.is_array()) {
-        CORE_LOG_ERROR("Graph entry 'name' must be a string and 'incoming'/'outgoing' must be arrays of strings.");
-        CORE_LOG_ERROR("name_node type: {}, incoming_node type: {}, outgoing_node type: {}", name_node.type(), incoming_node.type(), outgoing_node.type());
-        continue;
-      }
-
-      std::string scene_name = name_node.as_string()->get();
-      auto it = std::ranges::find_if(scenes_in_project, [&scene_name](const project::scene& data) { return data.name == scene_name; });
-      if (it == scenes_in_project.end()) {
-        CORE_LOG_ERROR("Scene with name '{}' referenced in graph section does not exist in scenes list.", scene_name);
-        continue;
-      }
-
-      for (const auto& incoming : *incoming_node.as_array()) {
-        if (!incoming.is_string()) {
-          CORE_LOG_ERROR("Expected 'incoming' array items to be strings.");
-          CORE_LOG_ERROR("incoming item type: {}", incoming.type());
-          continue;
-        }
-        it->incoming_scenes.push_back(incoming.as_string()->get());
-      }
-
-      for (const auto& outgoing : *outgoing_node.as_array()) {
-        if (!outgoing.is_string()) {
-          CORE_LOG_ERROR("Expected 'outgoing' array items to be strings.");
-          CORE_LOG_ERROR("outgoing item type: {}", outgoing.type());
-          continue;
-        }
-        it->outgoing_scenes.push_back(outgoing.as_string()->get());
-      }
-
-      CORE_LOG_DEBUG(" - Processed graph entry for scene '{}'. Incoming: {}, Outgoing: {}", scene_name, it->incoming_scenes.size(), it->outgoing_scenes.size());
-    }
-
-    CORE_LOG_DEBUG("Finished processing 'graph' section.");
-    CORE_LOG_DEBUG("Scene graph details:");
-    for (const auto& scene : scenes_in_project) {
-      CORE_LOG_DEBUG(" - Scene '{}': Incoming [{}], Outgoing [{}]", scene.name, scene.incoming_scenes, scene.outgoing_scenes);
-    }
+  natural_t project::scene_id_of(const std::string_view name) const {
+    const auto found = std::ranges::find(scenes_in_project, name, &scene::name);
+    return found != scenes_in_project.end() ? found->scene_id : 0;
   }
 
   namespace detail {

@@ -1,1 +1,1 @@
-print("Hello from project.lua!")
+OtherLog.Info("Hello from project.lua!")

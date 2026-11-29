@@ -13,6 +13,7 @@
 
 #include "vm/command_bus.hpp"
 #include "vm/command_files/asset_footprint.hpp"
+#include "vm/command_files/callable_blocks.hpp"
 #include "vm/command_files/ocmd_debug_info.hpp"
 #include "vm/command_files/ocmd_headers.hpp"
 #include "vm/control_table.hpp"
@@ -258,6 +259,35 @@ namespace other {
           continue;
         }
         text += asset_block_text(block_of(*footprint, words));
+      }
+      return text;
+    }
+
+    /// what the engine can call in a linked file, a line each. empty when it has no such table
+    std::string callables_text(const std::span<const uint8_t> file) {
+      const std::span<const uint8_t> section = obin_callable_bytes(file);
+      if (section.empty()) {
+        return {};
+      }
+      std::string text = "\ncallable\n";
+      const opt<ostd::vector<callable_block>> blocks = obin_callables::decode(section);
+      if (!blocks.has_value()) {
+        return text + "  the table of callable blocks could not be read\n";
+      }
+      if (blocks->empty()) {
+        return text + "  nothing; the table says the program is a project's own\n";
+      }
+      for (const callable_block& block : *blocks) {
+        const bool scene = block.kind == callable_kind::SCENE_EXIT || block.kind == callable_kind::SCENE_ENTER;
+        std::string what = scene ? std::format("\"{}\"", block.key) : block.key;
+        if (scene && !block.other.empty()) {
+          /// an edge, written from the scene left to the scene entered
+          what = block.kind == callable_kind::SCENE_EXIT ? std::format("\"{}\" |> \"{}\"", block.key, block.other) : std::format("\"{}\" |> \"{}\"", block.other, block.key);
+        }
+        if (block.kind == callable_kind::MAIN) {
+          what = "the statements outside every function of the project's main file";
+        }
+        text += std::format("  {:04x}  {:<8}  {}\n", block.address, callable_kind_name(block.kind), what);
       }
       return text;
     }
@@ -727,6 +757,7 @@ namespace other {
         }
       }
       text += assets_text(bytes, debug);
+      text += callables_text(bytes);
       return result;
     }
 
@@ -748,6 +779,7 @@ namespace other {
       text += std::format("  {:04x}  {:<24} |{:<8}|  {}\n", address, hex, characters, as_number);
     }
     text += assets_text(bytes, debug);
+    text += callables_text(bytes);
     return result;
   }
 

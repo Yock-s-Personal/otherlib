@@ -19,11 +19,23 @@ namespace other {
     constexpr type_descriptor kLogParams[] = {
       { VM_TYPE_PTR, "msg-ptr" },
       { VM_TYPE_U64, "msg-len" },
-      { VM_TYPE_U64, "level" },
+      { VM_TYPE_U64, "level", "Log" },
     };
     constexpr type_descriptor kLogU64Params[] = {
       { VM_TYPE_U64, "value" },
-      { VM_TYPE_U64, "level" },
+      { VM_TYPE_U64, "level", "Log" },
+    };
+    /// the logger's own numbers, so a level a script names is the level the log gets
+    constexpr enum_value_descriptor kLogLevels[] = {
+      { "TRACE", static_cast<uint64_t>(logger::level::TRACE) },
+      { "DEBUG", static_cast<uint64_t>(logger::level::DEBUG) },
+      { "INFO", static_cast<uint64_t>(logger::level::INFO) },
+      { "WARN", static_cast<uint64_t>(logger::level::WARN) },
+      { "ERROR", static_cast<uint64_t>(logger::level::ERR) },
+      { "CRITICAL", static_cast<uint64_t>(logger::level::CRITICAL) },
+    };
+    constexpr enum_descriptor kEnums[] = {
+      { "Log", kLogLevels },
     };
     constexpr type_descriptor kErrorNameParams[] = {
       { VM_TYPE_U64, "error-code" },
@@ -53,6 +65,10 @@ namespace other {
 
   std::span<const function_descriptor> core_command_device::functions() const {
     return kFunctions;
+  }
+
+  std::span<const enum_descriptor> core_command_device::enums() const {
+    return kEnums;
   }
 
   void core_command_device::dispatch(uint8_t function_id, other_command_device* device) {

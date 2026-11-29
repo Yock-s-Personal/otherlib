@@ -246,6 +246,7 @@ function _Console:new()
       scene play                               Starts or resumes scene play
       scene pause                              Pauses scene play
       scene stop                               Stops scene play and resets to the beginning
+      scene change scene-name                  Changes to another scene of the project, along an edge of its scene graph
 
       scene -h|--help                          Displays this help message
       scene -n|--new scene-name                Creates a new empty scene with the specified name

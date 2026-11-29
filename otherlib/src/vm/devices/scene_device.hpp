@@ -20,10 +20,20 @@ namespace other {
       SET_OBJECT_VISIBLE = 0x05,
       PLAYBACK_FUNCTION = 0x06,
       GET_SCENE_ID = 0x07,
+      /// asks for a change to a scene of the project, by its name
+      CHANGE = 0x08,
+      /// the same along one edge: refused when the active scene is not the one it leaves
+      FOLLOW = 0x09,
+      /// asks for a scene an edge leads to from the active scene to be loaded
+      LOAD = 0x0A,
+      /// where a scene of the project is: a value of SceneState
+      STATE = 0x0B,
       NUM_FUNCTIONS,
     };
 
     std::string_view device_name() const override { return "scene"; }
+    /// SceneState: what 'scene state' answers
+    std::span<const enum_descriptor> enums() const override;
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_SCENE; };
 
     std::span<const function_descriptor> functions() const override;

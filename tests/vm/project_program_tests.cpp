@@ -23,6 +23,19 @@
 namespace other {
   namespace {
 
+    constexpr std::string_view kSceneGraph =
+      "[scene-graph]\n"
+      "starting-scene = \"Menu\"\n"
+      "scenes = [\n"
+      "  { name = \"Menu\", path = \"game/scenes/menu.oscn\" },\n"
+      "  { name = \"Level\", path = \"game/scenes/level.oscn\" },\n"
+      "  { name = \"Side\", path = \"game/scenes/side.oscn\" },\n"
+      "]\n"
+      "transitions = [\n"
+      "  { from = \"Menu\", to = \"Level\" },\n"
+      "  { from = \"Level\", to = \"Menu\" },\n"
+      "]\n";
+
     /// what a running boot program asked of its devices, in order
     struct boot_trace {
       ostd::vector<std::string> steps;
@@ -413,7 +426,7 @@ namespace other {
     const project_program_result built = build();
     ASSERT_TRUE(built.success);
     EXPECT_EQ(blocks_of(built.hooks), (ostd::vector<std::string>{ "h_assets_vm_audio_pre_load", "h_assets_vm_splash_pre_load", "h_assets_vm_splash_post_load" }));
-    EXPECT_TRUE(built.uncalled_handlers.empty());
+    EXPECT_TRUE(built.callables.empty());
   }
 
   TEST_F(project_program_tests, scripts_and_assembly_can_both_hold_a_hook) {
@@ -446,13 +459,16 @@ namespace other {
     EXPECT_FALSE(build().success);
   }
 
-  TEST_F(project_program_tests, a_handler_for_an_engine_event_is_linked_and_not_called) {
+  TEST_F(project_program_tests, a_handler_for_an_engine_event_is_for_the_engine_to_call_and_not_the_entry) {
     write("assets/vm/events.ocmd", "on \"scene.activated\" {\n  core log \"scene\" 2\n}\n");
 
     const project_program_result built = build();
     ASSERT_TRUE(built.success);
     EXPECT_TRUE(built.hooks.empty());
-    EXPECT_EQ(built.uncalled_handlers, (ostd::vector<std::string>{ "scene.activated in assets/vm/events.ocmd" }));
+    ASSERT_EQ(built.callables.size(), 1u);
+    EXPECT_EQ(built.callables[0].kind, callable_kind::EVENT);
+    EXPECT_EQ(built.callables[0].key, "scene.activated");
+    EXPECT_EQ(built.callables[0].block, "h_assets_vm_events_scene_activated");
     EXPECT_FALSE(holds(built.boot_unit, "\n  call "));
   }
 
@@ -538,6 +554,129 @@ namespace other {
                              "load 'game/game.toml' with flag 0",
                              "log 'the project did not start loading: game/game.toml' at level 4",
                            }));
+  }
+
+  TEST_F(project_program_tests, what_the_engine_can_call_is_written_in_the_programs_table) {
+    write("game.toml", kSceneGraph);
+    write("assets/vm/doors.ocmd",
+          "let door = \"Menu\" |> \"Level\"\n"
+          "fn fade(from, to) {\n}\n"
+          "on pre_load {\n}\n"
+          "on exit \"Menu\" {\n}\n"
+          "on exit door {\n}\n"
+          "on enter door {\n}\n"
+          "on \"scene.activated\" {\n}\n");
+    write("assets/vm/raw.oasm", "$by_hand:\n  ret\nend\n$pre_load:\n  ret\nend\n");
+
+    const project_program_result built = build();
+    ASSERT_TRUE(built.success);
+    EXPECT_FALSE(ocmd_toolchain{}.check_obin(built.bytes).has_value());
+    const opt<ostd::vector<callable_block>> table = obin_callables::decode(obin_callable_bytes(built.bytes));
+    ASSERT_TRUE(table.has_value());
+
+    std::vector<std::string> rows;
+    for (const callable_block& block : *table) {
+      rows.push_back(std::format("{} {}{}{}", callable_kind_name(block.kind), block.key, block.other.empty() ? "" : " ", block.other));
+      EXPECT_NE(block.address, 0);
+    }
+    /// functions first, a script's and then a block written by hand; a hook of the load is
+    ///  the entry's to call, and is not in it
+    EXPECT_EQ(rows, (std::vector<std::string>{ "function fade", "function by_hand", "exit Menu", "exit Menu Level", "enter Level Menu", "event scene.activated" }));
+    EXPECT_EQ(built.hooks.size(), 2);
+
+    /// with nothing to call the table is there all the same: it is how the program is known
+    std::filesystem::remove_all(project_folder / "assets");
+    const project_program_result bare = build();
+    ASSERT_TRUE(bare.success);
+    EXPECT_FALSE(obin_callable_bytes(bare.bytes).empty());
+    EXPECT_TRUE(bare.callables.empty());
+  }
+
+  TEST_F(project_program_tests, a_script_that_names_a_scene_or_an_edge_the_project_has_not_is_not_built) {
+    write("game.toml", kSceneGraph);
+    write("assets/vm/doors.ocmd", "on enter \"Menu\" |> \"Level\" {\n}\non exit \"Side\" {\n}\n");
+    EXPECT_TRUE(build().success);
+
+    write("assets/vm/doors.ocmd", "on exit \"Cellar\" {\n}\n");
+    EXPECT_FALSE(build().success);
+    /// both scenes are the project's, and nothing leads from one to the other
+    write("assets/vm/doors.ocmd", "on exit \"Menu\" |> \"Side\" {\n}\n");
+    EXPECT_FALSE(build().success);
+    write("assets/vm/doors.ocmd", "on exit \"Level\" |> \"Cellar\" {\n}\n");
+    EXPECT_FALSE(build().success);
+    /// an edge is held to the project where it is named, used or not
+    write("assets/vm/doors.ocmd", "let back = \"Side\" |> \"Menu\"\n");
+    EXPECT_FALSE(build().success);
+    write("assets/vm/doors.ocmd", "let back = \"Level\" |> \"Menu\"\nfn leave() {\n  scene change back\n}\n");
+    EXPECT_TRUE(build().success);
+
+    /// a project with no scenes has none to name
+    write("game.toml", "");
+    EXPECT_FALSE(build().success);
+  }
+
+  TEST_F(project_program_tests, a_block_written_by_hand_cannot_take_a_script_functions_name) {
+    write("assets/vm/a.ocmd", "fn fade() {\n}\n");
+    write("assets/vm/raw.oasm", "$fade:\n  ret\nend\n");
+    EXPECT_FALSE(build().success);
+  }
+
+  TEST_F(project_program_tests, a_main_files_statements_run_when_the_engine_calls_them) {
+    write("game.toml", "[vm]\nmain-file = \"assets/vm/main.ocmd\"\n");
+    write("assets/vm/main.ocmd", "let total = 0\ntotal = total + 5\ncore log \"main ran\" Log.DEBUG\nfn read_total() {\n  return total\n}\n");
+    write("assets/vm/other.ocmd", "let count = 3\ncount = count + 1\nfn read_count() {\n  return count\n}\n");
+
+    const project_program_result built = build();
+    ASSERT_TRUE(built.success);
+    EXPECT_EQ(built.main_source, "assets/vm/main.ocmd");
+    const opt<ostd::vector<callable_block>> table = obin_callables::decode(obin_callable_bytes(built.bytes));
+    ASSERT_TRUE(table.has_value());
+    const auto address_of = [&table](callable_kind kind, const std::string_view key) -> uint16_t {
+      const auto found = std::ranges::find_if(*table, [&](const callable_block& block) { return block.kind == kind && block.key == key; });
+      return found != table->end() ? found->address : 0;
+    };
+    ASSERT_NE(address_of(callable_kind::MAIN, ""), 0);
+    EXPECT_EQ(std::ranges::count(*table, callable_kind::MAIN, &callable_block::kind), 1);
+
+    /// loaded and not started, as a driver that did not boot from it holds it
+    other_command_device device;
+    vm::initialize_device(&device);
+    register_builtin_command_devices(*device.bus);
+    vm::load_program_from_bytes(&device, built.bytes);
+    device.stopped = true;
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 0u);
+    EXPECT_TRUE(vm::call(&device, address_of(callable_kind::MAIN, "")).returned);
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 5u);
+    /// the statements of a file that is not the main one are not run by it
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_count")).value, 3u);
+    /// run again, as when the program is built again, they run again
+    EXPECT_TRUE(vm::call(&device, address_of(callable_kind::MAIN, "")).returned);
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 10u);
+    vm::shutdown_device(&device);
+  }
+
+  TEST_F(project_program_tests, a_main_file_is_a_script_that_is_there_and_may_be_kept_anywhere) {
+    write("game.toml", "[vm]\nmain-file = \"scripts/start.ocmd\"\n");
+    EXPECT_FALSE(build().success);
+
+    write("scripts/start.ocmd", "let started = 1\nstarted = started + 1\n");
+    const project_program_result built = build();
+    ASSERT_TRUE(built.success);
+    EXPECT_EQ(built.main_source, "scripts/start.ocmd");
+    EXPECT_EQ(built.sources, (ostd::vector<std::string>{ "scripts/start.ocmd" }));
+    ASSERT_EQ(built.callables.size(), 1u);
+    EXPECT_EQ(built.callables[0].kind, callable_kind::MAIN);
+
+    write("game.toml", "[vm]\nmain-file = \"assets/vm/raw.oasm\"\n");
+    write("assets/vm/raw.oasm", "$by_hand:\n  ret\nend\n");
+    EXPECT_FALSE(build().success);
+
+    /// with no main file named, no file's statements run
+    write("game.toml", "");
+    const project_program_result none = build();
+    ASSERT_TRUE(none.success);
+    EXPECT_TRUE(none.main_source.empty());
+    EXPECT_FALSE(std::ranges::contains(none.callables, callable_kind::MAIN, &callable_request::kind));
   }
 
 }  // namespace other

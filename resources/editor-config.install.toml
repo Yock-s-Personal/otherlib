@@ -14,6 +14,9 @@ metadata = [
 core-log-level = "info"
 core-log-file = "${other-directory}/logs/editor.log"
 auto-play-loaded-scenes = false
+# every scene of the open project is kept loaded, to be edited. without it loading follows
+# the project's scene graph, as it does in a game: the active scene and its neighbours
+load-every-scene = true
 
 [filesystem]
 # poll project files for hot-reload (off = assets treated as static)

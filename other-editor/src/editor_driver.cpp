@@ -149,6 +149,9 @@ namespace other {
     });
     get_event_system()->add_listener("scene.deactivated", [this](const value& data) {
       OTHER_ASSERT(data.type() == value_type::UINT64, "Expected scene.deactivated event data to be of type UINT64 representing the active scene ID.");
+      /// object ids are per scene: what was selected in the scene that goes would name
+      ///  unrelated objects in the one that comes
+      context.current_selection.objects.clear();
       context.current_selection.scene_ptr = nullptr;
       context.reset_scene_edit_tracking();
     });

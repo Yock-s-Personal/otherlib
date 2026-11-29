@@ -18,6 +18,8 @@ namespace other {
     uint8_t register_device(scope<command_device> dev);
     command_device* find_device(uint8_t id) const;
     command_device* find_device_by_name(std::string_view) const;
+    /// an enum any of the devices has, by its name
+    const enum_descriptor* find_enum(std::string_view name) const;
 
     bool dispatch(uint16_t syscall_id, other_command_device* device);
 

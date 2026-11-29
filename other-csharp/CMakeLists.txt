@@ -84,6 +84,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/scene-behavior.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/scene-object.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/scene.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/scenes.cs
 
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/util/log.cs

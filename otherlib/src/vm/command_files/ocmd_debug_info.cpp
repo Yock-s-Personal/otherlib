@@ -9,6 +9,7 @@
 
 #include "core/profiler.hpp"
 
+#include "vm/command_files/asset_footprint.hpp"
 #include "vm/command_files/ocmd_headers.hpp"
 
 namespace other {
@@ -53,7 +54,7 @@ namespace other {
       if (header.prog_header.has_debug_flag == 0) {
         return 0;
       }
-      if (header.prog_header.has_assets_flag == 0) {
+      if (header.prog_header.has_assets_flag == 0 && header.prog_header.has_callables_flag == 0) {
         return tail.size();
       }
       debug_section_header section;
@@ -258,7 +259,7 @@ namespace other {
       return {};
     }
     const std::span<const uint8_t> rest = file.subspan(sizeof(ocmd_file_header));
-    if (header->prog_header.has_debug_flag == 0 && header->prog_header.has_assets_flag == 0) {
+    if (header->prog_header.has_debug_flag == 0 && header->prog_header.has_assets_flag == 0 && header->prog_header.has_callables_flag == 0) {
       return rest;
     }
     return rest.first(std::min<size_t>(header->prog_header.program_size, rest.size()));
@@ -279,7 +280,15 @@ namespace other {
       return {};
     }
     const std::span<const uint8_t> tail = after_program(file, *header);
-    return tail.subspan(debug_size(tail, *header));
+    const std::span<const uint8_t> rest = tail.subspan(debug_size(tail, *header));
+    if (header->prog_header.has_callables_flag == 0) {
+      return rest;
+    }
+    /// with the callable blocks behind it, it is as long as its own header says. a header
+    ///  that cannot be right gives all that is left, which then reads as neither section
+    asset_section_header section;
+    std::span<const uint8_t> after = rest;
+    return take(after, section) && section.size >= sizeof(section) && section.size <= rest.size() ? rest.first(section.size) : rest;
   }
 
 }  // namespace other

@@ -99,8 +99,9 @@ namespace other {
 
     // scene asset events
     events.add_listener("scene.asset-load-failed", [this](const value& data) {
-      /// recorded here and dropped in tick, so the scene graph is not changed from inside an asset callback
-      if (loaded_project->is_loading() && data.type() == value_type::UINT64) {
+      /// recorded here and dropped in tick, so the scene graph is not changed from inside an asset callback.
+      ///  a scene can fail after the project has loaded too: one that is loaded as its turn comes
+      if ((loaded_project->is_loading() || loaded_project->is_loaded()) && data.type() == value_type::UINT64) {
         const natural_t asset_id = data;
         failed_scene_assets.push_back(asset_id);
       }
@@ -131,6 +132,10 @@ namespace other {
         loaded_project->set_state(project::state::LOADED);
         get_driver().trigger_event("project.loaded");
       }
+    }
+
+    if (get_driver().current_driver_state() == driver_state::DRIVER_STATE_RUNNING && loaded_project->is_loaded()) {
+      drop_failed_scenes(kernel);
     }
 
     /// hard failures only (unparseable project file): soft ones drop their item and the load
@@ -414,6 +419,7 @@ namespace other {
 
     CORE_LOG_DEBUG("Begin project load: {}", project_file.string());
     failed_scene_assets.clear();
+    loaded_project->set_load_every_scene(get_driver().loads_every_scene());
     loaded_project->load_from_file(kernel, project_file);
     last_loaded_project_file = project_file;
 
@@ -442,7 +448,11 @@ namespace other {
       auto& scenes = kernel->get_core_system<scene_system>();
       auto& project_scene_graph = scenes.get_scene_graph();
       for (auto& data : loaded_project->get_scenes()) {
+        /// a scene the graph did not want loaded has nothing to unload
         natural_t id = data.scene_id;
+        if (!project_scene_graph.has_scene(id)) {
+          continue;
+        }
         scene* s = project_scene_graph.find_scene(id);
         OTHER_ASSERT(s != nullptr, "Scene with ID '{}' not found in project scene graph.", id);
 
@@ -479,6 +489,10 @@ namespace other {
       return;
     }
     loaded_project->refresh_from_file(*last_loaded_project_file);
+    /// its edges may have changed, and with them what is to be loaded
+    if (get_driver().get_kernel().has_core_system<scene_system>()) {
+      get_driver().get_kernel().get_core_system<scene_system>().scene_graph_changed();
+    }
 
     if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files())) {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: it names other Lua files, which are run again.");

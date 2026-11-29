@@ -19,6 +19,11 @@ namespace other {
     CMD_EXPR_UNARY,
     CMD_EXPR_BINARY,
     CMD_EXPR_CALL,
+    /// '"A" |> "B"': a way between two scenes. the value of a 'let' outside every block
+    ///  and of nothing else
+    CMD_EXPR_EDGE,
+    /// 'name.member' with nothing called: a value of an enum, 'Log.DEBUG'
+    CMD_EXPR_MEMBER,
   };
 
   struct command_expr {
@@ -26,9 +31,11 @@ namespace other {
     source_span span = {};
     /// INTEGER and BOOL
     uint64_t integer = 0;
-    /// STRING: the value. NAME: the name. CALL: the function, or the driver when member is set
+    /// STRING: the value. NAME: the name. CALL: the function, or the driver when member is set.
+    ///  EDGE: the scene it leaves
     std::string text;
-    /// CALL written 'driver.verb' or 'driver:verb'
+    /// CALL written 'driver.verb' or 'driver:verb'. EDGE: the scene it leads to. MEMBER:
+    ///  the value, of the enum text names
     std::string member;
     /// CALL written as a command, 'head word word'. whether its first word is a verb is
     ///  decided when lowering, by looking the word up on the driver
@@ -164,10 +171,25 @@ namespace other {
     ostd::vector<command_stmt> body;
   };
 
+  enum command_scene_moment : uint8_t {
+    CMD_SCENE_MOMENT_NONE,
+    /// 'on exit ...'
+    CMD_SCENE_MOMENT_EXIT,
+    /// 'on enter ...'
+    CMD_SCENE_MOMENT_ENTER,
+  };
+
   struct command_hook {
-    /// a VM hook such as pre_load, or the name of an engine event
+    /// a VM hook such as pre_load, or the name of an engine event. for a change of scene:
+    ///  the scene, the scene an edge leaves, or the variable that holds a scene or an edge
     std::string name;
     bool engine_event = false;
+    /// set for a handler of a change of scene
+    command_scene_moment moment = CMD_SCENE_MOMENT_NONE;
+    /// a change of scene named by a variable
+    bool by_variable = false;
+    /// a change of scene written '"A" |> "B"': the scene that one edge leads to
+    std::string to;
     source_span span = {};
     ostd::vector<command_stmt> body;
   };

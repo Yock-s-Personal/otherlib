@@ -12,6 +12,7 @@
 
 #include "dotnet/dotnet_assembly.hpp"
 
+#include "project/scene_transitions.hpp"
 #include "tools/project_tool.hpp"
 
 namespace other {
@@ -68,11 +69,11 @@ namespace other {
       std::string name;
       filepath path;
 
-      bool scene_loaded;
-      natural_t scene_id;
-
-      ostd::vector<std::string> incoming_scenes;
-      ostd::vector<std::string> outgoing_scenes;
+      bool scene_loaded = false;
+      natural_t scene_id = 0;
+      /// the graph, or a script, wants it loaded now
+      bool wanted = false;
+      scene_load_state load_state = scene_load_state::NOT_LOADED;
     };
     struct script_data {
       filepath csproject_path;
@@ -152,12 +153,38 @@ namespace other {
       return project_scripts.cs_script_source.empty() &&
         project_scripts.cs_scripts.empty() && project_scripts.lua_scripts.empty();
     }
+    /// every scene that is wanted is loaded: the starting scene and the scenes its edges
+    ///  lead to, or every scene for a driver that keeps them all
     inline bool scene_graph_loaded() const { return all_scenes_loaded; }
     inline bool scene_graph_unloaded() const { return all_scenes_unloaded; }
 
     inline natural_t get_starting_scene_id() const { return starting_scene_id; }
+    /// the scenes and the ways between them as the project file writes them, by name
+    inline const scene_graph_description& get_graph_description() const { return graph_description; }
+    /// what the project calls the scene of that id: the first of its rows that names the
+    ///  scene's file. empty when none does
+    std::string scene_name_of(natural_t scene_id) const;
+    /// 0 when the project has no scene of that name
+    natural_t scene_id_of(const std::string_view name) const;
     inline std::span<project::scene> get_scenes() { return scenes_in_project; }
     inline const std::span<const project::scene> get_scenes() const { return scenes_in_project; }
+
+    /// every scene is kept loaded whatever the graph says: a driver that edits them. set
+    ///  before the project is loaded
+    inline void set_load_every_scene(bool every) { load_every_scene = every; }
+    inline bool loads_every_scene() const { return load_every_scene; }
+    /// marks the scenes that are to be loaded while that scene is active, the starting scene
+    ///  for 0, and forgets what a script asked for that no edge leads to from it
+    void want_scenes_for(natural_t active_scene_id);
+    /// a script asks for a scene to be loaded. false when the project has no such scene, or
+    ///  no edge leads to it from the active scene
+    bool ask_for_scene(const std::string_view name, natural_t active_scene_id);
+    inline bool has_scene_id(natural_t scene_id) const { return std::ranges::contains(scenes_in_project, scene_id, &scene::scene_id); }
+    scene_load_state load_state_of(const std::string_view name) const;
+    void set_scene_load_state(natural_t scene_id, scene_load_state load_state);
+    /// what the asset plan starts from: the script project, and the file of each scene that
+    ///  is loaded or on its way
+    ostd::vector<filepath> resolve_roots() const;
 
     inline std::span<const load_error> get_load_errors() const { return load_errors; }
 
@@ -182,9 +209,18 @@ namespace other {
     script_data project_scripts;
 
     natural_t starting_scene_id = 0;
+    scene_graph_description graph_description;
     ostd::vector<scene> scenes_in_project;
     bool all_scenes_loaded = false;
     bool all_scenes_unloaded = true;
+    bool load_every_scene = false;
+    /// scenes a script asked for, by name: kept while an edge leads to each from the active scene
+    ostd::vector<std::string> asked_scenes;
+    /// scenes that were dropped because they could not be loaded, by name
+    ostd::vector<std::string> failed_scenes;
+    /// the csproj or the built assembly the load resolved, when it resolved one
+    filepath script_resolve_root;
+    void recount_scenes();
 
     // assume there is one since that is default during project creation
     bool has_script_project = true;
@@ -214,7 +250,8 @@ namespace other {
     bool process_scripting_sections(const toml::table& table, driver_kernel* kernel);
     bool process_scene_sections(const toml::table& table);
     bool process_scenes_table(toml::node_view<const toml::node> scenes_node);
-    void process_scene_graph(toml::node_view<const toml::node> graph_node);
+    /// reads the transitions and each scene's own functions, and says what is wrong in them
+    void read_graph_description(const toml::table& table);
   };
 
   // struct project_description {

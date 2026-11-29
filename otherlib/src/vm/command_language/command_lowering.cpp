@@ -29,8 +29,9 @@ namespace other {
       return std::format("r{:x}", index);
     }
 
+    /// an edge is one too: it is written out, and giving it to a variable runs nothing
     bool is_literal(const command_expr& expr) {
-      return expr.kind == CMD_EXPR_INTEGER || expr.kind == CMD_EXPR_STRING || expr.kind == CMD_EXPR_BOOL || expr.kind == CMD_EXPR_NULL;
+      return expr.kind == CMD_EXPR_INTEGER || expr.kind == CMD_EXPR_STRING || expr.kind == CMD_EXPR_BOOL || expr.kind == CMD_EXPR_NULL || expr.kind == CMD_EXPR_EDGE;
     }
 
     bool contains_call(const command_expr& expr) {
@@ -78,6 +79,8 @@ namespace other {
         if (function.params[p].kind == VM_TYPE_PTR && p + 1 < function.params.size() && function.params[p + 1].kind == VM_TYPE_U64) {
           name = std::format("{} (text)", name.ends_with("-ptr") ? name.substr(0, name.size() - 4) : name);
           ++p;
+        } else if (!function.params[p].enum_name.empty()) {
+          name = std::format("{} (a value of {})", name, function.params[p].enum_name);
         }
         result += std::format("{}{}", count++ == 0 ? "" : ", ", name);
       }
@@ -119,6 +122,15 @@ namespace other {
     PROFILE_SECTION("command_lowering::lower");
     diagnostics = diag;
 
+    /// this file's enums beside the build's. the engine's own names are the engine's
+    for (const command_enum& declared : file.enums) {
+      if (bus.find_enum(declared.name) != nullptr) {
+        report(VM_DIAGNOSTIC_ERROR, SEMA_DUPLICATE_NAME, declared.span, std::format("the engine has an enum called '{}'; this one needs another name", declared.name));
+        continue;
+      }
+      options.enums.try_emplace(declared.name, declared.values);
+    }
+
     /// names first, so a function can use a function or a file-level variable written below it
     scopes.emplace_back();
     for (const command_function& function : file.functions) {
@@ -139,10 +151,14 @@ namespace other {
     }
     lower_file_statements(file);
     check_recursion(file);
+    if (options.main_unit) {
+      result.hooks.push_back({ .name = "main", .block = std::format("m_{}", stem), .unit = unit, .main = true });
+    }
 
     result.success = !failed;
     if (result.success) {
       result.oasm = assemble(result.origins);
+      result.edges = std::move(named_edges);
     }
     return result;
   }
@@ -273,10 +289,18 @@ namespace other {
       scopes.front()[stmt.name] = { .constant_text = intern(value.text) };
       return;
     }
+    if (value.kind == CMD_EXPR_EDGE) {
+      scopes.front()[stmt.name] = { .edge = std::pair{ intern(value.text), intern(value.member) } };
+      named_edges.push_back({ .from = value.text, .to = value.member, .unit = unit, .at = value.span.start });
+      return;
+    }
 
     const std::string field = std::format("v_{}", stmt.name);
     uint64_t start = 0;
-    if (value.kind == CMD_EXPR_INTEGER || value.kind == CMD_EXPR_BOOL) {
+    if (const opt<enum_constant> named = enum_value(value); named.has_value()) {
+      /// written out like a number, so it holds in a file whose statements are not run
+      start = named->value;
+    } else if (value.kind == CMD_EXPR_INTEGER || value.kind == CMD_EXPR_BOOL) {
       if (value.integer > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
         fail(SEMA_NOT_SUPPORTED, value.span, std::format("{} is too large; numbers above {} are not supported yet", value.integer, std::numeric_limits<int64_t>::max()));
       }
@@ -316,7 +340,32 @@ namespace other {
   }
 
   void command_lowering::lower_hook(const command_hook& hook, ostd::vector<command_hook_record>& records) {
-    if (!hook.engine_event && !get_hook_id(hook.name).has_value()) {
+    command_hook_record record = { .name = hook.name, .engine_event = hook.engine_event, .unit = unit, .moment = hook.moment, .at = hook.span.start };
+    if (hook.moment != CMD_SCENE_MOMENT_NONE) {
+      /// what was written is a scene, or the scene an edge leaves and the one it leads to
+      std::string first = hook.name;
+      std::string second = hook.to;
+      if (hook.by_variable) {
+        const variable* held = find_variable(hook.name);
+        if (held == nullptr || (!held->edge.has_value() && !held->constant_text.has_value())) {
+          fail(SEMA_UNKNOWN_NAME, hook.span,
+               std::format("'{0}' is not a scene or an edge. give it one outside every block: 'let {0} = \"A\"' or 'let {0} = \"A\" |> \"B\"'", hook.name));
+        }
+        first = held->edge.has_value() ? texts[held->edge->first].text : texts[*held->constant_text].text;
+        second = held->edge.has_value() ? texts[held->edge->second].text : std::string{};
+      } else if (!second.empty()) {
+        named_edges.push_back({ .from = first, .to = second, .unit = unit, .at = hook.span.start });
+      }
+
+      /// leaving is told by the scene left, entering by the scene entered
+      const bool leaving = hook.moment == CMD_SCENE_MOMENT_EXIT;
+      const bool one_edge = !second.empty();
+      record.scene = leaving || !one_edge ? first : second;
+      record.other = !one_edge ? std::string{} : (leaving ? second : first);
+      record.name = one_edge ? std::format("{} \"{}\" |> \"{}\"", leaving ? "exit" : "enter", first, second) : std::format("{} \"{}\"", leaving ? "exit" : "enter", first);
+      record.block = one_edge ? std::format("h_{}_{}_{}_to_{}", stem, leaving ? "exit" : "enter", sanitize(first), sanitize(second)) :
+                                std::format("h_{}_{}_{}", stem, leaving ? "exit" : "enter", sanitize(first));
+    } else if (!hook.engine_event && !get_hook_id(hook.name).has_value()) {
       std::string names;
       for (const auto& h : vm_hooks()) {
         names += std::format("{}{}", names.empty() ? "" : ", ", h.name);
@@ -324,9 +373,12 @@ namespace other {
       fail(SEMA_UNKNOWN_NAME, hook.span, std::format("'{}' is not a VM hook. the hooks are: {}; an engine event is written in quotes", hook.name, names));
     }
 
-    const std::string block = std::format("h_{}_{}", stem, sanitize(hook.name));
+    if (record.block.empty()) {
+      record.block = std::format("h_{}_{}", stem, sanitize(hook.name));
+    }
+    const std::string& block = record.block;
     if (std::ranges::find(records, block, &command_hook_record::block) != records.end()) {
-      fail(SEMA_DUPLICATE_NAME, hook.span, std::format("this file already has a handler for '{}'", hook.name));
+      fail(SEMA_DUPLICATE_NAME, hook.span, std::format("this file already has a handler for '{}'", record.name));
     }
     in_function = true;
 
@@ -338,18 +390,18 @@ namespace other {
     emit("ret");
     add_line("end");
     add_line("");
-    records.push_back({ .name = hook.name, .engine_event = hook.engine_event, .block = block, .unit = unit });
+    records.push_back(std::move(record));
   }
 
   void command_lowering::lower_file_statements(const command_file& file) {
-    const auto runs_code = [](const command_stmt& stmt) {
-      return stmt.kind != CMD_STMT_LET || (stmt.declared.empty() && !is_literal(stmt.exprs.front()));
+    const auto runs_code = [this](const command_stmt& stmt) {
+      return stmt.kind != CMD_STMT_LET || (stmt.declared.empty() && !is_literal(stmt.exprs.front()) && !enum_value(stmt.exprs.front(), true).has_value());
     };
-    if (!options.entry_unit) {
+    if (!options.entry_unit && !options.main_unit) {
       const auto first = std::ranges::find_if(file.statements, runs_code);
       if (first != file.statements.end()) {
         report(options.strict ? VM_DIAGNOSTIC_ERROR : VM_DIAGNOSTIC_WARNING, SEMA_DROPPED_STATEMENTS, first->span,
-               std::format("'{}' is not the entry file, so the statements outside its functions are not run", unit));
+               std::format("'{}' is not the entry file, nor a project's main file, so the statements outside its functions are not run", unit));
       }
       return;
     }
@@ -358,7 +410,14 @@ namespace other {
     for (const command_stmt& stmt : file.statements) {
       guarded([&] { lower_statement(stmt); });
     }
-    emit("stopdev");
+    if (options.entry_unit) {
+      emit("stopdev");
+    } else {
+      /// a main file is called, and comes back to who called it
+      emit("set rf, 0");
+      emit("set rflag, 0");
+      emit("ret");
+    }
     add_line("end");
   }
 
@@ -435,6 +494,9 @@ namespace other {
         }
         if (target->constant_text.has_value()) {
           fail(SEMA_NOT_SUPPORTED, stmt.span, std::format("'{}' is a file-level text and cannot be given a new value yet", stmt.name));
+        }
+        if (target->edge.has_value()) {
+          fail(SEMA_NOT_SUPPORTED, stmt.span, std::format("'{}' is an edge between two scenes and cannot be given a new value", stmt.name));
         }
         const std::string field = target->field;
         const lowered value = lower_expression(stmt.exprs.front());
@@ -520,7 +582,7 @@ namespace other {
     if (file_level) {
       /// declare_file_variable made the field, and gave it the value when that is a literal
       const variable* target = find_variable(stmt.name);
-      if (target == nullptr || is_literal(value)) {
+      if (target == nullptr || is_literal(value) || enum_value(value, true).has_value()) {
         return;
       }
       const std::string field = target->field;
@@ -550,6 +612,12 @@ namespace other {
   }
 
   command_lowering::lowered command_lowering::lower_expression(const command_expr& expr) {
+    if (const opt<enum_constant> named = enum_value(expr); named.has_value()) {
+      const uint8_t target = take_temp(expr.span);
+      load_integer(reg(target), named->value, expr.span);
+      return { .reg = target };
+    }
+
     switch (expr.kind) {
       case CMD_EXPR_INTEGER:
       case CMD_EXPR_BOOL:
@@ -569,6 +637,9 @@ namespace other {
         const variable* source = find_variable(expr.text);
         if (source == nullptr) {
           fail(SEMA_UNKNOWN_NAME, expr.span, std::format("'{}' is not a variable. a command used as a value is written '{}()'", expr.text, expr.text));
+        }
+        if (source->edge.has_value()) {
+          fail(SEMA_BAD_CALL, expr.span, std::format("'{}' is a way between two scenes, not a value; it can be given to 'scene change', 'on exit' and 'on enter'", expr.text));
         }
         const uint8_t target = take_temp(expr.span);
         if (source->constant_text.has_value()) {
@@ -596,6 +667,11 @@ namespace other {
       case CMD_EXPR_BINARY: return lower_binary(expr);
 
       case CMD_EXPR_CALL: return { .reg = *lower_call(expr, true) };
+
+      case CMD_EXPR_EDGE: fail(SEMA_NOT_SUPPORTED, expr.span, "an edge can be given to a variable only by a 'let' outside every block");
+
+      case CMD_EXPR_MEMBER:
+        fail(SEMA_UNKNOWN_NAME, expr.span, std::format("'{0}' is not an enum, so '{0}.{1}' is not a value; reading a field of anything else is not supported yet", expr.text, expr.member));
 
       default: OTHER_ASSERT(false, "Unhandled expression kind {}", static_cast<uint32_t>(expr.kind));
     }
@@ -679,6 +755,40 @@ namespace other {
     emit("cmp {0}, re, {0}", reg(target));
   }
 
+  /// 'Log.DEBUG': a script's own enum, where a value is its place in the declaration, or
+  ///  one of the engine's. a driver of the same name is the driver
+  opt<command_lowering::enum_constant> command_lowering::enum_value(const command_expr& expr, bool quiet) const {
+    /// where a command can stand, 'name.member' alone was read as a command with no arguments
+    const bool as_command = expr.kind == CMD_EXPR_CALL && !expr.member.empty() && expr.word_form && expr.operands.empty();
+    if ((expr.kind != CMD_EXPR_MEMBER && !as_command) || bus.find_device_by_name(expr.text) != nullptr) {
+      return std::nullopt;
+    }
+
+    std::string values;
+    if (const auto own = options.enums.find(expr.text); own != options.enums.end()) {
+      const auto found = std::ranges::find(own->second, expr.member);
+      if (found != own->second.end()) {
+        return enum_constant{ .of = expr.text, .value = static_cast<uint64_t>(found - own->second.begin()) };
+      }
+      for (const std::string& value : own->second) {
+        values += std::format("{}{}", values.empty() ? "" : ", ", value);
+      }
+    } else if (const enum_descriptor* engine = bus.find_enum(expr.text); engine != nullptr) {
+      for (const enum_value_descriptor& value : engine->values) {
+        if (value.name == expr.member) {
+          return enum_constant{ .of = expr.text, .value = value.value };
+        }
+        values += std::format("{}{}", values.empty() ? "" : ", ", value.name);
+      }
+    } else {
+      return std::nullopt;
+    }
+    if (quiet) {
+      return std::nullopt;
+    }
+    fail(SEMA_UNKNOWN_NAME, expr.span, std::format("the enum '{}' has no value '{}'; it has: {}", expr.text, expr.member, values));
+  }
+
   /// lookup order: this file's functions, the other files' functions, then the drivers
   command_lowering::call_target command_lowering::resolve(const command_expr& call) const {
     if (call.member.empty()) {
@@ -690,7 +800,7 @@ namespace other {
     const command_device* device = bus.find_device_by_name(call.text);
     if (device == nullptr) {
       fail(SEMA_UNKNOWN_NAME, call.span,
-           call.member.empty() ? std::format("'{}' is not a function in this build and not a driver", call.text) : std::format("'{}' is not a driver", call.text));
+           call.member.empty() ? std::format("'{}' is not a function in this build and not a driver", call.text) : std::format("'{}' is not a driver, nor an enum", call.text));
     }
 
     /// in 'driver word word' the first word is the verb when the driver has a command of that name
@@ -711,6 +821,31 @@ namespace other {
       }
     }
     fail(SEMA_UNKNOWN_NAME, call.span, std::format("driver '{}' has no command '{}'; it has: {}", call.text, verb, list_functions(*device)));
+  }
+
+  /// a command handed a variable that holds an edge: 'scene change door' is the one there is,
+  ///  and it is the command that follows that edge and no other way to the same scene
+  opt<command_expr> command_lowering::edge_command(const command_expr& call) const {
+    const auto holds_edge = [this](const command_expr& operand) -> bool {
+      const variable* held = operand.kind == CMD_EXPR_NAME ? find_variable(operand.text) : nullptr;
+      return held != nullptr && held->edge.has_value();
+    };
+    const auto found = std::ranges::find_if(call.operands, holds_edge);
+    if (found == call.operands.end()) {
+      return std::nullopt;
+    }
+
+    const call_target target = resolve(call);
+    const bool its_only_argument = call.operands.size() == target.first_argument + 1 && found == call.operands.begin() + static_cast<std::ptrdiff_t>(target.first_argument);
+    if (target.symbol != "scene.change" || !its_only_argument) {
+      fail(SEMA_BAD_CALL, found->span, std::format("'{}' is a way between two scenes; it can be given to 'scene change', 'on exit' and 'on enter' and to nothing else", found->text));
+    }
+
+    const std::pair<size_t, size_t> edge = *find_variable(found->text)->edge;
+    command_expr follow = { .kind = CMD_EXPR_CALL, .span = call.span, .text = "scene", .member = "follow" };
+    follow.operands.push_back({ .kind = CMD_EXPR_STRING, .span = found->span, .text = texts[edge.first].text });
+    follow.operands.push_back({ .kind = CMD_EXPR_STRING, .span = found->span, .text = texts[edge.second].text });
+    return follow;
   }
 
   /// one script argument per parameter, except that a text fills a pointer and the length after it
@@ -743,6 +878,12 @@ namespace other {
         ++used;
         ++p;
       } else {
+        /// a value of one enum where another's is taken is a mistake a number would hide
+        const opt<enum_constant> named = enum_value(sources[used]);
+        if (named.has_value() && !params[p].enum_name.empty() && named->of != params[p].enum_name) {
+          fail(SEMA_BAD_CALL, sources[used].span,
+               std::format("'{}' takes a value of '{}' as its {}, and '{}.{}' is a value of '{}'", target.symbol, params[p].enum_name, params[p].name, named->of, sources[used].member, named->of));
+        }
         arguments.push_back({ .source = &sources[used++] });
       }
     }
@@ -758,6 +899,8 @@ namespace other {
       emit("set {}, [{}.{}]", target, data_block, argument.spill);
     } else if (const opt<size_t> text = constant_text(source); text.has_value()) {
       load_text(target, *text);
+    } else if (const opt<enum_constant> named = enum_value(source); named.has_value()) {
+      load_integer(target, named->value, source.span);
     } else if (is_literal(source)) {
       load_integer(target, source.kind == CMD_EXPR_NULL ? 0 : source.integer, source.span);
     } else if (const variable* held = source.kind == CMD_EXPR_NAME ? find_variable(source.text) : nullptr; held != nullptr) {
@@ -772,6 +915,12 @@ namespace other {
   opt<uint8_t> command_lowering::lower_call(const command_expr& call, bool want_result) {
     /// a call gets its own column, so two commands on one line can be told apart
     const origin_scope origin(*this, call.span.start);
+    if (const opt<command_expr> follow = edge_command(call); follow.has_value()) {
+      return lower_call(*follow, want_result);
+    }
+    if (enum_value(call, true).has_value()) {
+      fail(SEMA_BAD_CALL, call.span, std::format("'{}.{}' is a value of an enum, not a command; on a line of its own it does nothing", call.text, call.member));
+    }
     const call_target target = resolve(call);
     ostd::vector<machine_argument> arguments = match_arguments(call, target);
 
@@ -779,7 +928,7 @@ namespace other {
     ///  when any argument makes a call each one is worked out in order and kept in a field
     if (std::ranges::any_of(arguments, [](const machine_argument& argument) { return contains_call(*argument.source); })) {
       for (machine_argument& argument : arguments) {
-        if (argument.part == ARGUMENT_TEXT_LENGTH || is_literal(*argument.source) || constant_text(*argument.source).has_value()) {
+        if (argument.part == ARGUMENT_TEXT_LENGTH || is_literal(*argument.source) || constant_text(*argument.source).has_value() || enum_value(*argument.source, true).has_value()) {
           continue;
         }
         const lowered value = lower_expression(*argument.source);

@@ -19,6 +19,18 @@ namespace other {
     VM_SE_ANYTHING_POSSIBLE = 1 << 4,  // impossible to tell what could happen
   };
 
+  /// one named number of an enum
+  struct enum_value_descriptor {
+    std::string_view name;
+    uint64_t value = 0;
+  };
+
+  /// numbers a device's functions take, by name: a script writes 'Log.DEBUG'
+  struct enum_descriptor {
+    std::string_view name;
+    std::span<const enum_value_descriptor> values;
+  };
+
   struct function_descriptor {
     uint8_t id;
     std::string_view name;

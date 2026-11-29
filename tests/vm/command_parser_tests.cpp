@@ -236,7 +236,73 @@ namespace other {
     EXPECT_FALSE(parse("asset load_asset \"a\" |> scene load_scene \"b\"\n").valid);
     EXPECT_FALSE(parse("error \"boom\"\n").valid);
     EXPECT_FALSE(parse("if (true) { fn inner() { } }\n").valid);
-    EXPECT_FALSE(parse("let x = scene.name + 1\n").valid);
+    /// a field read parses, as a value of an enum does; the lowering refuses what is not one
+    EXPECT_TRUE(parse("let x = scene.name + 1\n").valid);
+  }
+
+  TEST_F(command_parser_tests, a_change_of_scene_is_handled_by_scene_by_edge_or_by_a_variable) {
+    const command_file file = parse(
+      "let door = \"Menu\" |> \"Level\"\n"
+      "on exit \"Menu\" { }\n"
+      "on enter \"Menu\" |> \"Level\" { core log \"in\" 2 }\n"
+      "on exit door { }\n"
+      "on exit { }\n");
+    ASSERT_TRUE(file.valid);
+    ASSERT_EQ(file.statements.size(), 1);
+    ASSERT_EQ(file.statements[0].exprs.size(), 1);
+    EXPECT_EQ(file.statements[0].exprs[0].kind, CMD_EXPR_EDGE);
+    EXPECT_EQ(file.statements[0].exprs[0].text, "Menu");
+    EXPECT_EQ(file.statements[0].exprs[0].member, "Level");
+
+    ASSERT_EQ(file.hooks.size(), 4);
+    EXPECT_EQ(file.hooks[0].moment, CMD_SCENE_MOMENT_EXIT);
+    EXPECT_EQ(file.hooks[0].name, "Menu");
+    EXPECT_TRUE(file.hooks[0].to.empty());
+    EXPECT_FALSE(file.hooks[0].by_variable);
+
+    EXPECT_EQ(file.hooks[1].moment, CMD_SCENE_MOMENT_ENTER);
+    EXPECT_EQ(file.hooks[1].name, "Menu");
+    EXPECT_EQ(file.hooks[1].to, "Level");
+    EXPECT_EQ(file.hooks[1].body.size(), 1);
+
+    EXPECT_EQ(file.hooks[2].moment, CMD_SCENE_MOMENT_EXIT);
+    EXPECT_TRUE(file.hooks[2].by_variable);
+    EXPECT_EQ(file.hooks[2].name, "door");
+
+    /// with the block straight after it, the word is a hook's name as any other is
+    EXPECT_EQ(file.hooks[3].moment, CMD_SCENE_MOMENT_NONE);
+    EXPECT_EQ(file.hooks[3].name, "exit");
+  }
+
+  TEST_F(command_parser_tests, an_edge_joins_two_scenes_named_in_quotes_outside_every_block) {
+    EXPECT_FALSE(parse("let path = \"A\" |> \"B\" |> \"C\"\n").valid);
+    EXPECT_FALSE(parse("let door = 5 |> \"B\"\n").valid);
+    EXPECT_FALSE(parse("let door = \"A\" |> B\n").valid);
+    EXPECT_FALSE(parse("let door = \"\" |> \"B\"\n").valid);
+    EXPECT_FALSE(parse("fn f() {\n  let door = \"A\" |> \"B\"\n}\n").valid);
+    EXPECT_FALSE(parse("on exit \"A\" |> \"B\" |> \"C\" { }\n").valid);
+    EXPECT_FALSE(parse("on exit \"\" { }\n").valid);
+    EXPECT_FALSE(parse("on enter 5 { }\n").valid);
+    /// and anywhere else it is still not a thing a statement can hold
+    EXPECT_FALSE(parse("scene change \"A\" |> \"B\"\n").valid);
+  }
+
+  TEST_F(command_parser_tests, a_name_and_a_member_with_nothing_called_is_a_value) {
+    const command_file file = parse("core log \"x\" Log.DEBUG\nlet level = Log.WARN + 1\nlet quiet = Log.TRACE\ncore.yield\n");
+    ASSERT_TRUE(file.valid);
+    ASSERT_EQ(file.statements.size(), 4);
+    /// as an argument, and where an operator follows it, it is a value
+    const command_expr& level = file.statements[0].exprs[0].operands[2];
+    EXPECT_EQ(level.kind, CMD_EXPR_MEMBER);
+    EXPECT_EQ(level.text, "Log");
+    EXPECT_EQ(level.member, "DEBUG");
+    EXPECT_EQ(file.statements[1].exprs[0].kind, CMD_EXPR_BINARY);
+    EXPECT_EQ(file.statements[1].exprs[0].operands[0].kind, CMD_EXPR_MEMBER);
+    /// alone on the right of '=' it reads as a command with no arguments, as 'core.yield'
+    ///  does; which of the two it is, is known where the build's enums are
+    EXPECT_EQ(file.statements[2].exprs[0].kind, CMD_EXPR_CALL);
+    EXPECT_EQ(file.statements[2].exprs[0].member, "TRACE");
+    EXPECT_EQ(file.statements[3].exprs[0].kind, CMD_EXPR_CALL);
   }
 
 }  // namespace other

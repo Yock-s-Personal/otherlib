@@ -1,0 +1,21 @@
+# test-project's command-language file. the editor builds every .ocmd under assets/vm when
+# the project loads, and again each time one is saved. what a script logs is in the console
+# and in logs/editor.log, after "[VM: CORE.LOG]".
+#
+# to see this file run, type in the console:  scene change PokerTable
+
+# the one way between two scenes the project file has. a name that is not one of its
+# scenes, or an edge it has not, fails the build and the log says which
+let to_table = "SpinningDonut" |> "PokerTable"
+
+core log "Hello from Test Project OCMD!" Log.INFO
+
+# every way out of the donut scene
+on exit "SpinningDonut" {
+  core log "tests.ocmd: leaving the donut" Log.DEBUG
+}
+
+# that one edge, once the poker table is the active scene
+on enter to_table {
+  core log "tests.ocmd: at the poker table, from the donut" Log.DEBUG
+}

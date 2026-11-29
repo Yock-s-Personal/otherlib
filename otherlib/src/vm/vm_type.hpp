@@ -28,6 +28,8 @@ namespace other {
   struct type_descriptor {
     vm_type kind;
     std::string_view name;
+    /// the enum whose values the parameter takes, when it takes those of one: "Log"
+    std::string_view enum_name = {};
   };
 
   value_type vm_type_to_value(vm_type t);

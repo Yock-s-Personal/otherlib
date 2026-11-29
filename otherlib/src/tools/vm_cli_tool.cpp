@@ -256,8 +256,22 @@ namespace other {
         for (const project_hook_handler& handler : built.hooks) {
           ctx.print("hook {}: '{}' in '{}'", hook_name(handler.hook), handler.block, handler.unit);
         }
-        for (const std::string& handler : built.uncalled_handlers) {
-          ctx.print("handler for {}: linked in, and not called by anything yet", handler);
+        size_t functions = 0;
+        for (const callable_request& callable : built.callables) {
+          switch (callable.kind) {
+            case callable_kind::EVENT: ctx.print("handler of the event '{}': '{}'", callable.key, callable.block); break;
+            case callable_kind::SCENE_EXIT:
+              ctx.print("handler of leaving '{}'{}: '{}'", callable.key, callable.other.empty() ? std::string{} : std::format(" for '{}'", callable.other), callable.block);
+              break;
+            case callable_kind::SCENE_ENTER:
+              ctx.print("handler of entering '{}'{}: '{}'", callable.key, callable.other.empty() ? std::string{} : std::format(" from '{}'", callable.other), callable.block);
+              break;
+            case callable_kind::MAIN: ctx.print("main file: '{}'; its statements outside every function run when the project has loaded", built.main_source); break;
+            default: ++functions; break;
+          }
+        }
+        if (functions > 0) {
+          ctx.print("{} function(s) the engine can call by name", functions);
         }
         if (!built.success) {
           return tool_result::error("build failed; the errors are listed above");
@@ -317,10 +331,12 @@ namespace other {
             header.prog_header.has_debug_flag = 0;
             const std::span<const uint8_t> program = obin_program_bytes(bytes);
             const std::span<const uint8_t> assets = obin_asset_bytes(bytes);
+            const std::span<const uint8_t> callables = obin_callable_bytes(bytes);
             ostd::vector<uint8_t> without(sizeof(header));
             std::memcpy(without.data(), &header, sizeof(header));
             without.insert(without.end(), program.begin(), program.end());
             without.insert(without.end(), assets.begin(), assets.end());
+            without.insert(without.end(), callables.begin(), callables.end());
             bytes = std::move(without);
           }
         } else {
@@ -432,6 +448,15 @@ namespace other {
           ctx.print("  asset section: none");
         } else {
           ctx.print("  asset section: {} bytes that cannot be read", asset_bytes.size());
+        }
+
+        const std::span<const uint8_t> callable_bytes = obin_callable_bytes(bytes);
+        if (const opt<ostd::vector<callable_block>> callables = obin_callables::decode(callable_bytes); callables.has_value()) {
+          ctx.print("  callable blocks: {} bytes, {} block(s) the engine can call by what they are for; the program is a project's own", callable_bytes.size(), callables->size());
+        } else if (callable_bytes.empty()) {
+          ctx.print("  callable blocks: none");
+        } else {
+          ctx.print("  callable blocks: {} bytes that cannot be read", callable_bytes.size());
         }
 
         if (const opt<std::string> refusal = ocmd_toolchain{}.check_obin(bytes); refusal.has_value()) {

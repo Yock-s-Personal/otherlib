@@ -28,6 +28,8 @@ namespace other {
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_CORE; }
 
     std::span<const function_descriptor> functions() const override;
+    /// Log: the levels of a line of the log, as 'core log' and 'core log_u64' take them
+    std::span<const enum_descriptor> enums() const override;
     void dispatch(uint8_t function_id, other_command_device* device) override;
   };
   static_assert(is_command_device<core_command_device>, "core_command_device must satisfy is_command_device concept");

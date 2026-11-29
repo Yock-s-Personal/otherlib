@@ -114,6 +114,10 @@ namespace other {
     using load_error_callback = std::function<void(asset*)>;
 
     void resolve_roots(std::span<const filepath> roots);
+    /// the same for roots that changed while their project is open: what the new roots
+    ///  reach and is not loaded is loaded, what only the old ones reached is unloaded, and
+    ///  what both reach is left as it is
+    void change_roots(std::span<const filepath> roots);
     void re_resolve(const filepath& changed);
     /// stops the plan dispatching anything further; loads already in flight still finish
     void cancel_plan();

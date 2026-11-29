@@ -177,6 +177,21 @@ namespace other {
       }
     }
 
+    /// where each block the build asked to be callable ended up, as the entry point is written
+    ostd::vector<callable_block> callables;
+    if (options.callables.has_value()) {
+      for (const callable_request& asked : *options.callables) {
+        const bool is_block = std::ranges::contains(code.compiled_blocks, asked.block, &compiled_code_block::name);
+        const uint16_t address = is_block ? resolver->resolve_symbol(asked.block).final_address : kUnresolvedAddress;
+        if (address == kUnresolvedAddress) {
+          report(LINK_UNRESOLVED_SYMBOL, std::format("'{}' was to be callable as the {} '{}' and is not a block of the program", asked.block, callable_kind_name(asked.kind), asked.key));
+          continue;
+        }
+        callables.push_back({ .kind = asked.kind, .key = asked.key, .other = asked.other, .address = address });
+      }
+      throw_if_failed();
+    }
+
     uint16_t data_size = end_of_data_section - end_of_code_section;
     EMIT_TRACE("[FINAL LINKED BINARY]");
     EMIT_TRACE(" - Entry Point: {:#04x}", header.prog_header.entry_point_address);
@@ -202,14 +217,23 @@ namespace other {
       header.prog_header.has_assets_flag = 1;
     }
 
+    /// last, and written even when it is empty: that the table is there says the program
+    ///  is a project's own
+    ostd::vector<uint8_t> callable_section;
+    if (options.callables.has_value()) {
+      callable_section = obin_callables::encode(callables);
+      header.prog_header.has_callables_flag = 1;
+    }
+
     ostd::vector<uint8_t> final_binary;
-    final_binary.reserve(sizeof(ocmd_file_header) + linked_binary.size() + debug_section.size() + asset_section.size());
+    final_binary.reserve(sizeof(ocmd_file_header) + linked_binary.size() + debug_section.size() + asset_section.size() + callable_section.size());
 
     const uint8_t* header_bytes = reinterpret_cast<const uint8_t*>(&header);
     final_binary.insert(final_binary.end(), header_bytes, header_bytes + sizeof(ocmd_file_header));
     final_binary.insert(final_binary.end(), linked_binary.begin(), linked_binary.end());
     final_binary.insert(final_binary.end(), debug_section.begin(), debug_section.end());
     final_binary.insert(final_binary.end(), asset_section.begin(), asset_section.end());
+    final_binary.insert(final_binary.end(), callable_section.begin(), callable_section.end());
     return final_binary;
   }
 

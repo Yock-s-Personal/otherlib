@@ -12,6 +12,7 @@
 
 #include "driver/systems/core_system.hpp"
 #include "project/project.hpp"
+#include "project/scene_transitions.hpp"
 
 namespace other {
 
@@ -35,13 +36,36 @@ namespace other {
     scene* get_scene(natural_t id);
 
     /// what every language is given when it asks: the VM's scene device and Lua read these
-    ///  two. the id of the project's scene that calls itself that, 0 when none does
+    ///  two. the id of the loaded scene that calls itself that, or else of the scene the
+    ///  project gives that name, loaded or not. 0 when there is neither
     natural_t id_of_project_scene(const std::string_view name);
     /// 0 when no scene is the active one
     natural_t active_scene_id() const;
 
     void set_scene_to_active(natural_t scene_id);
     void unload_active_scene();
+
+    /// asks for the project's scene of that name to become the active one. a change follows
+    ///  an edge of the project's scene graph or is refused, and a refusal is said in the
+    ///  log. one that is accepted is carried out at the start of the next tick, when
+    ///  nothing is in the middle of the scene that goes: the functions on the way out, the
+    ///  scene left, the other entered, the functions on the way in
+    scene_change_answer request_scene_change(const std::string_view scene_name);
+    /// the same for a change that names the edge it follows: refused as having no edge when
+    ///  the active scene is not the one that edge leaves
+    scene_change_answer request_scene_change_along(const std::string_view from, const std::string_view to);
+    inline bool scene_change_waiting() const { return waiting_change.has_value(); }
+
+    /// asks for a scene an edge leads to from the active scene to be loaded, which an edge
+    ///  that loads only when asked needs. false, with the reason in the log, when the
+    ///  project has no such scene or no edge leads to it. it is kept while such an edge does
+    bool request_scene_load(const std::string_view scene_name);
+    /// where the project's scene of that name is. UNKNOWN when the project has none
+    scene_load_state load_state_of(const std::string_view scene_name);
+    /// what is to be loaded is worked out again at the start of the next tick
+    inline void scene_graph_changed() { graph_stale = true; }
+    /// says in the log each function the project's scene graph names that is not there
+    void check_transition_functions();
 
     void push_scene_object_to_context_stack(scene_object* object);
     scene_object* pop_scene_object_from_context_stack();
@@ -63,6 +87,33 @@ namespace other {
 
     scene* active_scene = nullptr;
     scope<scene_graph> project_scene_graph = nullptr;
+
+    /// a change that was accepted and has not been carried out
+    struct accepted_change {
+      scene_change_plan plan;
+      natural_t to_id = 0;
+      /// the scene it leads to was not loaded when it was asked for: it happens on the
+      ///  tick that scene is ready, and the game goes on until then
+      bool waits_for_load = false;
+    };
+    /// what is loaded may not be what the graph wants for the active scene
+    bool graph_stale = false;
+    /// loads what the graph wants for the active scene and is not loaded, and unloads what
+    ///  it does not want and is
+    void follow_scene_graph();
+    void settle_waiting_change();
+    opt<accepted_change> waiting_change;
+    /// the scene a play was started in by hand, for a stop to come back to. 0 for none
+    natural_t play_began_in = 0;
+
+    void carry_out_scene_change();
+    /// what the project's command-language sources handle of a change of scene. other is
+    ///  empty for the handlers of every way out of, or into, the scene
+    void run_scene_handlers(bool leaving, const std::string_view scene_name, const std::string_view other_name, natural_t from_id, natural_t to_id);
+    bool has_transition_function(const transition_function& function);
+    /// scene_name is the scene the function is run for and other_name the other end of the
+    ///  change. false when it was not there or it failed, which is said in the log
+    bool run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name);
 
     void register_components();
 

@@ -138,6 +138,16 @@ namespace other {
     push_watch_filters();
   }
 
+  void asset_system::change_roots(std::span<const filepath> roots) {
+    OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
+    PROFILE_SECTION("asset_system::change_roots");
+    for (const filepath& root : roots) {
+      OTHER_ASSERT(std::filesystem::exists(root), "Resolve root '{}' does not exist.", root.string());
+    }
+    asset_mgr->change_roots(roots);
+    push_watch_filters();
+  }
+
   void asset_system::file_changed(const filepath& path) {
     OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
     PROFILE_SECTION("asset_system::file_changed");

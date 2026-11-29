@@ -76,7 +76,8 @@ namespace other {
     several += "graph = [ { name = \"Main\", incoming = [], outgoing = [ \"Second\" ] } ]\n";
     several += "\n[filesystem]\nworking-directory = \"game\"\n";
     const project_file_changes all = compare_project_files(kLoaded, several);
-    EXPECT_EQ(all.needs_reopen, (ostd::vector<std::string>{ "the scene graph", "the scripting table", "the plugins", "the filesystem table" }));
+    /// the ways between the scenes are not among them: an open project takes those as they are
+    EXPECT_EQ(all.needs_reopen, (ostd::vector<std::string>{ "the scripting table", "the plugins", "the filesystem table" }));
     EXPECT_FALSE(all.metadata_changed);
     EXPECT_FALSE(all.starting_scene.has_value());
   }
@@ -131,6 +132,30 @@ namespace other {
     EXPECT_TRUE(files_of("lua-files = \"game/main.lua\"").empty());
     EXPECT_TRUE(files_of("cs_project = \"game/Game.csproj\"").empty());
     EXPECT_TRUE(read_project_lua_files(toml::parse("[project]\n")).empty());
+  }
+
+  TEST_F(project_file_changes_tests, the_ways_between_the_scenes_are_not_a_reason_to_open_a_project_again) {
+    const std::string with_transitions = std::string{ kLoaded } + "transitions = [ { from = \"Main\", to = \"Second\", on-exit = [ { lua = \"fade_out\" } ] } ]\n";
+    EXPECT_FALSE(compare_project_files(kLoaded, with_transitions).any());
+
+    const std::string another = std::string{ kLoaded } + "transitions = [ { from = \"Second\", to = \"Main\" } ]\n";
+    EXPECT_FALSE(compare_project_files(with_transitions, another).any());
+
+    /// the older rows too
+    const std::string older = std::string{ kLoaded } + "graph = [ { name = \"Main\", incoming = [], outgoing = [ \"Second\" ] } ]\n";
+    EXPECT_FALSE(compare_project_files(kLoaded, older).any());
+
+    /// and the functions written on a scene, which are read with them
+    const std::string scene_functions = with("{ name = \"Main\", path = \"game/assets/scenes/main.oscn\" }", "{ name = \"Main\", path = \"game/assets/scenes/main.oscn\", on-enter = [ { lua = \"arrive\" } ] }");
+    EXPECT_FALSE(compare_project_files(kLoaded, scene_functions).any());
+
+    /// a scene's name or its file is still what a project is opened with
+    const project_file_changes renamed = compare_project_files(kLoaded, with("{ name = \"Second\"", "{ name = \"Third\""));
+    ASSERT_EQ(renamed.needs_reopen.size(), 1u);
+    EXPECT_EQ(renamed.needs_reopen[0], "the scene list");
+    const project_file_changes moved = compare_project_files(kLoaded, with("game/assets/scenes/second.oscn", "game/assets/scenes/other.oscn"));
+    ASSERT_EQ(moved.needs_reopen.size(), 1u);
+    EXPECT_EQ(moved.needs_reopen[0], "the scene list");
   }
 
 }  // namespace other

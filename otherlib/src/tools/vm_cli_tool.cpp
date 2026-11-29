@@ -266,6 +266,7 @@ namespace other {
             case callable_kind::SCENE_ENTER:
               ctx.print("handler of entering '{}'{}: '{}'", callable.key, callable.other.empty() ? std::string{} : std::format(" from '{}'", callable.other), callable.block);
               break;
+            case callable_kind::MAIN: ctx.print("main file: '{}'; its statements outside every function run when the project has loaded", built.main_source); break;
             default: ++functions; break;
           }
         }

@@ -29,6 +29,8 @@ namespace other {
     /// the OASM block that holds the handler
     std::string block;
     std::string unit;
+    /// not a handler: the statements outside every function of a project's main file
+    bool main = false;
     /// a handler of a change of scene: which side of it, the scene left or entered, and,
     ///  when it is for one edge, the scene at that edge's other end
     command_scene_moment moment = CMD_SCENE_MOMENT_NONE;
@@ -51,6 +53,9 @@ namespace other {
     ///  are not run, which is a warning, or an error when strict is set
     bool entry_unit = true;
     bool strict = false;
+    /// a project's main file: the statements outside its functions become a block the
+    ///  engine calls when the project has loaded, and that comes back
+    bool main_unit = false;
 
     /// what the generated names carry. empty means the file's own name, as unit_stem gives it
     std::string stem = "";
@@ -58,6 +63,9 @@ namespace other {
     /// for a 'let' given a file of declarations: the file's name in the build, and the name
     ///  of the asset it declares
     ostd::unordered_map<std::string, std::string> included = {};
+
+    /// the enums the other files of the build declare, each with its values in order
+    ostd::unordered_map<std::string, ostd::vector<std::string>> enums = {};
   };
 
   struct command_lowering_result {
@@ -200,6 +208,15 @@ namespace other {
     lowered lower_binary(const command_expr& expr);
     void to_boolean(lowered& value);
     void invert(uint8_t reg);
+
+    /// a value of an enum, as it was written: which enum, and its number
+    struct enum_constant {
+      std::string of;
+      uint64_t value = 0;
+    };
+    /// none for what is not written as one, or names no enum. a value the enum has not is
+    ///  an error, unless quiet
+    opt<enum_constant> enum_value(const command_expr& expr, bool quiet = false) const;
 
     call_target resolve(const command_expr& call) const;
     opt<command_expr> edge_command(const command_expr& call) const;

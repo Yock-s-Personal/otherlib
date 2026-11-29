@@ -677,8 +677,11 @@ namespace other {
     }
     const bool has_member = (peek(1).type == CMD_TOKEN_DOT || peek(1).type == CMD_TOKEN_COLON) && !peek(1).space_before && peek(2).type == CMD_TOKEN_NAME && !peek(2).space_before;
     const command_token& after_head = peek(has_member ? 3 : 1);
-    /// 'driver.verb' alone is a command with no arguments; a bare name alone is a variable
-    return starts_word(after_head) || (has_member && after_head.type != CMD_TOKEN_LEFT_PAREN);
+    /// 'driver.verb' alone is a command with no arguments; a bare name alone is a variable.
+    ///  with an operator after it, 'name.member' is a value in an expression: 'Log.WARN + 1'
+    const bool ends_there = after_head.type == CMD_TOKEN_NEWLINE || after_head.type == CMD_TOKEN_SEMICOLON || after_head.type == CMD_TOKEN_RIGHT_BRACE || after_head.type == CMD_TOKEN_EOF ||
+      after_head.type == CMD_TOKEN_AND_AND || after_head.type == CMD_TOKEN_OR_OR || after_head.type == CMD_TOKEN_PIPE || after_head.type == CMD_TOKEN_PIPE_GREATER;
+    return starts_word(after_head) || (has_member && ends_there);
   }
 
   command_expr command_parser::parse_expression(uint8_t min_precedence) {
@@ -749,7 +752,9 @@ namespace other {
           name.kind = CMD_EXPR_CALL;
           parse_call_arguments(name);
         } else if (has_member) {
-          fail(token, std::format("'{}.{}' needs '( )' here; reading a field is not supported yet", name.text, name.member));
+          /// whether it is an enum's value is known where the build's enums are
+          name.kind = CMD_EXPR_MEMBER;
+          name.span.end = tokens[cursor - 1].span.end;
         }
         return name;
       }

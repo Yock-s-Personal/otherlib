@@ -27,6 +27,9 @@ namespace other {
     /// [vm] boot-file, found the way any asset path is (the project's folder first); empty
     ///  when the project has no such key
     opt<filepath> boot_file;
+    /// [vm] main-file, found the same way: the script whose statements outside every
+    ///  function run when the project has loaded. empty when the project names none
+    opt<filepath> main_file;
     /// <project folder>/assets/vm, whether or not it exists
     filepath sources_folder;
   };
@@ -66,6 +69,8 @@ namespace other {
     /// what the engine can call by what it is for, as the program's table holds it: every
     ///  function by its name, and every handler of an engine event or of a change of scene
     ostd::vector<callable_request> callables;
+    /// the main file, as sources names it. empty when the project has none
+    std::string main_source;
     /// what is likely a mistake in a hook. a strict build fails when there is one
     ostd::vector<std::string> warnings;
     /// the text of the generated unit, for a person to read

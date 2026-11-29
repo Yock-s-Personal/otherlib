@@ -42,6 +42,7 @@ namespace other {
           return block.other.empty() ? std::format("the handler of leaving '{}'", block.key) : std::format("the handler of leaving '{}' for '{}'", block.key, block.other);
         case callable_kind::SCENE_ENTER:
           return block.other.empty() ? std::format("the handler of entering '{}'", block.key) : std::format("the handler of entering '{}' from '{}'", block.key, block.other);
+        case callable_kind::MAIN: return "the main file's statements";
         default: return "a block";
       }
     }

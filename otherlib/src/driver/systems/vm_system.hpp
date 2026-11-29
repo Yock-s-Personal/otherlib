@@ -39,6 +39,10 @@ namespace other {
     void close_project_program();
     /// builds it again now, as a change of a source would. false when it did not build
     bool rebuild_project_program();
+    /// runs the statements outside every function of the project's main file, when the
+    ///  program has one. they run when the project has loaded, before its Lua, and again
+    ///  each time the program is built again
+    void run_project_main();
 
     /// true once the boot file was attempted, loaded or not
     inline bool boot_attempted() const { return boot_loaded; }
@@ -53,6 +57,8 @@ namespace other {
    private:
     other_command_device core_device;
     /// holds a project's program when the boot program is not it
+    /// \todo one device: the boot program and a project's own in the same device, with the
+    ///  line between what is the driver's and what is the project's drawn in one place
     other_command_device project_device;
     callable_program callable;
     bool boot_is_project_program = false;

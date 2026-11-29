@@ -188,6 +188,7 @@ namespace other {
       { .kind = callable_kind::SCENE_EXIT, .key = "Menu", .other = "Level", .address = 0x0100 },
       { .kind = callable_kind::SCENE_ENTER, .key = "Level", .other = "Menu", .address = 0x0140 },
       { .kind = callable_kind::EVENT, .key = "scene.activated", .address = 0x0180 },
+      { .kind = callable_kind::MAIN, .address = 0x01C0 },
     };
     const ostd::vector<uint8_t> section = obin_callables::encode(blocks);
     const opt<ostd::vector<callable_block>> back = obin_callables::decode(section);

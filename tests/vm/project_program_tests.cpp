@@ -621,4 +621,62 @@ namespace other {
     EXPECT_FALSE(build().success);
   }
 
+  TEST_F(project_program_tests, a_main_files_statements_run_when_the_engine_calls_them) {
+    write("game.toml", "[vm]\nmain-file = \"assets/vm/main.ocmd\"\n");
+    write("assets/vm/main.ocmd", "let total = 0\ntotal = total + 5\ncore log \"main ran\" Log.DEBUG\nfn read_total() {\n  return total\n}\n");
+    write("assets/vm/other.ocmd", "let count = 3\ncount = count + 1\nfn read_count() {\n  return count\n}\n");
+
+    const project_program_result built = build();
+    ASSERT_TRUE(built.success);
+    EXPECT_EQ(built.main_source, "assets/vm/main.ocmd");
+    const opt<ostd::vector<callable_block>> table = obin_callables::decode(obin_callable_bytes(built.bytes));
+    ASSERT_TRUE(table.has_value());
+    const auto address_of = [&table](callable_kind kind, const std::string_view key) -> uint16_t {
+      const auto found = std::ranges::find_if(*table, [&](const callable_block& block) { return block.kind == kind && block.key == key; });
+      return found != table->end() ? found->address : 0;
+    };
+    ASSERT_NE(address_of(callable_kind::MAIN, ""), 0);
+    EXPECT_EQ(std::ranges::count(*table, callable_kind::MAIN, &callable_block::kind), 1);
+
+    /// loaded and not started, as a driver that did not boot from it holds it
+    other_command_device device;
+    vm::initialize_device(&device);
+    register_builtin_command_devices(*device.bus);
+    vm::load_program_from_bytes(&device, built.bytes);
+    device.stopped = true;
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 0u);
+    EXPECT_TRUE(vm::call(&device, address_of(callable_kind::MAIN, "")).returned);
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 5u);
+    /// the statements of a file that is not the main one are not run by it
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_count")).value, 3u);
+    /// run again, as when the program is built again, they run again
+    EXPECT_TRUE(vm::call(&device, address_of(callable_kind::MAIN, "")).returned);
+    EXPECT_EQ(vm::call(&device, address_of(callable_kind::FUNCTION, "read_total")).value, 10u);
+    vm::shutdown_device(&device);
+  }
+
+  TEST_F(project_program_tests, a_main_file_is_a_script_that_is_there_and_may_be_kept_anywhere) {
+    write("game.toml", "[vm]\nmain-file = \"scripts/start.ocmd\"\n");
+    EXPECT_FALSE(build().success);
+
+    write("scripts/start.ocmd", "let started = 1\nstarted = started + 1\n");
+    const project_program_result built = build();
+    ASSERT_TRUE(built.success);
+    EXPECT_EQ(built.main_source, "scripts/start.ocmd");
+    EXPECT_EQ(built.sources, (ostd::vector<std::string>{ "scripts/start.ocmd" }));
+    ASSERT_EQ(built.callables.size(), 1u);
+    EXPECT_EQ(built.callables[0].kind, callable_kind::MAIN);
+
+    write("game.toml", "[vm]\nmain-file = \"assets/vm/raw.oasm\"\n");
+    write("assets/vm/raw.oasm", "$by_hand:\n  ret\nend\n");
+    EXPECT_FALSE(build().success);
+
+    /// with no main file named, no file's statements run
+    write("game.toml", "");
+    const project_program_result none = build();
+    ASSERT_TRUE(none.success);
+    EXPECT_TRUE(none.main_source.empty());
+    EXPECT_FALSE(std::ranges::contains(none.callables, callable_kind::MAIN, &callable_request::kind));
+  }
+
 }  // namespace other

@@ -22,6 +22,8 @@ namespace other {
     /// '"A" |> "B"': a way between two scenes. the value of a 'let' outside every block
     ///  and of nothing else
     CMD_EXPR_EDGE,
+    /// 'name.member' with nothing called: a value of an enum, 'Log.DEBUG'
+    CMD_EXPR_MEMBER,
   };
 
   struct command_expr {
@@ -32,7 +34,8 @@ namespace other {
     /// STRING: the value. NAME: the name. CALL: the function, or the driver when member is set.
     ///  EDGE: the scene it leaves
     std::string text;
-    /// CALL written 'driver.verb' or 'driver:verb'. EDGE: the scene it leads to
+    /// CALL written 'driver.verb' or 'driver:verb'. EDGE: the scene it leads to. MEMBER:
+    ///  the value, of the enum text names
     std::string member;
     /// CALL written as a command, 'head word word'. whether its first word is a verb is
     ///  decided when lowering, by looking the word up on the driver

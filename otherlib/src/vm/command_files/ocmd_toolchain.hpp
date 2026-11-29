@@ -35,6 +35,8 @@ namespace other {
     bool has_entry_unit = false;
     bool name_by_path = false;
     bool strict = false;
+    /// the unit, by its name, that is a project's main file. empty for none
+    std::string main_unit = "";
   };
 
   /// one parsed file of the language: a .ocmd file, or a file of declarations

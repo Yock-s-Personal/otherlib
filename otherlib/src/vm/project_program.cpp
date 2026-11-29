@@ -25,6 +25,7 @@ namespace other {
     constexpr std::string_view kBootUnitName = "__boot.oasm";
     constexpr std::string_view kSourcesFolder = "assets/vm";
     constexpr std::string_view kBootFileKey = "vm.boot-file";
+    constexpr std::string_view kMainFileKey = "vm.main-file";
 
     opt<std::string> read_text(const filepath& path) {
       std::ifstream file(path, std::ios::binary);
@@ -100,6 +101,10 @@ namespace other {
       const asset_path found = resolve_asset_path(*boot_file, project_file);
       settings.boot_file = found.found() ? found.resolved : folder / *boot_file;
     }
+    if (const opt<std::string> main_file = table.at_path(kMainFileKey).value<std::string>(); main_file.has_value() && !main_file->empty()) {
+      const asset_path found = find_asset_path(*main_file, project_file);
+      settings.main_file = found.found() ? found.resolved : folder / *main_file;
+    }
     return settings;
   }
 
@@ -118,6 +123,10 @@ namespace other {
     /// in a packaged project the key names the linked .obin, which is not a source
     if (settings.boot_file.has_value() && is_vm_source(*settings.boot_file)) {
       add(*settings.boot_file);
+    }
+    /// a main file may be kept anywhere; a file that is not there is the build's to say
+    if (settings.main_file.has_value() && is_vm_source(*settings.main_file) && std::filesystem::exists(*settings.main_file)) {
+      add(*settings.main_file);
     }
 
     std::error_code ec;
@@ -204,9 +213,19 @@ namespace other {
       return result;
     }
 
+    if (settings->main_file.has_value() && (settings->main_file->extension() != ".ocmd" || !std::filesystem::exists(*settings->main_file))) {
+      CORE_LOG_ERROR("[VM] : the main file the project names, '{}', {}", settings->main_file->string(),
+                     settings->main_file->extension() != ".ocmd" ? "is not a script: a main file is a .ocmd file" : "does not exist");
+      return result;
+    }
+
     /// hand-written assembly goes to the compiler as it is; scripts are lowered to assembly first
     ocmd_toolchain toolchain;
     const ostd::vector<project_vm_source> sources = collect_project_vm_sources(*settings);
+    if (settings->main_file.has_value()) {
+      const auto main_source = std::ranges::find(sources, canonical_path(*settings->main_file), &project_vm_source::path);
+      result.main_source = main_source != sources.end() ? main_source->name : std::string{};
+    }
     ostd::vector<oasm_source> assembly;
     ostd::vector<command_unit> scripts;
     for (const project_vm_source& source : sources) {
@@ -242,7 +261,7 @@ namespace other {
     ostd::vector<command_edge_record> edges;
     const size_t assembly_count = assembly.size();
     if (!scripts.empty()) {
-      const command_build_options build_options = { .has_entry_unit = false, .name_by_path = true, .strict = options.link.strict };
+      const command_build_options build_options = { .has_entry_unit = false, .name_by_path = true, .strict = options.link.strict, .main_unit = result.main_source };
       ostd::vector<oasm_source> lowered = toolchain.lower_command_units(bus, scripts, diag, build_options, &handlers, &edges);
       if (lowered.empty()) {
         return result;
@@ -260,7 +279,7 @@ namespace other {
         names_hold = false;
       };
       for (const command_hook_record& handler : handlers) {
-        if (handler.moment != CMD_SCENE_MOMENT_NONE && graph.scene(handler.scene) == nullptr) {
+        if (!handler.main && handler.moment != CMD_SCENE_MOMENT_NONE && graph.scene(handler.scene) == nullptr) {
           refuse(handler.unit, handler.at, std::format("the handler 'on {}' is for the scene '{}', and the project has no scene of that name", handler.name, handler.scene));
         }
       }
@@ -349,7 +368,9 @@ namespace other {
     /// in a script a hook is an 'on' handler. one for a hook of the load is called by the
     ///  generated entry, and one for an engine event or a change of scene by the engine
     for (const command_hook_record& handler : handlers) {
-      if (handler.moment != CMD_SCENE_MOMENT_NONE) {
+      if (handler.main) {
+        result.callables.push_back({ .kind = callable_kind::MAIN, .block = handler.block });
+      } else if (handler.moment != CMD_SCENE_MOMENT_NONE) {
         const callable_kind kind = handler.moment == CMD_SCENE_MOMENT_EXIT ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER;
         result.callables.push_back({ .kind = kind, .key = handler.scene, .other = handler.other, .block = handler.block });
       } else if (handler.engine_event) {

@@ -725,13 +725,14 @@ namespace other {
       }
     }
 
-    /// after the starting scene is active: the project's Lua may ask what the scene is
-    driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
-
-    /// the project's own program, where the driver did not boot from it
+    /// the project's own program, built here where the driver did not boot from it, and
+    ///  its main file run. the command language is first: before the project's Lua, and
+    ///  after the starting scene is active, which either may ask about
     if (const opt<filepath>& project_file = driver_kernel_ptr->get_core_system<project_system>().get_project_file(); project_file.has_value() && driver_kernel_ptr->has_core_system<vm_system>()) {
       driver_kernel_ptr->get_core_system<vm_system>().open_project_program(*project_file);
     }
+
+    driver_kernel_ptr->get_core_system<project_system>().open_project_lua();
 
     /// the scripts are loaded, the Lua has run and the program is built: a transition that
     ///  names a function none of them has is said now, and not only when the change is made

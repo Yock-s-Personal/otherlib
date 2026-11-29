@@ -99,10 +99,19 @@ namespace other {
 
   void vm_system::open_project_program(const filepath& project_file) {
     if (boot_is_project_program) {
+      run_project_main();
       return;
     }
     built_for = project_file;
     rebuild_project_program();
+  }
+
+  void vm_system::run_project_main() {
+    if (!callable.has(callable_kind::MAIN, {})) {
+      return;
+    }
+    CORE_LOG_DEBUG("[VM] The project's main file is run.");
+    callable.call_all(callable_kind::MAIN, {});
   }
 
   void vm_system::close_project_program() {
@@ -178,6 +187,7 @@ namespace other {
     vm::remove_flag(&project_device, other_command_device::RUNNING);
     callable.attach(&project_device, std::move(*blocks), get_driver().get_event_system().get());
     CORE_LOG_INFO("[VM] The project's program was built from {} source(s): {} block(s) the engine can call.", source_count, callable.blocks().size());
+    run_project_main();
     return true;
   }
 

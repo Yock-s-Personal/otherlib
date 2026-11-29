@@ -413,6 +413,14 @@ namespace other {
     };
     ostd::vector<named_asset> assets;
 
+    /// an enum any file of the build declares has values every file can name
+    ostd::unordered_map<std::string, ostd::vector<std::string>> enums;
+    for (const command_unit& unit : units) {
+      for (const command_enum& declared : unit.file.enums) {
+        enums.try_emplace(declared.name, declared.values);
+      }
+    }
+
     ostd::vector<oasm_source> sources;
     sources.reserve(units.size());
     bool success = true;
@@ -446,7 +454,14 @@ namespace other {
 
       command_error_sink sink{ units[i].name };
       const scoped_diagnostic_sink sink_scope(diag, "command-error-sink", &sink);
-      const command_lowering_options lowering_options = { .entry_unit = options.has_entry_unit && i == 0, .strict = options.strict, .stem = stem, .included = included };
+      const command_lowering_options lowering_options = {
+        .entry_unit = options.has_entry_unit && i == 0,
+        .strict = options.strict,
+        .main_unit = !options.main_unit.empty() && units[i].name == options.main_unit,
+        .stem = stem,
+        .included = included,
+        .enums = enums,
+      };
       command_lowering_result lowered = command_lowering{ bus, units[i].name, imported, lowering_options }.lower(units[i].file, diag);
       if (!lowered.success) {
         CORE_LOG_ERROR("[VM] : '{}' has errors and was not built", units[i].name);

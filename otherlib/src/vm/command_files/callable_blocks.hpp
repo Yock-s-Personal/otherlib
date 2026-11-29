@@ -27,9 +27,12 @@ namespace other {
     /// a handler of entering a scene. key is the scene entered; other is the scene the
     ///  change comes from, when the handler is for that one edge
     SCENE_ENTER = 4,
+    /// the statements outside every function of the project's main file, which run when
+    ///  the project has loaded. key and other are empty
+    MAIN = 5,
   };
 
-  /// "function", "event", "exit", "enter"
+  /// "function", "event", "exit", "enter", "main"
   std::string_view callable_kind_name(callable_kind kind);
 
   struct callable_block {

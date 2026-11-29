@@ -284,6 +284,9 @@ namespace other {
           /// an edge, written from the scene left to the scene entered
           what = block.kind == callable_kind::SCENE_EXIT ? std::format("\"{}\" |> \"{}\"", block.key, block.other) : std::format("\"{}\" |> \"{}\"", block.other, block.key);
         }
+        if (block.kind == callable_kind::MAIN) {
+          what = "the statements outside every function of the project's main file";
+        }
         text += std::format("  {:04x}  {:<8}  {}\n", block.address, callable_kind_name(block.kind), what);
       }
       return text;

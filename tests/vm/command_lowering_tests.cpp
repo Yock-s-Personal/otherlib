@@ -440,4 +440,63 @@ namespace other {
     EXPECT_TRUE(toolchain.build_obin(bus, sources, &diag).success);
   }
 
+  TEST_F(command_lowering_tests, a_value_of_an_enum_is_its_number) {
+    /// the engine's own: the levels of the log, by the numbers the logger has for them
+    const std::string oasm = lower("core log \"x\" Log.DEBUG\ncore.log(\"y\", Log.CRITICAL)\ncore log_u64 7 Log.ERROR\n");
+    ASSERT_FALSE(oasm.empty());
+    EXPECT_TRUE(oasm.contains("set r2, 1\n"));
+    EXPECT_TRUE(oasm.contains("set r2, 5\n"));
+    EXPECT_TRUE(oasm.contains("set r1, 4\n"));
+    EXPECT_EQ(run("out(Log.TRACE)\n"), 0);
+    EXPECT_EQ(run("out(Log.ERROR + 1)\n"), 5);
+
+    /// a script's own: a value is its place in the declaration
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nout(Mode.HARD)\n"), 2);
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nlet mode = Mode.NORMAL\nif (mode == Mode.NORMAL) { out(7) } else { out(8) }\n"), 7);
+    EXPECT_EQ(run("enum Mode { EASY, NORMAL, HARD }\nfn hardest() { return Mode.HARD }\nout(hardest() + Mode.NORMAL)\n"), 3);
+    /// given to a variable outside every block it is written out, and runs nothing
+    const std::string held = lower("let level = Log.WARN\n");
+    EXPECT_TRUE(held.contains(".v_level : = 3"));
+    EXPECT_FALSE(held.contains("write "));
+  }
+
+  TEST_F(command_lowering_tests, what_is_not_a_value_of_the_enum_is_an_error) {
+    EXPECT_TRUE(lower("core log \"x\" Log.LOUD\n").empty());
+    EXPECT_TRUE(lower("core log \"x\" Volume.HIGH\n").empty());
+    EXPECT_TRUE(lower("let level = Volume.HIGH\n").empty());
+    EXPECT_TRUE(lower("Log.DEBUG\n").empty());
+    EXPECT_TRUE(lower("enum Log { QUIET }\n").empty());
+    /// a value of one enum where another's is taken; a number is still a number
+    EXPECT_TRUE(lower("enum Mode { EASY }\ncore log \"x\" Mode.EASY\n").empty());
+    EXPECT_FALSE(lower("core log \"x\" 2\n").empty());
+    /// and a driver is still a driver, with no fields to read
+    EXPECT_FALSE(lower("core.yield\n").empty());
+    EXPECT_TRUE(lower("let x = scene.name + 1\n").empty());
+    EXPECT_TRUE(lower("let ship = 1\ncore log_u64 ship.speed 2\n").empty());
+  }
+
+  TEST_F(command_lowering_tests, a_main_files_statements_are_a_block_that_comes_back) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    diagnostic_engine diag;
+    const opt<command_file> file = ocmd_toolchain{}.parse_command_source("start.ocmd", "let count = 0\ncount = count + 1\non pre_load { }\n", &diag);
+    ASSERT_TRUE(file.has_value());
+
+    const command_lowering_result result = command_lowering{ bus, "start.ocmd", {}, { .entry_unit = false, .main_unit = true } }.lower(*file, &diag);
+    ASSERT_TRUE(result.success);
+    EXPECT_TRUE(result.oasm.contains("$m_start:"));
+    EXPECT_FALSE(result.oasm.contains("/entry:"));
+    EXPECT_FALSE(result.oasm.contains("stopdev"));
+    ASSERT_EQ(result.hooks.size(), 2);
+    EXPECT_FALSE(result.hooks[0].main);
+    EXPECT_TRUE(result.hooks[1].main);
+    EXPECT_EQ(result.hooks[1].block, "m_start");
+
+    /// in any other file of a build they are still not run, and no block is made of them
+    const command_lowering_result other = command_lowering{ bus, "start.ocmd", {}, { .entry_unit = false } }.lower(*file, &diag);
+    ASSERT_TRUE(other.success);
+    EXPECT_FALSE(other.oasm.contains("$m_start:"));
+    EXPECT_EQ(other.hooks.size(), 1);
+  }
+
 }  // namespace other

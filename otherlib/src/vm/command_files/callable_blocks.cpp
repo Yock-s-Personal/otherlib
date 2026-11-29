@@ -52,6 +52,7 @@ namespace other {
       case callable_kind::EVENT: return "event";
       case callable_kind::SCENE_EXIT: return "exit";
       case callable_kind::SCENE_ENTER: return "enter";
+      case callable_kind::MAIN: return "main";
       default: return "unknown";
     }
   }
@@ -98,7 +99,7 @@ namespace other {
         callable_block block;
         const uint8_t kind = rows[0];
         rows = rows.subspan(1);
-        if (kind < static_cast<uint8_t>(callable_kind::FUNCTION) || kind > static_cast<uint8_t>(callable_kind::SCENE_ENTER)) {
+        if (kind < static_cast<uint8_t>(callable_kind::FUNCTION) || kind > static_cast<uint8_t>(callable_kind::MAIN)) {
           return std::nullopt;
         }
         block.kind = static_cast<callable_kind>(kind);

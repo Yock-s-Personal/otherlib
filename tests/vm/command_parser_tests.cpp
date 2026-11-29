@@ -236,7 +236,8 @@ namespace other {
     EXPECT_FALSE(parse("asset load_asset \"a\" |> scene load_scene \"b\"\n").valid);
     EXPECT_FALSE(parse("error \"boom\"\n").valid);
     EXPECT_FALSE(parse("if (true) { fn inner() { } }\n").valid);
-    EXPECT_FALSE(parse("let x = scene.name + 1\n").valid);
+    /// a field read parses, as a value of an enum does; the lowering refuses what is not one
+    EXPECT_TRUE(parse("let x = scene.name + 1\n").valid);
   }
 
   TEST_F(command_parser_tests, a_change_of_scene_is_handled_by_scene_by_edge_or_by_a_variable) {
@@ -284,6 +285,24 @@ namespace other {
     EXPECT_FALSE(parse("on enter 5 { }\n").valid);
     /// and anywhere else it is still not a thing a statement can hold
     EXPECT_FALSE(parse("scene change \"A\" |> \"B\"\n").valid);
+  }
+
+  TEST_F(command_parser_tests, a_name_and_a_member_with_nothing_called_is_a_value) {
+    const command_file file = parse("core log \"x\" Log.DEBUG\nlet level = Log.WARN + 1\nlet quiet = Log.TRACE\ncore.yield\n");
+    ASSERT_TRUE(file.valid);
+    ASSERT_EQ(file.statements.size(), 4);
+    /// as an argument, and where an operator follows it, it is a value
+    const command_expr& level = file.statements[0].exprs[0].operands[2];
+    EXPECT_EQ(level.kind, CMD_EXPR_MEMBER);
+    EXPECT_EQ(level.text, "Log");
+    EXPECT_EQ(level.member, "DEBUG");
+    EXPECT_EQ(file.statements[1].exprs[0].kind, CMD_EXPR_BINARY);
+    EXPECT_EQ(file.statements[1].exprs[0].operands[0].kind, CMD_EXPR_MEMBER);
+    /// alone on the right of '=' it reads as a command with no arguments, as 'core.yield'
+    ///  does; which of the two it is, is known where the build's enums are
+    EXPECT_EQ(file.statements[2].exprs[0].kind, CMD_EXPR_CALL);
+    EXPECT_EQ(file.statements[2].exprs[0].member, "TRACE");
+    EXPECT_EQ(file.statements[3].exprs[0].kind, CMD_EXPR_CALL);
   }
 
 }  // namespace other

@@ -79,6 +79,8 @@ function _Meta:Menus() return self._menus end
 function _Meta:Events() return self._events end
 function _Meta:Project() return self._project end
 function _Meta:Windows() return self._windows end
+--- the editor's own services. nil anywhere but in a project's Lua while the editor runs it
+function _Meta:Editor() return self._editor end
 
 OtherLog = {
   Trace = function(...)    _send_log_impl(LogLevel.Trace, ...)    end,

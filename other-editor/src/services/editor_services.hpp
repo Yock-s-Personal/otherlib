@@ -21,6 +21,7 @@
 #include "services/edit_stack.hpp"
 #include "services/editor_camera.hpp"
 #include "services/editor_selection.hpp"
+#include "services/outside_commands.hpp"
 #include "services/scene_handles.hpp"
 
 namespace other {
@@ -134,6 +135,9 @@ namespace other {
 
     /// the open project as a compile would see it, and the one compile that can run
     compile_service compile;
+
+    /// the editor's commands as code that is not C# adds and runs them
+    outside_commands commands;
 
     /// the camera the editor's own view of the scene is drawn with, set by the driver, and
     ///  what moves it. null where there is no view, as in a test

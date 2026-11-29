@@ -27,6 +27,48 @@ namespace Other.Editor
     public override bool Equals(object? other) => other is KeyChord chord && Equals(chord);
     public override int GetHashCode() => HashCode.Combine((int)Key, (int)Mods);
 
+    /// reads keys as a menu shows them, "Ctrl+Shift+S": the names of the modifiers held,
+    ///  then one key by its name in Key, or a digit. false when it is not that
+    public static bool TryParse(string text, out KeyChord chord)
+    {
+      chord = default;
+      KeyMods mods = KeyMods.None;
+      Key key = Key.None;
+      foreach (string part in text.Split('+', StringSplitOptions.TrimEntries))
+      {
+        /// nothing follows the key
+        if (part.Length == 0 || key != Key.None)
+        {
+          return false;
+        }
+
+        switch (part.ToLowerInvariant())
+        {
+          case "ctrl":
+          case "control": mods |= KeyMods.Ctrl; continue;
+          case "shift": mods |= KeyMods.Shift; continue;
+          case "alt": mods |= KeyMods.Alt; continue;
+          case "super":
+          case "win":
+          case "cmd": mods |= KeyMods.Super; continue;
+        }
+
+        /// a number would be read as the key of that number, which is no key's name
+        string name = part.Length == 1 && char.IsDigit(part[0]) ? "D" + part : part;
+        if (char.IsDigit(name[0]) || !Enum.TryParse(name, true, out key) || !Enum.IsDefined(key) || key == Key.None)
+        {
+          return false;
+        }
+      }
+
+      if (key == Key.None)
+      {
+        return false;
+      }
+      chord = new KeyChord(key, mods);
+      return true;
+    }
+
     /// as a menu shows it: "Ctrl+Shift+S". empty for none
     public override string ToString()
     {
@@ -163,7 +205,20 @@ namespace Other.Editor
     [NativeFunction("EditorSetFrameFunction")]
     internal static delegate* unmanaged[Cdecl]<void*, void> NativeSetFrameFunction;
 
+    /// how a command whose code is not C#'s gets into this list and is run from it: the
+    ///  editor is handed these four when the list is there, and nothing before it goes
+    [NativeFunction("EditorSetCommandFunctions")]
+    internal static delegate* unmanaged[Cdecl]<void*, void*, void*, void*, void> NativeSetCommandFunctions;
+    [NativeFunction("EditorOutsideCommandRun")]
+    internal static delegate* unmanaged[Cdecl]<ulong, void> NativeOutsideRun;
+    [NativeFunction("EditorOutsideCommandEnabled")]
+    internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeOutsideEnabled;
+    [NativeFunction("EditorCommandListed")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*, NativeBool32, NativeBool32, void> NativeListed;
+
     private static readonly List<Command> commands = new();
+    /// the commands whose code is not C#'s, by the number the editor knows each by
+    private static readonly Dictionary<ulong, Command> outside = new();
     private static bool hosted;
 
     public static IReadOnlyList<Command> All => commands;
@@ -233,6 +288,14 @@ namespace Other.Editor
       {
         command.item?.Dispose();
         command.item = null;
+        foreach (KeyValuePair<ulong, Command> held in outside)
+        {
+          if (ReferenceEquals(held.Value, command))
+          {
+            outside.Remove(held.Key);
+            break;
+          }
+        }
       }
     }
 
@@ -245,6 +308,76 @@ namespace Other.Editor
       hosted = true;
       ScriptAssemblies.Unloading += DropCommandsOf;
       NativeSetFrameFunction((delegate* unmanaged[Cdecl]<void>)&Frame);
+      NativeSetCommandFunctions(
+        (delegate* unmanaged[Cdecl]<ulong, byte*, byte*, byte*, byte*, int, int>)&AddOutside,
+        (delegate* unmanaged[Cdecl]<ulong, void>)&RemoveOutside,
+        (delegate* unmanaged[Cdecl]<byte*, int>)&RunNamed,
+        (delegate* unmanaged[Cdecl]<void>)&ListAll);
+    }
+
+    /// 0 when it was not added (its name is taken), 1 when it was, 2 when it was added
+    ///  without the keys it asked for
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int AddOutside(ulong id, byte* name, byte* label, byte* keys, byte* menu, int asks_enabled)
+    {
+      try
+      {
+        string name_text = Utf8Arg.Read(name);
+        string keys_text = Utf8Arg.Read(keys);
+        string menu_text = Utf8Arg.Read(menu);
+        KeyChord chord = default;
+        if (keys_text.Length > 0 && !KeyChord.TryParse(keys_text, out chord))
+        {
+          Core.Logger.LogWarning($"The command '{name_text}' was added without its keys: '{keys_text}' is not keys the editor knows.");
+        }
+
+        Func<bool>? enabled = asks_enabled != 0 ? () => NativeOutsideEnabled(id) : null;
+        Command? command = Add(name_text, Utf8Arg.Read(label), () => NativeOutsideRun(id), chord, menu_text.Length > 0 ? menu_text : null, enabled);
+        if (command == null)
+        {
+          return 0;
+        }
+        outside[id] = command;
+        return keys_text.Length > 0 && command.Chord.IsNone ? 2 : 1;
+      }
+      catch (Exception e)
+      {
+        Core.Logger.LogError($"A command from outside C# could not be added: {e}");
+        return 0;
+      }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void RemoveOutside(ulong id)
+    {
+      if (outside.Remove(id, out Command? command))
+      {
+        Remove(command);
+      }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static int RunNamed(byte* name)
+    {
+      return Run(Utf8Arg.Read(name)) ? 1 : 0;
+    }
+
+    /// tells the editor each command there is, one call a command
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void ListAll()
+    {
+      for (int i = 0; i < commands.Count; i++)
+      {
+        Listed(commands[i]);
+      }
+    }
+
+    private static void Listed(Command command)
+    {
+      using var name = new Utf8Arg(command.Name, stackalloc byte[Utf8Arg.StackSize]);
+      using var label = new Utf8Arg(command.Label, stackalloc byte[Utf8Arg.StackSize]);
+      using var keys = new Utf8Arg(command.Chord.ToString(), stackalloc byte[Utf8Arg.StackSize]);
+      NativeListed(name.Pointer, label.Pointer, keys.Pointer, command.Enabled, outside.ContainsValue(command));
     }
 
     /// a command is code of the assembly it was written in: when that assembly goes, so do
@@ -264,6 +397,8 @@ namespace Other.Editor
       {
         /// this code is going too: the editor must not call into it again
         NativeSetFrameFunction(null);
+        NativeSetCommandFunctions(null, null, null, null);
+        outside.Clear();
         ScriptAssemblies.Unloading -= DropCommandsOf;
         hosted = false;
       }

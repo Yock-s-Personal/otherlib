@@ -270,6 +270,28 @@ namespace other {
     return true;
   }
 
+  opt<bool> project_lua::ask(natural_t kept_function) {
+    const auto found = kept.find(kept_function);
+    if (!is_open() || found == kept.end()) {
+      return std::nullopt;
+    }
+
+    sol::protected_function function = found->second;
+    const running_call running{ *this };
+    sol::protected_function_result result = function();
+    if (!result.valid()) {
+      sol::error problem = result;
+      CORE_LOG_ERROR("[PROJECT] Lua: {}", problem.what());
+      drop(kept_function);
+      return std::nullopt;
+    }
+    if (result.return_count() == 0) {
+      return false;
+    }
+    sol::object answer = result.get<sol::object>();
+    return answer.is<bool>() ? answer.as<bool>() : answer.get_type() != sol::type::lua_nil;
+  }
+
   bool project_lua::has_function(const std::string_view name) {
     if (!is_open()) {
       return false;

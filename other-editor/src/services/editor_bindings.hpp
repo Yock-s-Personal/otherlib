@@ -113,6 +113,17 @@ namespace other {
     void native_editor_handles_dot(float* at, float radius_pixels, uint32_t color);
     void native_editor_handles_label(float* at, const char* text, uint32_t color);
 
+    /// the four functions the C# command list hands the editor when the list is there, and
+    ///  takes back (as nulls) before it goes: how a command whose code is not C#'s is put
+    ///  in the list, taken out, run by its name, and how the list is read. see
+    ///  services/outside_commands.hpp for what each is
+    void native_editor_set_command_functions(void* add, void* remove, void* run, void* list);
+    /// what the list calls for a command it was given from outside C#
+    void native_editor_outside_command_run(uint64_t id);
+    nbool32 native_editor_outside_command_enabled(uint64_t id);
+    /// one command of the list, said while the list is being read
+    void native_editor_command_listed(const char* name, const char* label, const char* keys, nbool32 enabled, nbool32 outside);
+
     /// fn is a void (*)(), called while the view's window is drawn, after its picture:
     ///  where the C# side runs its scene tools. null for none
     void native_editor_set_scene_view_function(void* fn);

@@ -2,7 +2,8 @@
  * \file tests/editor/editor_services_tests.cpp
  *
  * what an editor window works with that is not the scene itself: the selection and the
- * edits that can be undone, natively and through the editor's C# API (Other.Editor)
+ * edits that can be undone, natively, through the editor's C# API (Other.Editor) and as
+ * a project's Lua reaches them (Other:Editor())
  **/
 #include <filesystem>
 #include <fstream>
@@ -14,11 +15,14 @@
 #include "object/script_component.hpp"
 #include "scene/scene.hpp"
 
+#include "project/project_lua.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
+#include "scripting/lua_environment_info.hpp"
 #include "scripting/other_abi.hpp"
 
 #include "other_test.hpp"
 #include "services/editor_bindings.hpp"
+#include "services/editor_lua.hpp"
 #include "services/editor_services.hpp"
 
 namespace other {
@@ -84,6 +88,31 @@ namespace other {
 
     int32_t probe(const std::string_view method) {
       return env->call_static_dotnet_method<int32_t>("EditorProbe", method);
+    }
+
+    /// a Lua file of a project, in a folder of the test's own
+    filepath lua_file(const std::string_view text) {
+      const std::string test_name = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+      const filepath folder = std::filesystem::temp_directory_path() / "other-editor-lua-tests" / test_name;
+      std::filesystem::create_directories(folder);
+      const filepath file = folder / "main.lua";
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << text;
+      return file;
+    }
+
+    /// the file run as a project's Lua, with the editor's services put into its state
+    bool run_lua(project_lua& lua, editor_services& services, const std::string_view text) {
+      lua.add_binder([&services](project_lua& made) { bind_editor_lua(made, services); });
+      const std::vector<filepath> files{ lua_file(text) };
+      lua.set_files(files);
+      return lua.open();
+    }
+
+    template <typename T>
+    static T global(project_lua& lua, const std::string_view name, T otherwise) {
+      sol::optional<T> found = lua.state()[name];
+      return found.value_or(otherwise);
     }
 
     scripting_environment* env = nullptr;
@@ -530,6 +559,282 @@ namespace other {
     EXPECT_EQ(stamp, 0u);
     EXPECT_FALSE(bindings::native_editor_pick_folder());
     EXPECT_STRNE(bindings::native_editor_create_project("a-game", "somewhere", "", ""), "");
+  }
+
+  TEST_F(editor_services_tests, lua_reads_and_sets_the_selection) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    project_lua lua(environment->config);
+    lua.add_binder([&edited](project_lua& made) { made.state()["second_id"] = lua_id(edited.second); });
+    ASSERT_TRUE(run_lua(lua, services,
+                        "local editor = Other:Editor()\n"
+                        "empty_at_first = #editor:Selection() == 0 and editor:ActiveObject() == nil\n"
+                        "editor:Select('First')\n"
+                        "one_name = #editor:Selection() == 1 and editor:Selection()[1].Name or 'none'\n"
+                        "active_name = editor:ActiveObject().Name\n"
+                        "editor:AddToSelection(second_id)\n"
+                        "two = #editor:Selection()\n"
+                        "second_listed = editor:Selection()[2].Id == second_id\n"
+                        "function take_first_out() editor:RemoveFromSelection(editor:Selection()[1]) end\n"
+                        "function clear() editor:ClearSelection() end\n"
+                        "function names() local all = {} for _, object in ipairs(editor:Selection()) do table.insert(all, object.Name) end return table.concat(all, ',') end\n"))
+      << lua.error();
+
+    EXPECT_TRUE(global(lua, "empty_at_first", false));
+    EXPECT_EQ(global(lua, "one_name", std::string{}), "First");
+    EXPECT_EQ(global(lua, "active_name", std::string{}), "First");
+    EXPECT_EQ(global(lua, "two", 0), 2);
+    EXPECT_TRUE(global(lua, "second_listed", false));
+    ASSERT_EQ(services.current_selection.objects.size(), 2u);
+
+    /// by one of the tables the list gave
+    EXPECT_TRUE(lua.call_function("take_first_out"));
+    ASSERT_EQ(services.current_selection.objects.size(), 1u);
+    EXPECT_EQ(services.active_selection(), edited.second);
+
+    /// what C# or a window selects is what Lua is told
+    services.set_selection(edited.under);
+    sol::protected_function names = lua.state()["names"];
+    sol::protected_function_result named = names();
+    ASSERT_TRUE(named.valid());
+    EXPECT_EQ(named.get<std::string>(), "Under");
+
+    EXPECT_TRUE(lua.call_function("clear"));
+    EXPECT_FALSE(services.has_selection());
+  }
+
+  TEST_F(editor_services_tests, lua_plays_pauses_and_stops) {
+    edited_scene edited;
+    scene& s = edited.s;
+    edited.services.send_playback_command = [&s](const std::string_view command) {
+      if (command == "play") {
+        s.play();
+      } else if (command == "pause") {
+        s.pause();
+      } else {
+        s.stop();
+      }
+    };
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, edited.services,
+                        "local editor = Other:Editor()\n"
+                        "at_first = editor:PlaybackState()\n"
+                        "editor:Play()\n"
+                        "playing = editor:PlaybackState()\n"
+                        "editor:Pause()\n"
+                        "paused = editor:PlaybackState()\n"
+                        "editor:Stop()\n"
+                        "stopped = editor:PlaybackState()\n"))
+      << lua.error();
+    EXPECT_EQ(global(lua, "at_first", std::string{}), "stopped");
+    EXPECT_EQ(global(lua, "playing", std::string{}), "playing");
+    EXPECT_EQ(global(lua, "paused", std::string{}), "paused");
+    EXPECT_EQ(global(lua, "stopped", std::string{}), "stopped");
+    EXPECT_FALSE(s.is_playing());
+  }
+
+  TEST_F(editor_services_tests, lua_undoes_redoes_and_saves) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    services.tick_edit_tracker();
+    int saves = 0;
+    services.save_scene = [&saves, &services]() -> bool {
+      ++saves;
+      services.mark_scene_saved();
+      return true;
+    };
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, services,
+                        "local editor = Other:Editor()\n"
+                        "nothing_to_undo = not editor:CanUndo() and not editor:CanRedo() and editor:UndoName() == '' and not editor:HasUnsavedChanges()\n"
+                        "function undo() editor:Undo() end\n"
+                        "function redo() editor:Redo() end\n"
+                        "function save() saved = editor:SaveScene() end\n"
+                        "function look() can_undo = editor:CanUndo() can_redo = editor:CanRedo() undo_name = editor:UndoName() unsaved = editor:HasUnsavedChanges() end\n"))
+      << lua.error();
+    EXPECT_TRUE(global(lua, "nothing_to_undo", false));
+
+    services.begin_edit("Rename");
+    edited.s.rename_object(edited.first, "Renamed");
+    services.end_edit();
+    ASSERT_TRUE(lua.call_function("look"));
+    EXPECT_TRUE(global(lua, "can_undo", false));
+    EXPECT_FALSE(global(lua, "can_redo", true));
+    EXPECT_EQ(global(lua, "undo_name", std::string{}), "Rename");
+    EXPECT_TRUE(global(lua, "unsaved", false));
+
+    ASSERT_TRUE(lua.call_function("undo"));
+    EXPECT_NE(edited.s.find_object(std::string_view{ "First" }), nullptr);
+    EXPECT_EQ(edited.s.find_object(std::string_view{ "Renamed" }), nullptr);
+    ASSERT_TRUE(lua.call_function("look"));
+    EXPECT_FALSE(global(lua, "can_undo", true));
+    EXPECT_TRUE(global(lua, "can_redo", false));
+
+    ASSERT_TRUE(lua.call_function("redo"));
+    EXPECT_NE(edited.s.find_object(std::string_view{ "Renamed" }), nullptr);
+
+    ASSERT_TRUE(lua.call_function("save"));
+    EXPECT_TRUE(global(lua, "saved", false));
+    EXPECT_EQ(saves, 1);
+    ASSERT_TRUE(lua.call_function("look"));
+    EXPECT_FALSE(global(lua, "unsaved", true));
+  }
+
+  TEST_F(editor_services_tests, a_command_from_lua_is_in_the_editors_one_list_and_goes_with_the_state) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    /// the list is there once C# has added to it; this leaves two of C#'s in it
+    ASSERT_EQ(probe("CommandsRun"), 1);
+    ASSERT_TRUE(services.commands.has_list());
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, services,
+                        "local editor = Other:Editor()\n"
+                        "hello = editor:AddCommand{ name = 'lua.hello', label = 'Hello', keys = 'Ctrl+Shift+L', run = function() ran = (ran or 0) + 1 end }\n"
+                        "gated = editor:AddCommand{ name = 'lua.gated', run = function() gated_ran = true end, enabled = function() return allowed == true end }\n"
+                        "name_taken = editor:AddCommand{ name = 'probe.count', run = function() end }\n"
+                        "own_name_taken = editor:AddCommand{ name = 'lua.hello', run = function() end }\n"
+                        "nothing_to_run = editor:AddCommand{ name = 'lua.nothing' }\n"
+                        "same_keys = editor:AddCommand{ name = 'lua.same-keys', keys = 'ctrl + shift + l', run = function() end }\n"
+                        "no_such_keys = editor:AddCommand{ name = 'lua.no-such-keys', keys = 'Ctrl+Nothing', run = function() end }\n"
+                        "digit = editor:AddCommand{ name = 'lua.digit', keys = 'Alt+5', run = function() end }\n"
+                        "ran_hello = editor:RunCommand('lua.hello')\n"
+                        "ran_gated_shut = editor:RunCommand('lua.gated')\n"
+                        "allowed = true\n"
+                        "ran_gated_open = editor:RunCommand('lua.gated')\n"
+                        "ran_one_of_csharps = editor:RunCommand('probe.count')\n"
+                        "ran_none = editor:RunCommand('lua.none')\n"
+                        "local listed = {}\n"
+                        "for _, command in ipairs(editor:Commands()) do listed[command.Name] = command end\n"
+                        "total = #editor:Commands()\n"
+                        "hello_label = listed['lua.hello'].Label\n"
+                        "hello_keys = listed['lua.hello'].Keys\n"
+                        "hello_outside = listed['lua.hello'].Outside\n"
+                        "csharp_outside = listed['probe.count'].Outside\n"
+                        "same_keys_keys = listed['lua.same-keys'].Keys\n"
+                        "no_such_keys_keys = listed['lua.no-such-keys'].Keys\n"
+                        "digit_keys = listed['lua.digit'].Keys\n"
+                        "gated_label = listed['lua.gated'].Label\n"
+                        "gated_enabled = listed['lua.gated'].Enabled\n"))
+      << lua.error();
+
+    EXPECT_NE(global(lua, "hello", 0), 0);
+    EXPECT_NE(global(lua, "gated", 0), 0);
+    EXPECT_EQ(global(lua, "name_taken", -1), 0) << "a name that is one of C#'s commands is taken";
+    EXPECT_EQ(global(lua, "own_name_taken", -1), 0);
+    EXPECT_EQ(global(lua, "nothing_to_run", -1), 0);
+    EXPECT_NE(global(lua, "same_keys", 0), 0);
+    EXPECT_NE(global(lua, "no_such_keys", 0), 0);
+    EXPECT_NE(global(lua, "digit", 0), 0);
+
+    EXPECT_TRUE(global(lua, "ran_hello", false));
+    EXPECT_EQ(global(lua, "ran", 0), 1);
+    EXPECT_FALSE(global(lua, "ran_gated_shut", true));
+    EXPECT_TRUE(global(lua, "ran_gated_open", false));
+    EXPECT_TRUE(global(lua, "gated_ran", false));
+    EXPECT_TRUE(global(lua, "ran_one_of_csharps", false)) << "Lua runs any command of the list by its name, C#'s too";
+    EXPECT_FALSE(global(lua, "ran_none", true));
+
+    /// C#'s two and Lua's five
+    EXPECT_EQ(global(lua, "total", 0), 7);
+    EXPECT_EQ(probe("CommandCount"), 7);
+    EXPECT_EQ(global(lua, "hello_label", std::string{}), "Hello");
+    EXPECT_EQ(global(lua, "hello_keys", std::string{}), "Ctrl+Shift+L");
+    EXPECT_TRUE(global(lua, "hello_outside", false));
+    EXPECT_FALSE(global(lua, "csharp_outside", true));
+    EXPECT_EQ(global(lua, "same_keys_keys", std::string{ "?" }), "") << "keys that are one command's are not given to another";
+    EXPECT_EQ(global(lua, "no_such_keys_keys", std::string{ "?" }), "");
+    EXPECT_EQ(global(lua, "digit_keys", std::string{}), "Alt+D5");
+    EXPECT_EQ(global(lua, "gated_label", std::string{}), "lua.gated") << "a command with no label is called by its name";
+    EXPECT_TRUE(global(lua, "gated_enabled", false));
+
+    /// C# runs Lua's by name as it runs its own
+    EXPECT_TRUE(services.commands.run("lua.hello"));
+    EXPECT_EQ(global(lua, "ran", 0), 2);
+
+    /// the state goes, and its commands with it; C#'s stay
+    lua.close();
+    EXPECT_EQ(probe("CommandCount"), 2);
+    EXPECT_EQ(services.commands.count(), 0u);
+    EXPECT_FALSE(services.commands.run("lua.hello"));
+    EXPECT_TRUE(services.commands.run("probe.count"));
+
+    /// run again there is one of each, not two
+    ASSERT_TRUE(lua.open()) << lua.error();
+    EXPECT_EQ(probe("CommandCount"), 7);
+    EXPECT_EQ(global(lua, "total", 0), 7);
+  }
+
+  TEST_F(editor_services_tests, a_command_lua_adds_before_the_list_is_there_is_given_to_it_when_it_is) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    ASSERT_FALSE(services.commands.has_list());
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, services,
+                        "early = Other:Editor():AddCommand{ name = 'lua.early', run = function() ran = true end }\n"
+                        "ran_at_once = Other:Editor():RunCommand('lua.early')\n"
+                        "listed_at_once = #Other:Editor():Commands()\n"))
+      << lua.error();
+    EXPECT_NE(global(lua, "early", 0), 0);
+    EXPECT_FALSE(global(lua, "ran_at_once", true));
+    EXPECT_EQ(global(lua, "listed_at_once", -1), 0);
+    EXPECT_EQ(services.commands.count(), 1u);
+
+    /// the list comes to be, with two of C#'s in it
+    ASSERT_EQ(probe("CommandsRun"), 1);
+    ASSERT_TRUE(services.commands.has_list());
+    EXPECT_EQ(probe("CommandCount"), 2);
+    services.commands.give_waiting();
+    EXPECT_EQ(probe("CommandCount"), 3);
+    EXPECT_TRUE(services.commands.run("lua.early"));
+    EXPECT_TRUE(global(lua, "ran", false));
+
+    /// given once: a frame later it is not given again
+    services.commands.give_waiting();
+    EXPECT_EQ(probe("CommandCount"), 3);
+  }
+
+  TEST_F(editor_services_tests, a_command_whose_lua_fails_is_not_run_and_the_editor_goes_on) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    ASSERT_EQ(probe("CommandsRun"), 1);
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, services,
+                        "local editor = Other:Editor()\n"
+                        "editor:AddCommand{ name = 'lua.throws', run = function() tried = (tried or 0) + 1 error('not today') end }\n"
+                        "editor:AddCommand{ name = 'lua.cannot-say', run = function() said_ran = true end, enabled = function() asked = (asked or 0) + 1 error('cannot say') end }\n"
+                        "local mine\n"
+                        "mine = editor:AddCommand{ name = 'lua.once', run = function() once = (once or 0) + 1 editor:RemoveCommand(mine) end }\n"))
+      << lua.error();
+
+    services.commands.run("lua.throws");
+    services.commands.run("lua.throws");
+    EXPECT_EQ(global(lua, "tried", 0), 2);
+
+    /// one that cannot say whether it is enabled is not, and is asked once
+    EXPECT_FALSE(services.commands.run("lua.cannot-say"));
+    EXPECT_FALSE(services.commands.run("lua.cannot-say"));
+    EXPECT_EQ(global(lua, "asked", 0), 1);
+    EXPECT_FALSE(global(lua, "said_ran", false));
+
+    /// a command may take itself out while it runs
+    EXPECT_TRUE(services.commands.run("lua.once"));
+    EXPECT_FALSE(services.commands.run("lua.once"));
+    EXPECT_EQ(global(lua, "once", 0), 1);
+    EXPECT_TRUE(lua.is_open());
+    EXPECT_EQ(probe("CommandCount"), 4);
+  }
+
+  TEST_F(editor_services_tests, where_there_is_no_editor_lua_has_no_other_editor) {
+    project_lua lua(environment->config);
+    const std::vector<filepath> files{ lua_file("no_editor = Other:Editor() == nil\n") };
+    lua.set_files(files);
+    ASSERT_TRUE(lua.open()) << lua.error();
+    EXPECT_TRUE(global(lua, "no_editor", false));
   }
 
 }  // namespace other

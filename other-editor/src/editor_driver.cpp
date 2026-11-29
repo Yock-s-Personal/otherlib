@@ -31,6 +31,7 @@
 #include "ui/viewport/viewport.hpp"
 
 #include "services/editor_bindings.hpp"
+#include "services/editor_lua.hpp"
 
 namespace other {
 
@@ -113,6 +114,12 @@ namespace other {
     ui->register_window<ui::render_pipeline_viewer>("render-pipeline-viewer", context, *get_event_system());
     ui->register_window<ui::render_pipeline_editor>("render-pipeline-editor", context, *get_event_system());
     ui->register_window<ui::asset_browser>("asset-browser", *get_event_system(), this);
+
+    /// each state a project's Lua runs in is given the editor's services as it is made
+    auto& projects = get_kernel().get_core_system<project_system>();
+    if (projects.has_project_lua()) {
+      projects.get_project_lua().add_binder([this](project_lua& made) { bind_editor_lua(made, context); });
+    }
   }
 
   void editor_driver::on_initialize() {
@@ -314,6 +321,8 @@ namespace other {
 
   void editor_driver::on_ui_render() {
     PROFILE_SECTION("editor_driver::on_ui_render");
+    /// a project's Lua can add a command before the editor's own list is there
+    context.commands.give_waiting();
     bindings::run_editor_frame_function();
   }
 

@@ -112,6 +112,11 @@ namespace other {
       return true;
     }
 
+    /// what a kept function answers when it is asked a yes or no: anything but nil and
+    ///  false is yes. none when it is gone or it failed; one that fails is let go, so it is
+    ///  said once and not each time it is asked
+    opt<bool> ask(natural_t kept_function);
+
     /// a global function of the project's files, by its name
     bool has_function(const std::string_view name);
     template <typename... Args>

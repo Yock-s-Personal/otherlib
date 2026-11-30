@@ -392,6 +392,15 @@ namespace other {
     }
   }
 
+  void editor_driver::on_render() {
+    /// a view is drawn for whoever shows it, and its window says so each frame as the UI
+    ///  is drawn, which is next. until then no one has: with the window that holds the
+    ///  views closed no one will, and the scene is not drawn for a picture nobody sees
+    for (viewport& view : get_kernel().get_core_system<rendering_system>().get_viewports()) {
+      view.visible = false;
+    }
+  }
+
   void editor_driver::on_ui_render() {
     PROFILE_SECTION("editor_driver::on_ui_render");
     /// a project's Lua can add a command before the editor's own list is there

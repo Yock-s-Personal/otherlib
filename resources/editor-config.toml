@@ -23,6 +23,12 @@ auto-play-loaded-scenes = false
 load-every-scene = true
 
 [filesystem]
+# the files of the open project, and the engine's own, by folder and by kind: what the
+# asset browser and the inspector's pickers show. a game does not keep one
+asset-database = true
+# the engine's own resources are looked at and used but not changed from the editor.
+# turn this on to rename, move, delete and save over them, as when working on the engine
+# edit-engine-resources = true
 # poll project files for hot-reload (off = assets treated as static)
 watch-assets = true
 # watch-interval-ms = 250

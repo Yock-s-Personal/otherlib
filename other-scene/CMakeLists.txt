@@ -8,6 +8,7 @@ target_sources(other_scene
       src/asset/asset_pipeline.cpp
       src/asset/asset_resolver.cpp
       src/asset/asset_handler.cpp
+      src/asset/asset_database.cpp
 
       src/object/scene_object.cpp
       src/object/grid_component.cpp

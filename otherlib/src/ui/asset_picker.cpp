@@ -17,9 +17,12 @@
 #include "file/filesystem.hpp"
 
 #include "driver/driver.hpp"
+#include "driver/systems/asset_system.hpp"
 #include "theme/colors.hpp"
 #include "ui/inspector_widgets.hpp"
+#include "ui/item_probe.hpp"
 
+#include "asset/asset_database.hpp"
 #include "asset/asset_handler.hpp"
 
 namespace other {
@@ -49,6 +52,25 @@ namespace other {
           for (const auto& child : dir->child_directories()) {
             collect_asset_files(child, mount_root, type, out);
           }
+        }
+
+        /// what the picker offers: every file of the kind the database has, the open
+        ///  project's and the engine's own. false where the driver keeps no database
+        bool collect_from_database(driver* drvr, asset::type type, std::vector<picker_entry>& out) {
+          if (!drvr->get_kernel().has_core_system<asset_system>()) {
+            return false;
+          }
+          const asset_database* database = drvr->get_kernel().get_core_system<asset_system>().get_asset_database();
+          if (database == nullptr) {
+            return false;
+          }
+          const asset_query query = { .recursive = true, .kinds = type != asset::EMPTY ? asset_query::kind_bit(type) : 0u, .folders = false };
+          for (const asset_entry* entry : database->list(query)) {
+            const std::string_view root = database->roots()[entry->root].name;
+            const std::string where = entry->parent().empty() ? std::string{ root } : std::format("{}/{}", root, entry->parent());
+            out.push_back({ std::string{ entry->name() }, where, database->file_of(*entry) });
+          }
+          return true;
         }
 
         std::string to_lower(const std::string_view s) {
@@ -124,6 +146,7 @@ namespace other {
 
         /// OpenPopup must run outside the row's PushID so it matches BeginPopup below
         bool open_picker = ImGui::Button(display.c_str(), ImVec2(button_w, 0.f));
+        note_item(std::format("asset-field:{}", label));
 
         /// accept drops from the asset browser
         if (ImGui::BeginDragDropTarget()) {
@@ -181,9 +204,12 @@ namespace other {
             PROFILE_SECTION("property_asset_field--scan_assets");
             search_buf[0] = '\0';
             entries.clear();
-            if (auto* fs = subsystem<file_system>::get(); fs != nullptr) {
-              if (ref<directory> mount = fs->get_mount("assets"); mount != nullptr) {
-                collect_asset_files(mount, mount->absolute_path(), type, entries);
+            /// a driver with no database offers what the engine has registered, as before
+            if (!collect_from_database(drvr, type, entries)) {
+              if (auto* fs = subsystem<file_system>::get(); fs != nullptr) {
+                if (ref<directory> mount = fs->get_mount("assets"); mount != nullptr) {
+                  collect_asset_files(mount, mount->absolute_path(), type, entries);
+                }
               }
             }
             std::ranges::sort(entries, [](const picker_entry& a, const picker_entry& b) { return a.name < b.name; });
@@ -215,7 +241,9 @@ namespace other {
               ++shown;
 
               std::string row = entry.rel_dir.empty() ? entry.name : std::format("{}  ({})", entry.name, entry.rel_dir);
-              if (ImGui::Selectable(row.c_str())) {
+              const bool picked = ImGui::Selectable(row.c_str());
+              note_item(std::format("asset-pick:{}", entry.name));
+              if (picked) {
                 const natural_t new_id = drvr->begin_asset_load(entry.abs_path);
                 if (new_id != 0 && new_id != asset_id) {
                   asset_id = new_id;
@@ -227,7 +255,7 @@ namespace other {
 
             if (shown == 0) {
               const std::string_view type_name = type != asset::EMPTY ? kAssetTypeNames[static_cast<size_t>(type)].display_name : "matching";
-              ImGui::TextDisabled("no %.*s assets found under assets://", static_cast<int>(type_name.size()), type_name.data());
+              ImGui::TextDisabled("no %.*s assets found", static_cast<int>(type_name.size()), type_name.data());
             }
           }
           ImGui::EndChild();

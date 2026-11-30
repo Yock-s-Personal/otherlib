@@ -21,6 +21,7 @@
 
 #include "driver/driver.hpp"
 #include "scripting/binding_descriptor.hpp"
+#include "scripting/dotnet_bindings/asset_database_bindings.hpp"
 #include "scripting/dotnet_bindings/behavior_bindings.hpp"
 #include "scripting/dotnet_bindings/component_bindings.hpp"
 #include "scripting/dotnet_bindings/core_bindings.hpp"
@@ -379,6 +380,26 @@ namespace other {
       .bind<bindings::native_ui_canvas_set_view>("UICanvasSetView")
       .bind<bindings::native_ui_canvas_show_everything>("UICanvasShowEverything")
       .bind<bindings::native_ui_canvas_arrange>("UICanvasArrange")
+      .bind<bindings::native_assets_available>("AssetsAvailable")
+      .bind<bindings::native_assets_revision>("AssetsRevision")
+      .bind<bindings::native_assets_root_count>("AssetsRootCount")
+      .bind<bindings::native_assets_root_at>("AssetsRootAt")
+      .bind<bindings::native_assets_root_folder>("AssetsRootFolder")
+      .bind<bindings::native_assets_list>("AssetsList")
+      .bind<bindings::native_assets_referrers>("AssetsReferrers")
+      .bind<bindings::native_assets_listed>("AssetsListed")
+      .bind<bindings::native_assets_find>("AssetsFind")
+      .bind<bindings::native_assets_get>("AssetsGet")
+      .bind<bindings::native_assets_path>("AssetsPath")
+      .bind<bindings::native_assets_written>("AssetsWritten")
+      .bind<bindings::native_assets_file>("AssetsFile")
+      .bind<bindings::native_assets_load_state>("AssetsLoadState")
+      .bind<bindings::native_assets_make_folder>("AssetsMakeFolder")
+      .bind<bindings::native_assets_rename>("AssetsRename")
+      .bind<bindings::native_assets_move>("AssetsMove")
+      .bind<bindings::native_assets_remove>("AssetsRemove")
+      .bind<bindings::native_assets_refresh>("AssetsRefresh")
+      .bind<bindings::native_assets_kind_name>("AssetsKindName")
       .bind<bindings::native_ui_canvas_set_option>("UICanvasSetOption")
       /// UI - Images.
       .bind<bindings::native_ui_get_pipeline_texture>("UIGetPipelineTexture")

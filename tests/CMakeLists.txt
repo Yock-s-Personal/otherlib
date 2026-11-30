@@ -89,6 +89,7 @@ target_sources(other_tests
 
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/glob_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/asset_resolver_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/asset_database_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/file_watcher_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/network/network_thread_tests.cpp

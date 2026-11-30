@@ -33,6 +33,7 @@ namespace other {
     void on_scene_stopped(natural_t scene_id) override;
     void on_scene_deactivated(natural_t scene_id) override;
     void on_begin_frame(render_data* data) override;
+    void on_render() override;
     void on_ui_render() override;
 
     void on_shutdown_request() override;

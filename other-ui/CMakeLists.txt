@@ -11,6 +11,7 @@ target_sources(other_ui
     src/ui/ui_window.cpp
     src/ui/node_editor_math.cpp
     src/ui/node_editor.cpp
+    src/ui/node_layout.cpp
 )
 target_include_directories(other_ui 
   PUBLIC 

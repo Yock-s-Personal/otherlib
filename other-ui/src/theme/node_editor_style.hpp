@@ -26,6 +26,10 @@ namespace other {
     bool arrow_head = false;
     /// drawn in dashes
     bool dashed = false;
+    /// it carries what its node made the frame before to a node that runs earlier: it is
+    ///  drawn in the canvas's colour for such links, in dashes, round under the nodes, and
+    ///  it takes no part in how the canvas arranges the graph
+    bool feedback = false;
 
     std::string_view label = {};
   };
@@ -43,6 +47,7 @@ namespace other {
     glm::vec4 node_outline_selected = ui::colors::kOutlineFocus;
     glm::vec4 node_outline_hovered = ui::colors::kNodeCardStrokeColor;
     glm::vec4 link_invalid = ui::colors::kError;
+    glm::vec4 link_feedback = { 0.73f, 0.52f, 0.99f, 1.f };
 
     float node_rounding = 4.f;
     float node_padding = 8.f;

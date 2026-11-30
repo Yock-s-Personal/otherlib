@@ -29,6 +29,7 @@ namespace other {
     pin_lookup.clear();
     links.clear();
     moves_completed.clear();
+    order_hints.clear();
     frame_events = {};
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ui::colors::rgba_to_imvec4(style.background));
@@ -85,6 +86,7 @@ namespace other {
     if (awaited_frames > 0) {
       --awaited_frames;
     }
+    arrange_nodes_now();
 
     ImGui::PopStyleVar(4);
     ImGui::SetWindowFontScale(1.f);
@@ -119,6 +121,7 @@ namespace other {
       const auto given = places_given.find(nid);
       itr->second.position = given != places_given.end() ? given->second : spawn_position();
       itr->second.size = { node_w, node_w * 0.6f };
+      itr->second.placed = given != places_given.end();
       if (given != places_given.end()) {
         places_given.erase(given);
       }
@@ -259,6 +262,11 @@ namespace other {
     links.push_back(link_record{ lid, from_pin_id, to_pin_id, look });
   }
 
+  void node_editor::order_hint(natural_t earlier_node_id, natural_t later_node_id) {
+    OTHER_ASSERT(frame_open, "order_hint called outside node_editor::begin/end");
+    order_hints.push_back({ .from = earlier_node_id, .to = later_node_id });
+  }
+
   void node_editor::sort_nodes_for_drawing() {
     // ostd::map<natural_t, uint32_t> in_degree;
     // for (const auto& [id, layout] : layouts) {
@@ -317,8 +325,21 @@ namespace other {
   float node_editor::distance_to_link(const link_record& rec, const glm::vec2& point, float max_distance) const {
     const glm::vec2 p0 = pins[pin_lookup.at(rec.from_pin)].dot_screen_position;
     const glm::vec2 p3 = pins[pin_lookup.at(rec.to_pin)].dot_screen_position;
-    const float tangent = glm::min(rec.style.tangent, 0.5f * glm::distance(p0, p3)) * view_transform.zoom;
-    return distance_to_cubic(point, p0, { p0.x + tangent, p0.y }, { p3.x - tangent, p3.y }, p3, max_distance);
+    const auto [c0, c1] = link_controls(p0, p3, rec.style);
+    return distance_to_cubic(point, p0, c0, c1, p3, max_distance);
+  }
+
+  std::pair<glm::vec2, glm::vec2> node_editor::link_controls(const glm::vec2& from, const glm::vec2& to, const link_style& look) const {
+    if (!look.feedback) {
+      const float tangent = glm::min(look.tangent, 0.5f * glm::distance(from, to)) * view_transform.zoom;
+      return { glm::vec2{ from.x + tangent, from.y }, glm::vec2{ to.x - tangent, to.y } };
+    }
+    /// it leaves to the right and arrives from the left like any link, and since it runs
+    ///  back it goes round under both its ends to do so
+    const float reach = glm::max(2.f * look.tangent * view_transform.zoom, 0.25f * glm::abs(from.x - to.x));
+    const float drop = glm::max(90.f * view_transform.zoom, 0.5f * glm::abs(from.y - to.y) + 60.f * view_transform.zoom);
+    const float under = glm::max(from.y, to.y) + drop;
+    return { glm::vec2{ from.x + reach, under }, glm::vec2{ to.x - reach, under } };
   }
 
   void node_editor::draw_grid() {
@@ -426,7 +447,8 @@ namespace other {
       const bool selected = contains_id(selected_links, rec.id);
       const bool hovered = hovered_link_id == rec.id;
 
-      const glm::vec4 color = selected ? style.node_outline_selected : rec.style.color;
+      const glm::vec4 own = rec.style.feedback ? style.link_feedback : rec.style.color;
+      const glm::vec4 color = selected ? style.node_outline_selected : own;
       const float thickness = rec.style.thickness * view_transform.zoom * (selected || hovered ? 1.5f : 1.f);
       draw_link_curve(p0, p3, rec.style, color, thickness);
     }
@@ -444,16 +466,16 @@ namespace other {
   }
 
   void node_editor::draw_link_curve(const glm::vec2& from, const glm::vec2& to, const link_style& look, const glm::vec4& color, float thickness) const {
-    const float tangent = glm::min(look.tangent, 0.5f * glm::distance(from, to)) * view_transform.zoom;
-    const glm::vec2 c0 = { from.x + tangent, from.y };
-    const glm::vec2 c1 = { to.x - tangent, to.y };
+    const auto [c0, c1] = link_controls(from, to, look);
     const ImU32 packed = ui::colors::rgba_to_hex(color);
 
-    if (!look.dashed) {
+    if (!look.dashed && !look.feedback) {
       draw_list->AddBezierCubic(ImVec2{ from.x, from.y }, ImVec2{ c0.x, c0.y }, ImVec2{ c1.x, c1.y }, ImVec2{ to.x, to.y }, packed, thickness);
     } else {
-      /// every other piece of the curve
-      constexpr int32_t kPieces = 32;
+      /// every other piece of the curve, the pieces about as long on a long link as on a short one
+      constexpr float kDashLength = 7.f;
+      const float span = glm::distance(from, c0) + glm::distance(c0, c1) + glm::distance(c1, to);
+      const int32_t kPieces = 2 * glm::clamp(static_cast<int32_t>(span / (2.f * kDashLength * glm::max(view_transform.zoom, 0.5f))), 8, 160);
       const auto at = [&](int32_t piece) -> ImVec2 {
         const float t = static_cast<float>(piece) / static_cast<float>(kPieces);
         const float u = 1.f - t;
@@ -465,7 +487,7 @@ namespace other {
       }
     }
 
-    if (look.arrow_head) {
+    if (look.arrow_head || look.feedback) {
       /// a link comes into its pin from the left
       const float length = glm::max(3.5f * thickness, 8.f * view_transform.zoom);
       const glm::vec2 tip = { to.x - style.pin_radius * view_transform.zoom, to.y };
@@ -620,9 +642,71 @@ namespace other {
     const auto found = layouts.find(id);
     if (found != layouts.end()) {
       found->second.position = position;
+      found->second.placed = true;
     } else {
       places_given[id] = position;
     }
+  }
+
+  void node_editor::arrange_nodes_now() {
+    if (node_submission_order.empty()) {
+      return;
+    }
+    const auto unplaced = [this](natural_t id) -> bool {
+      return !layouts.at(id).placed;
+    };
+    const bool none_placed = std::ranges::all_of(node_submission_order, unplaced);
+    const bool whole_graph = arrange_asked || (config.arrange_unplaced && none_placed);
+    arrange_asked = false;
+
+    if (whole_graph) {
+      PROFILE_SECTION("node_editor::arrange_nodes_now");
+      ostd::vector<arranged_node> nodes;
+      for (const natural_t id : node_submission_order) {
+        nodes.push_back({ .id = id, .size = layouts.at(id).size });
+      }
+      ostd::vector<arranged_edge> edges;
+      for (const link_record& rec : links) {
+        edges.push_back({ .from = pins[pin_lookup.at(rec.from_pin)].node_id, .to = pins[pin_lookup.at(rec.to_pin)].node_id, .feedback = rec.style.feedback });
+      }
+      edges.append_range(order_hints);
+      for (const auto& [id, place] : arrange_nodes(nodes, edges, config.arrangement)) {
+        node_layout& layout = layouts.at(id);
+        layout.position = place;
+        layout.placed = true;
+      }
+      frame_events.arranged = true;
+      /// a graph that had no places is seen whole the first time; one that was arranged
+      ///  because it was asked is left in the view its user chose
+      if (none_placed) {
+        show_everything();
+      }
+      return;
+    }
+
+    /// some have places and some do not: the new ones go in a row under what is there
+    if (!config.arrange_unplaced || std::ranges::none_of(node_submission_order, unplaced)) {
+      return;
+    }
+    float left = std::numeric_limits<float>::max();
+    float bottom = std::numeric_limits<float>::lowest();
+    for (const natural_t id : node_submission_order) {
+      const node_layout& layout = layouts.at(id);
+      if (layout.placed) {
+        left = glm::min(left, layout.position.x);
+        bottom = glm::max(bottom, layout.position.y + layout.size.y);
+      }
+    }
+    float x = left;
+    for (const natural_t id : node_submission_order) {
+      node_layout& layout = layouts.at(id);
+      if (!layout.placed) {
+        layout.position = { x, bottom + 2.f * config.arrangement.row_gap };
+        layout.placed = true;
+        x += layout.size.x + 0.5f * config.arrangement.column_gap;
+      }
+    }
+    frame_events.arranged = true;
   }
 
   opt<canvas_rect> node_editor::node_rect_on_screen(natural_t id) const {
@@ -713,6 +797,13 @@ namespace other {
     if (canvas_hovered && io.MouseWheel != 0.f) {
       const float target = glm::clamp(view_transform.zoom * (io.MouseWheel > 0.f ? 1.1f : 1.f / 1.1f), style.min_zoom, style.max_zoom);
       view_transform.zoom_around(mouse, target);
+    }
+
+    /// a key is for the canvas that has the keyboard, wherever the pointer has gone since
+    const bool has_selection = !selected_nodes.empty() || !selected_links.empty();
+    if (action == canvas_action::NONE && has_selection && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
+      frame_events.nodes_unwanted = selected_nodes;
+      frame_events.links_unwanted.append_range(selected_link_pins());
     }
 
     switch (action) {
@@ -807,11 +898,6 @@ namespace other {
           action = canvas_action::PANNING;
         }
 
-        const bool has_selection = !selected_nodes.empty() || !selected_links.empty();
-        if (has_selection && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Delete)) {
-          frame_events.nodes_unwanted = selected_nodes;
-          frame_events.links_unwanted.append_range(selected_link_pins());
-        }
       } break;
 
       case canvas_action::PANNING: {
@@ -848,6 +934,7 @@ namespace other {
               refresh_pin_dot_positions(mv.node_id);
             }
             mv.new_position = position;
+            layouts.at(mv.node_id).placed = true;
             if (glm::distance(mv.old_position, mv.new_position) > 0.5f) {
               moves_completed.push_back(mv);
             }

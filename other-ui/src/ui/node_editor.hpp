@@ -13,6 +13,7 @@
 
 #include "theme/node_editor_style.hpp"
 #include "ui/node_editor_math.hpp"
+#include "ui/node_layout.hpp"
 
 namespace other {
 
@@ -62,6 +63,10 @@ namespace other {
     opt<link_creation_data> context_link;
     glm::vec2 context_position = { 0.f, 0.f };
 
+    /// the canvas gave the nodes places of its own: they had none, or it was asked to. not
+    ///  a thing to answer, and not counted by any(): for a caller that keeps the places
+    bool arranged = false;
+
     bool any() const {
       return !links_asked.empty() || !links_unwanted.empty() || !nodes_unwanted.empty() || !nodes_moved.empty() || pin_dropped.has_value() || node_opened != kNoCanvasItem || context_asked;
     }
@@ -80,6 +85,11 @@ namespace other {
     bool detach_links_from_inputs = true;
     bool snap_to_grid = false;
     bool draw_minimap = false;
+    /// a graph none of whose nodes has been given a place is laid out by the canvas, in
+    ///  columns along its links, and brought into view; a node that turns up later among
+    ///  nodes that have places is put under them
+    bool arrange_unplaced = true;
+    arrange_options arrangement = {};
 
     /// asked last, of a link every other rule lets through, output pin first
     std::function<bool(natural_t from_pin, natural_t to_pin)> can_link = nullptr;
@@ -130,6 +140,8 @@ namespace other {
       natural_t last_submit_frame = 0;
       float header_height = 0.f;
       ostd::vector<pin_offset> pin_offsets;
+      /// it was put where it is: by the caller, by a hand, or by the canvas arranging
+      bool placed = false;
     };
     node_editor() = default;
     ~node_editor() = default;
@@ -170,6 +182,9 @@ namespace other {
 
     void link(natural_t from_pin_id, natural_t to_pin_id, const glm::vec4& color = ui::colors::kBasicNodeLinkColor);
     void link(natural_t from_pin_id, natural_t to_pin_id, const link_style& look);
+    /// one node comes before another though no link joins them: nothing is drawn, and the
+    ///  canvas keeps to it when it arranges the graph. said each frame, as links are
+    void order_hint(natural_t earlier_node_id, natural_t later_node_id);
 
     /// what happened in the frame end() has just closed. it stays until the next begin()
     const canvas_events& events() const { return frame_events; }
@@ -194,6 +209,9 @@ namespace other {
     void set_view(const glm::vec2& pan, float zoom);
     /// pans and zooms so that every node of the last frame is in view
     void show_everything();
+    /// lays the whole graph out afresh when the frame that is open, or the next, ends:
+    ///  in columns along its links, a link from the frame before taking no part
+    void arrange() { arrange_asked = true; }
 
     inline canvas_rect node_screen_rect(const node_layout& layout) const {
       return {
@@ -274,6 +292,8 @@ namespace other {
 
     glm::vec2 canvas_size = { 0.f, 0.f };
     canvas_events frame_events = {};
+    bool arrange_asked = false;
+    ostd::vector<arranged_edge> order_hints;
     /// places given to nodes that have not been shown yet
     ostd::unordered_map<natural_t, glm::vec2> places_given;
 
@@ -318,7 +338,11 @@ namespace other {
     void draw_pins();
     void draw_links();
 
+    /// the two points a link's curve is pulled towards between its ends
+    std::pair<glm::vec2, glm::vec2> link_controls(const glm::vec2& from, const glm::vec2& to, const link_style& look) const;
     void draw_link_curve(const glm::vec2& from, const glm::vec2& to, const link_style& look, const glm::vec4& color, float thickness) const;
+    /// gives places to nodes that have none, or to all of them when it was asked to
+    void arrange_nodes_now();
     void draw_pending_link(const glm::vec2& mouse_pos);
     void draw_selection_box(const glm::vec2& mouse_pos);
 

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "ui/menu-bar/menu_bar.hpp"
+#include "ui/node_editor.hpp"
 #include "ui/ui_window.hpp"
 #include "ui/window_registry.hpp"
 
@@ -65,6 +66,11 @@ namespace other {
     void unregister_window(natural_t id);
     void unregister_window(const std::string_view name);
 
+    /// a node canvas for a window that is not native, by a number of the window's own. it
+    ///  is made the first time it is asked for and kept until the UI shuts down, so its view
+    ///  and its nodes' places outlive the scripts that draw on it being built again
+    node_editor& node_canvas(natural_t id);
+
    private:
     struct main_menu_bar_menu {
       natural_t hash;
@@ -79,6 +85,7 @@ namespace other {
     ui::window_registry windows;
 
     ui::menu_bar main_menu_bar;
+    ostd::unordered_map<natural_t, scope<node_editor>> node_canvases;
     ostd::vector<main_menu_bar_menu> main_menu_bar_menus;
     natural_t last_menu_item_id = 0;
 

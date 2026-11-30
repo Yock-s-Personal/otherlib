@@ -44,6 +44,14 @@ namespace other {
       for (const link_creation_data& made : links) {
         canvas.link(made.from_pin_id, made.to_pin_id);
       }
+      link_style from_last_frame = canvas.style.default_link_style;
+      from_last_frame.feedback = true;
+      for (const link_creation_data& made : feedback_links) {
+        canvas.link(made.from_pin_id, made.to_pin_id, from_last_frame);
+      }
+      for (const auto& [earlier, later] : hints) {
+        canvas.order_hint(earlier, later);
+      }
       canvas.end();
       ImGui::End();
     }
@@ -100,6 +108,8 @@ namespace other {
     headless_imgui imgui;
     node_editor canvas;
     ostd::vector<link_creation_data> links;
+    ostd::vector<link_creation_data> feedback_links;
+    ostd::vector<std::pair<natural_t, natural_t>> hints;
   };
 
   TEST_F(node_editor_tests, two_pins_are_joined_from_an_output_to_an_input_or_not_at_all) {
@@ -275,6 +285,11 @@ namespace other {
     ASSERT_EQ(canvas.events().links_unwanted.size(), 1u);
     EXPECT_EQ(canvas.events().links_unwanted[0].to_pin_id, kBIn);
     EXPECT_TRUE(canvas.events().nodes_unwanted.empty());
+
+    /// the key is the canvas's while the canvas has the keyboard, wherever the pointer has gone
+    move_to({ 1500.f, 900.f });
+    key(ImGuiKey_Delete);
+    EXPECT_EQ(canvas.events().links_unwanted.size(), 1u);
 
     /// the caller takes it away, and it is no longer selected
     links.clear();
@@ -458,6 +473,116 @@ namespace other {
     EXPECT_NEAR(canvas.node_size(kA)->y - size.y, 50.f, 1.f);
     EXPECT_EQ(canvas.node_position(kA), (opt<glm::vec2>{ place }));
     EXPECT_TRUE(canvas.events().nodes_moved.empty());
+  }
+
+  TEST_F(node_editor_tests, a_graph_with_no_places_is_laid_out_along_its_links_and_brought_into_view) {
+    /// given in the order A, B, C, and linked C -> A -> B
+    links.push_back({ node_editor::pin_id(kC, "out", pin_type::OUTPUT), kAIn });
+    links.push_back({ kAOut, kBIn });
+    frame();
+    EXPECT_TRUE(canvas.events().arranged);
+    EXPECT_FALSE(canvas.events().any()) << "arranging is not a thing the caller answers";
+    frame();
+    EXPECT_FALSE(canvas.events().arranged) << "once: they have places now";
+
+    const glm::vec2 a = *canvas.node_position(kA);
+    const glm::vec2 b = *canvas.node_position(kB);
+    const glm::vec2 c = *canvas.node_position(kC);
+    EXPECT_LT(c.x + canvas.node_size(kC)->x, a.x);
+    EXPECT_LT(a.x + canvas.node_size(kA)->x, b.x);
+    /// each is on the canvas
+    const glm::vec2 corner = canvas.view().window_origin;
+    for (const natural_t id : { kA, kB, kC }) {
+      const canvas_rect rect = *canvas.node_rect_on_screen(id);
+      EXPECT_GE(rect.min.x, corner.x) << id;
+      EXPECT_GE(rect.min.y, corner.y) << id;
+      EXPECT_LE(rect.max.x, 1200.f) << id;
+      EXPECT_LE(rect.max.y, 700.f) << id;
+    }
+
+    /// a node a hand has moved stays where it was put, whatever links come and go
+    const glm::vec2 grab = header(kB);
+    drag(grab, grab + glm::vec2{ 0.f, 150.f });
+    button(0, false);
+    const glm::vec2 moved = *canvas.node_position(kB);
+    links.clear();
+    frame();
+    frame();
+    EXPECT_EQ(*canvas.node_position(kB), moved);
+    EXPECT_EQ(*canvas.node_position(kA), a);
+  }
+
+  TEST_F(node_editor_tests, a_link_from_the_frame_before_does_not_decide_the_order_and_can_be_selected) {
+    /// A -> B -> C, and C hands what it made back to A
+    links.push_back({ kAOut, kBIn });
+    links.push_back({ kBOut, kCIn });
+    feedback_links.push_back({ node_editor::pin_id(kC, "out", pin_type::OUTPUT), kAIn });
+    for (int32_t i = 0; i < 4; ++i) {
+      frame();
+    }
+    const float a = canvas.node_position(kA)->x;
+    const float b = canvas.node_position(kB)->x;
+    const float c = canvas.node_position(kC)->x;
+    EXPECT_LT(a, b);
+    EXPECT_LT(b, c);
+
+    /// it goes round under its two ends: straight between them is not on it, and a point
+    ///  under them is
+    const glm::vec2 from = pin(node_editor::pin_id(kC, "out", pin_type::OUTPUT));
+    const glm::vec2 to = pin(kAIn);
+    click(0.5f * (from + to) + glm::vec2{ 0.f, 200.f });
+    const bool under = canvas.selected_link_pins().size() == 1;
+    canvas.clear_selection();
+    /// the lowest point of the curve is somewhere under the middle: look down from the line between them
+    bool found = under;
+    for (float drop = 40.f; drop <= 400.f && !found; drop += 6.f) {
+      click(0.5f * (from + to) + glm::vec2{ 0.f, drop });
+      found = canvas.selected_link_pins().size() == 1 && canvas.selected_link_pins()[0].to_pin_id == kAIn;
+      if (!found) {
+        canvas.clear_selection();
+      }
+    }
+    EXPECT_TRUE(found) << "the link was not found under its two ends";
+  }
+
+  TEST_F(node_editor_tests, an_order_no_link_shows_is_kept_when_the_graph_is_arranged) {
+    hints.emplace_back(kB, kC);
+    hints.emplace_back(kC, kA);
+    frame();
+    frame();
+    EXPECT_LT(canvas.node_position(kB)->x, canvas.node_position(kC)->x);
+    EXPECT_LT(canvas.node_position(kC)->x, canvas.node_position(kA)->x);
+  }
+
+  TEST_F(node_editor_tests, a_node_that_turns_up_among_placed_ones_goes_under_them_and_arrange_can_be_asked_for) {
+    canvas.set_node_position(kA, { 100.f, 100.f });
+    canvas.set_node_position(kB, { 500.f, 100.f });
+    frame();
+    EXPECT_TRUE(canvas.events().arranged) << "C had no place";
+    EXPECT_EQ(*canvas.node_position(kA), (glm::vec2{ 100.f, 100.f }));
+    EXPECT_EQ(*canvas.node_position(kB), (glm::vec2{ 500.f, 100.f }));
+    const float bottom = 100.f + std::max(canvas.node_size(kA)->y, canvas.node_size(kB)->y);
+    EXPECT_GE(canvas.node_position(kC)->y, bottom);
+
+    /// asked for, the whole graph is laid out afresh, the placed nodes too
+    links.push_back({ kBOut, kAIn });
+    canvas.arrange();
+    frame();
+    EXPECT_TRUE(canvas.events().arranged);
+    EXPECT_LT(canvas.node_position(kB)->x, canvas.node_position(kA)->x);
+
+    /// a canvas told not to arrange leaves nodes where they first appear
+    node_editor plain;
+    plain.config.arrange_unplaced = false;
+    imgui.frame([&]() {
+      ImGui::Begin("host");
+      plain.begin("plain");
+      plain.begin_node("only");
+      plain.end_node();
+      plain.end();
+      ImGui::End();
+    });
+    EXPECT_FALSE(plain.events().arranged);
   }
 
 }  // namespace other

@@ -488,10 +488,21 @@ namespace other {
     if (loaded_project == nullptr || !loaded_project->is_loaded() || !last_loaded_project_file.has_value()) {
       return;
     }
-    loaded_project->refresh_from_file(*last_loaded_project_file);
-    /// its edges may have changed, and with them what is to be loaded
-    if (get_driver().get_kernel().has_core_system<scene_system>()) {
-      get_driver().get_kernel().get_core_system<scene_system>().scene_graph_changed();
+    /// the scene that is active, and the one a stop goes back to, stay whatever the file says
+    ostd::vector<natural_t> held;
+    scene_system* scenes = get_driver().get_kernel().has_core_system<scene_system>() ? &get_driver().get_kernel().get_core_system<scene_system>() : nullptr;
+    if (scenes != nullptr) {
+      for (const natural_t id : { scenes->active_scene_id(), scenes->play_began_in_scene() }) {
+        if (id != 0) {
+          held.push_back(id);
+        }
+      }
+    }
+    loaded_project->refresh_from_file(*last_loaded_project_file, held);
+    /// its scenes and its edges may have changed, and with them what is to be loaded
+    if (scenes != nullptr) {
+      scenes->let_go_of_scenes(loaded_project->take_scenes_that_left());
+      scenes->scene_graph_changed();
     }
 
     if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files())) {

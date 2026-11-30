@@ -48,6 +48,15 @@ namespace other {
   ///  or ends in a space, or is another scene's
   scene_graph_edit rename_scene(const scene_graph_description& graph, const std::string_view name, const std::string_view new_name);
 
+  /// a scene of the project, with no way to or from it and no functions. path is its file
+  ///  as the project file writes it. refused for a name a scene cannot have, for a file
+  ///  that is a scene's already, and for a file named as another scene's file is: the
+  ///  engine knows a scene by its file's name
+  scene_graph_edit add_scene(const scene_graph_description& graph, const std::string_view name, const std::string_view path);
+  /// the scene's row and every way to and from it. its file is not touched. refused for
+  ///  the starting scene: another has to be made that first
+  scene_graph_edit remove_scene(const scene_graph_description& graph, const std::string_view name);
+
   /// puts a function in a list at a place of it, the end when the place is past the end
   scene_graph_edit add_function(const scene_graph_description& graph, const function_list_place& place, const transition_function& function, size_t at = static_cast<size_t>(-1));
   scene_graph_edit remove_function(const scene_graph_description& graph, const function_list_place& place, size_t index);

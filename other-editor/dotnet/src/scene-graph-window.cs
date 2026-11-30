@@ -46,6 +46,13 @@ namespace Other.Editor
 
     private CanvasContext? context;
 
+    /// the part of the panel a scene is added in, and what is typed there
+    private bool adding;
+    private string add_name = "";
+    private string add_file = "";
+    /// where on the canvas the scene that is added goes, when it was asked for at a place
+    private Vec2? add_at;
+
     protected override void OnInitialize()
     {
       canvas.SetOption(CanvasOption.OneLinkPerInput, false);
@@ -55,7 +62,8 @@ namespace Other.Editor
       ///  to each, and Lua can run each by its name
       Add("scene-graph.arrange", "Arrange the Scene Graph", Arrange, () => SceneGraph.HasProject);
       Add("scene-graph.show-all", "Show the Whole Scene Graph", () => canvas.ShowEverything(), () => SceneGraph.HasProject);
-      Add("scene-graph.remove-selected", "Remove the Selected Transitions", RemoveSelectedLinks, () => canvas.SelectedLinks().Count > 0);
+      Add("scene-graph.remove-selected", "Remove the Selected Scenes and Transitions", RemoveSelected, () => canvas.SelectedLinks().Count > 0 || canvas.SelectedNodes().Count > 0);
+      Add("scene-graph.add-scene", "Add a Scene to the Project", () => { adding = true; add_at = null; Open(); }, () => SceneGraph.HasProject);
       Add("scene-graph.make-starting", "Make the Selected Scene the Starting Scene", () => { if (SelectedScene() is GraphScene scene) { Say(SceneGraph.SetStartingScene(scene.Name)); } },
           () => SelectedScene() is GraphScene scene && !scene.IsStarting);
       Add("scene-graph.toggle-load-when-asked", "Load the Selected Transition's Scene Only When Asked, or With Its Scene",
@@ -138,6 +146,12 @@ namespace Other.Editor
         canvas.ShowEverything();
       }
       UIWidgets.SameLine();
+      if (UIWidgets.Button("Add Scene"))
+      {
+        adding = !adding;
+        add_at = null;
+      }
+      UIWidgets.SameLine();
       UIWidgets.BeginDisabled(!SceneGraph.History.CanUndo);
       if (UIWidgets.Button("Undo"))
       {
@@ -208,13 +222,9 @@ namespace Other.Editor
           canvas.SelectLink(asked);
         }
       }
-      if (canvas.LinksUnwanted.Count > 0)
+      if (canvas.LinksUnwanted.Count > 0 || canvas.NodesUnwanted.Count > 0)
       {
-        Remove(canvas.LinksUnwanted);
-      }
-      if (canvas.NodesUnwanted.Count > 0)
-      {
-        Say("A scene is not taken out of the project here yet. Its ways in and out can be removed.");
+        Remove(canvas.LinksUnwanted, canvas.NodesUnwanted);
       }
       if (canvas.NodeOpened is ulong opened && scene_of_node.TryGetValue(opened, out string? opened_name) && SceneGraph.FindScene(opened_name) is GraphScene opened_scene)
       {
@@ -278,34 +288,48 @@ namespace Other.Editor
       placed_revision = SceneGraph.Revision;
     }
 
-    private void Remove(IReadOnlyList<CanvasLink> links)
+    /// ways, and scenes with their ways, out of the project. several at once are one step
+    private void Remove(IReadOnlyList<CanvasLink> links, IReadOnlyList<ulong> nodes)
     {
+      var scenes = new List<string>();
+      foreach (ulong node in nodes)
+      {
+        if (scene_of_node.TryGetValue(node, out string? scene))
+        {
+          scenes.Add(scene);
+        }
+      }
       var edges = new List<(string From, string To)>();
       foreach (CanvasLink link in links)
       {
-        if (scene_of_pin.TryGetValue(link.From, out string? from) && scene_of_pin.TryGetValue(link.To, out string? to))
+        /// a way of a scene that is going goes with it
+        if (scene_of_pin.TryGetValue(link.From, out string? from) && scene_of_pin.TryGetValue(link.To, out string? to) && !scenes.Contains(from) && !scenes.Contains(to))
         {
           edges.Add((from, to));
         }
       }
-      if (edges.Count == 0)
+      if (edges.Count == 0 && scenes.Count == 0)
       {
         return;
       }
 
-      /// several at once are one step
-      SceneGraph.BeginStep(edges.Count == 1 ? "Remove Transition" : "Remove Transitions");
+      string step = scenes.Count > 1 ? "Remove Scenes" : scenes.Count == 1 ? "Remove Scene" : edges.Count == 1 ? "Remove Transition" : "Remove Transitions";
+      SceneGraph.BeginStep(step);
       foreach ((string from, string to) in edges)
       {
         Say(SceneGraph.RemoveTransition(from, to));
+      }
+      foreach (string scene in scenes)
+      {
+        Say(SceneGraph.RemoveScene(scene));
       }
       Say(SceneGraph.EndStep());
       canvas.ClearSelection();
     }
 
-    private void RemoveSelectedLinks()
+    private void RemoveSelected()
     {
-      Remove(canvas.SelectedLinks());
+      Remove(canvas.SelectedLinks(), canvas.SelectedNodes());
     }
 
     private void DrawContextMenu()
@@ -328,6 +352,10 @@ namespace Other.Editor
         {
           Open(scene);
         }
+        if (UIWidgets.MenuItem("Remove from the Project", "", false, !scene.IsActive && !scene.IsStarting))
+        {
+          Remove(Array.Empty<CanvasLink>(), new[] { NodeOf(scene.Name) });
+        }
       }
       else if (edge != null)
       {
@@ -338,11 +366,16 @@ namespace Other.Editor
         }
         if (UIWidgets.MenuItem("Remove"))
         {
-          Remove(new[] { context!.Value.Link!.Value });
+          Remove(new[] { context!.Value.Link!.Value }, Array.Empty<ulong>());
         }
       }
       else
       {
+        if (UIWidgets.MenuItem("Add a Scene Here"))
+        {
+          adding = true;
+          add_at = context?.Position;
+        }
         if (UIWidgets.MenuItem("Arrange"))
         {
           Arrange();
@@ -431,6 +464,12 @@ namespace Other.Editor
         UIWidgets.Separator();
       }
 
+      if (adding)
+      {
+        DrawAddScene();
+        UIWidgets.Spacing();
+      }
+
       if (SelectedTransition() is GraphTransition edge)
       {
         DrawTransition(edge);
@@ -445,7 +484,7 @@ namespace Other.Editor
         UIWidgets.Spacing();
         UIWidgets.TextDisabled("Double click a scene to open it.");
         UIWidgets.TextDisabled("A green scene is where the game starts.");
-        UIWidgets.TextDisabled("Delete removes the selected ways.");
+        UIWidgets.TextDisabled("Delete removes what is selected.");
         UIWidgets.TextDisabled("A dashed way leads to a scene that is");
         UIWidgets.TextDisabled("loaded only when a script asks for it.");
       }
@@ -474,8 +513,76 @@ namespace Other.Editor
       UIWidgets.Spacing();
       if (UIWidgets.Button("Remove Transition"))
       {
-        Remove(new[] { LinkOf(edge) });
+        Remove(new[] { LinkOf(edge) }, Array.Empty<ulong>());
       }
+    }
+
+    /// a scene by its name, and by its file when it has one somewhere of its own. with no
+    ///  file given the file is in the project's assets/scenes, named for the scene: the
+    ///  one that is there, or a new one
+    private void DrawAddScene()
+    {
+      UIWidgets.SeparatorText("Add a scene");
+      UIWidgets.SetNextItemWidth(-1f);
+      UIWidgets.InputTextWithHint("###add-scene-name", "its name", ref add_name, 128);
+      UIWidgets.SetNextItemWidth(-70f);
+      UIWidgets.InputTextWithHint("###add-scene-file", "its file, if elsewhere", ref add_file, 512);
+      UIWidgets.SameLine();
+      if (UIWidgets.Button("Browse"))
+      {
+        /// answered on a later frame, when a file was picked
+        Dialogs.PickFile(picked => add_file = picked);
+      }
+
+      string name = add_name.Trim();
+      string file = add_file.Trim().Trim('"');
+      if (file.Length == 0 && name.Length > 0)
+      {
+        /// said before it is done: where the file is, and whether it is written
+        string named = SceneGraph.NewSceneFile(name);
+        /// a path is long: it goes over as many lines as it needs
+        UIWidgets.TextWrapped(named);
+        UIWidgets.TextDisabled(System.IO.File.Exists(named) ? "That file is there: it is the scene's." : "It is written new, with a camera in it.");
+      }
+      else if (file.Length > 0 && name.Length == 0)
+      {
+        UIWidgets.TextDisabled("Named for its file: " + System.IO.Path.GetFileNameWithoutExtension(file));
+      }
+
+      UIWidgets.BeginDisabled(name.Length == 0 && file.Length == 0);
+      if (UIWidgets.Button("Add to the Project"))
+      {
+        if (name.Length == 0)
+        {
+          name = System.IO.Path.GetFileNameWithoutExtension(file);
+        }
+        Added(name, SceneGraph.AddScene(name, file));
+      }
+      UIWidgets.EndDisabled();
+      UIWidgets.SameLine();
+      if (UIWidgets.Button("Done"))
+      {
+        adding = false;
+      }
+      UIWidgets.Separator();
+    }
+
+    /// a scene that was added is put where it was asked for and is what is selected
+    private void Added(string name, string refusal)
+    {
+      if (!Say(refusal))
+      {
+        return;
+      }
+      if (add_at is Vec2 place)
+      {
+        canvas.SetNodePosition(NodeOf(name), place);
+      }
+      canvas.SelectNode(NodeOf(name));
+      adding = false;
+      add_at = null;
+      add_name = "";
+      add_file = "";
     }
 
     private void DrawScene(GraphScene scene)
@@ -530,6 +637,21 @@ namespace Other.Editor
         Open(scene);
       }
       UIWidgets.EndDisabled();
+
+      /// its file stays where it is: only the project lets go of it
+      UIWidgets.BeginDisabled(scene.IsActive || scene.IsStarting);
+      if (UIWidgets.Button("Remove from the Project"))
+      {
+        UIWidgets.EndDisabled();
+        Remove(Array.Empty<CanvasLink>(), new[] { NodeOf(scene.Name) });
+        return;
+      }
+      UIWidgets.EndDisabled();
+      if (scene.IsActive || scene.IsStarting)
+      {
+        UIWidgets.SameLine();
+        UIWidgets.HelpMarker(scene.IsStarting ? "The starting scene stays until another is made the starting scene." : "The scene in the editor stays until another is opened.");
+      }
 
       if (DrawFunctions("When it is left, whichever way", new FunctionList(scene.Name, "", false), scene.OnExit) ||
           DrawFunctions("When it is entered, whichever way", new FunctionList(scene.Name, "", true), scene.OnEnter))

@@ -139,6 +139,61 @@ namespace other {
     }
   }
 
+  TEST_F(scene_graph_edits_tests, a_scene_is_added_with_a_name_and_a_file_of_its_own) {
+    const scene_graph_description graph = three_scenes();
+    const scene_graph_edit added = add_scene(graph, "Shop", "game\\scenes\\shop.oscn");
+    ASSERT_TRUE(added);
+    ASSERT_EQ(added.graph->scenes.size(), 4u);
+    const project_scene_row* shop = added.graph->scene("Shop");
+    ASSERT_NE(shop, nullptr);
+    /// written as a project file writes a file, whichever way it was given
+    EXPECT_EQ(shop->path, "game/scenes/shop.oscn");
+    EXPECT_TRUE(shop->on_exit.empty() && shop->on_enter.empty());
+    /// last in the list, with no way to or from it, and the rest as it was
+    EXPECT_EQ(added.graph->scenes.back().name, "Shop");
+    EXPECT_EQ(added.graph->transitions.size(), 2u);
+    EXPECT_EQ(added.graph->starting_scene, "Menu");
+
+    EXPECT_FALSE(add_scene(graph, "Menu", "game/scenes/shop.oscn"));
+    EXPECT_FALSE(add_scene(graph, "", "game/scenes/shop.oscn"));
+    EXPECT_FALSE(add_scene(graph, " Shop", "game/scenes/shop.oscn"));
+    EXPECT_FALSE(add_scene(graph, "Shop", ""));
+    /// a file that is a scene's already, however it is written
+    EXPECT_FALSE(add_scene(graph, "Shop", "game/scenes/menu.oscn"));
+    EXPECT_FALSE(add_scene(graph, "Shop", "game\\scenes\\menu.oscn"));
+    /// and a file named as another scene's is, in another folder: one scene to the engine
+    const scene_graph_edit alike = add_scene(graph, "Shop", "other/place/menu.oscn");
+    EXPECT_FALSE(alike);
+    EXPECT_NE(alike.refusal.find("Menu"), std::string::npos);
+  }
+
+  TEST_F(scene_graph_edits_tests, a_scene_is_taken_out_with_every_way_to_and_from_it) {
+    scene_graph_description graph = three_scenes();
+    graph = *add_transition(graph, "Level", "Credits").graph;
+    graph = *add_transition(graph, "Credits", "Menu").graph;
+
+    const scene_graph_edit removed = remove_scene(graph, "Level");
+    ASSERT_TRUE(removed);
+    EXPECT_EQ(removed.graph->scene("Level"), nullptr);
+    EXPECT_EQ(removed.graph->scenes.size(), 2u);
+    /// Menu to Level, Level to Menu and Level to Credits go; Credits to Menu stays
+    ASSERT_EQ(removed.graph->transitions.size(), 1u);
+    EXPECT_NE(removed.graph->transition("Credits", "Menu"), nullptr);
+    EXPECT_EQ(names_of(removed.graph->scene("Menu")->on_exit), (std::vector<std::string>{ "lua:leave_menu" }));
+
+    /// the starting scene stays until another is that
+    const scene_graph_edit starting = remove_scene(graph, "Menu");
+    EXPECT_FALSE(starting);
+    EXPECT_FALSE(starting.refusal.empty());
+    EXPECT_TRUE(remove_scene(*set_starting_scene(graph, "Credits").graph, "Menu"));
+    EXPECT_FALSE(remove_scene(graph, "Nowhere"));
+
+    /// put back, it is a scene with no ways: what an undo is for
+    const scene_graph_edit back = add_scene(*removed.graph, "Level", "game/scenes/level.oscn");
+    ASSERT_TRUE(back);
+    EXPECT_EQ(back.graph->transitions.size(), 1u);
+  }
+
   TEST_F(scene_graph_edits_tests, a_function_is_added_to_the_end_of_a_list_or_at_a_place_of_it) {
     const scene_graph_description graph = three_scenes();
     const scene_graph_edit at_end = add_function(graph, kMenuToLevelOut, { .written_in = language::DOTNET, .name = "Levels.Leave" });

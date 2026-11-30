@@ -334,6 +334,135 @@ namespace other {
     EXPECT_NE(on_disk().scene("Level"), nullptr);
   }
 
+  TEST_F(scene_graph_service_tests, a_scene_of_a_file_that_is_there_is_added_and_one_that_is_not_is_refused) {
+    scene_graph_service graph;
+    graph.follow(project_file, 1);
+    std::filesystem::create_directories(folder / "scenes");
+    const filepath shop = folder / "scenes" / "shop.oscn";
+    write(shop, "[scene]\nname = \"shop\"\n");
+    write(folder / "scenes" / "notes.txt", "not a scene");
+
+    EXPECT_TRUE(graph.add_scene("Shop", shop).empty());
+    ASSERT_NE(graph.graph().scene("Shop"), nullptr);
+    ASSERT_NE(on_disk().scene("Shop"), nullptr);
+    /// the file is where the project file says it is
+    EXPECT_TRUE(std::filesystem::equivalent(on_disk().scene("Shop")->path, shop));
+    EXPECT_EQ(graph.undo_name(), "Add Scene");
+
+    EXPECT_FALSE(graph.add_scene("Gone", folder / "scenes" / "gone.oscn").empty());
+    EXPECT_FALSE(graph.add_scene("Notes", folder / "scenes" / "notes.txt").empty());
+    EXPECT_FALSE(graph.add_scene("Shop Again", shop).empty());
+    EXPECT_FALSE(graph.add_scene("Menu", shop).empty());
+    EXPECT_EQ(on_disk().scenes.size(), 4u);
+
+    graph.undo();
+    EXPECT_EQ(on_disk().scene("Shop"), nullptr);
+    /// taking a scene out of the project, by an undo too, leaves its file
+    EXPECT_TRUE(std::filesystem::exists(shop));
+    graph.redo();
+    EXPECT_NE(on_disk().scene("Shop"), nullptr);
+  }
+
+  TEST_F(scene_graph_service_tests, a_new_scene_is_a_file_written_under_the_projects_scenes_and_never_over_one) {
+    scene_graph_service graph;
+    graph.follow(project_file, 1);
+    const filepath file = folder / "assets" / "scenes" / "boss-fight-2.oscn";
+    EXPECT_EQ(graph.new_scene_file("Boss Fight  2!"), file);
+    EXPECT_EQ(graph.new_scene_file("???").filename(), filepath{ "scene.oscn" });
+
+    EXPECT_TRUE(graph.add_new_scene("Boss Fight  2!").empty());
+    ASSERT_TRUE(std::filesystem::exists(file));
+    /// it is a scene a game can show: it has a camera that is the main one
+    const std::string text = text_of(file);
+    EXPECT_NE(text.find("main-camera"), std::string::npos);
+    EXPECT_NO_THROW(static_cast<void>(toml::parse(text)));
+    ASSERT_NE(on_disk().scene("Boss Fight  2!"), nullptr);
+    EXPECT_TRUE(std::filesystem::equivalent(on_disk().scene("Boss Fight  2!")->path, file));
+    EXPECT_EQ(graph.undo_name(), "Add New Scene");
+
+    /// a name that is refused leaves no file
+    EXPECT_FALSE(graph.add_new_scene("Menu").empty());
+    EXPECT_FALSE(graph.add_new_scene("").empty());
+    EXPECT_FALSE(std::filesystem::exists(folder / "assets" / "scenes" / "menu.oscn"));
+
+    /// a file that is there is not written over
+    write(folder / "assets" / "scenes" / "kept.oscn", "mine");
+    EXPECT_FALSE(graph.add_new_scene("Kept").empty());
+    EXPECT_EQ(text_of(folder / "assets" / "scenes" / "kept.oscn"), "mine");
+    EXPECT_EQ(on_disk().scene("Kept"), nullptr);
+
+    /// an undo takes the scene out of the project and leaves the file it wrote
+    graph.undo();
+    EXPECT_EQ(on_disk().scene("Boss Fight  2!"), nullptr);
+    EXPECT_TRUE(std::filesystem::exists(file));
+  }
+
+  TEST_F(scene_graph_service_tests, a_scene_added_by_its_name_alone_has_its_file_in_the_projects_scenes) {
+    scene_graph_service graph;
+    graph.follow(project_file, 1);
+    const filepath written = folder / "assets" / "scenes" / "boss-room.oscn";
+
+    /// no such file yet: it is written new
+    EXPECT_TRUE(graph.add_scene("Boss Room", {}).empty());
+    ASSERT_TRUE(std::filesystem::exists(written));
+    EXPECT_NE(text_of(written).find("main-camera"), std::string::npos);
+    ASSERT_NE(on_disk().scene("Boss Room"), nullptr);
+    EXPECT_TRUE(std::filesystem::equivalent(on_disk().scene("Boss Room")->path, written));
+    EXPECT_EQ(graph.undo_name(), "Add New Scene");
+
+    /// a file of that name that is there is the scene's, as it is: it is not written over
+    const filepath there = folder / "assets" / "scenes" / "shop.oscn";
+    write(there, "[scene]\nname = \"mine\"\n");
+    EXPECT_TRUE(graph.add_scene("Shop", {}).empty());
+    EXPECT_EQ(text_of(there), "[scene]\nname = \"mine\"\n");
+    ASSERT_NE(on_disk().scene("Shop"), nullptr);
+    EXPECT_TRUE(std::filesystem::equivalent(on_disk().scene("Shop")->path, there));
+    EXPECT_EQ(graph.undo_name(), "Add Scene");
+
+    /// taken out and added by name again, it is the same file again
+    ASSERT_TRUE(graph.remove_scene("Boss Room").empty());
+    const std::string kept = text_of(written);
+    EXPECT_TRUE(graph.add_scene("Boss Room", {}).empty());
+    EXPECT_EQ(text_of(written), kept);
+    EXPECT_NE(on_disk().scene("Boss Room"), nullptr);
+
+    /// a name a scene cannot have is refused whichever way its file would have come
+    EXPECT_FALSE(graph.add_scene("", {}).empty());
+    EXPECT_FALSE(graph.add_scene("Menu", {}).empty());
+    EXPECT_FALSE(std::filesystem::exists(folder / "assets" / "scenes" / "menu.oscn"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "assets" / "scenes" / "scene.oscn"));
+  }
+
+  TEST_F(scene_graph_service_tests, a_scene_is_taken_out_with_its_ways_but_not_the_one_in_the_editor) {
+    scene_graph_service graph;
+    graph.standing_of = [](const std::string_view name) -> scene_graph_service::scene_standing {
+      return { .active = name == "Credits", .loaded = scene_load_state::LOADED };
+    };
+    graph.follow(project_file, 1);
+    ASSERT_TRUE(graph.apply("Add Transition", add_transition(graph.graph(), "Menu", "Level")).empty());
+    ASSERT_TRUE(graph.apply("Add Transition", add_transition(graph.graph(), "Level", "Credits")).empty());
+    graph.begin_places();
+    graph.place("Level", { 300.f, 40.f });
+    graph.end_places("Move Scene", true);
+
+    const std::string active = graph.remove_scene("Credits");
+    EXPECT_NE(active.find("in the editor"), std::string::npos);
+    EXPECT_FALSE(graph.remove_scene("Menu").empty());
+    EXPECT_EQ(on_disk().scenes.size(), 3u);
+
+    EXPECT_TRUE(graph.remove_scene("Level").empty());
+    EXPECT_EQ(on_disk().scene("Level"), nullptr);
+    EXPECT_TRUE(on_disk().transitions.empty());
+    EXPECT_EQ(graph.undo_name(), "Remove Scene");
+    /// its place is kept for when it is back
+    EXPECT_NE(graph.layout().place_of("Level"), nullptr);
+
+    graph.undo();
+    EXPECT_NE(on_disk().scene("Level"), nullptr);
+    EXPECT_EQ(on_disk().transitions.size(), 2u);
+    EXPECT_EQ(*graph.layout().place_of("Level"), (glm::vec2{ 300.f, 40.f }));
+  }
+
   TEST_F(scene_graph_service_tests, another_project_is_another_graph_with_an_undo_of_its_own) {
     scene_graph_service graph;
     graph.follow(project_file, 1);

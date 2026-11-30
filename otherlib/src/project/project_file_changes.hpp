@@ -31,10 +31,22 @@ namespace other {
   /// the rows of [scene-graph] scenes that have a name and a file, in the file's order
   ostd::vector<project_scene_name> scene_names_of(const toml::table& project_file);
 
-  /// what each scene that is called something else was called, and is called now, when
-  ///  that is all that differs: the same files in the same order, and no name used twice.
-  ///  none when a scene was added, taken away, moved, or names another file
-  opt<ostd::vector<std::pair<std::string, std::string>>> scene_renames(std::span<const project_scene_name> before, std::span<const project_scene_name> now);
+  /// how one list of scenes became another. a scene is the scene it was while it names
+  ///  the file it named, whatever it is called and wherever in the list it is
+  struct scene_list_change {
+    /// what each scene that is called something else was called, and is called now
+    ostd::vector<std::pair<std::string, std::string>> renamed;
+    /// as the list has them now
+    ostd::vector<project_scene_name> added;
+    /// as the list had them before
+    ostd::vector<project_scene_name> removed;
+
+    bool any() const { return !renamed.empty() || !added.empty() || !removed.empty(); }
+  };
+
+  /// none when the list as it is now cannot be a project's: a scene with no name, or two
+  ///  of one name, which would be one scene to everything that asks by name
+  opt<scene_list_change> scene_list_changes(std::span<const project_scene_name> before, std::span<const project_scene_name> now);
 
   struct project_file_changes {
     /// why the text on disk cannot be used; nothing else is set when this is

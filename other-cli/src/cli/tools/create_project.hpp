@@ -29,6 +29,10 @@ namespace other {
       bool with_cs_project = false;
     };
 
+    /// the scene a new project starts with, as the text of its file: a camera and nothing
+    ///  else. it is also what an editor writes for a scene that is new
+    std::string starter_scene_text(const std::string_view scene_name);
+
     /// scaffolds a new editor-managed project: project file (toml), projectrc (lua),
     ///  starter scene, and a C# script project wired to the environment's assemblies.
     ///  nothing is left behind when it fails. it is what the create tool runs, and what an

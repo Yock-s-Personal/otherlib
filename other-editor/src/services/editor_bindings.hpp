@@ -183,6 +183,9 @@ namespace other {
     ///  one was picked
     nbool32 native_editor_pick_folder();
     nbool32 native_editor_take_picked_folder(char* out_path, int32_t capacity);
+    /// the same for a file that is there
+    nbool32 native_editor_pick_file();
+    nbool32 native_editor_take_picked_file(char* out_path, int32_t capacity);
 
     /// makes a project as `oecli create` does, in a folder of its name inside that folder.
     ///  empty when it was made, otherwise why it was not. the editor opens it when no
@@ -231,6 +234,13 @@ namespace other {
     const char* native_editor_graph_set_when_asked(const char* from, const char* to, nbool32 when_asked);
     const char* native_editor_graph_set_starting(const char* name);
     const char* native_editor_graph_rename_scene(const char* name, const char* new_name);
+    /// a scene of a file that is there; a scene that is new, whose file is written under
+    ///  the project's assets/scenes; a scene out of the project, its file left where it is
+    const char* native_editor_graph_add_scene(const char* name, const char* file);
+    const char* native_editor_graph_add_new_scene(const char* name);
+    const char* native_editor_graph_remove_scene(const char* name);
+    /// the file a new scene of that name would be written to
+    const char* native_editor_graph_new_scene_file(const char* name);
     const char* native_editor_graph_add_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t language, const char* name);
     const char* native_editor_graph_remove_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index);
     const char* native_editor_graph_move_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index, int32_t to);

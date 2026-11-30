@@ -4,6 +4,7 @@
 #include "services/scene_graph_edits.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
 
 namespace other {
@@ -38,6 +39,26 @@ namespace other {
         return nullptr;
       }
       return place.on_enter ? &edge->on_enter : &edge->on_exit;
+    }
+
+    /// why a scene cannot be called that. none when it can
+    opt<std::string> name_problem(const std::string_view name) {
+      if (name.empty()) {
+        return "A scene has to have a name.";
+      }
+      if (name.front() == ' ' || name.back() == ' ') {
+        return "A scene's name does not begin or end with a space.";
+      }
+      if (std::ranges::any_of(name, [](const char c) -> bool { return static_cast<unsigned char>(c) < 0x20; })) {
+        return "A scene's name is one line of text.";
+      }
+      return std::nullopt;
+    }
+
+    /// a file's name without its folders and its ending, which is what the engine knows
+    ///  a scene by
+    std::string stem_of(const std::string_view path) {
+      return std::filesystem::path{ path }.filename().stem().generic_string();
     }
 
     opt<std::string> function_problem(const transition_function& function) {
@@ -101,14 +122,8 @@ namespace other {
     if (graph.scene(name) == nullptr) {
       return refused(std::format("The project has no scene '{}'.", name));
     }
-    if (new_name.empty()) {
-      return refused("A scene has to have a name.");
-    }
-    if (new_name.front() == ' ' || new_name.back() == ' ') {
-      return refused("A scene's name does not begin or end with a space.");
-    }
-    if (std::ranges::any_of(new_name, [](const char c) -> bool { return static_cast<unsigned char>(c) < 0x20; })) {
-      return refused("A scene's name is one line of text.");
+    if (const opt<std::string> problem = name_problem(new_name); problem.has_value()) {
+      return refused(*problem);
     }
     if (new_name != name && graph.scene(new_name) != nullptr) {
       return refused(std::format("The project has a scene '{}' already.", new_name));
@@ -132,6 +147,45 @@ namespace other {
     if (after.starting_scene == name) {
       after.starting_scene = renamed;
     }
+    return made(std::move(after));
+  }
+
+  scene_graph_edit add_scene(const scene_graph_description& graph, const std::string_view name, const std::string_view path) {
+    if (const opt<std::string> problem = name_problem(name); problem.has_value()) {
+      return refused(*problem);
+    }
+    if (graph.scene(name) != nullptr) {
+      return refused(std::format("The project has a scene '{}' already.", name));
+    }
+    if (path.empty() || stem_of(path).empty()) {
+      return refused("A scene has to have a file.");
+    }
+    const std::string written = std::filesystem::path{ path }.generic_string();
+    for (const project_scene_row& row : graph.scenes) {
+      if (std::filesystem::path{ row.path }.generic_string() == written) {
+        return refused(std::format("That file is the scene '{}' already.", row.name));
+      }
+      if (stem_of(row.path) == stem_of(path)) {
+        return refused(std::format("The scene '{}' has a file of that name, '{}': two scenes whose files are named alike are one scene to the engine.", row.name, stem_of(path)));
+      }
+    }
+
+    scene_graph_description after = graph;
+    after.scenes.push_back({ .name = std::string{ name }, .path = written });
+    return made(std::move(after));
+  }
+
+  scene_graph_edit remove_scene(const scene_graph_description& graph, const std::string_view name) {
+    if (graph.scene(name) == nullptr) {
+      return refused(std::format("The project has no scene '{}'.", name));
+    }
+    if (graph.starting_scene == name) {
+      return refused(std::format("'{}' is the starting scene. Make another the starting scene first.", name));
+    }
+
+    scene_graph_description after = graph;
+    std::erase_if(after.scenes, [&name](const project_scene_row& row) -> bool { return row.name == name; });
+    std::erase_if(after.transitions, [&name](const scene_transition& edge) -> bool { return edge.from == name || edge.to == name; });
     return made(std::move(after));
   }
 

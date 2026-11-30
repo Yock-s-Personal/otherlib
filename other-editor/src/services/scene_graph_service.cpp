@@ -4,6 +4,7 @@
 #include "services/scene_graph_service.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -11,6 +12,9 @@
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "serialization/scene_serializer.hpp"
+
+#include "cli/tools/create_project.hpp"
 
 namespace other {
   namespace {
@@ -25,6 +29,19 @@ namespace other {
         return std::nullopt;
       }
       return std::string{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+    }
+
+    /// a file as a project file writes its scenes' files: from the folder the editor works
+    ///  in when it is under it, and whole otherwise
+    std::string as_written(const filepath& file) {
+      std::error_code ec;
+      const filepath whole = std::filesystem::weakly_canonical(std::filesystem::absolute(file, ec), ec);
+      const filepath here = std::filesystem::weakly_canonical(std::filesystem::current_path(ec), ec);
+      const filepath from_here = whole.lexically_relative(here);
+      if (!from_here.empty() && *from_here.begin() != filepath{ ".." }) {
+        return from_here.generic_string();
+      }
+      return whole.generic_string();
     }
 
     bool write_text(const filepath& path, const std::string_view text) {
@@ -212,6 +229,79 @@ namespace other {
     document after = { .graph = *edited.graph, .layout = layout() };
     after.layout.rename(name, new_name);
     return commit("Rename Scene", std::move(after));
+  }
+
+  std::string scene_graph_service::add_scene(const std::string_view name, const filepath& file) {
+    PROFILE_SECTION("scene_graph_service::add_scene");
+    if (!project_file.has_value()) {
+      return "No project is open.";
+    }
+    std::error_code ec;
+    if (file.empty()) {
+      const filepath named = new_scene_file(name);
+      return std::filesystem::exists(named, ec) ? add_scene(name, named) : add_new_scene(name);
+    }
+    if (!std::filesystem::is_regular_file(file, ec)) {
+      return std::format("There is no file '{}'.", file.generic_string());
+    }
+    if (!serialization::is_scene_file_extension(file.extension().string())) {
+      return std::format("'{}' is not a scene's file: one ends in {} or {}.", file.filename().generic_string(), serialization::kSceneTomlExtension, serialization::kSceneBinaryExtension);
+    }
+    return apply("Add Scene", other::add_scene(graph(), name, as_written(file)));
+  }
+
+  filepath scene_graph_service::new_scene_file(const std::string_view name) const {
+    /// the file is named as files are: small letters and digits, the rest a dash
+    std::string file_name;
+    for (const char c : name) {
+      const unsigned char u = static_cast<unsigned char>(c);
+      if (std::isalnum(u) != 0) {
+        file_name += static_cast<char>(std::tolower(u));
+      } else if (!file_name.empty() && file_name.back() != '-') {
+        file_name += '-';
+      }
+    }
+    while (!file_name.empty() && file_name.back() == '-') {
+      file_name.pop_back();
+    }
+    if (file_name.empty()) {
+      file_name = "scene";
+    }
+    const filepath folder = project_file.has_value() ? project_file->parent_path() : filepath{};
+    return folder / "assets" / "scenes" / (file_name + std::string{ serialization::kSceneTomlExtension });
+  }
+
+  std::string scene_graph_service::add_new_scene(const std::string_view name) {
+    PROFILE_SECTION("scene_graph_service::add_new_scene");
+    if (!project_file.has_value()) {
+      return "No project is open.";
+    }
+    const filepath file = new_scene_file(name);
+    /// asked before anything is written: a name that is refused leaves no file
+    if (const scene_graph_edit edited = other::add_scene(graph(), name, as_written(file)); !edited) {
+      return edited.refusal;
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) {
+      return std::format("There is a file '{}' already. It can be added as a scene's file.", file.generic_string());
+    }
+    std::filesystem::create_directories(file.parent_path(), ec);
+    if (!write_text(file, cli::starter_scene_text(name))) {
+      return std::format("The file '{}' cannot be written.", file.generic_string());
+    }
+
+    std::string refusal = apply("Add New Scene", other::add_scene(graph(), name, as_written(file)));
+    if (!refusal.empty()) {
+      std::filesystem::remove(file, ec);
+    }
+    return refusal;
+  }
+
+  std::string scene_graph_service::remove_scene(const std::string_view name) {
+    if (standing_of && standing_of(name).active) {
+      return std::format("'{}' is the scene in the editor. Open another scene first.", name);
+    }
+    return apply("Remove Scene", other::remove_scene(graph(), name));
   }
 
   void scene_graph_service::begin_places() {

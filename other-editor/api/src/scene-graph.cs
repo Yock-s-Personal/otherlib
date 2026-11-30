@@ -128,6 +128,14 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeSetStarting;
     [NativeFunction("EditorGraphRenameScene")]
     internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*> NativeRenameScene;
+    [NativeFunction("EditorGraphAddScene")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*> NativeAddScene;
+    [NativeFunction("EditorGraphAddNewScene")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeAddNewScene;
+    [NativeFunction("EditorGraphRemoveScene")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeRemoveScene;
+    [NativeFunction("EditorGraphNewSceneFile")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeNewSceneFile;
     [NativeFunction("EditorGraphAddFunction")]
     internal static delegate* unmanaged[Cdecl]<byte*, byte*, NativeBool32, int, byte*, byte*> NativeAddFunction;
     [NativeFunction("EditorGraphRemoveFunction")]
@@ -362,6 +370,42 @@ namespace Other.Editor
       using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
       using var new_utf8 = new Utf8Arg(new_name, stackalloc byte[Utf8Arg.StackSize]);
       return Changed(Utf8Arg.Read(NativeRenameScene(name_utf8.Pointer, new_utf8.Pointer)));
+    }
+
+    /// a scene of a file that is there, under a name. the open project loads it. refused
+    ///  for a file that is not a scene's, one that is a scene of the project already, and
+    ///  one named as another scene's file is. with no file given, the file is the one
+    ///  NewSceneFile says for that name, in the project's assets/scenes: added when it is
+    ///  there, and written new, with a camera in it, when it is not
+    public static string AddScene(string name, string file = "")
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      using var file_utf8 = new Utf8Arg(file, stackalloc byte[Utf8Arg.StackSize]);
+      return Changed(Utf8Arg.Read(NativeAddScene(name_utf8.Pointer, file_utf8.Pointer)));
+    }
+
+    /// a scene that is new: a file with a camera in it, written under the project's
+    ///  assets/scenes and named for the scene. a file that is there is not written over
+    public static string AddNewScene(string name)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      return Changed(Utf8Arg.Read(NativeAddNewScene(name_utf8.Pointer)));
+    }
+
+    /// the file AddNewScene would write for that name
+    public static string NewSceneFile(string name)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      return Utf8Arg.Read(NativeNewSceneFile(name_utf8.Pointer));
+    }
+
+    /// the scene out of the project, with every way to and from it. the open project
+    ///  unloads it; its file stays. refused for the starting scene, and for the scene in
+    ///  the editor
+    public static string RemoveScene(string name)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      return Changed(Utf8Arg.Read(NativeRemoveScene(name_utf8.Pointer)));
     }
 
     public static string AddFunction(FunctionList list, FunctionLanguage language, string name)

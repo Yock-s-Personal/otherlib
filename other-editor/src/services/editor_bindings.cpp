@@ -138,6 +138,8 @@ namespace other {
       /// Dialogs, Projects.
       bind<native_editor_pick_folder>(host, "EditorPickFolder", refused);
       bind<native_editor_take_picked_folder>(host, "EditorTakePickedFolder", refused);
+      bind<native_editor_pick_file>(host, "EditorPickFile", refused);
+      bind<native_editor_take_picked_file>(host, "EditorTakePickedFile", refused);
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);
       bind<native_editor_created_project_opening>(host, "EditorCreatedProjectOpening", refused);
@@ -166,6 +168,10 @@ namespace other {
       bind<native_editor_graph_set_when_asked>(host, "EditorGraphSetWhenAsked", refused);
       bind<native_editor_graph_set_starting>(host, "EditorGraphSetStarting", refused);
       bind<native_editor_graph_rename_scene>(host, "EditorGraphRenameScene", refused);
+      bind<native_editor_graph_add_scene>(host, "EditorGraphAddScene", refused);
+      bind<native_editor_graph_add_new_scene>(host, "EditorGraphAddNewScene", refused);
+      bind<native_editor_graph_remove_scene>(host, "EditorGraphRemoveScene", refused);
+      bind<native_editor_graph_new_scene_file>(host, "EditorGraphNewSceneFile", refused);
       bind<native_editor_graph_add_function>(host, "EditorGraphAddFunction", refused);
       bind<native_editor_graph_remove_function>(host, "EditorGraphRemoveFunction", refused);
       bind<native_editor_graph_move_function>(host, "EditorGraphMoveFunction", refused);

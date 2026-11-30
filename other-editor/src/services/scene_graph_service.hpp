@@ -75,6 +75,21 @@ namespace other {
     void begin_step(const std::string_view step);
     std::string end_step();
 
+    /// a scene of a file that is there, under a name. the file is written into the project
+    ///  file as its others are: from the folder the editor works in. with no file given,
+    ///  the file is the one in the project's assets/scenes that is named for the scene:
+    ///  added when it is there, and written new, as add_new_scene writes it, when it is not
+    std::string add_scene(const std::string_view name, const filepath& file);
+    /// a scene that is new: a file with a camera in it, written under the project's
+    ///  assets/scenes and named for the scene. a file that is there already is not
+    ///  written over
+    std::string add_new_scene(const std::string_view name);
+    /// out of the project, with its ways. its file stays. the scene in the editor is not
+    ///  taken out: another is opened first
+    std::string remove_scene(const std::string_view name);
+    /// the file a new scene of that name would be written to
+    filepath new_scene_file(const std::string_view name) const;
+
     const graph_layout& layout() const { return stepping ? step_document.layout : current.layout; }
     filepath layout_file() const;
     /// the places of nodes are said between these two. recorded, they are written to the

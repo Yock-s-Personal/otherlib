@@ -244,6 +244,29 @@ namespace other {
       return returned_string(service != nullptr ? service->rename_scene(text_or_empty(name), text_or_empty(new_name)) : std::string{});
     }
 
+    const char* native_editor_graph_add_scene(const char* name, const char* file) {
+      PROFILE_SECTION("bindings::native_editor_graph_add_scene");
+      scene_graph_service* service = graph_service();
+      return returned_string(service != nullptr ? service->add_scene(text_or_empty(name), filepath{ text_or_empty(file) }) : std::string{});
+    }
+
+    const char* native_editor_graph_add_new_scene(const char* name) {
+      PROFILE_SECTION("bindings::native_editor_graph_add_new_scene");
+      scene_graph_service* service = graph_service();
+      return returned_string(service != nullptr ? service->add_new_scene(text_or_empty(name)) : std::string{});
+    }
+
+    const char* native_editor_graph_remove_scene(const char* name) {
+      PROFILE_SECTION("bindings::native_editor_graph_remove_scene");
+      scene_graph_service* service = graph_service();
+      return returned_string(service != nullptr ? service->remove_scene(text_or_empty(name)) : std::string{});
+    }
+
+    const char* native_editor_graph_new_scene_file(const char* name) {
+      const scene_graph_service* service = graph_service();
+      return returned_string(service != nullptr && service->has_project() ? service->new_scene_file(text_or_empty(name)).generic_string() : std::string{});
+    }
+
     const char* native_editor_graph_add_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t language, const char* name) {
       const scene_graph_service* service = graph_service();
       const opt<transition_function> function = function_of(language, name);

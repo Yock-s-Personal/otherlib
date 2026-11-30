@@ -52,8 +52,22 @@ namespace other {
         if (userdata != nullptr && filelist != nullptr && filelist[0] != nullptr) {
           static_cast<editor_context*>(userdata)->folder_was_picked(filelist[0]);
         }
+        if (userdata != nullptr) {
+          static_cast<editor_context*>(userdata)->dialog_closed();
+        }
       };
       get_kernel().get_core_system<rendering_system>().show_open_folder_dialog(picked, &context, 0);
+    };
+    context.show_file_dialog = [this]() {
+      const auto picked = [](void* userdata, const char* const* filelist, int32_t filter) -> void {
+        if (userdata != nullptr && filelist != nullptr && filelist[0] != nullptr) {
+          static_cast<editor_context*>(userdata)->file_was_picked(filelist[0]);
+        }
+        if (userdata != nullptr) {
+          static_cast<editor_context*>(userdata)->dialog_closed();
+        }
+      };
+      get_kernel().get_core_system<rendering_system>().show_open_file_dialog(picked, &context, 0);
     };
     context.begin_asset_load = [this](const std::string_view path) -> natural_t {
       return begin_asset_load(filepath{ path });
@@ -433,6 +447,7 @@ namespace other {
       }
     }
 
+    context.keep_working_folder();
     context.tick_selection();
     context.tick_edit_tracker();
     /// the graph is the file's: read again when the project's file changed, and another

@@ -28,17 +28,11 @@ main-file = "test-project/assets/vm/tests.ocmd"
 [scene-graph]
 starting-scene = "SpinningDonut"
 scenes = [
-  { name = "SpinningDonut", path = "test-project/assets/scenes/spinning-donut.oscn" },
-  { name = "PokerTable", path = "test-project/assets/scenes/poker-table.oscn"  },
-  { name = "Arena", path = "test-project/assets/scenes/co-op-arena.oscn"  },
-  { name = "StressArena", path = "test-project/assets/scenes/stress-arena.oscn"  },
+  { name = "SpinningDonut", path = "test-project/assets/scenes/spinning-donut.oscn", on-exit = [ { dotnet = "Test.Callback" } ] },
+  { name = "PokerTable", path = "test-project/assets/scenes/poker-table.oscn" },
+  { name = "Arena", path = "test-project/assets/scenes/co-op-arena.oscn" },
+  { name = "StressArena", path = "test-project/assets/scenes/stress-arena.oscn" },
 ]
-graph = [
-  { name = "SpinningDonut", incoming = [], outgoing = [ "PokerTable" ] },
-  { name = "PokerTable", incoming = [ "SpinningDonut" ], outgoing = [] },
-  { name = "Arena", incoming = [], outgoing = [] },
-  { name = "StressArena", incoming = [], outgoing = [] },
+transitions = [
+  { from = "SpinningDonut", to = "PokerTable" },
 ]
-# scene-transitions = [
-#   { from = "SpinningDonut", to = "PokerTable", type = "callback.ocl", symbol = "donut_to_poker" }
-# ]

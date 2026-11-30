@@ -61,9 +61,14 @@ namespace other {
       watch_accumulator += dt;
       if (watch_accumulator >= kWatchInterval) {
         watch_accumulator = 0.0;
+        /// a look in which the project file cannot be found says nothing of the sources:
+        ///  the folder the program works from is not where it was, as while a dialog of
+        ///  the system's is shown, or the file is being written. the next look is taken
+        std::error_code ec;
+        const bool file_there = std::filesystem::is_regular_file(built_for, ec);
         /// built again once a look finds the sources changed and the next finds them the
         ///  same: a file caught half written differs again when it is finished
-        const std::string now = sources_stamp();
+        const std::string now = file_there ? sources_stamp() : built_from;
         if (now == built_from) {
           seen_changed.clear();
         } else if (now != seen_changed) {

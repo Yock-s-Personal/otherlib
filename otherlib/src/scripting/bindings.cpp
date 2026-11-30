@@ -37,6 +37,7 @@
 #include "scripting/dotnet_bindings/steam_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_draw_list_bindings.hpp"
+#include "scripting/dotnet_bindings/ui_node_canvas_bindings.hpp"
 #include "scripting/dotnet_bindings/window_bindings.hpp"
 #include "scripting/lua_bindings/bind_math_types_lua.hpp"
 #include "scripting/lua_bindings/bind_rendering_types_lua.hpp"
@@ -316,6 +317,8 @@ namespace other {
       .bind<bindings::native_ui_get_key_mods>("UIGetKeyMods")
       /// UI - The last item.
       .bind<bindings::native_ui_get_item_rect_min>("UIGetItemRectMin")
+      .bind<bindings::native_ui_note_items>("UINoteItems")
+      .bind<bindings::native_ui_noted_item>("UINotedItem")
       .bind<bindings::native_ui_get_item_rect_max>("UIGetItemRectMax")
       .bind<bindings::native_ui_get_item_rect_size>("UIGetItemRectSize")
       .bind<bindings::native_ui_calc_text_size>("UICalcTextSize")
@@ -342,6 +345,41 @@ namespace other {
       .bind<bindings::native_ui_draw_image>("UIDrawImage")
       .bind<bindings::native_ui_push_clip_rect>("UIPushClipRect")
       .bind<bindings::native_ui_pop_clip_rect>("UIPopClipRect")
+      /// UI - The node canvas.
+      .bind<bindings::native_ui_canvas_pin_id>("UICanvasPinId")
+      .bind<bindings::native_ui_canvas_begin>("UICanvasBegin")
+      .bind<bindings::native_ui_canvas_end>("UICanvasEnd")
+      .bind<bindings::native_ui_canvas_begin_node>("UICanvasBeginNode")
+      .bind<bindings::native_ui_canvas_end_node>("UICanvasEndNode")
+      .bind<bindings::native_ui_canvas_begin_pin>("UICanvasBeginPin")
+      .bind<bindings::native_ui_canvas_end_pin>("UICanvasEndPin")
+      .bind<bindings::native_ui_canvas_link>("UICanvasLink")
+      .bind<bindings::native_ui_canvas_order_hint>("UICanvasOrderHint")
+      .bind<bindings::native_ui_canvas_event_count>("UICanvasEventCount")
+      .bind<bindings::native_ui_canvas_event_link>("UICanvasEventLink")
+      .bind<bindings::native_ui_canvas_unwanted_node>("UICanvasUnwantedNode")
+      .bind<bindings::native_ui_canvas_moved_node>("UICanvasMovedNode")
+      .bind<bindings::native_ui_canvas_pin_dropped>("UICanvasPinDropped")
+      .bind<bindings::native_ui_canvas_node_opened>("UICanvasNodeOpened")
+      .bind<bindings::native_ui_canvas_context>("UICanvasContext")
+      .bind<bindings::native_ui_canvas_arranged>("UICanvasArranged")
+      .bind<bindings::native_ui_canvas_selected_node_count>("UICanvasSelectedNodeCount")
+      .bind<bindings::native_ui_canvas_selected_node>("UICanvasSelectedNode")
+      .bind<bindings::native_ui_canvas_selected_link_count>("UICanvasSelectedLinkCount")
+      .bind<bindings::native_ui_canvas_selected_link>("UICanvasSelectedLink")
+      .bind<bindings::native_ui_canvas_select_node>("UICanvasSelectNode")
+      .bind<bindings::native_ui_canvas_select_link>("UICanvasSelectLink")
+      .bind<bindings::native_ui_canvas_clear_selection>("UICanvasClearSelection")
+      .bind<bindings::native_ui_canvas_node_position>("UICanvasNodePosition")
+      .bind<bindings::native_ui_canvas_node_size>("UICanvasNodeSize")
+      .bind<bindings::native_ui_canvas_set_node_position>("UICanvasSetNodePosition")
+      .bind<bindings::native_ui_canvas_node_rect>("UICanvasNodeRect")
+      .bind<bindings::native_ui_canvas_pin_position>("UICanvasPinPosition")
+      .bind<bindings::native_ui_canvas_get_view>("UICanvasGetView")
+      .bind<bindings::native_ui_canvas_set_view>("UICanvasSetView")
+      .bind<bindings::native_ui_canvas_show_everything>("UICanvasShowEverything")
+      .bind<bindings::native_ui_canvas_arrange>("UICanvasArrange")
+      .bind<bindings::native_ui_canvas_set_option>("UICanvasSetOption")
       /// UI - Images.
       .bind<bindings::native_ui_get_pipeline_texture>("UIGetPipelineTexture")
       .bind<bindings::native_ui_get_asset_texture>("UIGetAssetTexture")

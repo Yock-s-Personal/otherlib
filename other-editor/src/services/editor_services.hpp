@@ -8,6 +8,7 @@
 #ifndef OTHER_EDITOR_SERVICES_EDITOR_SERVICES_HPP
 #define OTHER_EDITOR_SERVICES_EDITOR_SERVICES_HPP
 
+#include <atomic>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -22,6 +23,7 @@
 #include "services/editor_camera.hpp"
 #include "services/editor_selection.hpp"
 #include "services/outside_commands.hpp"
+#include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
 
 namespace other {
@@ -136,6 +138,9 @@ namespace other {
     /// the open project as a compile would see it, and the one compile that can run
     compile_service compile;
 
+    /// the open project's scenes and the ways between them, as the editor changes them
+    scene_graph_service scene_graph;
+
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;
 
@@ -217,6 +222,20 @@ namespace other {
     /// puts an answer where the dialog would: the dialog answers on a thread of its own
     void folder_was_picked(const std::string_view folder);
 
+    /// the same for one file that is there: the system's dialog for opening a file
+    std::function<void()> show_file_dialog = nullptr;
+    bool pick_file();
+    opt<std::string> take_picked_file();
+    void file_was_picked(const std::string_view file);
+
+    /// a dialog of the system's moves the folder the whole program works from while it is
+    ///  shown, to wherever it is looking, and the engine's paths are written from that
+    ///  folder. so the folder is noted when a dialog is shown and put back each frame until
+    ///  the dialog has answered: dialog_closed is called by its answer, picked or not, from
+    ///  the dialog's own thread
+    void dialog_closed();
+    void keep_working_folder();
+
     /// the project file of the project that was last made here; empty when none was. and
     ///  whether the editor was told to open it, which it is only when no project is open
     ///  (the engine does not close one project and open another while it runs) and it was
@@ -233,6 +252,11 @@ namespace other {
 
     std::mutex picked_mutex;
     opt<std::string> picked_folder = std::nullopt;
+    opt<std::string> picked_file = std::nullopt;
+
+    void dialog_shown();
+    std::atomic<int32_t> dialogs_shown = 0;
+    filepath working_folder;
   };
 
 }  // namespace other

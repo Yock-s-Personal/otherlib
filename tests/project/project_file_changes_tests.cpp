@@ -158,4 +158,92 @@ namespace other {
     EXPECT_EQ(moved.needs_reopen[0], "the scene list");
   }
 
+  TEST_F(project_file_changes_tests, how_a_list_of_scenes_became_another_is_worked_out_by_the_files_they_name) {
+    using renames = ostd::vector<std::pair<std::string, std::string>>;
+    const ostd::vector<project_scene_name> before = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    EXPECT_EQ(scene_names_of(toml::parse(kLoaded)).size(), 2u);
+    EXPECT_EQ(scene_names_of(toml::parse(kLoaded))[1].name, "Second");
+    EXPECT_TRUE(scene_names_of(toml::parse("[project]\n")).empty());
+
+    /// nothing differs
+    const opt<scene_list_change> none = scene_list_changes(before, before);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_FALSE(none->any());
+
+    /// a scene called something else is the scene it was
+    const ostd::vector<project_scene_name> one = { { "Title", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> renamed = scene_list_changes(before, one);
+    ASSERT_TRUE(renamed.has_value());
+    EXPECT_EQ(renamed->renamed, (renames{ { "Menu", "Title" } }));
+    EXPECT_TRUE(renamed->added.empty());
+    EXPECT_TRUE(renamed->removed.empty());
+
+    /// two that take each other's names are both renamed, and neither left
+    const ostd::vector<project_scene_name> swapped = { { "Level", "menu.oscn" }, { "Menu", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> both = scene_list_changes(before, swapped);
+    ASSERT_TRUE(both.has_value());
+    EXPECT_EQ(both->renamed, (renames{ { "Menu", "Level" }, { "Level", "Menu" } }));
+    EXPECT_TRUE(both->added.empty() && both->removed.empty());
+
+    /// moved in the list, a scene is the scene it was
+    const ostd::vector<project_scene_name> moved = { { "Level", "level.oscn" }, { "Menu", "menu.oscn" }, { "Credits", "credits.oscn" } };
+    ASSERT_TRUE(scene_list_changes(before, moved).has_value());
+    EXPECT_FALSE(scene_list_changes(before, moved)->any());
+  }
+
+  TEST_F(project_file_changes_tests, scenes_added_and_taken_out_are_told_from_scenes_renamed) {
+    const ostd::vector<project_scene_name> before = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+
+    const ostd::vector<project_scene_name> more = { { "Menu", "menu.oscn" }, { "Shop", "shop.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> added = scene_list_changes(before, more);
+    ASSERT_TRUE(added.has_value());
+    EXPECT_EQ(added->added, (ostd::vector<project_scene_name>{ { "Shop", "shop.oscn" } }));
+    EXPECT_TRUE(added->removed.empty() && added->renamed.empty());
+
+    const ostd::vector<project_scene_name> fewer = { { "Menu", "menu.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> removed = scene_list_changes(before, fewer);
+    ASSERT_TRUE(removed.has_value());
+    EXPECT_EQ(removed->removed, (ostd::vector<project_scene_name>{ { "Level", "level.oscn" } }));
+    EXPECT_TRUE(removed->added.empty() && removed->renamed.empty());
+
+    /// a scene given another file is another scene: the one it was left, and one is new
+    const ostd::vector<project_scene_name> other_file = { { "Menu", "menu.oscn" }, { "Level", "other.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> replaced = scene_list_changes(before, other_file);
+    ASSERT_TRUE(replaced.has_value());
+    EXPECT_EQ(replaced->removed, (ostd::vector<project_scene_name>{ { "Level", "level.oscn" } }));
+    EXPECT_EQ(replaced->added, (ostd::vector<project_scene_name>{ { "Level", "other.oscn" } }));
+    EXPECT_TRUE(replaced->renamed.empty());
+
+    /// all three at once
+    const ostd::vector<project_scene_name> mixed = { { "Title", "menu.oscn" }, { "Shop", "shop.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<scene_list_change> all = scene_list_changes(before, mixed);
+    ASSERT_TRUE(all.has_value());
+    EXPECT_EQ(all->renamed.size(), 1u);
+    EXPECT_EQ(all->added.size(), 1u);
+    EXPECT_EQ(all->removed.size(), 1u);
+
+    /// two rows of one file: the one that is as it was stays itself
+    const ostd::vector<project_scene_name> twice = { { "Menu", "menu.oscn" }, { "Menu Again", "menu.oscn" } };
+    const ostd::vector<project_scene_name> twice_renamed = { { "Menu", "menu.oscn" }, { "Second Menu", "menu.oscn" } };
+    const opt<scene_list_change> second = scene_list_changes(twice, twice_renamed);
+    ASSERT_TRUE(second.has_value());
+    ASSERT_EQ(second->renamed.size(), 1u);
+    EXPECT_EQ(second->renamed[0].first, "Menu Again");
+    EXPECT_TRUE(second->added.empty() && second->removed.empty());
+
+    /// from nothing, and to nothing
+    EXPECT_EQ(scene_list_changes({}, before)->added.size(), 3u);
+    EXPECT_EQ(scene_list_changes(before, {})->removed.size(), 3u);
+  }
+
+  TEST_F(project_file_changes_tests, a_list_with_a_scene_unnamed_or_a_name_twice_is_no_projects) {
+    const ostd::vector<project_scene_name> before = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" } };
+    const ostd::vector<project_scene_name> shared = { { "Level", "menu.oscn" }, { "Level", "level.oscn" } };
+    const ostd::vector<project_scene_name> unnamed = { { "", "menu.oscn" }, { "Level", "level.oscn" } };
+    const ostd::vector<project_scene_name> added_twice = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" }, { "Menu", "other.oscn" } };
+    EXPECT_FALSE(scene_list_changes(before, shared).has_value());
+    EXPECT_FALSE(scene_list_changes(before, unnamed).has_value());
+    EXPECT_FALSE(scene_list_changes(before, added_twice).has_value());
+  }
+
 }  // namespace other

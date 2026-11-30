@@ -518,10 +518,35 @@ namespace other {
     }
   }
 
+  void editor_services::dialog_shown() {
+    if (dialogs_shown.load() == 0) {
+      std::error_code ec;
+      working_folder = std::filesystem::current_path(ec);
+    }
+    ++dialogs_shown;
+  }
+
+  void editor_services::dialog_closed() {
+    if (dialogs_shown.load() > 0) {
+      --dialogs_shown;
+    }
+  }
+
+  void editor_services::keep_working_folder() {
+    if (dialogs_shown.load() == 0 || working_folder.empty()) {
+      return;
+    }
+    std::error_code ec;
+    if (std::filesystem::current_path(ec) != working_folder) {
+      std::filesystem::current_path(working_folder, ec);
+    }
+  }
+
   bool editor_services::pick_folder() {
     if (!show_folder_dialog) {
       return false;
     }
+    dialog_shown();
     show_folder_dialog();
     return true;
   }
@@ -536,6 +561,27 @@ namespace other {
   void editor_services::folder_was_picked(const std::string_view folder) {
     const std::lock_guard lock(picked_mutex);
     picked_folder = std::string{ folder };
+  }
+
+  bool editor_services::pick_file() {
+    if (!show_file_dialog) {
+      return false;
+    }
+    dialog_shown();
+    show_file_dialog();
+    return true;
+  }
+
+  opt<std::string> editor_services::take_picked_file() {
+    const std::lock_guard lock(picked_mutex);
+    opt<std::string> taken = std::move(picked_file);
+    picked_file.reset();
+    return taken;
+  }
+
+  void editor_services::file_was_picked(const std::string_view file) {
+    const std::lock_guard lock(picked_mutex);
+    picked_file = std::string{ file };
   }
 
 }  // namespace other

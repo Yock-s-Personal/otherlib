@@ -1,0 +1,17 @@
+# the editor's own: where each node of this graph is drawn. no game reads it
+
+[[node]]
+name = "SpinningDonut"
+position = [ 40.0, 40.0 ]
+
+[[node]]
+name = "PokerTable"
+position = [ 353.0, 62.7 ]
+
+[[node]]
+name = "Arena"
+position = [ 377.7, 174.1 ]
+
+[[node]]
+name = "StressArena"
+position = [ 138.0, 235.4 ]

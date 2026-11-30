@@ -421,6 +421,7 @@ namespace Other.Editor
           command.Run();
         }
       }
+      EditFocus.Frame();
       PlaybackBar.Draw();
       Dialogs.Frame();
     }

@@ -311,8 +311,32 @@ namespace other {
       }
     }
     /// the files a scene needs come and go with it, but for what another scene still needs
-    if (changed && kernel.has_core_system<asset_system>()) {
+    if ((changed || roots_stale) && kernel.has_core_system<asset_system>()) {
       kernel.get_core_system<asset_system>().change_roots(open.resolve_roots());
+    }
+    roots_stale = false;
+  }
+
+  void scene_system::let_go_of_scenes(std::span<const project::scene_that_left> left) {
+    PROFILE_SECTION("scene_system::let_go_of_scenes");
+    for (const project::scene_that_left& gone : left) {
+      if (gone.load_state == scene_load_state::LOADING) {
+        leaving_scenes.push_back(gone.scene_id);
+        continue;
+      }
+      if (gone.load_state != scene_load_state::LOADED || !project_scene_graph->has_scene(gone.scene_id)) {
+        continue;
+      }
+      const scene* loaded = project_scene_graph->find_scene(gone.scene_id);
+      if (loaded == nullptr || loaded->asset_id == 0) {
+        continue;
+      }
+      CORE_LOG_INFO("[SCENE] '{}' is being unloaded: it is no longer one of the project's scenes.", gone.name);
+      get_driver().begin_asset_unload(loaded->asset_id);
+    }
+    if (!left.empty()) {
+      roots_stale = true;
+      graph_stale = true;
     }
   }
 
@@ -794,6 +818,13 @@ namespace other {
         get_driver().get_event_system()->trigger_event("scene.loaded", s->id);
         /// one that stopped being wanted while it loaded goes again
         graph_stale = true;
+      } else if (std::erase(leaving_scenes, s->id) > 0) {
+        /// it left the project while it was on its way: it goes as soon as it is here
+        CORE_LOG_INFO("[SCENE] '{}' is being unloaded: it is no longer one of the project's scenes.", s->name);
+        get_driver().begin_asset_unload(scene_asset_id);
+        roots_stale = true;
+        graph_stale = true;
+        return;
       }
     }
 

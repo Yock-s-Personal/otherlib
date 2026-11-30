@@ -14,8 +14,80 @@
 namespace other {
   namespace ui {
 
+    namespace {
+
+      /// the order a pipeline's passes run in, by the render graph's own rules: a pass that
+      ///  writes a resource runs before one that reads it, the earlier written of two that
+      ///  feed each other going first; then what the definition says of order. a pipeline
+      ///  whose passes form a ring keeps the order they are written in
+      ostd::vector<size_t> run_order(const pipeline_definition& def) {
+        const size_t count = def.passes.size();
+        ostd::vector<ostd::set<size_t>> then(count);
+        const auto feeds = [&def](size_t writer, size_t reader) -> bool {
+          return std::ranges::any_of(def.passes[writer].outputs, [&](const pipeline_resource_reference& written) -> bool {
+            return std::ranges::any_of(def.passes[reader].inputs, [&written](const pipeline_resource_reference& read) -> bool {
+              return read.type == written.type && read.resource_name == written.resource_name;
+            });
+          });
+        };
+        for (size_t first = 0; first < count; ++first) {
+          for (size_t second = 0; second < count; ++second) {
+            if (first != second && feeds(first, second) && !then[second].contains(first)) {
+              then[first].insert(second);
+            }
+          }
+        }
+        for (size_t later = 0; later < count; ++later) {
+          for (const std::string& earlier_name : def.passes[later].depends_on) {
+            const auto earlier = std::ranges::find(def.passes, earlier_name, &pipeline_pass_definition::name);
+            if (earlier != def.passes.end()) {
+              then[static_cast<size_t>(earlier - def.passes.begin())].insert(later);
+            }
+          }
+        }
+
+        ostd::vector<size_t> waiting(count, 0);
+        for (size_t pass = 0; pass < count; ++pass) {
+          for (const size_t next : then[pass]) {
+            ++waiting[next];
+          }
+        }
+        ostd::set<size_t> ready;
+        for (size_t pass = 0; pass < count; ++pass) {
+          if (waiting[pass] == 0) {
+            ready.insert(pass);
+          }
+        }
+        ostd::vector<size_t> order;
+        while (!ready.empty()) {
+          const size_t pass = *ready.begin();
+          ready.erase(ready.begin());
+          order.push_back(pass);
+          for (const size_t next : then[pass]) {
+            if (--waiting[next] == 0) {
+              ready.insert(next);
+            }
+          }
+        }
+        if (order.size() != count) {
+          order.clear();
+          for (size_t pass = 0; pass < count; ++pass) {
+            order.push_back(pass);
+          }
+        }
+        return order;
+      }
+
+    }  // namespace
+
     render_pipeline_editor::render_pipeline_editor(editor_context& ctx, event_system& events)
         : ui_window(&events, "Render Pipeline Editor"), editor_ctx(ctx) {
+      /// its links are the pipeline's resources, read from the definition each frame: one
+      ///  drawn by hand, or pulled off its pin, has nowhere to go
+      working_editor.config.can_link = [](natural_t, natural_t) -> bool {
+        return false;
+      };
+      working_editor.config.detach_links_from_inputs = false;
     }
 
     void render_pipeline_editor::on_render_header() {
@@ -158,7 +230,6 @@ namespace other {
       };
       struct graph {
         ostd::map<natural_t, editor_node> nodes;
-        ostd::map<natural_t, ostd::set<natural_t>> edges;
       };
       graph g;
 
@@ -213,48 +284,68 @@ namespace other {
         working_editor.end_node();
       }
 
-      for (const auto& n1 : g.nodes) {
-        auto& e1 = g.edges[n1.first];
+      /// each input is fed by one pass: the last to write the resource before the pass that
+      ///  reads it runs. where none has written it yet this frame, what is read is what the
+      ///  last pass to write it left the frame before
+      const ostd::vector<size_t> order = run_order(working_def);
+      ostd::vector<size_t> runs_at(order.size(), 0);
+      for (size_t at = 0; at < order.size(); ++at) {
+        runs_at[order[at]] = at;
+      }
+      const auto writes = [](const pipeline_pass_definition& pass, const pipeline_resource_reference& read) -> bool {
+        return std::ranges::any_of(pass.outputs, [&read](const pipeline_resource_reference& written) -> bool {
+          return written.type == read.type && written.resource_name == read.resource_name;
+        });
+      };
+      link_style from_last_frame = working_editor.style.default_link_style;
+      from_last_frame.feedback = true;
 
-        for (const auto& n2 : g.nodes) {
-          if (n1.first == n2.first) {
-            continue;
-          }
-          auto& e2 = g.edges[n2.first];
-
-          for (const auto& res : n1.second.output_textures) {
-            if (auto itr = std::ranges::find_if(n2.second.input_textures, [&](const auto& r) -> bool { return r.ref->resource_name == res.ref->resource_name; });
-                itr != n2.second.input_textures.end() &&  // if n2 reads from a texture that n1 writes to
-                !e2.contains(n1.first)) {                 // and there is not already a backwards edge from n2 to n1
-              e1.insert(n2.first);
-            }
-          }
-          for (const auto& res : n1.second.output_buffers) {
-            if (auto itr = std::ranges::find_if(n2.second.input_buffers, [&](const auto& r) -> bool { return r.ref->resource_name == res.ref->resource_name; });
-                itr != n2.second.input_buffers.end() &&  // if n2 reads from a buffer that n1 writes to
-                !e2.contains(n1.first)) {                // and there is not already a backwards edge from n2 to n1
-              e1.insert(n2.first);
+      /// two orders no link shows: the one the definition states, and the one between two
+      ///  passes that write the same resource, each drawing over what the one before left
+      for (const pipeline_pass_definition& later : working_def.passes) {
+        for (const std::string& earlier : later.depends_on) {
+          working_editor.order_hint(node_editor::node_id(earlier), node_editor::node_id(later.name));
+        }
+      }
+      for (size_t at = 0; at < order.size(); ++at) {
+        for (const pipeline_resource_reference& written : working_def.passes[order[at]].outputs) {
+          for (size_t next = at + 1; next < order.size(); ++next) {
+            if (writes(working_def.passes[order[next]], written)) {
+              working_editor.order_hint(node_editor::node_id(working_def.passes[order[at]].name), node_editor::node_id(working_def.passes[order[next]].name));
+              break;
             }
           }
         }
       }
 
-      for (const auto& [nid, e] : g.edges) {
-        for (const auto& to_nid : e) {
-          auto& from_node = g.nodes.at(nid);
-          auto& to_node = g.nodes.at(to_nid);
-
-          for (const auto& from_res : from_node.output_textures) {
-            if (auto itr = std::ranges::find_if(to_node.input_textures, [&](const auto& r) -> bool { return r.ref->resource_name == from_res.ref->resource_name; });
-                itr != to_node.input_textures.end()) {
-              working_editor.link(from_res.pin_id, itr->pin_id);
+      for (size_t reader = 0; reader < working_def.passes.size(); ++reader) {
+        const pipeline_pass_definition& reading = working_def.passes[reader];
+        const natural_t reading_node = node_editor::node_id(reading.name);
+        for (const pipeline_resource_reference& read : reading.inputs) {
+          opt<size_t> before;
+          opt<size_t> last;
+          for (size_t writer = 0; writer < working_def.passes.size(); ++writer) {
+            if (!writes(working_def.passes[writer], read)) {
+              continue;
+            }
+            if (runs_at[writer] < runs_at[reader] && (!before.has_value() || runs_at[writer] > runs_at[*before])) {
+              before = writer;
+            }
+            if (!last.has_value() || runs_at[writer] > runs_at[*last]) {
+              last = writer;
             }
           }
-          for (const auto& from_res : from_node.output_buffers) {
-            if (auto itr = std::ranges::find_if(to_node.input_buffers, [&](const auto& r) -> bool { return r.ref->resource_name == from_res.ref->resource_name; });
-                itr != to_node.input_buffers.end()) {
-              working_editor.link(from_res.pin_id, itr->pin_id);
-            }
+          const opt<size_t> fed_by = before.has_value() ? before : last;
+          /// a pass that only reads back what it wrote itself has no other pass to be joined to
+          if (!fed_by.has_value() || *fed_by == reader) {
+            continue;
+          }
+          const natural_t out_pin = node_editor::pin_id(node_editor::node_id(working_def.passes[*fed_by].name), read.resource_name, pin_type::OUTPUT);
+          const natural_t in_pin = node_editor::pin_id(reading_node, read.resource_name, pin_type::INPUT);
+          if (before.has_value()) {
+            working_editor.link(out_pin, in_pin);
+          } else {
+            working_editor.link(out_pin, in_pin, from_last_frame);
           }
         }
       }

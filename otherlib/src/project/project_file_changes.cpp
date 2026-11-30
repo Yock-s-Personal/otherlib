@@ -60,6 +60,70 @@ namespace other {
 
   }  // namespace
 
+  ostd::vector<project_scene_name> scene_names_of(const toml::table& project_file) {
+    ostd::vector<project_scene_name> names;
+    const toml::array* rows = project_file.at_path("scene-graph.scenes").as_array();
+    if (rows == nullptr) {
+      return names;
+    }
+    for (const toml::node& row : *rows) {
+      const toml::table* written = row.as_table();
+      const opt<std::string> name = written != nullptr ? (*written)["name"].value<std::string>() : std::nullopt;
+      const opt<std::string> path = written != nullptr ? (*written)["path"].value<std::string>() : std::nullopt;
+      if (name.has_value() && path.has_value()) {
+        names.push_back({ .name = *name, .path = *path });
+      }
+    }
+    return names;
+  }
+
+  opt<scene_list_change> scene_list_changes(std::span<const project_scene_name> before, std::span<const project_scene_name> now) {
+    for (size_t i = 0; i < now.size(); ++i) {
+      if (now[i].name.empty()) {
+        return std::nullopt;
+      }
+      for (size_t j = 0; j < i; ++j) {
+        if (now[j].name == now[i].name) {
+          return std::nullopt;
+        }
+      }
+    }
+
+    scene_list_change change;
+    /// each row of before is the row of one scene of now at most: two rows may name one file
+    ostd::vector<bool> kept(before.size(), false);
+    for (const project_scene_name& row : now) {
+      size_t was = before.size();
+      /// the row of that file and that name first, so that two rows of one file that
+      ///  are as they were are not read as having taken each other's names
+      for (size_t i = 0; i < before.size() && was == before.size(); ++i) {
+        if (!kept[i] && before[i].path == row.path && before[i].name == row.name) {
+          was = i;
+        }
+      }
+      for (size_t i = 0; i < before.size() && was == before.size(); ++i) {
+        if (!kept[i] && before[i].path == row.path) {
+          was = i;
+        }
+      }
+
+      if (was == before.size()) {
+        change.added.push_back(row);
+        continue;
+      }
+      kept[was] = true;
+      if (before[was].name != row.name) {
+        change.renamed.emplace_back(before[was].name, row.name);
+      }
+    }
+    for (size_t i = 0; i < before.size(); ++i) {
+      if (!kept[i]) {
+        change.removed.push_back(before[i]);
+      }
+    }
+    return change;
+  }
+
   project_file_changes compare_project_files(const std::string_view loaded, const std::string_view on_disk) {
     PROFILE_SECTION("compare_project_files");
     project_file_changes changes;

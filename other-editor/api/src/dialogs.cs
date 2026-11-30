@@ -15,9 +15,15 @@ namespace Other.Editor
     [NativeFunction("EditorTakePickedFolder")]
     internal static delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeTakePickedFolder;
 
+    [NativeFunction("EditorPickFile")]
+    internal static delegate* unmanaged[Cdecl]<NativeBool32> NativePickFile;
+    [NativeFunction("EditorTakePickedFile")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeTakePickedFile;
+
     private const int kPathSize = 1024;
     private static readonly byte[] path = new byte[kPathSize];
     private static Action<string>? waiting;
+    private static Action<string>? waiting_for_file;
     private static bool watching_unloads;
 
     /// asks for a folder. picked is called with it on the main thread, on a later frame;
@@ -40,12 +46,33 @@ namespace Other.Editor
       return true;
     }
 
+    /// asks for a file that is there, as PickFolder asks for a folder
+    public static bool PickFile(Action<string> picked)
+    {
+      if (!NativePickFile())
+      {
+        return false;
+      }
+      Commands.Host();
+      if (!watching_unloads)
+      {
+        watching_unloads = true;
+        ScriptAssemblies.Unloading += Forget;
+      }
+      waiting_for_file = picked;
+      return true;
+    }
+
     /// what waits is code of the assembly it was written in: when that goes, so does it
     private static void Forget(Assembly assembly)
     {
       if (waiting != null && (waiting.Method.DeclaringType?.Assembly == assembly || assembly == typeof(Dialogs).Assembly))
       {
         waiting = null;
+      }
+      if (waiting_for_file != null && (waiting_for_file.Method.DeclaringType?.Assembly == assembly || assembly == typeof(Dialogs).Assembly))
+      {
+        waiting_for_file = null;
       }
       if (assembly == typeof(Dialogs).Assembly)
       {
@@ -57,27 +84,37 @@ namespace Other.Editor
     /// once a frame, by the editor's frame function
     internal static void Frame()
     {
-      if (waiting == null)
+      if (waiting == null && waiting_for_file == null)
       {
         return;
       }
 
       fixed (byte* buffer = path)
       {
-        if (!NativeTakePickedFolder(buffer, kPathSize))
+        if (waiting != null && NativeTakePickedFolder(buffer, kPathSize))
         {
-          return;
+          Action<string> picked = waiting;
+          waiting = null;
+          Hand(picked, Utf8Arg.Read(buffer), "folder");
         }
-        Action<string> picked = waiting;
-        waiting = null;
-        try
+        if (waiting_for_file != null && NativeTakePickedFile(buffer, kPathSize))
         {
-          picked(Utf8Arg.Read(buffer));
+          Action<string> picked = waiting_for_file;
+          waiting_for_file = null;
+          Hand(picked, Utf8Arg.Read(buffer), "file");
         }
-        catch (Exception e)
-        {
-          Core.Logger.LogError($"What was to be done with a picked folder threw: {e}");
-        }
+      }
+    }
+
+    private static void Hand(Action<string> picked, string what, string kind)
+    {
+      try
+      {
+        picked(what);
+      }
+      catch (Exception e)
+      {
+        Core.Logger.LogError($"What was to be done with a picked {kind} threw: {e}");
       }
     }
   }

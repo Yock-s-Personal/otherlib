@@ -280,6 +280,10 @@ k = [ 0.0, 0.0, -1.0 ]
       return tool_result::ok(std::format("created project '{}'\nopen it with: oecli open \"{}\"", project_name, made.project_file.string()));
     }
 
+    std::string starter_scene_text(const std::string_view scene_name) {
+      return apply_template(kStarterSceneTemplate, { { "project-name", std::string{ scene_name } } });
+    }
+
     new_project_result create_project(const new_project& request, const environment_paths& env) {
       PROFILE_SECTION("cli::create_project");
       const std::string& project_name = request.name;

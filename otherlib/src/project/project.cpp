@@ -343,7 +343,7 @@ namespace other {
     return true;
   }
 
-  void project::refresh_from_file(const filepath& path) {
+  void project::refresh_from_file(const filepath& path, std::span<const natural_t> held) {
     PROFILE_SECTION("project::refresh_from_file");
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
@@ -369,6 +369,14 @@ namespace other {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: its metadata was read again.");
     }
 
+    /// the list of scenes is taken as the file has it: a scene called something else is
+    ///  the scene it was, one that is new is loaded when it is wanted, one that is gone
+    ///  is let go
+    ostd::vector<std::string> needs_reopen = changes.needs_reopen;
+    if (std::ranges::contains(needs_reopen, std::string_view{ "the scene list" }) && take_scene_list(table, held)) {
+      std::erase(needs_reopen, "the scene list");
+    }
+
     const std::string starting_scene = table.at_path("scene-graph.starting-scene").value_or(std::string{});
     const auto named = std::ranges::find(scenes_in_project, starting_scene, &scene::name);
     if (named != scenes_in_project.end() && named->scene_id != starting_scene_id) {
@@ -380,7 +388,7 @@ namespace other {
 
     /// the ways between the scenes are taken as the file has them now, while its scenes
     ///  are the ones that were loaded
-    if (!std::ranges::contains(changes.needs_reopen, std::string_view{ "the scene list" })) {
+    if (!std::ranges::contains(needs_reopen, std::string_view{ "the scene list" })) {
       const scene_graph_description was = graph_description;
       read_graph_description(table);
       if (!(was == graph_description)) {
@@ -392,16 +400,110 @@ namespace other {
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
 
-    if (changes.needs_reopen.empty()) {
+    if (needs_reopen.empty()) {
       project_file_notice.reset();
       return;
     }
     std::string parts;
-    for (const std::string& part : changes.needs_reopen) {
+    for (const std::string& part : needs_reopen) {
       parts += std::format("{}{}", parts.empty() ? "" : ", ", part);
     }
     CORE_LOG_WARN("[PROJECT] The project file changed on disk in parts an open project does not read again ({}). Open the project again to apply them.", parts);
-    project_file_notice = file_notice{ .needs_reopen = changes.needs_reopen };
+    project_file_notice = file_notice{ .needs_reopen = std::move(needs_reopen) };
+  }
+
+  bool project::take_scene_list(const toml::table& table, std::span<const natural_t> held) {
+    PROFILE_SECTION("project::take_scene_list");
+    ostd::vector<project_scene_name> now = scene_names_of(table);
+    const opt<scene_list_change> change = scene_list_changes(scene_names_read, now);
+    if (!change.has_value()) {
+      CORE_LOG_WARN("[PROJECT] The project file on disk gives a scene no name, or two scenes one name: its list of scenes is not followed.");
+      return false;
+    }
+
+    const auto is_removed = [&change](const std::string_view name) -> bool {
+      return std::ranges::contains(change->removed, name, &project_scene_name::name);
+    };
+    /// a scene that is held stays while another of the project's names is still its
+    for (const scene& entry : scenes_in_project) {
+      if (!is_removed(entry.name) || !std::ranges::contains(held, entry.scene_id)) {
+        continue;
+      }
+      const bool still_named = std::ranges::any_of(scenes_in_project, [&](const scene& other) -> bool { return other.scene_id == entry.scene_id && !is_removed(other.name); });
+      if (!still_named) {
+        CORE_LOG_WARN("[PROJECT] The project file on disk no longer has the scene '{}', which is the scene that is active or the one play began in: its list of scenes is not followed.", entry.name);
+        return false;
+      }
+    }
+
+    /// scenes taken out, by the names the project had for them
+    for (const project_scene_name& gone : change->removed) {
+      const auto entry = std::ranges::find(scenes_in_project, gone.name, &scene::name);
+      if (entry != scenes_in_project.end()) {
+        const natural_t id = entry->scene_id;
+        const scene_load_state was = entry->load_state;
+        scenes_in_project.erase(entry);
+        /// one that another name still has stays loaded for that name
+        if (!has_scene_id(id) && !std::ranges::contains(scenes_that_left, id, &scene_that_left::scene_id)) {
+          scenes_that_left.push_back({ .scene_id = id, .name = gone.name, .load_state = was });
+        }
+      }
+      std::erase(asked_scenes, gone.name);
+      std::erase(failed_scenes, gone.name);
+      CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is no longer one of the project's.", gone.name);
+    }
+    if (starting_scene_id != 0 && !has_scene_id(starting_scene_id)) {
+      starting_scene_id = 0;
+    }
+
+    /// each name is looked up once, so two scenes that take each other's names do
+    const auto renamed = [&change](std::string& name) {
+      for (const auto& [was, is] : change->renamed) {
+        if (name == was) {
+          name = is;
+          return;
+        }
+      }
+    };
+    for (scene& entry : scenes_in_project) {
+      renamed(entry.name);
+    }
+    std::ranges::for_each(asked_scenes, renamed);
+    std::ranges::for_each(failed_scenes, renamed);
+    for (const auto& [was, is] : change->renamed) {
+      CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is now '{}'.", was, is);
+    }
+
+    for (const project_scene_name& added : change->added) {
+      const filepath file{ added.path };
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(file, ec)) {
+        CORE_LOG_ERROR("[PROJECT] The project file changed on disk: its new scene '{}' is not loaded, since there is no file '{}'.", added.name, added.path);
+        load_errors.push_back({ .subject = added.name, .message = std::format("there is no file '{}'", added.path) });
+        failed_scenes.push_back(added.name);
+        continue;
+      }
+
+      scene entry = { .name = added.name, .path = file, .scene_id = FNV(file.filename().stem().string()) };
+      /// a file that is loaded under another of the project's names is loaded for this one
+      if (const auto same = std::ranges::find(scenes_in_project, entry.scene_id, &scene::scene_id); same != scenes_in_project.end()) {
+        entry.scene_loaded = same->scene_loaded;
+        entry.load_state = same->load_state;
+      }
+      scenes_in_project.push_back(std::move(entry));
+      CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is new, from '{}'.", added.name, added.path);
+    }
+
+    /// in the order the file lists them, which is the order everything else goes by
+    const auto place = [&now](const scene& entry) -> size_t {
+      return static_cast<size_t>(std::ranges::find(now, entry.name, &project_scene_name::name) - now.begin());
+    };
+    std::ranges::stable_sort(scenes_in_project, [&place](const scene& a, const scene& b) -> bool { return place(a) < place(b); });
+
+    scene_names_read = std::move(now);
+    all_scenes_unloaded = std::ranges::all_of(scenes_in_project, [](const scene& s) { return !s.scene_loaded; });
+    recount_scenes();
+    return true;
   }
 
   void project::add_loaded_scene(natural_t scene_id) {
@@ -788,6 +890,7 @@ namespace other {
   bool project::process_scene_sections(const toml::table& table) {
     PROFILE_SECTION("project::process_scene_sections");
 
+    scene_names_read = scene_names_of(table);
     bool has_scenes = process_scenes_table(table.at_path("scene-graph.scenes"));
     if (!has_scenes) {
       return false;

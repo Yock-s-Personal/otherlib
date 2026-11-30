@@ -21,5 +21,6 @@ target_sources(DotnetTesting PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/editor-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/inspector-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/maths-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/transition-probe.cs
 )
 target_link_libraries(DotnetTesting PRIVATE OtherCs OtherEditor)

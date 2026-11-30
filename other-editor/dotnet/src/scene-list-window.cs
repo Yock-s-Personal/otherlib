@@ -5,7 +5,7 @@ using Other.UI;
 namespace Other.Editor
 {
   /// the project's scenes, one a row. a click on one makes it the scene in the editor
-  [EditorWindow("scene-graph-editor", Title = "Scene Graph", DefaultWidth = 420f, DefaultHeight = 300f)]
+  [EditorWindow("scene-list", Title = "Scenes", DefaultWidth = 420f, DefaultHeight = 300f)]
   public class SceneListWindow : UIWindow
   {
     /// a row's text, made again only when the list changes

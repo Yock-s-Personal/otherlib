@@ -172,6 +172,24 @@ namespace other {
       return true;
     }
 
+    nbool32 native_editor_pick_file() {
+      editor_services* editor = get_editor_services();
+      return editor != nullptr && editor->pick_file();
+    }
+
+    nbool32 native_editor_take_picked_file(char* out_path, int32_t capacity) {
+      editor_services* editor = get_editor_services();
+      if (editor == nullptr || out_path == nullptr || capacity <= 0) {
+        return false;
+      }
+      const opt<std::string> picked = editor->take_picked_file();
+      if (!picked.has_value() || picked->size() >= static_cast<size_t>(capacity)) {
+        return false;
+      }
+      std::memcpy(out_path, picked->c_str(), picked->size() + 1);
+      return true;
+    }
+
     const char* native_editor_create_project(const char* name, const char* folder, const char* author, const char* description) {
       PROFILE_SECTION("bindings::native_editor_create_project");
       editor_services* editor = get_editor_services();

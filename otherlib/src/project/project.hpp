@@ -12,6 +12,7 @@
 
 #include "dotnet/dotnet_assembly.hpp"
 
+#include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
 #include "tools/project_tool.hpp"
 
@@ -113,10 +114,21 @@ namespace other {
       /// the parts that differ and are only read when a project is opened
       ostd::vector<std::string> needs_reopen;
     };
-    /// re-reads the project file after it changed on disk. the metadata and the starting
-    ///  scene are taken as the file has them; whatever else differs is left for the next
-    ///  time the project is opened, and noted
-    void refresh_from_file(const filepath& path);
+    /// a scene that left the project's list, and where it was between its file and the game
+    struct scene_that_left {
+      natural_t scene_id = 0;
+      std::string name;
+      scene_load_state load_state = scene_load_state::NOT_LOADED;
+    };
+    /// re-reads the project file after it changed on disk. the metadata, the starting
+    ///  scene, the ways between the scenes and the list of scenes are taken as the file
+    ///  has them; whatever else differs is left for the next time the project is opened,
+    ///  and noted. held are scenes that cannot leave while the project is open, the active
+    ///  scene among them: a file that takes one of those out is not followed in its list
+    void refresh_from_file(const filepath& path, std::span<const natural_t> held = {});
+    /// the scenes the last refresh took out of the project, once: whoever holds them loaded
+    ///  lets them go
+    ostd::vector<scene_that_left> take_scenes_that_left() { return std::exchange(scenes_that_left, {}); }
     inline const opt<file_notice>& get_file_notice() const { return project_file_notice; }
 
     void add_loaded_scene(natural_t scene_id);
@@ -218,6 +230,14 @@ namespace other {
     ostd::vector<std::string> asked_scenes;
     /// scenes that were dropped because they could not be loaded, by name
     ostd::vector<std::string> failed_scenes;
+    /// the project file's list of scenes as this project has it: what was read at load,
+    ///  with the names that were taken from the file since
+    ostd::vector<project_scene_name> scene_names_read;
+    ostd::vector<scene_that_left> scenes_that_left;
+    /// takes the list of scenes the file has now: scenes called something else, scenes
+    ///  added, scenes taken out. false, and nothing taken, when the list cannot be a
+    ///  project's or takes out a scene that is held
+    bool take_scene_list(const toml::table& table, std::span<const natural_t> held);
     /// the csproj or the built assembly the load resolved, when it resolved one
     filepath script_resolve_root;
     void recount_scenes();

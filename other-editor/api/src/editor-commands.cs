@@ -12,8 +12,9 @@ namespace Other.Editor
     internal static void Add()
     {
       Commands.Add("scene.save", "Save Scene", () => EditorScene.Save(), new KeyChord(Key.S, KeyMods.Ctrl), "File");
-      Commands.Add("edit.undo", "Undo", () => Edits.Undo(), new KeyChord(Key.Z, KeyMods.Ctrl), "Edit", () => Edits.CanUndo);
-      Commands.Add("edit.redo", "Redo", () => Edits.Redo(), new KeyChord(Key.Y, KeyMods.Ctrl), "Edit", () => Edits.CanRedo);
+      /// the scene's steps, or those of the asset editor whose window is in front
+      Commands.Add("edit.undo", "Undo", () => EditFocus.Undo(), new KeyChord(Key.Z, KeyMods.Ctrl), "Edit", () => EditFocus.CanUndo);
+      Commands.Add("edit.redo", "Redo", () => EditFocus.Redo(), new KeyChord(Key.Y, KeyMods.Ctrl), "Edit", () => EditFocus.CanRedo);
       Commands.Add("playback.play", "Play", () => Playback.Play(), enabled: () => Playback.State != PlaybackState.Playing);
       Commands.Add("playback.pause", "Pause", () => Playback.Pause(), enabled: () => Playback.State == PlaybackState.Playing);
       Commands.Add("playback.stop", "Stop", () => Playback.Stop(), enabled: () => Playback.State != PlaybackState.Stopped);

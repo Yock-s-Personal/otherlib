@@ -7,10 +7,46 @@
 #ifndef OTHERLIB_PROJECT_PROJECT_FILE_CHANGES_HPP
 #define OTHERLIB_PROJECT_PROJECT_FILE_CHANGES_HPP
 
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <toml++/toml.hpp>
+
 #include "core/defines.hpp"
 #include "data-structures/std_container.hpp"
 
 namespace other {
+
+  /// a scene as a project file's list of scenes writes it: what the project calls it, and
+  ///  its file
+  struct project_scene_name {
+    std::string name;
+    std::string path;
+
+    bool operator==(const project_scene_name&) const = default;
+  };
+
+  /// the rows of [scene-graph] scenes that have a name and a file, in the file's order
+  ostd::vector<project_scene_name> scene_names_of(const toml::table& project_file);
+
+  /// how one list of scenes became another. a scene is the scene it was while it names
+  ///  the file it named, whatever it is called and wherever in the list it is
+  struct scene_list_change {
+    /// what each scene that is called something else was called, and is called now
+    ostd::vector<std::pair<std::string, std::string>> renamed;
+    /// as the list has them now
+    ostd::vector<project_scene_name> added;
+    /// as the list had them before
+    ostd::vector<project_scene_name> removed;
+
+    bool any() const { return !renamed.empty() || !added.empty() || !removed.empty(); }
+  };
+
+  /// none when the list as it is now cannot be a project's: a scene with no name, or two
+  ///  of one name, which would be one scene to everything that asks by name
+  opt<scene_list_change> scene_list_changes(std::span<const project_scene_name> before, std::span<const project_scene_name> now);
 
   struct project_file_changes {
     /// why the text on disk cannot be used; nothing else is set when this is

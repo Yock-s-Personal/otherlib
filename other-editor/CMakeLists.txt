@@ -16,6 +16,10 @@ target_sources(other_editor_services
     src/services/compile_service.cpp
     src/services/scene_pick.cpp
     src/services/scene_handles.cpp
+    src/services/scene_graph_edits.cpp
+    src/services/graph_layout.cpp
+    src/services/scene_graph_service.cpp
+    src/services/editor_graph_bindings.cpp
 )
 target_include_directories(other_editor_services
   PUBLIC
@@ -32,8 +36,6 @@ add_static_driver(other_editor
   src/ui/asset-editor/asset_editor_registry.cpp
   src/ui/asset-editor/asset_editor.cpp
   src/ui/asset-editor/asset_editor_node.cpp
-  src/ui/node-editor/node_editor_canvas.cpp
-  src/ui/node-editor/node_editor_display.cpp
   src/ui/render-pipeline-ui/render_pipeline_widgets.cpp
   src/ui/render-pipeline-ui/render_pipeline_viewer.cpp
   src/ui/render-pipeline-ui/render_pipeline_editor.cpp

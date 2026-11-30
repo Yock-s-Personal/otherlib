@@ -213,6 +213,14 @@ namespace other {
 
     /// the last item's rectangle on the screen
     void native_ui_get_item_rect_min(float* out_x, float* out_y);
+    /// where the buttons, checkboxes, selectables, text fields and menu items a script
+    ///  draws are on the screen, kept for the frame after: for a tool that points at them
+    ///  from outside, as a test that uses the pointer does. nothing is kept unless it is
+    ///  turned on
+    void native_ui_note_items(nbool32 on);
+    /// the rectangle, four floats, of an item drawn last frame under that label: the
+    ///  first of them for 0, the next for 1. false when there was none
+    nbool32 native_ui_noted_item(const char* label, int32_t which, float* out_rectangle);
     void native_ui_get_item_rect_max(float* out_x, float* out_y);
     void native_ui_get_item_rect_size(float* out_width, float* out_height);
     /// how wide and how tall a text is as the font in use draws it

@@ -183,6 +183,9 @@ namespace other {
     ///  one was picked
     nbool32 native_editor_pick_folder();
     nbool32 native_editor_take_picked_folder(char* out_path, int32_t capacity);
+    /// the same for a file that is there
+    nbool32 native_editor_pick_file();
+    nbool32 native_editor_take_picked_file(char* out_path, int32_t capacity);
 
     /// makes a project as `oecli create` does, in a folder of its name inside that folder.
     ///  empty when it was made, otherwise why it was not. the editor opens it when no
@@ -191,6 +194,70 @@ namespace other {
     const char* native_editor_create_project(const char* name, const char* folder, const char* author, const char* description);
     const char* native_editor_created_project();
     nbool32 native_editor_created_project_opening();
+
+    /// the open project's scenes and the ways between them, as a thing that is edited.
+    ///  the number goes up when the graph, or where its nodes are, is not what it was
+    uint64_t native_editor_graph_revision();
+    nbool32 native_editor_graph_has_project();
+    int32_t native_editor_graph_scene_count();
+    /// the scene's name. flags: bit 0 it is the starting scene, bit 1 it is the scene in
+    ///  the editor. state is a scene_load_state
+    const char* native_editor_graph_scene_at(int32_t index, uint32_t* out_flags, int32_t* out_state);
+    const char* native_editor_graph_scene_path(int32_t index);
+    int32_t native_editor_graph_transition_count();
+    /// the two scenes by their place in the list of scenes
+    nbool32 native_editor_graph_transition_at(int32_t index, int32_t* out_from, int32_t* out_to, nbool32* out_when_asked);
+    /// a list of functions is named by its scene, the scene its edge leads to (empty for
+    ///  the scene's own list), and whether it is the list on the way in. a language is a
+    ///  transition_function::language. there says whether the function can be run now
+    int32_t native_editor_graph_function_count(const char* scene, const char* leads_to, nbool32 on_enter);
+    const char* native_editor_graph_function_at(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index, int32_t* out_language, nbool32* out_there);
+    /// what the project file says wrong about its graph
+    int32_t native_editor_graph_problem_count();
+    const char* native_editor_graph_problem_at(int32_t index);
+    /// what the project's command-language sources handle of a change of scene. count
+    ///  reads them; at gives the scene and other the scene at the other end, empty for all
+    int32_t native_editor_graph_handler_count();
+    const char* native_editor_graph_handler_at(int32_t index, nbool32* out_on_enter);
+    const char* native_editor_graph_handler_other(int32_t index);
+    /// the functions of a language that the project has for a transition to name. count
+    ///  reads them; C#'s are listed in C#
+    int32_t native_editor_graph_known_function_count(int32_t language);
+    const char* native_editor_graph_known_function_at(int32_t index);
+    nbool32 native_editor_graph_has_function(int32_t language, const char* name);
+    /// each change answers empty when it was made and written to the project file,
+    ///  otherwise why it was not. between step_begin and step_end they are one undo step
+    void native_editor_graph_step_begin(const char* step);
+    const char* native_editor_graph_step_end();
+    const char* native_editor_graph_add_transition(const char* from, const char* to);
+    const char* native_editor_graph_remove_transition(const char* from, const char* to);
+    const char* native_editor_graph_set_when_asked(const char* from, const char* to, nbool32 when_asked);
+    const char* native_editor_graph_set_starting(const char* name);
+    const char* native_editor_graph_rename_scene(const char* name, const char* new_name);
+    /// a scene of a file that is there; a scene that is new, whose file is written under
+    ///  the project's assets/scenes; a scene out of the project, its file left where it is
+    const char* native_editor_graph_add_scene(const char* name, const char* file);
+    const char* native_editor_graph_add_new_scene(const char* name);
+    const char* native_editor_graph_remove_scene(const char* name);
+    /// the file a new scene of that name would be written to
+    const char* native_editor_graph_new_scene_file(const char* name);
+    const char* native_editor_graph_add_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t language, const char* name);
+    const char* native_editor_graph_remove_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index);
+    const char* native_editor_graph_move_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index, int32_t to);
+    const char* native_editor_graph_set_function(const char* scene, const char* leads_to, nbool32 on_enter, int32_t index, int32_t language, const char* name);
+    /// the graph's own undo
+    nbool32 native_editor_graph_can_undo();
+    nbool32 native_editor_graph_can_redo();
+    void native_editor_graph_undo();
+    void native_editor_graph_redo();
+    const char* native_editor_graph_undo_name();
+    /// where a scene's node is drawn, two floats. false when it has no place yet
+    nbool32 native_editor_graph_place(const char* name, float* out_position);
+    /// places are said between begin and end. recorded, they are a person's and one undo
+    ///  step; otherwise they are where the canvas put the nodes by itself
+    void native_editor_graph_places_begin();
+    void native_editor_graph_place_set(const char* name, float x, float y);
+    void native_editor_graph_places_end(const char* step, nbool32 recorded);
 
     /// fn is a void (*)(), called once a frame while the UI is drawn: where the C# side
     ///  checks its commands' keys. null for none

@@ -65,7 +65,16 @@ namespace other {
     PROFILE_SECTION("driver_ui::shutdown");
     bindings::detach_script_windows();
     windows.clear();
+    node_canvases.clear();
     ui_fonts().clear();
+  }
+
+  node_editor& driver_ui::node_canvas(natural_t id) {
+    scope<node_editor>& kept = node_canvases[id];
+    if (kept == nullptr) {
+      kept = make_scope<node_editor>();
+    }
+    return *kept;
   }
 
   void driver_ui::load_theme() {

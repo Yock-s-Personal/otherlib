@@ -64,8 +64,15 @@ namespace other {
     scene_load_state load_state_of(const std::string_view scene_name);
     /// what is to be loaded is worked out again at the start of the next tick
     inline void scene_graph_changed() { graph_stale = true; }
+    /// the scene a play was started in by hand, which a stop comes back to. 0 for none
+    inline natural_t play_began_in_scene() const { return play_began_in; }
+    /// scenes that are no longer the project's are let go: one that is loaded is unloaded,
+    ///  and one that is still on its way is unloaded when it arrives
+    void let_go_of_scenes(std::span<const project::scene_that_left> left);
     /// says in the log each function the project's scene graph names that is not there
     void check_transition_functions();
+    /// whether a function a transition names is there to be run now
+    bool has_transition_function(const transition_function& function);
 
     void push_scene_object_to_context_stack(scene_object* object);
     scene_object* pop_scene_object_from_context_stack();
@@ -98,6 +105,10 @@ namespace other {
     };
     /// what is loaded may not be what the graph wants for the active scene
     bool graph_stale = false;
+    /// the files the loaded scenes need are worked out again with the graph
+    bool roots_stale = false;
+    /// scenes that left the project while they were being loaded
+    ostd::vector<natural_t> leaving_scenes;
     /// loads what the graph wants for the active scene and is not loaded, and unloads what
     ///  it does not want and is
     void follow_scene_graph();
@@ -110,7 +121,6 @@ namespace other {
     /// what the project's command-language sources handle of a change of scene. other is
     ///  empty for the handlers of every way out of, or into, the scene
     void run_scene_handlers(bool leaving, const std::string_view scene_name, const std::string_view other_name, natural_t from_id, natural_t to_id);
-    bool has_transition_function(const transition_function& function);
     /// scene_name is the scene the function is run for and other_name the other end of the
     ///  change. false when it was not there or it failed, which is said in the log
     bool run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name);

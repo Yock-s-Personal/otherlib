@@ -814,13 +814,23 @@ namespace Other.Editor
       bool clicked = UIWidgets.Selectable(item.Label, selected.Contains(item.Asset.Id), SelectableFlags.AllowDoubleClick | SelectableFlags.AllowOverlap, new Vec2(width, height));
       Interact(index, clicked);
 
-      /// what the item looks like is drawn over it: a texture is its picture, and
-      ///  anything else a plain tile that says what kind of thing it is
+      /// what the item looks like is drawn over it: a texture, a material and a model
+      ///  are each a picture, and anything else, or one whose picture is not made yet,
+      ///  a plain tile that says what kind of thing it is
       var icon_at = new Vec2(at.X + kCellPadding, at.Y + kCellPadding);
       UITexture picture = default;
-      if (item.Asset.Kind == AssetKind.Texture && !item.Asset.IsFolder)
+      bool drawn = false;
+      if (!item.Asset.IsFolder)
       {
-        picture = Thumbnails.Of(item.File ??= item.Asset.File, item.Asset.Modified, out _);
+        if (item.Asset.Kind == AssetKind.Texture)
+        {
+          picture = Thumbnails.Of(item.File ??= item.Asset.File, item.Asset.Modified, out _);
+        }
+        else if (Thumbnails.IsDrawn(item.Asset.Kind))
+        {
+          picture = Thumbnails.OfDrawn(item.File ??= item.Asset.File, item.Asset.Modified, out _);
+          drawn = true;
+        }
       }
       UIWidgets.CursorPos = icon_at;
       if (picture.IsValid)
@@ -828,7 +838,16 @@ namespace Other.Editor
         float scale = MathF.Min(icon_size / picture.Width, icon_size / picture.Height);
         var size = new Vec2(MathF.Max(1f, picture.Width * scale), MathF.Max(1f, picture.Height * scale));
         UIWidgets.CursorPos = new Vec2(icon_at.X + (icon_size - size.X) * 0.5f, icon_at.Y + (icon_size - size.Y) * 0.5f);
-        Textures.Image(picture, size, new Vec2(0f, 0f), new Vec2(1f, 1f));
+        /// a picture the engine drew has its first row at the bottom, and one read from
+        ///  an image file at the top
+        if (drawn)
+        {
+          Textures.Image(picture, size);
+        }
+        else
+        {
+          Textures.Image(picture, size, new Vec2(0f, 0f), new Vec2(1f, 1f));
+        }
       }
       else
       {

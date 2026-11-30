@@ -25,6 +25,7 @@ target_sources(other_editor_services
     src/services/editor_asset_bindings.cpp
     src/services/material_editor_service.cpp
     src/services/editor_material_bindings.cpp
+    src/services/asset_picture.cpp
 )
 target_include_directories(other_editor_services
   PUBLIC
@@ -41,6 +42,7 @@ add_static_driver(other_editor
 
   src/editor_context.cpp
   src/material_preview.cpp
+  src/asset_picture_drawer.cpp
   src/editor_driver.cpp
 )
 target_include_directories(other_editor 

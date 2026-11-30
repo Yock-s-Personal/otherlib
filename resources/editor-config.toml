@@ -65,6 +65,10 @@ grid = true
 #  the ball alone, on a frame in which the material or the ball's camera changed. turned
 #  off, a change is seen where the material is used, once it is saved
 # material-preview = false
+# the asset browser shows a material and a model as a small picture of it, drawn once
+#  for each file and again when the file is written: one drawing in a frame at most, and
+#  none while the scene plays. turned off, each is a plain tile
+# asset-pictures = false
 
 [scripting]
 init-lua = "resources/editor.lua"

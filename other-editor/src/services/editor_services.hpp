@@ -18,6 +18,7 @@
 
 #include "scene/scene.hpp"
 
+#include "services/asset_picture.hpp"
 #include "services/compile_service.hpp"
 #include "services/edit_stack.hpp"
 #include "services/editor_camera.hpp"
@@ -29,6 +30,21 @@
 #include "services/thumbnail_cache.hpp"
 
 namespace other {
+
+  /// the small pictures of materials and models, as the driver has drawn them
+  struct asset_picture_state {
+    /// off, none is made: a material or a model is shown as a plain tile
+    bool enabled = true;
+    /// how many were drawn; in how many frames one that was ready was put off, for the
+    ///  ball, the playing scene or a frame with no room; and in how many frames one was
+    ///  drawn together with the ball, which is never
+    uint64_t drawn = 0;
+    uint64_t put_off = 0;
+    uint64_t with_the_ball = 0;
+    /// what drawing them took of the frames they were drawn in, all together, as the
+    ///  main thread felt it
+    double spent_ms = 0.0;
+  };
 
   /// the picture of the material being edited, as the windows ask for it and the driver
   ///  draws it. the driver draws it on a frame in which it is stale and was asked for
@@ -164,6 +180,11 @@ namespace other {
 
     /// small pictures of image files, for the windows that show a project's files
     thumbnail_cache thumbnails;
+
+    /// small pictures of materials and models: read from their files off the frame, and
+    ///  drawn by the driver one a frame at most
+    off_frame_cache<prepared_picture> pictures;
+    asset_picture_state picture_state;
 
     /// the material that is being edited: the editor's own copy of it, and its picture
     material_editor_service materials;

@@ -127,6 +127,22 @@ namespace other {
     context.thumbnails.release = [this](uint64_t handle) {
       get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
     };
+    /// the pictures of materials and models: read off the frame, and drawn here one a
+    ///  frame, in a frame that has room for one
+    context.picture_state.enabled = get_config_value<bool>("editor.asset-pictures", true);
+    context.pictures.finishes_a_frame = 1;
+    context.pictures.make = [](const filepath& file) -> prepared_picture {
+      return asset_pictures::prepare(file);
+    };
+    context.pictures.may_finish = [this]() -> bool {
+      return picture_drawer.has_room();
+    };
+    context.pictures.finish = [this](prepared_picture& made) -> finished_picture {
+      return picture_drawer.finish(*this, context, preview, made);
+    };
+    context.pictures.release = [this](uint64_t handle) {
+      get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
+    };
     /// the material editor's copy: what a pipeline has materials say, the textures a
     ///  copy names, the copy drawn on the ball, and a saved one handed to the engine
     context.preview.enabled = get_config_value<bool>("editor.material-preview", true);
@@ -375,6 +391,7 @@ namespace other {
 
       viewport_id = context.register_viewport("editor-viewport", "Scene View", "editor-debug-rendering");
       preview.pipeline_loaded(*this);
+      picture_drawer.pipeline_loaded(*this);
     }
   }
 
@@ -384,6 +401,7 @@ namespace other {
     const auto& definition = pipeline->get_definition();
     if (definition.name == "default-instancing") {
       preview.pipeline_unloaded(*this);
+      picture_drawer.pipeline_unloaded(*this);
       get_renderer().remove_pipeline("editor-debug-rendering");
       context.remove_viewport(viewport_id);
     }
@@ -391,8 +409,11 @@ namespace other {
 
   void editor_driver::on_begin_frame(render_data* data) {
     PROFILE_SECTION("editor_driver::on_begin_frame");
-    /// before the views are drawn, and whether or not there is a scene to draw in them
-    preview.draw(*this, context.preview);
+    /// before the views are drawn, and whether or not there is a scene to draw in them.
+    ///  one more drawing in a frame at most: the ball first, and a picture for the
+    ///  browser only in a frame the ball left alone
+    const bool ball_drawn = preview.draw(*this, context.preview);
+    picture_drawer.frame(*this, context, ball_drawn);
     if (data == nullptr) {
       return;
     }
@@ -499,6 +520,8 @@ namespace other {
     context.compile.session.wait();
     /// its textures are the renderer's, which goes after this
     context.thumbnails.clear();
+    context.pictures.clear();
+    picture_drawer.stop(*this);
     context.materials.close();
     preview.stop(*this);
     if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {

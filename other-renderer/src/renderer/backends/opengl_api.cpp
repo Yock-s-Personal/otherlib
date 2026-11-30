@@ -154,6 +154,17 @@ namespace other {
       glDeleteFramebuffers(1, &present_framebuffer);
       present_framebuffer = 0;
     }
+    if (scaled_read_framebuffer != 0) {
+      glDeleteFramebuffers(1, &scaled_read_framebuffer);
+      glDeleteFramebuffers(1, &scaled_draw_framebuffer);
+      scaled_read_framebuffer = 0;
+      scaled_draw_framebuffer = 0;
+    }
+    if (scaled_scratch_texture != 0) {
+      glDeleteTextures(1, &scaled_scratch_texture);
+      scaled_scratch_texture = 0;
+      scaled_scratch_size = { 0, 0, 0 };
+    }
 
     SDL_GLContext ctx = gl_ctx(get_gpu_context());
     if (ctx == nullptr) {
@@ -868,6 +879,62 @@ namespace other {
                        dest_itr->second, get_gl_texture_type(texture_resources[dest.handle.id].get_type()), 0, dest.x, dest.y, dest.z,
                        size.x, size.y, size.z);
     glBindTexture(get_gl_texture_type(texture_resources[src.handle.id].get_type()), 0);
+    debug_group_end();
+    CHECKGL();
+  }
+
+  void opengl_api::copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest) {
+    PROFILE_SECTION("opengl_api::copy_texture_scaled");
+    PROFILE_GPU_SECTION("opengl_api::copy_texture_scaled");
+    const auto src_itr = gpu_resources.find(src.id);
+    const auto dest_itr = gpu_resources.find(dest.id);
+    const auto dest_texture = texture_resources.find(dest.id);
+    if (src_itr == gpu_resources.end() || dest_itr == gpu_resources.end() || dest_texture == texture_resources.end()) {
+      CORE_LOG_ERROR("A texture of a scaled copy ({} to {}) was not found. Nothing is copied.", src.id, dest.id);
+      return;
+    }
+    const glm::ivec2 size = dest_texture->second.get_size();
+    if (size.x <= 0 || size.y <= 0 || src_rect.z <= 0 || src_rect.w <= 0) {
+      return;
+    }
+
+    if (scaled_read_framebuffer == 0) {
+      glCreateFramebuffers(1, &scaled_read_framebuffer);
+      glCreateFramebuffers(1, &scaled_draw_framebuffer);
+    }
+    /// one stretch of a picture to a much smaller one keeps one pixel in many and drops
+    ///  the rest. it is stretched to the nearest size that is the small one doubled, and
+    ///  halved from there, each pixel the mean of four
+    int32_t halvings = 0;
+    while (halvings < 3 && (size.x << (halvings + 1)) <= src_rect.z && (size.y << (halvings + 1)) <= src_rect.w) {
+      ++halvings;
+    }
+
+    debug_group_begin("Scaled Copy");
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, src_itr->second, 0);
+    if (halvings == 0) {
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, src_rect.y, src_rect.x + src_rect.z, src_rect.y + src_rect.w, 0, 0, size.x, size.y,
+                             GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    } else {
+      const glm::ivec3 wanted = { size.x << halvings, size.y << halvings, halvings + 1 };
+      if (scaled_scratch_texture == 0 || scaled_scratch_size != wanted) {
+        if (scaled_scratch_texture != 0) {
+          glDeleteTextures(1, &scaled_scratch_texture);
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &scaled_scratch_texture);
+        glTextureStorage2D(scaled_scratch_texture, wanted.z, GL_RGBA8, wanted.x, wanted.y);
+        scaled_scratch_size = wanted;
+      }
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, src_rect.y, src_rect.x + src_rect.z, src_rect.y + src_rect.w, 0, 0, wanted.x, wanted.y,
+                             GL_COLOR_BUFFER_BIT, GL_LINEAR);
+      glGenerateTextureMipmap(scaled_scratch_texture);
+      glCopyImageSubData(scaled_scratch_texture, GL_TEXTURE_2D, halvings, 0, 0, 0, dest_itr->second, GL_TEXTURE_2D, 0, 0, 0, 0, size.x, size.y, 1);
+    }
+    /// neither texture is kept hold of: either may be gone before the next copy
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
+    glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
     debug_group_end();
     CHECKGL();
   }

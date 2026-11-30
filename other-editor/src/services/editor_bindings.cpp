@@ -142,6 +142,8 @@ namespace other {
       bind<native_editor_take_picked_file>(host, "EditorTakePickedFile", refused);
       bind<native_editor_thumbnail>(host, "EditorThumbnail", refused);
       bind<native_editor_show_in_file_explorer>(host, "EditorShowInFileExplorer", refused);
+      bind<native_editor_asset_picture>(host, "EditorAssetPicture", refused);
+      bind<native_editor_asset_picture_counts>(host, "EditorAssetPictureCounts", refused);
       bind<native_editor_material_open>(host, "EditorMaterialOpen", refused);
       bind<native_editor_material_close>(host, "EditorMaterialClose", refused);
       bind<native_editor_material_state>(host, "EditorMaterialState", refused);

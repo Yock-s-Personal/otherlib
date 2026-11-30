@@ -232,6 +232,13 @@ namespace other {
     /// how many times the picture was drawn since the editor started
     uint64_t native_editor_material_preview_draws();
 
+    /// the small picture of a material's or a model's file, asked for each frame it is
+    ///  shown, as native_editor_thumbnail is asked. its first row is at the bottom
+    natural_t native_editor_asset_picture(const char* file, int64_t modified, int32_t* out_width, int32_t* out_height, int32_t* out_state);
+    /// how many pictures were drawn, in how many frames one was put off, and in how many
+    ///  one was drawn with the material editor's ball. false when pictures are turned off
+    nbool32 native_editor_asset_picture_counts(uint64_t* out_drawn, uint64_t* out_put_off, uint64_t* out_with_the_ball, double* out_spent_ms);
+
     /// the system's file explorer with that file picked out; a folder is opened itself
     nbool32 native_editor_show_in_file_explorer(const char* path);
     /// hands a file to whatever the system opens its kind with

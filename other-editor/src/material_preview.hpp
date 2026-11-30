@@ -9,13 +9,16 @@
 #define OTHER_EDITOR_MATERIAL_PREVIEW_HPP
 
 #include "core/defines.hpp"
+#include "core/ref.hpp"
 
 #include "renderer/camera.hpp"
 
 namespace other {
 
   class driver;
+  class model_source;
   struct material_preview_state;
+  struct render_data;
 
   class material_preview {
    public:
@@ -26,8 +29,16 @@ namespace other {
     void pipeline_loaded(driver& host);
     void pipeline_unloaded(driver& host);
 
-    /// once a frame, after the frame has begun and before the views are drawn
-    void draw(driver& host, material_preview_state& state);
+    /// once a frame, after the frame has begun and before the views are drawn. true when
+    ///  the picture was drawn in this frame
+    bool draw(driver& host, material_preview_state& state);
+
+    /// the ball a material is shown on, made the first time it is asked for. null when it
+    ///  could not be made
+    ref<model_source> ball();
+    /// what a scene with nothing said of its sky hands the renderer besides its things:
+    ///  the clear day every scene starts with
+    static void clear_day(render_data& data);
 
     /// lets the ball and the view go. before the renderer does
     void stop(driver& host);

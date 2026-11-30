@@ -7,7 +7,6 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
-#include <utility>
 
 #include <stb/stb_image.h>
 
@@ -18,169 +17,33 @@ namespace other {
 
     /// an image larger than this on a side is not read for a picture
     constexpr int32_t kLargestSide = 16384;
-    /// how often what nobody asks for is looked for
-    constexpr uint64_t kForgetEvery = 30;
-
   }  // namespace
+
+  thumbnail_cache::thumbnail_cache() {
+    cache.most_kept = kKept;
+    cache.finishes_a_frame = kUploadsAFrame;
+    cache.forgotten_after = kForgottenAfter;
+    cache.make = [this](const filepath& file) -> pixels {
+      return decode != nullptr ? shrink(decode(file), kSide) : pixels{};
+    };
+    cache.finish = [this](pixels& made) -> finished_picture {
+      finished_picture uploaded;
+      if (made.valid() && upload != nullptr) {
+        uploaded.texture = upload(made, uploaded.handle);
+        uploaded.width = made.width;
+        uploaded.height = made.height;
+      }
+      return uploaded;
+    };
+    cache.release = [this](uint64_t handle) {
+      if (release != nullptr) {
+        release(handle);
+      }
+    };
+  }
 
   thumbnail_cache::~thumbnail_cache() {
     clear();
-  }
-
-  thumbnail_cache::picture thumbnail_cache::get(const filepath& file, int64_t modified) {
-    std::string key = file.generic_string();
-    const auto [itr, added] = entries.try_emplace(std::move(key));
-    entry& asked = itr->second;
-    asked.asked = frame;
-    if (added) {
-      asked.file = file;
-    }
-    if (added || asked.modified != modified) {
-      asked.modified = modified;
-      if (!asked.queued) {
-        queue(itr->first, asked);
-      }
-    }
-    return { .made = asked.made, .texture = asked.texture, .width = asked.width, .height = asked.height };
-  }
-
-  void thumbnail_cache::queue(const std::string& key, entry& asked) {
-    asked.queued = true;
-    asked.queued_modified = asked.modified;
-    {
-      const std::scoped_lock lock{ mutex };
-      jobs.push_back({ .key = key, .file = asked.file });
-    }
-    if (!worker.joinable()) {
-      worker = std::jthread{ [this](std::stop_token stop) { work(stop); } };
-    }
-    wake.notify_one();
-  }
-
-  void thumbnail_cache::tick() {
-    PROFILE_SECTION_VERBOSE("thumbnail_cache::tick");
-    ++frame;
-    if (entries.empty()) {
-      return;
-    }
-
-    {
-      const std::scoped_lock lock{ mutex };
-      std::ranges::move(done, std::back_inserter(finished));
-      done.clear();
-    }
-    for (int32_t i = 0; i < kUploadsAFrame && !finished.empty(); ++i) {
-      take(finished.front());
-      finished.pop_front();
-    }
-
-    if (frame % kForgetEvery == 0) {
-      forget_what_nobody_asks_for();
-    }
-  }
-
-  void thumbnail_cache::take(result& made) {
-    const auto itr = entries.find(made.key);
-    if (itr == entries.end()) {
-      return;
-    }
-
-    entry& kept = itr->second;
-    kept.queued = false;
-    /// the file was written again while its picture was being made
-    if (kept.queued_modified != kept.modified) {
-      queue(itr->first, kept);
-      return;
-    }
-
-    let_go(kept);
-    if (made.made.valid() && upload != nullptr) {
-      kept.texture = upload(made.made, kept.handle);
-    }
-    kept.made = kept.texture != 0 ? state::READY : state::FAILED;
-    kept.width = kept.texture != 0 ? made.made.width : 0;
-    kept.height = kept.texture != 0 ? made.made.height : 0;
-  }
-
-  void thumbnail_cache::forget_what_nobody_asks_for() {
-    /// a picture that is waiting for a window that no longer shows it is not made
-    {
-      const std::scoped_lock lock{ mutex };
-      std::erase_if(jobs, [this](const job& waiting) -> bool {
-        const auto itr = entries.find(waiting.key);
-        if (itr != entries.end() && itr->second.asked + kForgottenAfter >= frame) {
-          return false;
-        }
-        if (itr != entries.end()) {
-          let_go(itr->second);
-          entries.erase(itr);
-        }
-        return true;
-      });
-    }
-
-    if (entries.size() <= kKept) {
-      return;
-    }
-    /// the ones not asked for longest go first. one that is being made stays: what is made
-    ///  of it has to find it
-    std::vector<std::pair<uint64_t, const std::string*>> oldest;
-    for (const auto& [key, kept] : entries) {
-      if (!kept.queued && kept.asked + kForgottenAfter < frame) {
-        oldest.emplace_back(kept.asked, &key);
-      }
-    }
-    std::ranges::sort(oldest);
-    const size_t over = entries.size() - kKept;
-    for (size_t i = 0; i < oldest.size() && i < over; ++i) {
-      const auto itr = entries.find(*oldest[i].second);
-      let_go(itr->second);
-      entries.erase(itr);
-    }
-  }
-
-  void thumbnail_cache::let_go(entry& kept) {
-    if (kept.handle != 0 && release != nullptr) {
-      release(kept.handle);
-    }
-    kept.handle = 0;
-    kept.texture = 0;
-  }
-
-  void thumbnail_cache::clear() {
-    if (worker.joinable()) {
-      worker.request_stop();
-      wake.notify_all();
-      worker.join();
-    }
-    {
-      const std::scoped_lock lock{ mutex };
-      jobs.clear();
-      done.clear();
-    }
-    finished.clear();
-    for (auto& [key, kept] : entries) {
-      let_go(kept);
-    }
-    entries.clear();
-  }
-
-  void thumbnail_cache::work(std::stop_token stop) {
-    while (!stop.stop_requested()) {
-      job next;
-      {
-        std::unique_lock lock{ mutex };
-        if (!wake.wait(lock, stop, [this]() -> bool { return !jobs.empty(); })) {
-          return;
-        }
-        next = std::move(jobs.front());
-        jobs.pop_front();
-      }
-
-      pixels made = decode != nullptr ? shrink(decode(next.file), kSide) : pixels{};
-      const std::scoped_lock lock{ mutex };
-      done.push_back({ .key = std::move(next.key), .made = std::move(made) });
-    }
   }
 
   thumbnail_cache::pixels thumbnail_cache::decode_file(const filepath& file) {

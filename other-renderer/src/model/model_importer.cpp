@@ -637,7 +637,7 @@ namespace other {
 
   }  // namespace
 
-  model_import_result import(const filepath& file_path) {
+  model_import_result import(const filepath& file_path, const import_limits& limits) {
     PROFILE_SECTION("model_importer::import");
 
     /// model files are data: every failure here is an error result, never an assert
@@ -651,7 +651,7 @@ namespace other {
     }
     if (extension == ".fbx" || extension == ".obj" || extension == ".gltf" ||
         extension == ".glb" || extension == ".dae" || extension == ".3ds") {
-      return model_importer::import_assimp(file_path);
+      return model_importer::import_assimp(file_path, limits);
     }
 
     return { .error = std::format("unsupported model format '{}'", extension) };
@@ -697,7 +697,7 @@ namespace other {
 
   namespace model_importer {
 
-    model_import_result import_assimp(const filepath& file_path) {
+    model_import_result import_assimp(const filepath& file_path, const import_limits& limits) {
       PROFILE_SECTION("model_importer::import_assimp");
 
       const uint32_t flags =
@@ -731,6 +731,18 @@ namespace other {
 
       if ((scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE) != 0 || scene->mRootNode == nullptr) {
         return { .error = std::format("incomplete scene in '{}' [{}]", file_path.string(), importer.GetErrorString()) };
+      }
+
+      if (limits.most_vertices != 0 || limits.most_faces != 0) {
+        size_t vertices = 0;
+        size_t faces = 0;
+        for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
+          vertices += scene->mMeshes[i]->mNumVertices;
+          faces += scene->mMeshes[i]->mNumFaces;
+        }
+        if ((limits.most_vertices != 0 && vertices > limits.most_vertices) || (limits.most_faces != 0 && faces > limits.most_faces)) {
+          return { .error = std::format("'{}' has {} points and {} faces, which is more than it was to be imported with", file_path.string(), vertices, faces) };
+        }
       }
 
       CORE_LOG_DEBUG("Model loaded: {} ({} meshes, {} materials, {} textures, {} animations)", file_path.string(),

@@ -124,37 +124,49 @@ namespace other {
     return true;
   }
 
-  void material_preview::draw(driver& host, material_preview_state& state) {
+  ref<model_source> material_preview::ball() {
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+    if (backend == nullptr || !make_ball()) {
+      return nullptr;
+    }
+    const ref<model_source> made = backend->get_model_source(ball_handle());
+    return made != nullptr && made->uploaded() ? made : nullptr;
+  }
+
+  void material_preview::clear_day(render_data& data) {
+    data.simulation_environment.ambient_color = data.simulation_environment.sun_color;
+    data.simulation_environment.world_min = glm::vec4(-16.f, -16.f, -16.f, 1.f);
+    data.simulation_environment.world_max = glm::vec4(16.f, 16.f, 16.f, 1.f);
+  }
+
+  bool material_preview::draw(driver& host, material_preview_state& state) {
     ++state.frame;
     if (!state.enabled || view_id == 0) {
-      return;
+      return false;
     }
     /// nothing is made or drawn until a window shows the picture
     if (state.asked + kAskedWithin < state.frame) {
-      return;
+      return false;
     }
 
     auto& rendering = host.get_kernel().get_core_system<rendering_system>();
     viewport& view = rendering.get_viewport(view_id);
     if (view.id != view_id || view.pipeline == nullptr || !view.pipeline->is_valid()) {
-      return;
+      return false;
     }
     view.visible = false;
     if (view.texture.id != drawn_into) {
       state.stale = true;
     }
     if (!state.stale) {
-      return;
+      return false;
     }
 
     renderer_backend* backend = subsystem<renderer_backend>::get();
     const material* shown = backend != nullptr ? backend->get_material(material_handle()) : nullptr;
-    if (shown == nullptr || !make_ball()) {
-      return;
-    }
-    const ref<model_source> ball = backend->get_model_source(ball_handle());
-    if (ball == nullptr || !ball->uploaded() || ball->source_data().submeshes.empty()) {
-      return;
+    const ref<model_source> ball = shown != nullptr ? this->ball() : nullptr;
+    if (ball == nullptr || ball->source_data().submeshes.empty()) {
+      return false;
     }
 
     PROFILE_SECTION("material_preview::draw");
@@ -166,9 +178,7 @@ namespace other {
     /// what a scene with a ball in it and nothing said of its sky would hand the
     ///  renderer: the clear day every scene starts with, and one thing to draw
     render_data data;
-    data.simulation_environment.ambient_color = data.simulation_environment.sun_color;
-    data.simulation_environment.world_min = glm::vec4(-16.f, -16.f, -16.f, 1.f);
-    data.simulation_environment.world_max = glm::vec4(16.f, 16.f, 16.f, 1.f);
+    clear_day(data);
     data.primary_camera = &eye;
 
     const submesh& whole = ball->source_data().submeshes.front();
@@ -210,6 +220,7 @@ namespace other {
     const glm::ivec2 size = draws.get_resource<texture>(view.texture).get_size();
     state.texture = static_cast<natural_t>(draws.get_texture_id(view.texture));
     state.size = size;
+    return true;
   }
 
   void material_preview::stop(driver& host) {

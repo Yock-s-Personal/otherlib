@@ -140,6 +140,9 @@ namespace other {
       bind<native_editor_take_picked_folder>(host, "EditorTakePickedFolder", refused);
       bind<native_editor_pick_file>(host, "EditorPickFile", refused);
       bind<native_editor_take_picked_file>(host, "EditorTakePickedFile", refused);
+      bind<native_editor_thumbnail>(host, "EditorThumbnail", refused);
+      bind<native_editor_show_in_file_explorer>(host, "EditorShowInFileExplorer", refused);
+      bind<native_editor_open_with_system>(host, "EditorOpenWithSystem", refused);
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);
       bind<native_editor_created_project_opening>(host, "EditorCreatedProjectOpening", refused);

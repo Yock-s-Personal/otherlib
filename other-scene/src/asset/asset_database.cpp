@@ -298,6 +298,14 @@ namespace other {
   }
 
   bool asset_database::tick() {
+    const bool any = take_looks();
+    if (references_wanted && references_read_at != changes) {
+      read_next_references();
+    }
+    return any;
+  }
+
+  bool asset_database::take_looks() {
     std::vector<posted_look> taken;
     uint64_t now = 0;
     {
@@ -462,6 +470,8 @@ namespace other {
           if (!query.folders) {
             continue;
           }
+        } else if (!query.files) {
+          continue;
         } else if (entry.kind == asset::EMPTY) {
           if (!query.other_files) {
             continue;
@@ -506,8 +516,44 @@ namespace other {
     return read.ids;
   }
 
+  void asset_database::read_next_references() {
+    if (reference_pass != changes) {
+      reference_pass = changes;
+      reference_root = 0;
+      reference_index = 0;
+    }
+    for (; reference_root < by_root.size(); ++reference_root, reference_index = 0) {
+      const ostd::vector<asset_entry>& of_root = by_root[reference_root];
+      for (; reference_index < of_root.size(); ++reference_index) {
+        const asset_entry& candidate = of_root[reference_index];
+        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL)) {
+          continue;
+        }
+        const auto read = references.find(candidate.id);
+        if (read != references.end() && read->second.modified == candidate.modified) {
+          continue;
+        }
+        PROFILE_SECTION("asset_database::read_next_references");
+        references_of(candidate);
+        ++reference_index;
+        return;
+      }
+    }
+    references_read_at = changes;
+  }
+
+  opt<ostd::vector<const asset_entry*>> asset_database::referrers_when_read(const asset_entry& entry) {
+    references_wanted = true;
+    if (references_read_at != changes) {
+      return std::nullopt;
+    }
+    return referrers_of(entry);
+  }
+
   ostd::vector<const asset_entry*> asset_database::referrers_of(const asset_entry& entry) {
     PROFILE_SECTION("asset_database::referrers_of");
+    /// from now on files are read ahead: whoever asked once asks again
+    references_wanted = true;
     /// a folder is referred to by whatever refers to something in it
     ostd::vector<natural_t> targets = { entry.id };
     if (entry.folder) {
@@ -515,6 +561,8 @@ namespace other {
       for (const asset_entry* inside : list({ .root = entry.root, .under = entry.path, .recursive = true, .folders = false, .other_files = true })) {
         targets.push_back(inside->id);
       }
+      /// in order, so that each name a file has is looked for and not each target
+      std::ranges::sort(targets);
     }
 
     ostd::vector<const asset_entry*> referrers;
@@ -524,7 +572,7 @@ namespace other {
           continue;
         }
         const ostd::vector<natural_t>& named = references_of(candidate);
-        if (std::ranges::any_of(targets, [&named](const natural_t target) -> bool { return std::ranges::contains(named, target); })) {
+        if (std::ranges::any_of(named, [&targets](const natural_t name) -> bool { return std::ranges::binary_search(targets, name); })) {
           referrers.push_back(&candidate);
         }
       }

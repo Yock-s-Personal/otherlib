@@ -88,6 +88,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeCollapsingHeader;
     [NativeFunction("UISelectable")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32, int, NativeBool32> NativeSelectable;
+    [NativeFunction("UISelectableSized")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32, int, float, float, NativeBool32> NativeSelectableSized;
     [NativeFunction("UIBeginCombo")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, int, NativeBool32> NativeBeginCombo;
     [NativeFunction("UIEndCombo")]
@@ -148,6 +150,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<int, float, void> NativeTableNextRow;
     [NativeFunction("UITableNextColumn")]
     internal static unsafe delegate* unmanaged[Cdecl]<NativeBool32> NativeTableNextColumn;
+    [NativeFunction("UITableSetupScrollFreeze")]
+    internal static unsafe delegate* unmanaged[Cdecl]<int, int, void> NativeTableSetupScrollFreeze;
     [NativeFunction("UITableSetColumnIndex")]
     internal static unsafe delegate* unmanaged[Cdecl]<int, NativeBool32> NativeTableSetColumnIndex;
     [NativeFunction("UITableSetupColumn")]
@@ -719,6 +723,16 @@ namespace Other
         return NativeSelectable(label_utf8.Pointer, selected, (int)flags);
       }
     }
+
+    /// one of a given size: a side left at 0 is as long as the label needs
+    public static bool Selectable(string label, bool selected, SelectableFlags flags, Vec2 size)
+    {
+      unsafe
+      {
+        using var label_utf8 = new Utf8Arg(label, stackalloc byte[Utf8Arg.StackSize]);
+        return NativeSelectableSized(label_utf8.Pointer, selected, (int)flags, size.X, size.Y);
+      }
+    }
     public static bool BeginCombo(string label, string preview_value, int flags = 0)
     {
       unsafe
@@ -840,6 +854,8 @@ namespace Other
     public static void EndTable() { unsafe { NativeEndTable(); } }
     public static void TableNextRow(int flags = 0, float min_row_height = 0) { unsafe { NativeTableNextRow(flags, min_row_height); } }
     public static bool TableNextColumn() { unsafe { return NativeTableNextColumn(); } }
+    /// after BeginTable: the first columns and rows stay where they are while it scrolls
+    public static void TableSetupScrollFreeze(int columns, int rows) { unsafe { NativeTableSetupScrollFreeze(columns, rows); } }
     public static bool TableSetColumnIndex(int column_n) { unsafe { return NativeTableSetColumnIndex(column_n); } }
     public static void TableSetupColumn(string label, int flags = 0, float init_width = 0)
     {

@@ -12,6 +12,7 @@
 #include "serialization/scene_serializer.hpp"
 #include "thread/thread_safety.hpp"
 
+#include "gpu_resource/texture.hpp"
 #include "model/vertex.hpp"
 #include "renderer/colors.hpp"
 #include "script/scripting_environment.hpp"
@@ -26,7 +27,6 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/vm_system.hpp"
-#include "ui/asset-browser/asset_browser.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_editor.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_viewer.hpp"
 #include "ui/viewport/viewport.hpp"
@@ -98,6 +98,32 @@ namespace other {
           .starting = starting_scene_id != 0 && starting_scene_id == s.id,
         });
       }
+    };
+    /// a small picture is a texture of the editor's own, never an asset
+    context.thumbnails.upload = [this](const thumbnail_cache::pixels& made, uint64_t& out_handle) -> natural_t {
+      static natural_t count = 0;
+      renderer& draws = get_renderer();
+      const resource_handle handle = draws.create_resource(std::format("editor-thumbnail-{}", ++count), resource_type::TEXTURE);
+      if (handle.id == 0) {
+        return 0;
+      }
+      texture& picture = draws.get_resource<texture>(handle);
+      picture.set_type(texture::tex_type::TEXTURE_2D)
+        .set_format(texture::format::RGBA8)
+        .set_size(static_cast<uint32_t>(made.width), static_cast<uint32_t>(made.height))
+        .set_generate_mips(false)
+        .set_filter(texture::filter::LINEAR, texture::filter::LINEAR)
+        .set_wrap_mode(texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE)
+        .set_data(const_cast<uint8_t*>(made.rgba.data()), made.rgba.size());
+      picture.finalize_texture();
+      /// the pixels are the cache's: nothing is left pointing at them
+      picture.data = nullptr;
+      picture.data_size = 0;
+      out_handle = handle.id;
+      return static_cast<natural_t>(picture.get_imgui_texture_id());
+    };
+    context.thumbnails.release = [this](uint64_t handle) {
+      get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
     };
     /// the scene graph as the editor changes it: the open project takes the file as it
     ///  was just written, without waiting to notice that it changed
@@ -183,7 +209,6 @@ namespace other {
     viewport_id = ui->register_window<ui::viewport>("viewport", context, *get_event_system(), get_renderer(), this);
     ui->register_window<ui::render_pipeline_viewer>("render-pipeline-viewer", context, *get_event_system());
     ui->register_window<ui::render_pipeline_editor>("render-pipeline-editor", context, *get_event_system());
-    ui->register_window<ui::asset_browser>("asset-browser", *get_event_system(), this);
 
     /// each state a project's Lua runs in is given the editor's services as it is made
     auto& projects = get_kernel().get_core_system<project_system>();
@@ -419,6 +444,8 @@ namespace other {
     PROFILE_SECTION("editor_driver::on_shutdown");
     /// only a compile started after the shutdown was asked for can still be running
     context.compile.session.wait();
+    /// its textures are the renderer's, which goes after this
+    context.thumbnails.clear();
     context.remove_all_viewports();
     bindings::set_editor_services(nullptr);
     context.driver_ptr = nullptr;
@@ -457,6 +484,7 @@ namespace other {
     }
 
     context.keep_working_folder();
+    context.thumbnails.tick();
     context.tick_selection();
     context.tick_edit_tracker();
     /// the graph is the file's: read again when the project's file changed, and another

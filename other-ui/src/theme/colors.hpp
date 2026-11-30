@@ -360,47 +360,6 @@ namespace other {
         inline glm::vec4 kResultType = hex_col_to_rgba(IM_COL32(112, 190, 242, 255));
       }  // namespace console
 
-      namespace asset_browser {
-        inline glm::vec4 kBG = hex_col_to_rgba(IM_COL32(25, 25, 25, 255));
-        inline glm::vec4 kBorder = hex_col_to_rgba(IM_COL32(46, 46, 46, 255));
-
-        // grid cards
-        inline glm::vec4 kGridCardBG = hex_col_to_rgba(IM_COL32(35, 35, 37, 255));
-        inline glm::vec4 kGridCardHover = hex_col_to_rgba(IM_COL32(45, 45, 48, 255));
-        inline glm::vec4 kGridCardSelected = hex_col_to_rgba(IM_COL32(55, 40, 22, 255));
-        inline glm::vec4 kGridCardBorder = hex_col_to_rgba(IM_COL32(50, 50, 52, 255));
-        inline glm::vec4 kGridCardBorderSelected = hex_col_to_rgba(IM_COL32(236, 158, 36, 200));
-
-        // thumbnails
-        inline glm::vec4 kThumbnailBG = hex_col_to_rgba(IM_COL32(20, 20, 20, 255));
-
-        // text
-        inline glm::vec4 kFileName = hex_col_to_rgba(IM_COL32(199, 199, 199, 255));
-        inline glm::vec4 kFileNameSelected = hex_col_to_rgba(IM_COL32(230, 235, 243, 255));
-
-        // breadcrumbs
-        inline glm::vec4 kBreadcrumbText = hex_col_to_rgba(IM_COL32(155, 160, 170, 255));
-        inline glm::vec4 kBreadcrumbSeparator = hex_col_to_rgba(IM_COL32(80, 80, 80, 255));
-        inline glm::vec4 kBreadcrumbCurrent = hex_col_to_rgba(IM_COL32(230, 235, 243, 255));
-
-        // filter pills
-        inline glm::vec4 kFilterInactive = hex_col_to_rgba(IM_COL32(60, 60, 60, 255));
-        inline glm::vec4 kFilterHover = hex_col_to_rgba(IM_COL32(80, 80, 80, 255));
-
-        // directory tree
-        inline glm::vec4 kDirTreeBG = hex_col_to_rgba(IM_COL32(20, 20, 20, 255));
-        inline glm::vec4 kDirItemHover = hex_col_to_rgba(IM_COL32(45, 45, 48, 255));
-        inline glm::vec4 kDirItemSelected = hex_col_to_rgba(IM_COL32(59, 40, 22, 255));
-
-        // status bar
-        inline glm::vec4 kStatusBarBG = hex_col_to_rgba(IM_COL32(20, 20, 20, 255));
-        inline glm::vec4 kStatusText = hex_col_to_rgba(IM_COL32(107, 107, 107, 255));
-
-        // search field
-        inline glm::vec4 kSearchFieldBG = hex_col_to_rgba(IM_COL32(14, 14, 14, 255));
-        inline glm::vec4 kSearchFieldBorder = hex_col_to_rgba(IM_COL32(50, 50, 50, 255));
-        inline glm::vec4 kSearchFieldFocused = hex_col_to_rgba(IM_COL32(236, 158, 36, 200));
-      }  // namespace asset_browser
       namespace asset {
         inline glm::vec4 kTexture = hex_col_to_rgba(IM_COL32(218, 165, 32, 255));
         inline glm::vec4 kModelSource = hex_col_to_rgba(IM_COL32(90, 130, 180, 255));
@@ -511,20 +470,6 @@ namespace other {
         inline glm::vec4 kHeaderTint = hex_col_to_rgba(IM_COL32(42, 28, 14, 255));
         inline glm::vec4 kBorderAccent = hex_col_to_rgba(IM_COL32(225, 140, 50, 140));
       }  // namespace scene
-      namespace asset_editor {
-        inline glm::vec4 kBG = hex_col_to_rgba(IM_COL32(25, 25, 25, 255));
-        inline glm::vec4 kPanel = hex_col_to_rgba(IM_COL32(35, 35, 35, 255));
-        inline glm::vec4 kField = hex_col_to_rgba(IM_COL32(14, 14, 14, 255));
-        inline glm::vec4 kFieldHover = hex_col_to_rgba(IM_COL32(18, 18, 18, 255));
-        inline glm::vec4 kBorder = hex_col_to_rgba(IM_COL32(55, 55, 55, 255));
-        inline glm::vec4 kHeaderBG = hex_col_to_rgba(IM_COL32(30, 30, 30, 255));
-        inline glm::vec4 kText = hex_col_to_rgba(IM_COL32(199, 199, 199, 255));
-        inline glm::vec4 kTextMuted = hex_col_to_rgba(IM_COL32(140, 140, 140, 255));
-        inline glm::vec4 kPropertyLabel = hex_col_to_rgba(IM_COL32(170, 175, 185, 255));
-        inline glm::vec4 kPropertySep = hex_col_to_rgba(IM_COL32(42, 42, 42, 255));
-        inline glm::vec4 kDirtyMarker = hex_col_to_rgba(IM_COL32(236, 158, 36, 255));
-        inline glm::vec4 kReadOnlyOverlay = hex_col_to_rgba(IM_COL32(0, 0, 0, 40));
-      }  // namespace asset_editor
       namespace texture_editor {
         inline glm::vec4 kSignature = hex_col_to_rgba(IM_COL32(218, 165, 32, 255));
         inline glm::vec4 kSignatureHover = hex_col_to_rgba(IM_COL32(238, 185, 55, 255));

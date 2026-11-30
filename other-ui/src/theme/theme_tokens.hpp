@@ -216,29 +216,6 @@
   X("console.filter_hover", other::ui::colors::console::kFilterHover)                                      \
   X("console.result_value", other::ui::colors::console::kResultValue)                                      \
   X("console.result_type", other::ui::colors::console::kResultType)                                        \
-  X("asset_browser.bg", other::ui::colors::asset_browser::kBG)                                             \
-  X("asset_browser.border", other::ui::colors::asset_browser::kBorder)                                     \
-  X("asset_browser.grid_card_bg", other::ui::colors::asset_browser::kGridCardBG)                           \
-  X("asset_browser.grid_card_hover", other::ui::colors::asset_browser::kGridCardHover)                     \
-  X("asset_browser.grid_card_selected", other::ui::colors::asset_browser::kGridCardSelected)               \
-  X("asset_browser.grid_card_border", other::ui::colors::asset_browser::kGridCardBorder)                   \
-  X("asset_browser.grid_card_border_selected", other::ui::colors::asset_browser::kGridCardBorderSelected)  \
-  X("asset_browser.thumbnail_bg", other::ui::colors::asset_browser::kThumbnailBG)                          \
-  X("asset_browser.file_name", other::ui::colors::asset_browser::kFileName)                                \
-  X("asset_browser.file_name_selected", other::ui::colors::asset_browser::kFileNameSelected)               \
-  X("asset_browser.breadcrumb_text", other::ui::colors::asset_browser::kBreadcrumbText)                    \
-  X("asset_browser.breadcrumb_separator", other::ui::colors::asset_browser::kBreadcrumbSeparator)          \
-  X("asset_browser.breadcrumb_current", other::ui::colors::asset_browser::kBreadcrumbCurrent)              \
-  X("asset_browser.filter_inactive", other::ui::colors::asset_browser::kFilterInactive)                    \
-  X("asset_browser.filter_hover", other::ui::colors::asset_browser::kFilterHover)                          \
-  X("asset_browser.dir_tree_bg", other::ui::colors::asset_browser::kDirTreeBG)                             \
-  X("asset_browser.dir_item_hover", other::ui::colors::asset_browser::kDirItemHover)                       \
-  X("asset_browser.dir_item_selected", other::ui::colors::asset_browser::kDirItemSelected)                 \
-  X("asset_browser.status_bar_bg", other::ui::colors::asset_browser::kStatusBarBG)                         \
-  X("asset_browser.status_text", other::ui::colors::asset_browser::kStatusText)                            \
-  X("asset_browser.search_field_bg", other::ui::colors::asset_browser::kSearchFieldBG)                     \
-  X("asset_browser.search_field_border", other::ui::colors::asset_browser::kSearchFieldBorder)             \
-  X("asset_browser.search_field_focused", other::ui::colors::asset_browser::kSearchFieldFocused)           \
   X("asset.texture", other::ui::colors::asset::kTexture)                                                   \
   X("asset.model_source", other::ui::colors::asset::kModelSource)                                          \
   X("asset.model", other::ui::colors::asset::kModel)                                                       \
@@ -317,18 +294,6 @@
   X("scene.signature_muted", other::ui::colors::scene::kSignatureMuted)                                    \
   X("scene.header_tint", other::ui::colors::scene::kHeaderTint)                                            \
   X("scene.border_accent", other::ui::colors::scene::kBorderAccent)                                        \
-  X("asset_editor.bg", other::ui::colors::asset_editor::kBG)                                               \
-  X("asset_editor.panel", other::ui::colors::asset_editor::kPanel)                                         \
-  X("asset_editor.field", other::ui::colors::asset_editor::kField)                                         \
-  X("asset_editor.field_hover", other::ui::colors::asset_editor::kFieldHover)                              \
-  X("asset_editor.border", other::ui::colors::asset_editor::kBorder)                                       \
-  X("asset_editor.header_bg", other::ui::colors::asset_editor::kHeaderBG)                                  \
-  X("asset_editor.text", other::ui::colors::asset_editor::kText)                                           \
-  X("asset_editor.text_muted", other::ui::colors::asset_editor::kTextMuted)                                \
-  X("asset_editor.property_label", other::ui::colors::asset_editor::kPropertyLabel)                        \
-  X("asset_editor.property_sep", other::ui::colors::asset_editor::kPropertySep)                            \
-  X("asset_editor.dirty_marker", other::ui::colors::asset_editor::kDirtyMarker)                            \
-  X("asset_editor.read_only_overlay", other::ui::colors::asset_editor::kReadOnlyOverlay)                   \
   X("texture_editor.signature", other::ui::colors::texture_editor::kSignature)                             \
   X("texture_editor.signature_hover", other::ui::colors::texture_editor::kSignatureHover)                  \
   X("texture_editor.signature_muted", other::ui::colors::texture_editor::kSignatureMuted)                  \

@@ -235,6 +235,9 @@ namespace other {
               (std::vector<std::string>{ "assets/textures/notes.txt", "assets/textures/wall.PNG" }));
     /// the top of a root
     EXPECT_EQ(paths_of(database.list({ .root = 0, .folders = false })), (std::vector<std::string>{ "Game.csproj" }));
+    /// the folders alone, as a tree of them is drawn from
+    EXPECT_EQ(paths_of(database.list({ .root = 0, .recursive = true, .files = false })),
+              (std::vector<std::string>{ "assets", "assets/bin", "assets/empty", "assets/materials", "assets/scenes", "assets/textures", "scripts" }));
 
     /// everything below a folder, of one kind or of two
     const uint32_t materials = asset_query::kind_bit(asset::MATERIAL);
@@ -487,6 +490,21 @@ namespace other {
     database.refresh();
     EXPECT_TRUE(database.referrers_of(*database.find(0, "assets/materials/gold.omat")).empty());
     EXPECT_EQ(reads, 5);
+
+    /// whoever asks every frame is told to wait: a file is read a tick, and none by asking
+    write("game/assets/scenes/level.oscn", "written again too, and longer than it was");
+    database.refresh();
+    const asset_entry* gold_again = database.find(0, "assets/materials/gold.omat");
+    EXPECT_FALSE(database.referrers_when_read(*gold_again).has_value());
+    EXPECT_EQ(reads, 5);
+    database.tick();
+    EXPECT_EQ(reads, 6);
+    /// the tick after the last file was read finds none left
+    database.tick();
+    EXPECT_EQ(reads, 6);
+    ASSERT_TRUE(database.referrers_when_read(*gold_again).has_value());
+    EXPECT_TRUE(database.referrers_when_read(*gold_again)->empty());
+    EXPECT_EQ(reads, 6);
 
     /// with no way to read a file, nothing refers to anything
     asset_database plain;

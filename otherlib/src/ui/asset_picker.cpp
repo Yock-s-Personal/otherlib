@@ -121,6 +121,52 @@ namespace other {
 
       }  // namespace
 
+      bool asset_drag_source(const std::string_view file, asset::type type) {
+        asset_drag_drop_payload payload{};
+        if (file.empty() || file.size() >= sizeof(payload.path) || !ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+          return false;
+        }
+
+        payload.asset_type = type;
+        std::memcpy(payload.path, file.data(), file.size());
+        ImGui::SetDragDropPayload(kAssetDragDropPayloadType, &payload, sizeof(payload));
+
+        /// beside the pointer while it is dragged: the file's name
+        const size_t slash = file.find_last_of("/\\");
+        const std::string_view name = slash == std::string_view::npos ? file : file.substr(slash + 1);
+        ImGui::TextUnformatted(name.data(), name.data() + name.size());
+        ImGui::EndDragDropSource();
+        return true;
+      }
+
+      bool asset_drop_target(uint32_t kinds, driver* drvr, std::string& out_file, asset::type& out_type) {
+        if (!ImGui::BeginDragDropTarget()) {
+          return false;
+        }
+
+        bool taken = false;
+        /// looked at before it is taken, so that one of another kind falls through
+        const ImGuiPayload* held = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType, ImGuiDragDropFlags_AcceptPeekOnly);
+        const auto* peeked = held != nullptr ? static_cast<const asset_drag_drop_payload*>(held->Data) : nullptr;
+        if (peeked != nullptr && (kinds == 0 || (kinds & asset_query::kind_bit(peeked->asset_type)) != 0)) {
+          if (const ImGuiPayload* dropped = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType); dropped != nullptr && dropped->Data != nullptr) {
+            const auto* data = static_cast<const asset_drag_drop_payload*>(dropped->Data);
+            out_file = data->path;
+            out_type = data->asset_type;
+            /// an asset the engine already holds may be dragged by its id: its path is asked for
+            if (out_file.empty() && data->handler_asset_id != 0 && drvr != nullptr) {
+              const auto& assets = drvr->get_kernel().get_core_system<asset_system>().get_asset_manager();
+              if (const asset* loaded = assets->get_loaded_asset(data->handler_asset_id); loaded != nullptr) {
+                out_file = loaded->load_path.generic_string();
+              }
+            }
+            taken = !out_file.empty();
+          }
+        }
+        ImGui::EndDragDropTarget();
+        return taken;
+      }
+
       bool property_asset_field(const std::string_view label, natural_t& asset_id, asset::type type, asset_handler* handler, driver* drvr) {
         OTHER_ASSERT(drvr != nullptr, "property_asset_field('{}') needs a driver", label);
         PROFILE_SECTION("property_asset_field");

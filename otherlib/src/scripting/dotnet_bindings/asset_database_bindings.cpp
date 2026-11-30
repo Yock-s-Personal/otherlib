@@ -105,6 +105,7 @@ namespace other {
         .text = std::string{ text_of(text) },
         .kinds = kinds,
         .folders = (flags & 2u) != 0,
+        .files = (flags & 8u) == 0,
         .other_files = (flags & 4u) != 0,
       };
       if (root >= 0) {
@@ -122,6 +123,17 @@ namespace other {
         return 0;
       }
       return keep(all->referrers_of(*entry));
+    }
+
+    int32_t native_assets_referrers_when_read(natural_t id) {
+      asset_database* all = database();
+      const asset_entry* entry = all != nullptr ? all->find(id) : nullptr;
+      if (entry == nullptr) {
+        listed.clear();
+        return 0;
+      }
+      opt<ostd::vector<const asset_entry*>> read = all->referrers_when_read(*entry);
+      return read.has_value() ? keep(*read) : -1;
     }
 
     const char* native_assets_listed(int32_t index, natural_t* out_id, int32_t* out_root, int32_t* out_kind, nbool32* out_folder, uint64_t* out_size, int64_t* out_modified) {

@@ -200,7 +200,9 @@ namespace other {
     }
 
     nbool32 native_ui_tree_node_ex(const char* label, int32_t flags) {
-      return ImGui::TreeNodeEx(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      const bool open = ImGui::TreeNodeEx(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      note_item(label);
+      return open;
     }
 
     void native_ui_tree_pop() {
@@ -213,6 +215,12 @@ namespace other {
 
     nbool32 native_ui_selectable(const char* label, nbool32 selected, int32_t flags) {
       const bool pressed = ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags));
+      note_item(label);
+      return pressed;
+    }
+
+    nbool32 native_ui_selectable_sized(const char* label, nbool32 selected, int32_t flags, float width, float height) {
+      const bool pressed = ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags), ImVec2(width, height));
       note_item(label);
       return pressed;
     }
@@ -319,6 +327,10 @@ namespace other {
 
     void native_ui_table_next_row(int32_t flags, float min_row_height) {
       ImGui::TableNextRow(static_cast<ImGuiTableRowFlags>(flags), min_row_height);
+    }
+
+    void native_ui_table_setup_scroll_freeze(int32_t columns, int32_t rows) {
+      ImGui::TableSetupScrollFreeze(columns, rows);
     }
 
     nbool32 native_ui_table_next_column() {

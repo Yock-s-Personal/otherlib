@@ -25,6 +25,7 @@
 #include "services/outside_commands.hpp"
 #include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
+#include "services/thumbnail_cache.hpp"
 
 namespace other {
 
@@ -140,6 +141,9 @@ namespace other {
 
     /// the open project's scenes and the ways between them, as the editor changes them
     scene_graph_service scene_graph;
+
+    /// small pictures of image files, for the windows that show a project's files
+    thumbnail_cache thumbnails;
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;

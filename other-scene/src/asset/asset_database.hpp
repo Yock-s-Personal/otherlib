@@ -67,6 +67,8 @@ namespace other {
     /// a bit for each asset::type that is wanted. 0 for every kind
     uint32_t kinds = 0;
     bool folders = true;
+    /// off for the folders alone
+    bool files = true;
     /// files of no kind the engine knows
     bool other_files = false;
 
@@ -132,6 +134,10 @@ namespace other {
     /// the scenes and materials that name the entry, or for a folder anything in it. a
     ///  file is read again only when it was written since it was last read
     ostd::vector<const asset_entry*> referrers_of(const asset_entry& entry);
+    /// the same for whoever asks every frame: it reads nothing itself. none while files
+    ///  are still to be read, which tick does one a call from the first time this is
+    ///  asked, so that no frame waits for a project's every scene
+    opt<ostd::vector<const asset_entry*>> referrers_when_read(const asset_entry& entry);
 
     /// each answers empty when it was done, and otherwise why it was not. the database has
     ///  what was done before the call returns
@@ -170,12 +176,22 @@ namespace other {
     bool apply(size_t root, const std::vector<seen>& found);
     asset_entry made(size_t root, const seen& from) const;
     const ostd::vector<natural_t>& references_of(const asset_entry& entry);
+    bool take_looks();
+    /// reads the next file that was written since it was read, one a call
+    void read_next_references();
     /// why nothing can be changed at an entry's root. none when it can
     opt<std::string> locked(uint32_t root) const;
 
     ostd::vector<asset_root> root_list;
     ostd::vector<ostd::vector<asset_entry>> by_root;
     ostd::unordered_map<natural_t, read_references_of> references;
+    /// whether anyone has asked what names a file: until then nothing is read ahead
+    bool references_wanted = false;
+    /// the revision every file's references were last read for, and the one being read
+    uint64_t references_read_at = ~uint64_t{ 0 };
+    uint64_t reference_pass = ~uint64_t{ 0 };
+    size_t reference_root = 0;
+    size_t reference_index = 0;
     ostd::vector<asset_change> changed;
     uint64_t changes = 0;
 

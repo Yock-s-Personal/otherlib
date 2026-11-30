@@ -41,6 +41,21 @@ namespace Other
     Failed,
   }
 
+  /// what a list has in it besides the files of a kind the engine knows that are in one
+  ///  folder
+  [System.Flags]
+  public enum AssetListing : uint
+  {
+    None = 0,
+    /// everything below the folder, and not only what is in it
+    Recursive = 1,
+    Folders = 2,
+    /// files of no kind the engine knows
+    OtherFiles = 4,
+    /// the folders alone
+    NoFiles = 8,
+  }
+
   /// a folder whose files the database has
   public sealed class AssetRoot
   {
@@ -113,6 +128,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<int, byte*, byte*, uint, uint, int> NativeList;
     [NativeFunction("AssetsReferrers")]
     internal static delegate* unmanaged[Cdecl]<ulong, int> NativeReferrers;
+    [NativeFunction("AssetsReferrersWhenRead")]
+    internal static delegate* unmanaged[Cdecl]<ulong, int> NativeReferrersWhenRead;
     [NativeFunction("AssetsListed")]
     internal static delegate* unmanaged[Cdecl]<int, ulong*, int*, int*, NativeBool32*, ulong*, long*, byte*> NativeListed;
     [NativeFunction("AssetsFind")]
@@ -144,6 +161,7 @@ namespace Other
     private const uint kRecursive = 1;
     private const uint kFolders = 2;
     private const uint kOtherFiles = 4;
+    private const uint kNoFiles = 8;
 
     /// the driver keeps a database
     public static bool Available => NativeAvailable();
@@ -182,6 +200,24 @@ namespace Other
         mask |= 1u << (int)kind;
       }
       return List(root, under, text, mask, kRecursive);
+    }
+
+    /// every folder below a folder of a root, in the order of their paths
+    public static List<Asset> Folders(int root, string under = "")
+    {
+      return List(root, under, "", 0, kRecursive | kFolders | kNoFiles);
+    }
+
+    /// what a root has in or below a folder, as asked: with that text in its name, in any
+    ///  case, and for a file of a kind that is one of those given; of any kind for none
+    public static List<Asset> Query(int root, string under, string text, AssetListing listing, params AssetKind[] kinds)
+    {
+      uint mask = 0;
+      foreach (AssetKind kind in kinds)
+      {
+        mask |= 1u << (int)kind;
+      }
+      return List(root, under, text, mask, (uint)listing);
     }
 
     /// every file of one kind, in every root
@@ -256,9 +292,21 @@ namespace Other
 
     /// the scenes and materials that name it; for a folder, that name anything in it.
     ///  what renaming, moving or deleting it would leave pointing at nothing
+    ///  it reads every scene and material that was written since it was last read, which
+    ///  for a project just opened is all of them: for an answer that has to be whole
     public static List<Asset> ReferrersOf(Asset asset)
     {
       return Listed(NativeReferrers(asset.Id));
+    }
+
+    /// the same for what asks every frame: nothing is read for it. false while the
+    ///  project's scenes and materials are still being read, which the engine does one a
+    ///  frame from the first time anything asks
+    public static bool TryReferrersOf(Asset asset, out List<Asset> referrers)
+    {
+      int count = NativeReferrersWhenRead(asset.Id);
+      referrers = count >= 0 ? Listed(count) : new List<Asset>();
+      return count >= 0;
     }
 
     public static string MakeFolder(int root, string parent, string name)

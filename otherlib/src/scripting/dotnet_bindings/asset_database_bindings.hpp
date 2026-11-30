@@ -28,6 +28,8 @@ namespace other {
     int32_t native_assets_list(int32_t root, const char* under, const char* text, uint32_t kinds, uint32_t flags);
     /// the scenes and materials that name an entry, read as a list is
     int32_t native_assets_referrers(natural_t id);
+    /// the same without reading a file now: -1 while what names it is still being read
+    int32_t native_assets_referrers_when_read(natural_t id);
     /// one of what was last listed: its path under its root, and the rest of it
     const char* native_assets_listed(int32_t index, natural_t* out_id, int32_t* out_root, int32_t* out_kind, nbool32* out_folder, uint64_t* out_size, int64_t* out_modified);
 

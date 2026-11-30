@@ -187,6 +187,15 @@ namespace other {
     nbool32 native_editor_pick_file();
     nbool32 native_editor_take_picked_file(char* out_path, int32_t capacity);
 
+    /// the small picture of an image file, asked for each frame it is shown, with when the
+    ///  file was written as whoever lists it has it. what the UI draws an image by, and
+    ///  its size; 0 until it is made. the state is thumbnail_cache::state
+    natural_t native_editor_thumbnail(const char* file, int64_t modified, int32_t* out_width, int32_t* out_height, int32_t* out_state);
+    /// the system's file explorer with that file picked out; a folder is opened itself
+    nbool32 native_editor_show_in_file_explorer(const char* path);
+    /// hands a file to whatever the system opens its kind with
+    nbool32 native_editor_open_with_system(const char* path);
+
     /// makes a project as `oecli create` does, in a folder of its name inside that folder.
     ///  empty when it was made, otherwise why it was not. the editor opens it when no
     ///  project is open and it was made in the folder the editor works from; opening says

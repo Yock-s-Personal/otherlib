@@ -176,6 +176,7 @@ namespace other {
     bindings::binding_context{ dn_host }
       /// UI - Selectables / Lists.
       .bind<bindings::native_ui_selectable>("UISelectable")
+      .bind<bindings::native_ui_selectable_sized>("UISelectableSized")
       .bind<bindings::native_ui_begin_combo>("UIBeginCombo")
       .bind<bindings::native_ui_end_combo>("UIEndCombo")
       .bind<bindings::native_ui_begin_listbox>("UIBeginListBox")
@@ -214,6 +215,7 @@ namespace other {
       .bind<bindings::native_ui_end_table>("UIEndTable")
       .bind<bindings::native_ui_table_next_row>("UITableNextRow")
       .bind<bindings::native_ui_table_next_column>("UITableNextColumn")
+      .bind<bindings::native_ui_table_setup_scroll_freeze>("UITableSetupScrollFreeze")
       .bind<bindings::native_ui_table_set_column_index>("UITableSetColumnIndex")
       .bind<bindings::native_ui_table_setup_column>("UITableSetupColumn")
       .bind<bindings::native_ui_table_headers_row>("UITableHeadersRow");
@@ -387,6 +389,7 @@ namespace other {
       .bind<bindings::native_assets_root_folder>("AssetsRootFolder")
       .bind<bindings::native_assets_list>("AssetsList")
       .bind<bindings::native_assets_referrers>("AssetsReferrers")
+      .bind<bindings::native_assets_referrers_when_read>("AssetsReferrersWhenRead")
       .bind<bindings::native_assets_listed>("AssetsListed")
       .bind<bindings::native_assets_find>("AssetsFind")
       .bind<bindings::native_assets_get>("AssetsGet")
@@ -437,7 +440,9 @@ namespace other {
       .bind<bindings::native_ui_property_vec3>("UIPropertyVec3")
       .bind<bindings::native_ui_property_vec4>("UIPropertyVec4")
       .bind<bindings::native_ui_property_text>("UIPropertyText")
-      .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget");
+      .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget")
+      .bind<bindings::native_ui_asset_drop_target_of>("UIAssetDropTargetOf")
+      .bind<bindings::native_ui_asset_drag_source>("UIAssetDragSource");
 
     bindings::binding_context{ dn_host }
       /// Scene

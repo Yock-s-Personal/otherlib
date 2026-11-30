@@ -21,6 +21,8 @@ namespace Other.Editor
     private static readonly Vec4 kMissing = new(0.95f, 0.45f, 0.40f, 1f);
     private static readonly Vec4 kProblem = new(0.95f, 0.75f, 0.35f, 1f);
     private static readonly string[] kLanguageNames = { "C#", "Lua", "OCMD" };
+    /// the kinds of asset the graph takes when one is dropped on it
+    private static readonly AssetKind[] kSceneFiles = { AssetKind.Scene };
 
     private readonly NodeCanvas canvas = new("scene-graph");
     private readonly Dictionary<ulong, string> scene_of_node = new();
@@ -214,6 +216,12 @@ namespace Other.Editor
         canvas.Link(LinkOf(edge), edge.LoadWhenAsked ? LinkLook.Arrow | LinkLook.Dashed : LinkLook.Arrow);
       }
       canvas.End();
+      /// a scene's file dragged here from the asset browser is added to the project
+      if (Widgets.AssetDropTarget(out _, kSceneFiles) is string dropped)
+      {
+        string dropped_name = System.IO.Path.GetFileNameWithoutExtension(dropped);
+        Added(dropped_name, SceneGraph.AddScene(dropped_name, dropped));
+      }
 
       foreach (CanvasLink asked in canvas.LinksAsked)
       {

@@ -111,6 +111,23 @@ namespace other {
     pending_debug_grids.clear();
   }
 
+  void renderer::render_view(viewport& view, render_data& data) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::render_view");
+    if (view.pipeline == nullptr || view.cam == nullptr) {
+      return;
+    }
+
+    render_data* scenes = scene_data;
+    scene_data = &data;
+    partition_draw_calls(data);
+    const bool was_visible = view.visible;
+    view.visible = true;
+    render_scene_to_viewports(std::span<viewport>{ &view, 1 }, &data);
+    view.visible = was_visible;
+    scene_data = scenes;
+  }
+
   void renderer::present_texture(const resource_handle& handle) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("renderer::present_texture");

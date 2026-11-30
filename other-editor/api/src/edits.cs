@@ -46,9 +46,9 @@ namespace Other.Editor
     void Redo();
   }
 
-  /// whose steps Undo and Redo are. they are the scene's unless an asset editor's window
-  ///  is in front and says so: its window calls Claim each frame it is the one in front,
-  ///  and stops when it is not
+  /// whose steps Undo and Redo are, and what Save saves. they are the scene's unless an
+  ///  asset editor's window is in front and says so: its window calls Claim each frame it
+  ///  is the one in front, and stops when it is not
   public static class EditFocus
   {
     /// a claim holds for the frame it is made in and the one after: the window that
@@ -66,16 +66,33 @@ namespace Other.Editor
 
     private static readonly IEditHistory scene = new SceneHistory();
     private static IEditHistory? claimed;
+    private static System.Action? claimed_save;
     private static int frames_left;
 
     /// the steps Undo and Redo are now
     public static IEditHistory Current => claimed != null && frames_left > 0 ? claimed : scene;
 
-    /// called by an asset editor's window each frame it is the window in front
-    public static void Claim(IEditHistory history)
+    /// called by an asset editor's window each frame it is the window in front. save is
+    ///  what Save does while the claim holds, for an editor whose changes are held until
+    ///  they are saved; with none, Save saves the scene as ever
+    public static void Claim(IEditHistory history, System.Action? save = null)
     {
       claimed = history;
+      claimed_save = save;
       frames_left = kFramesClaimed;
+    }
+
+    /// what the editor's Save does: the scene's, or that of the asset editor in front
+    public static void Save()
+    {
+      if (claimed != null && frames_left > 0 && claimed_save != null)
+      {
+        claimed_save();
+      }
+      else
+      {
+        EditorScene.Save();
+      }
     }
 
     public static bool CanUndo => Current.CanUndo;
@@ -91,6 +108,7 @@ namespace Other.Editor
       {
         /// its window may be code of an assembly that is about to go
         claimed = null;
+        claimed_save = null;
       }
     }
   }

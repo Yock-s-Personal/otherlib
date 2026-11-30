@@ -31,6 +31,7 @@
 #include "scripting/dotnet_bindings/event_bindings.hpp"
 #include "scripting/dotnet_bindings/input_bindings.hpp"
 #include "scripting/dotnet_bindings/inspector_bindings.hpp"
+#include "scripting/dotnet_bindings/material_bindings.hpp"
 #include "scripting/dotnet_bindings/network_bindings.hpp"
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
@@ -388,6 +389,15 @@ namespace other {
       .bind<bindings::native_assets_root_at>("AssetsRootAt")
       .bind<bindings::native_assets_root_folder>("AssetsRootFolder")
       .bind<bindings::native_assets_list>("AssetsList")
+      .bind<bindings::native_material_find>("MaterialFind")
+      .bind<bindings::native_material_of_object>("MaterialOfObject")
+      .bind<bindings::native_material_name>("MaterialName")
+      .bind<bindings::native_material_get>("MaterialGet")
+      .bind<bindings::native_material_set>("MaterialSet")
+      .bind<bindings::native_material_layout_param_count>("MaterialLayoutParamCount")
+      .bind<bindings::native_material_layout_param_at>("MaterialLayoutParamAt")
+      .bind<bindings::native_material_layout_slot_count>("MaterialLayoutSlotCount")
+      .bind<bindings::native_material_layout_slot_at>("MaterialLayoutSlotAt")
       .bind<bindings::native_assets_referrers>("AssetsReferrers")
       .bind<bindings::native_assets_referrers_when_read>("AssetsReferrersWhenRead")
       .bind<bindings::native_assets_listed>("AssetsListed")

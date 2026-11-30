@@ -114,6 +114,10 @@ namespace other {
     void bind_frame_bindings(const render_data& data);
     void clear(framebuffer::clear_mask_bit clear_flags, const glm::vec4& clear_color = glm::vec4(0.0f), float clear_depth = 1.0f, uint32_t clear_stencil = 0);
     void render(std::span<viewport> viewports);
+    /// draws one view from things to draw of its own, which are not the scene's: its
+    ///  pipeline run once more with them and its camera, and the picture copied into its
+    ///  texture. after begin_frame and before render, whose things are as they were after
+    void render_view(viewport& view, render_data& data);
     void present_texture(const resource_handle& handle);
     void end_frame();
 

@@ -51,6 +51,10 @@ snap-rotate = 15.0
 snap-scale = 0.1
 # the ground grid of the Scene View. G over the view, or its toolbar, switches it too
 grid = true
+# the material editor shows the material it is changing on a ball: one more drawing, of
+#  the ball alone, on a frame in which the material or the ball's camera changed. turned
+#  off, a change is seen where the material is used, once it is saved
+# material-preview = false
 
 [scripting]
 init-lua = "${other-directory}/resources/editor.lua"

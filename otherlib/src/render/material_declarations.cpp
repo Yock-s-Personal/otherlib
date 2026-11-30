@@ -3,6 +3,8 @@
  **/
 #include "render/material_declarations.hpp"
 
+#include <fstream>
+
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
@@ -93,11 +95,55 @@ namespace other {
           continue;
         }
         made.texture_paths[FNV(part.name)] = file->value.text;
+        made.texture_names[FNV(part.name)] = part.name;
       }
     }
 
     result.mat = std::move(made);
     return result;
+  }
+
+  std::string material_declaration_text(const material& mat, std::span<const std::string> first) {
+    std::string text = std::format("material {} {{\n", mat.name);
+    /// the struct's own fields are written as fields, and any other parameter as a 'set'
+    const ostd::vector<std::string> params = material_param_order(mat, first);
+    for (const std::string& name : params) {
+      if (std::ranges::contains(kFields, std::string_view{ name })) {
+        text += std::format("  {} = {}\n", name, material_value_text(mat.params.at(FNV(name))));
+      }
+    }
+    for (const std::string& name : params) {
+      if (!std::ranges::contains(kFields, std::string_view{ name })) {
+        text += std::format("  set {} {}\n", name, material_value_text(mat.params.at(FNV(name))));
+      }
+    }
+    for (const std::string& name : material_texture_order(mat)) {
+      std::string path;
+      for (const char c : mat.texture_paths.at(FNV(name))) {
+        if (c == '\\' || c == '"') {
+          path += '\\';
+        }
+        path += c;
+      }
+      text += std::format("  map {} \"{}\"\n", name, path);
+    }
+    return text + "}\n";
+  }
+
+  std::string material_file_text(const filepath& path, const material& mat, std::span<const std::string> first) {
+    const filepath extension = path.extension();
+    return extension == ".omat" || extension == ".toml" ? material_toml_text(mat, first) : material_declaration_text(mat, first);
+  }
+
+  std::string write_material_file(const filepath& path, const material& mat, std::span<const std::string> first) {
+    const std::string text = material_file_text(path, mat, first);
+    std::ofstream file{ path, std::ios::binary | std::ios::trunc };
+    if (!file.is_open()) {
+      return std::format("'{}' could not be opened to be written.", path.generic_string());
+    }
+    file << text;
+    file.close();
+    return file.fail() ? std::format("'{}' could not be written.", path.generic_string()) : std::string{};
   }
 
   material_parse_result read_material_declarations(const filepath& path) {

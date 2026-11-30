@@ -444,6 +444,32 @@ namespace other {
     return id;
   }
 
+  std::string editor_services::assign_material(const std::string_view path, const glm::vec2& screen_place) {
+    PROFILE_SECTION("editor_services::assign_material");
+    scene* s = current_selection.scene_ptr;
+    if (s == nullptr || !begin_asset_load || path.empty()) {
+      return "There is no scene to give a material to.";
+    }
+    const natural_t id = pick_in_view(screen_place);
+    if (id == 0) {
+      return "A material is dropped on an object: nothing is there.";
+    }
+    render_component* render = s->try_get_component<render_component>(id);
+    if (render == nullptr) {
+      return std::format("'{}' has nothing to draw, so no material.", s->get_object(id).name);
+    }
+    const natural_t material = begin_asset_load(path);
+    if (material == 0) {
+      return std::format("The material '{}' could not be loaded.", path);
+    }
+
+    begin_edit("Assign Material");
+    render->material_asset_id = material;
+    end_edit();
+    set_selection(id);
+    return {};
+  }
+
   natural_t editor_services::pick_in_view(const glm::vec2& screen_place) {
     PROFILE_SECTION("editor_services::pick_in_view");
     scene* s = current_selection.scene_ptr;

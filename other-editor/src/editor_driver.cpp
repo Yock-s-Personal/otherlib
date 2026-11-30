@@ -9,12 +9,14 @@
 #include <SDL3/SDL_keycode.h>
 
 #include "core/profiler.hpp"
+#include "file/path_helpers.hpp"
 #include "serialization/scene_serializer.hpp"
 #include "thread/thread_safety.hpp"
 
 #include "gpu_resource/texture.hpp"
 #include "model/vertex.hpp"
 #include "renderer/colors.hpp"
+#include "renderer/renderer_backend.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "object/camera_component.hpp"
@@ -124,6 +126,53 @@ namespace other {
     };
     context.thumbnails.release = [this](uint64_t handle) {
       get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
+    };
+    /// the material editor's copy: what a pipeline has materials say, the textures a
+    ///  copy names, the copy drawn on the ball, and a saved one handed to the engine
+    context.preview.enabled = get_config_value<bool>("editor.material-preview", true);
+    context.materials.layout = [this]() -> const material_layout* {
+      const render_pipeline* draws = get_renderer().get_pipeline("default-instancing");
+      return draws != nullptr && draws->get_definition().materials.has_value() ? &*draws->get_definition().materials : nullptr;
+    };
+    context.materials.resolve_textures = [this](material& mat, const filepath& file) {
+      /// as the engine does when it loads a material: a texture is another asset, named
+      ///  from where the material's file is
+      auto& assets = get_kernel().get_core_system<asset_system>().get_asset_manager();
+      auto* files = subsystem<file_system>::get();
+      mat.texture_hashes.clear();
+      std::error_code ec;
+      const filepath whole = std::filesystem::absolute(file, ec);
+      for (const auto& [slot, written] : mat.texture_paths) {
+        if (written.empty()) {
+          continue;
+        }
+        filepath texture = resolve_relative(whole, written);
+        if (!std::filesystem::exists(texture, ec)) {
+          continue;
+        }
+        if (files != nullptr && files->deep_search_for_mount(texture).is_valid()) {
+          texture = absolute_of(virtualize(texture));
+        }
+        if (const natural_t id = assets->load_asset(texture); id != 0) {
+          mat.texture_hashes[slot] = assets->get_asset_hash(id);
+        }
+      }
+    };
+    context.materials.show = [this](const material& mat) {
+      if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr) {
+        backend->update_material(material_preview::material_handle(), mat);
+      }
+      context.preview.stale = true;
+    };
+    context.materials.apply = [this](const filepath& file, const material& mat) {
+      /// the engine reads the file again when it notices it was written; until then what
+      ///  is drawn with the material would be drawn with what the file was
+      renderer_backend* backend = subsystem<renderer_backend>::get();
+      const natural_t id = get_asset_id_from_path(file);
+      const natural_t handle = id != 0 ? get_asset_hash(id) : 0;
+      if (backend != nullptr && handle != 0 && backend->get_material(handle) != nullptr) {
+        backend->update_material(handle, mat);
+      }
     };
     /// the scene graph as the editor changes it: the open project takes the file as it
     ///  was just written, without waiting to notice that it changed
@@ -325,6 +374,7 @@ namespace other {
       renderer_ptr.link_texture_resource(def.name, "depth", "default-instancing", "scene_depth");
 
       viewport_id = context.register_viewport("editor-viewport", "Scene View", "editor-debug-rendering");
+      preview.pipeline_loaded(*this);
     }
   }
 
@@ -333,6 +383,7 @@ namespace other {
     PROFILE_SECTION("editor_driver::on_rendering_pipeline_unloaded");
     const auto& definition = pipeline->get_definition();
     if (definition.name == "default-instancing") {
+      preview.pipeline_unloaded(*this);
       get_renderer().remove_pipeline("editor-debug-rendering");
       context.remove_viewport(viewport_id);
     }
@@ -340,6 +391,8 @@ namespace other {
 
   void editor_driver::on_begin_frame(render_data* data) {
     PROFILE_SECTION("editor_driver::on_begin_frame");
+    /// before the views are drawn, and whether or not there is a scene to draw in them
+    preview.draw(*this, context.preview);
     if (data == nullptr) {
       return;
     }
@@ -446,6 +499,11 @@ namespace other {
     context.compile.session.wait();
     /// its textures are the renderer's, which goes after this
     context.thumbnails.clear();
+    context.materials.close();
+    preview.stop(*this);
+    if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {
+      backend->remove_material(material_preview::material_handle());
+    }
     context.remove_all_viewports();
     bindings::set_editor_services(nullptr);
     context.driver_ptr = nullptr;

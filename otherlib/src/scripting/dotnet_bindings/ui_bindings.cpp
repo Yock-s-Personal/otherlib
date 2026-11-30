@@ -83,7 +83,9 @@ namespace other {
     }
 
     nbool32 native_ui_invisible_button(const char* str_id, float width, float height) {
-      return ImGui::InvisibleButton(str_id, ImVec2(width, height));
+      const bool pressed = ImGui::InvisibleButton(str_id, ImVec2(width, height));
+      note_item(str_id);
+      return pressed;
     }
 
     nbool32 native_ui_checkbox(const char* label, nbool32* value) {
@@ -172,7 +174,9 @@ namespace other {
     }
 
     nbool32 native_ui_drag_float(const char* label, float* value, float speed, float min_val, float max_val) {
-      return ImGui::DragFloat(label, value, speed, min_val, max_val);
+      const bool changed = ImGui::DragFloat(label, value, speed, min_val, max_val);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_drag_float3(const char* label, float* values, float speed, float min_val, float max_val) {
@@ -188,11 +192,15 @@ namespace other {
     }
 
     nbool32 native_ui_color_edit3(const char* label, float* col) {
-      return ImGui::ColorEdit3(label, col);
+      const bool changed = ImGui::ColorEdit3(label, col);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_color_edit4(const char* label, float* col) {
-      return ImGui::ColorEdit4(label, col);
+      const bool changed = ImGui::ColorEdit4(label, col);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_tree_node(const char* label) {

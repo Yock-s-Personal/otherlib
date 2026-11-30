@@ -113,6 +113,11 @@ namespace Other
       }
     }
 
+    /// the loaded material the object is drawn with in place of its model's own, whose
+    ///  values a script reads and sets by name: every object with the material shares it.
+    ///  null when the object has none, or it has not finished loading
+    public Material? SharedMaterial => Other.Material.OfObject(ObjectId);
+
     /// materials are assets: the property is the .omat path ("" = the model's own imported
     /// materials). parameter poking is a material-asset edit, not a component edit.
     public string Material {

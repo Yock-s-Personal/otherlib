@@ -64,6 +64,10 @@ namespace other {
     /// material assets keyed by asset path hash; pure cpu data. revision is monotonic per handle
     ///  across remove/add so pack caches invalidate on refresh (unload runs first, so add still asserts on duplicates)
     void add_material(natural_t handle, material mat);
+    /// gives a registered material other values, or registers it: it stays where it is,
+    ///  so a draw that has it this frame has it still, and its revision goes up, so every
+    ///  pipeline packs it again. the handle need not be a file's
+    void update_material(natural_t handle, material mat);
     const material* get_material(natural_t handle) const;
     void remove_material(natural_t handle);
 

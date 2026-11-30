@@ -320,6 +320,12 @@ namespace other {
     CORE_LOG_DEBUG("Added material with handle: {} (revision {})", handle, material_assets[handle].revision);
   }
 
+  void renderer_backend::update_material(natural_t handle, material mat) {
+    mat.key = handle;
+    mat.revision = ++material_revisions[handle];
+    material_assets[handle] = std::move(mat);
+  }
+
   const material* renderer_backend::get_material(natural_t handle) const {
     auto it = material_assets.find(handle);
     if (it != material_assets.end()) {

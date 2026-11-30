@@ -9,6 +9,7 @@
 #include "driver/driver.hpp"
 
 #include "editor_context.hpp"
+#include "material_preview.hpp"
 #include "services/edit_stack.hpp"
 
 namespace other {
@@ -45,6 +46,7 @@ namespace other {
 
    private:
     editor_context context;
+    material_preview preview;
     natural_t viewport_id = 0;
     /// OtherEditor.dll is loaded and every function of the editor's is bound to it
     bool editor_api_bound = false;

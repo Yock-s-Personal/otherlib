@@ -141,6 +141,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_edits_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scratch_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/other_test_main.cpp

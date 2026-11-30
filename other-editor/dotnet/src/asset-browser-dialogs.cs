@@ -16,6 +16,7 @@ namespace Other.Editor
       Delete,
       Move,
       NewFolder,
+      NewMaterial,
     }
 
     /// the most names a question lists before it says how many more there are
@@ -107,6 +108,14 @@ namespace Other.Editor
       if (UIWidgets.MenuItem("New Folder...", "", false, at.Writable))
       {
         dialog = Dialog.NewFolder;
+        dialog_opens = true;
+        dialog_root = root;
+        dialog_folder = folder;
+        dialog_name = "";
+      }
+      if (UIWidgets.MenuItem("New Material...", "", false, at.Writable))
+      {
+        dialog = Dialog.NewMaterial;
         dialog_opens = true;
         dialog_root = root;
         dialog_folder = folder;
@@ -258,6 +267,24 @@ namespace Other.Editor
       }
     }
 
+    /// a material's file, new, in the form new ones are written in, with what the
+    ///  pipeline would decide said in it
+    private void MakeMaterial()
+    {
+      string name = dialog_name.Trim();
+      string file = System.IO.Path.Combine(roots[dialog_root].Folder, dialog_folder, name + ".oass");
+      if (!Say(MaterialEdit.Create(file)))
+      {
+        return;
+      }
+      /// the database has it before the folder is next drawn
+      Assets.Refresh();
+      if (dialog_root == root && dialog_folder == folder)
+      {
+        select_path = folder.Length == 0 ? name + ".oass" : folder + "/" + name + ".oass";
+      }
+    }
+
     /// the one question that is open, over the window until it is answered
     private void DrawDialogs()
     {
@@ -270,6 +297,7 @@ namespace Other.Editor
         Dialog.Rename => "Rename",
         Dialog.Delete => "Delete",
         Dialog.Move => "Move",
+        Dialog.NewMaterial => "New Material",
         _ => "New Folder",
       } + "###asset-dialog";
       if (dialog_opens)
@@ -340,6 +368,22 @@ namespace Other.Editor
             Move();
             done = true;
           }
+          break;
+        }
+
+        case Dialog.NewMaterial:
+        {
+          string where = dialog_folder.Length == 0 ? roots[dialog_root].Name : dialog_folder;
+          UIWidgets.Text($"A new material in '{where}'");
+          bool entered = DrawNameField();
+          UIWidgets.TextDisabled("Its file is named for it, and ends in '.oass'.");
+          UIWidgets.BeginDisabled(dialog_name.Trim().Length == 0);
+          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
+          {
+            MakeMaterial();
+            done = true;
+          }
+          UIWidgets.EndDisabled();
           break;
         }
 

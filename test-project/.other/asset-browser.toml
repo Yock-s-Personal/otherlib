@@ -1,9 +1,9 @@
 # kept by the editor for this project. safe to delete
-folder = "assets"
+folder = "assets/materials"
 icon-size = 88
 other-files = false
 root = "test-project"
 sort = "name"
 sort-descending = false
 view = "icons"
-open = [ "0|", "1|models" ]
+open = [ "0|", "1|models", "0|assets" ]

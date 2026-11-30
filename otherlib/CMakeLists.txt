@@ -68,6 +68,7 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/ui_draw_list_bindings.cpp
     src/scripting/dotnet_bindings/ui_node_canvas_bindings.cpp
     src/scripting/dotnet_bindings/asset_database_bindings.cpp
+    src/scripting/dotnet_bindings/material_bindings.cpp
     src/scripting/dotnet_bindings/driver_bindings.cpp
     src/scripting/dotnet_bindings/scene_bindings.cpp
     src/scripting/dotnet_bindings/scene_object_bindings.cpp

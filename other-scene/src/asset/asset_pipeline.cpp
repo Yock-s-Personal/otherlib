@@ -909,7 +909,13 @@ namespace other {
             mat.texture_hashes[slot] = handler->get_asset_hash(texture_id);
           }
 
-          subsystem<renderer_backend>::get()->add_material(asset_ptr->path_hash, std::move(mat));
+          /// one that stayed registered through a reload is given its new values where it is
+          renderer_backend* backend = subsystem<renderer_backend>::get();
+          if (backend->get_material(asset_ptr->path_hash) != nullptr) {
+            backend->update_material(asset_ptr->path_hash, std::move(mat));
+          } else {
+            backend->add_material(asset_ptr->path_hash, std::move(mat));
+          }
           CORE_LOG_DEBUG("Material loaded and registered: {} with hash {}", asset_ptr->load_path.string(), asset_ptr->path_hash);
         },
         std::array{ parse_job->id });
@@ -1047,7 +1053,11 @@ namespace other {
       auto* renderer = subsystem<renderer_backend>::get();
       OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in unload_material");
 
-      renderer->remove_material(asset_ptr->path_hash);
+      /// unloaded only to be loaded again, it stays as it is until its new values are read:
+      ///  what is drawn with it would otherwise be drawn without it for some frames
+      if (handler->get_asset_state(asset_ptr->id) != asset_state::REFRESHING_UNLOAD) {
+        renderer->remove_material(asset_ptr->path_hash);
+      }
       call_pipeline_fn<material_pipeline>(pipeline, on_success);
       co_return;
     }

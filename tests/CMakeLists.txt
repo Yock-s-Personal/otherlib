@@ -63,6 +63,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/behavior_fields_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/scene_object_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/transition_callback_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp
@@ -136,6 +137,8 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_camera_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_pick_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_handles_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_edits_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_service_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scratch_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/other_test_main.cpp

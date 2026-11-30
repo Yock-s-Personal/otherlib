@@ -141,6 +141,44 @@ namespace other {
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);
       bind<native_editor_created_project_opening>(host, "EditorCreatedProjectOpening", refused);
+      /// SceneGraph.
+      bind<native_editor_graph_revision>(host, "EditorGraphRevision", refused);
+      bind<native_editor_graph_has_project>(host, "EditorGraphHasProject", refused);
+      bind<native_editor_graph_scene_count>(host, "EditorGraphSceneCount", refused);
+      bind<native_editor_graph_scene_at>(host, "EditorGraphSceneAt", refused);
+      bind<native_editor_graph_scene_path>(host, "EditorGraphScenePath", refused);
+      bind<native_editor_graph_transition_count>(host, "EditorGraphTransitionCount", refused);
+      bind<native_editor_graph_transition_at>(host, "EditorGraphTransitionAt", refused);
+      bind<native_editor_graph_function_count>(host, "EditorGraphFunctionCount", refused);
+      bind<native_editor_graph_function_at>(host, "EditorGraphFunctionAt", refused);
+      bind<native_editor_graph_problem_count>(host, "EditorGraphProblemCount", refused);
+      bind<native_editor_graph_problem_at>(host, "EditorGraphProblemAt", refused);
+      bind<native_editor_graph_handler_count>(host, "EditorGraphHandlerCount", refused);
+      bind<native_editor_graph_handler_at>(host, "EditorGraphHandlerAt", refused);
+      bind<native_editor_graph_handler_other>(host, "EditorGraphHandlerOther", refused);
+      bind<native_editor_graph_known_function_count>(host, "EditorGraphKnownFunctionCount", refused);
+      bind<native_editor_graph_known_function_at>(host, "EditorGraphKnownFunctionAt", refused);
+      bind<native_editor_graph_has_function>(host, "EditorGraphHasFunction", refused);
+      bind<native_editor_graph_step_begin>(host, "EditorGraphStepBegin", refused);
+      bind<native_editor_graph_step_end>(host, "EditorGraphStepEnd", refused);
+      bind<native_editor_graph_add_transition>(host, "EditorGraphAddTransition", refused);
+      bind<native_editor_graph_remove_transition>(host, "EditorGraphRemoveTransition", refused);
+      bind<native_editor_graph_set_when_asked>(host, "EditorGraphSetWhenAsked", refused);
+      bind<native_editor_graph_set_starting>(host, "EditorGraphSetStarting", refused);
+      bind<native_editor_graph_rename_scene>(host, "EditorGraphRenameScene", refused);
+      bind<native_editor_graph_add_function>(host, "EditorGraphAddFunction", refused);
+      bind<native_editor_graph_remove_function>(host, "EditorGraphRemoveFunction", refused);
+      bind<native_editor_graph_move_function>(host, "EditorGraphMoveFunction", refused);
+      bind<native_editor_graph_set_function>(host, "EditorGraphSetFunction", refused);
+      bind<native_editor_graph_can_undo>(host, "EditorGraphCanUndo", refused);
+      bind<native_editor_graph_can_redo>(host, "EditorGraphCanRedo", refused);
+      bind<native_editor_graph_undo>(host, "EditorGraphUndo", refused);
+      bind<native_editor_graph_redo>(host, "EditorGraphRedo", refused);
+      bind<native_editor_graph_undo_name>(host, "EditorGraphUndoName", refused);
+      bind<native_editor_graph_place>(host, "EditorGraphPlace", refused);
+      bind<native_editor_graph_places_begin>(host, "EditorGraphPlacesBegin", refused);
+      bind<native_editor_graph_place_set>(host, "EditorGraphPlaceSet", refused);
+      bind<native_editor_graph_places_end>(host, "EditorGraphPlacesEnd", refused);
       /// ProjectScripts, ProjectFile: what the engine keeps about the open project that only
       ///  an editor shows. the engine has the functions and binds none of them itself
       bind<native_project_has_file_notice>(host, "EditorProjectHasFileNotice", refused);

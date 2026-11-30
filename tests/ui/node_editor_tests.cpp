@@ -512,6 +512,35 @@ namespace other {
     EXPECT_EQ(*canvas.node_position(kA), a);
   }
 
+  TEST_F(node_editor_tests, a_link_that_runs_back_goes_round_under_its_ends_and_not_over_the_link_the_other_way) {
+    /// A and B lead to each other: B's link back ends to the left of where it starts
+    links.push_back({ kAOut, kBIn });
+    links.push_back({ kBOut, kAIn });
+    for (int32_t i = 0; i < 4; ++i) {
+      frame();
+    }
+    ASSERT_LT(canvas.node_position(kA)->x, canvas.node_position(kB)->x);
+
+    /// between the two nodes there is one link, the one that runs forward
+    click(0.5f * (pin(kAOut) + pin(kBIn)));
+    ASSERT_EQ(canvas.selected_link_pins().size(), 1u);
+    EXPECT_EQ(canvas.selected_link_pins()[0].to_pin_id, kBIn);
+    canvas.clear_selection();
+
+    /// and the one that runs back is under them
+    const glm::vec2 from = pin(kBOut);
+    const glm::vec2 to = pin(kAIn);
+    bool found = false;
+    for (float drop = 40.f; drop <= 400.f && !found; drop += 6.f) {
+      click(0.5f * (from + to) + glm::vec2{ 0.f, drop });
+      found = canvas.selected_link_pins().size() == 1 && canvas.selected_link_pins()[0].to_pin_id == kAIn;
+      if (!found) {
+        canvas.clear_selection();
+      }
+    }
+    EXPECT_TRUE(found) << "the link that runs back was not found under its two ends";
+  }
+
   TEST_F(node_editor_tests, a_link_from_the_frame_before_does_not_decide_the_order_and_can_be_selected) {
     /// A -> B -> C, and C hands what it made back to A
     links.push_back({ kAOut, kBIn });

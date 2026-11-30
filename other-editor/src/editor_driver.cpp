@@ -25,6 +25,7 @@
 
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
+#include "driver/systems/vm_system.hpp"
 #include "ui/asset-browser/asset_browser.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_editor.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_viewer.hpp"
@@ -83,6 +84,61 @@ namespace other {
           .starting = starting_scene_id != 0 && starting_scene_id == s.id,
         });
       }
+    };
+    /// the scene graph as the editor changes it: the open project takes the file as it
+    ///  was just written, without waiting to notice that it changed
+    context.scene_graph.file_was_written = [this]() {
+      get_kernel().get_core_system<project_system>().project_file_changed();
+    };
+    context.scene_graph.has_function = [this](const transition_function& function) -> bool {
+      return get_kernel().get_core_system<scene_system>().has_transition_function(function);
+    };
+    context.scene_graph.list_functions = [this](transition_function::language written_in, ostd::vector<std::string>& listed) {
+      auto& kernel = get_kernel();
+      switch (written_in) {
+        case transition_function::language::LUA: {
+          auto& projects = kernel.get_core_system<project_system>();
+          if (projects.has_project_lua() && projects.get_project_lua().is_open()) {
+            listed.append_range(projects.get_project_lua().functions());
+          }
+        } break;
+
+        case transition_function::language::OCMD: {
+          if (!kernel.has_core_system<vm_system>()) {
+            break;
+          }
+          for (const callable_block& block : kernel.get_core_system<vm_system>().project_program().blocks()) {
+            if (block.kind == callable_kind::FUNCTION && !std::ranges::contains(listed, block.key)) {
+              listed.push_back(block.key);
+            }
+          }
+          std::ranges::sort(listed);
+        } break;
+
+        /// C#'s are listed in C#, where they are found
+        default: break;
+      }
+    };
+    context.scene_graph.list_handlers = [this](ostd::vector<scene_graph_service::script_handler>& listed) {
+      auto& kernel = get_kernel();
+      if (!kernel.has_core_system<vm_system>()) {
+        return;
+      }
+      for (const callable_block& block : kernel.get_core_system<vm_system>().project_program().blocks()) {
+        if (block.kind == callable_kind::SCENE_EXIT || block.kind == callable_kind::SCENE_ENTER) {
+          listed.push_back({ .on_enter = block.kind == callable_kind::SCENE_ENTER, .scene = block.key, .other = block.other });
+        }
+      }
+    };
+    context.scene_graph.standing_of = [this](const std::string_view name) -> scene_graph_service::scene_standing {
+      auto& kernel = get_kernel();
+      auto& projects = kernel.get_core_system<project_system>();
+      if (!projects.has_project()) {
+        return {};
+      }
+      const natural_t id = projects.get_project().scene_id_of(name);
+      const scene* active = get_active_scene();
+      return { .active = active != nullptr && id != 0 && active->id == id, .loaded = projects.get_project().load_state_of(name) };
     };
     if (subsystem<scripting_environment>::inert) {
       return;
@@ -379,6 +435,11 @@ namespace other {
 
     context.tick_selection();
     context.tick_edit_tracker();
+    /// the graph is the file's: read again when the project's file changed, and another
+    ///  graph when another project is open
+    auto& projects = kernel.get_core_system<project_system>();
+    const bool open = projects.has_project() && projects.get_project().is_loaded();
+    context.scene_graph.follow(open ? projects.get_project_file() : std::nullopt, projects.project_file_revision());
     update_input();
   }
 

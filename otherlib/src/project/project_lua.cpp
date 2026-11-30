@@ -107,6 +107,7 @@ namespace other {
     }
     failure.clear();
     files_seen.clear();
+    own_functions.clear();
     roots.clear();
 
     for (const filepath& written : named) {
@@ -148,6 +149,9 @@ namespace other {
       return fail(std::move(*problem));
     }
 
+    /// what the engine put there, so that what the files add can be told from it
+    const ostd::vector<std::string> engine_functions = global_functions();
+
     /// by number: a file that asks for another adds to the list while it is gone through
     const size_t named_count = files_seen.size();
     for (size_t i = 0; i < named_count; ++i) {
@@ -162,6 +166,12 @@ namespace other {
         return fail(std::move(*problem));
       }
       files_seen[i].ran = true;
+    }
+
+    for (std::string& name : global_functions()) {
+      if (!std::ranges::binary_search(engine_functions, name)) {
+        own_functions.push_back(std::move(name));
+      }
     }
 
     observe();
@@ -290,6 +300,17 @@ namespace other {
     }
     sol::object answer = result.get<sol::object>();
     return answer.is<bool>() ? answer.as<bool>() : answer.get_type() != sol::type::lua_nil;
+  }
+
+  ostd::vector<std::string> project_lua::global_functions() {
+    ostd::vector<std::string> names;
+    for (const auto& [key, held] : state().globals()) {
+      if (key.is<std::string>() && held.get_type() == sol::type::function) {
+        names.push_back(key.as<std::string>());
+      }
+    }
+    std::ranges::sort(names);
+    return names;
   }
 
   bool project_lua::has_function(const std::string_view name) {

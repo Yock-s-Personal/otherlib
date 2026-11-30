@@ -14,6 +14,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/exceptions.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/serializable-field.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/callback_binding_attribute.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/callbacks.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/debug.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/other-object.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/other-behavior.cs
@@ -60,6 +61,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/menus.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/draw-list.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/node-canvas.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/item-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/textures.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/theme.cs
 

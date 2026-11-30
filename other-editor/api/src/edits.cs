@@ -34,6 +34,67 @@ namespace Other.Editor
     }
   }
 
+  /// an undo of its own, which is what each asset editor has: the steps of the thing it
+  ///  edits, apart from the scene's and from every other editor's
+  public interface IEditHistory
+  {
+    bool CanUndo { get; }
+    bool CanRedo { get; }
+    /// what the next undo would undo. empty when there is nothing to undo
+    string UndoName { get; }
+    void Undo();
+    void Redo();
+  }
+
+  /// whose steps Undo and Redo are. they are the scene's unless an asset editor's window
+  ///  is in front and says so: its window calls Claim each frame it is the one in front,
+  ///  and stops when it is not
+  public static class EditFocus
+  {
+    /// a claim holds for the frame it is made in and the one after: the window that
+    ///  makes it and the keys that are checked against it are not drawn in a set order
+    private const int kFramesClaimed = 2;
+
+    private sealed class SceneHistory : IEditHistory
+    {
+      public bool CanUndo => Edits.CanUndo;
+      public bool CanRedo => Edits.CanRedo;
+      public string UndoName => Edits.UndoName;
+      public void Undo() => Edits.Undo();
+      public void Redo() => Edits.Redo();
+    }
+
+    private static readonly IEditHistory scene = new SceneHistory();
+    private static IEditHistory? claimed;
+    private static int frames_left;
+
+    /// the steps Undo and Redo are now
+    public static IEditHistory Current => claimed != null && frames_left > 0 ? claimed : scene;
+
+    /// called by an asset editor's window each frame it is the window in front
+    public static void Claim(IEditHistory history)
+    {
+      claimed = history;
+      frames_left = kFramesClaimed;
+    }
+
+    public static bool CanUndo => Current.CanUndo;
+    public static bool CanRedo => Current.CanRedo;
+    public static string UndoName => Current.UndoName;
+    public static void Undo() => Current.Undo();
+    public static void Redo() => Current.Redo();
+
+    /// once a frame, by the editor
+    internal static void Frame()
+    {
+      if (frames_left > 0 && --frames_left == 0)
+      {
+        /// its window may be code of an assembly that is about to go
+        claimed = null;
+      }
+    }
+  }
+
   /// changes to the scene that can be undone. a window says what it changed and the editor
   ///  keeps the steps: nothing a window does to the scene is undoable unless it says so here.
   ///  nothing is recorded while the scene plays, since stop puts everything back

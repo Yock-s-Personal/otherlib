@@ -317,6 +317,8 @@ namespace other {
       .bind<bindings::native_ui_get_key_mods>("UIGetKeyMods")
       /// UI - The last item.
       .bind<bindings::native_ui_get_item_rect_min>("UIGetItemRectMin")
+      .bind<bindings::native_ui_note_items>("UINoteItems")
+      .bind<bindings::native_ui_noted_item>("UINotedItem")
       .bind<bindings::native_ui_get_item_rect_max>("UIGetItemRectMax")
       .bind<bindings::native_ui_get_item_rect_size>("UIGetItemRectSize")
       .bind<bindings::native_ui_calc_text_size>("UICalcTextSize")

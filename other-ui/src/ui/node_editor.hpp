@@ -139,6 +139,8 @@ namespace other {
       glm::vec2 min_size = { 0.f, 0.f };
       natural_t last_submit_frame = 0;
       float header_height = 0.f;
+      /// as the caller gave it this frame
+      glm::vec4 header_color = ui::colors::kNodeHeaderColor;
       ostd::vector<pin_offset> pin_offsets;
       /// it was put where it is: by the caller, by a hand, or by the canvas arranging
       bool placed = false;

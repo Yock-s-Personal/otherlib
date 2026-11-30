@@ -369,6 +369,13 @@ namespace other {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: its metadata was read again.");
     }
 
+    /// a scene that is only called something else is the scene it was: the project goes
+    ///  on with it under its new name
+    ostd::vector<std::string> needs_reopen = changes.needs_reopen;
+    if (std::ranges::contains(needs_reopen, std::string_view{ "the scene list" }) && take_scene_names(table)) {
+      std::erase(needs_reopen, "the scene list");
+    }
+
     const std::string starting_scene = table.at_path("scene-graph.starting-scene").value_or(std::string{});
     const auto named = std::ranges::find(scenes_in_project, starting_scene, &scene::name);
     if (named != scenes_in_project.end() && named->scene_id != starting_scene_id) {
@@ -380,7 +387,7 @@ namespace other {
 
     /// the ways between the scenes are taken as the file has them now, while its scenes
     ///  are the ones that were loaded
-    if (!std::ranges::contains(changes.needs_reopen, std::string_view{ "the scene list" })) {
+    if (!std::ranges::contains(needs_reopen, std::string_view{ "the scene list" })) {
       const scene_graph_description was = graph_description;
       read_graph_description(table);
       if (!(was == graph_description)) {
@@ -392,16 +399,45 @@ namespace other {
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
 
-    if (changes.needs_reopen.empty()) {
+    if (needs_reopen.empty()) {
       project_file_notice.reset();
       return;
     }
     std::string parts;
-    for (const std::string& part : changes.needs_reopen) {
+    for (const std::string& part : needs_reopen) {
       parts += std::format("{}{}", parts.empty() ? "" : ", ", part);
     }
     CORE_LOG_WARN("[PROJECT] The project file changed on disk in parts an open project does not read again ({}). Open the project again to apply them.", parts);
-    project_file_notice = file_notice{ .needs_reopen = changes.needs_reopen };
+    project_file_notice = file_notice{ .needs_reopen = std::move(needs_reopen) };
+  }
+
+  bool project::take_scene_names(const toml::table& table) {
+    PROFILE_SECTION("project::take_scene_names");
+    ostd::vector<project_scene_name> now = scene_names_of(table);
+    const opt<ostd::vector<std::pair<std::string, std::string>>> renames = scene_renames(scene_names_read, now);
+    if (!renames.has_value()) {
+      return false;
+    }
+
+    /// each name is looked up once, so two scenes that take each other's names do
+    const auto renamed = [&renames](std::string& name) {
+      for (const auto& [was, is] : *renames) {
+        if (name == was) {
+          name = is;
+          return;
+        }
+      }
+    };
+    for (scene& entry : scenes_in_project) {
+      renamed(entry.name);
+    }
+    std::ranges::for_each(asked_scenes, renamed);
+    std::ranges::for_each(failed_scenes, renamed);
+    for (const auto& [was, is] : *renames) {
+      CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is now '{}'.", was, is);
+    }
+    scene_names_read = std::move(now);
+    return true;
   }
 
   void project::add_loaded_scene(natural_t scene_id) {
@@ -788,6 +824,7 @@ namespace other {
   bool project::process_scene_sections(const toml::table& table) {
     PROFILE_SECTION("project::process_scene_sections");
 
+    scene_names_read = scene_names_of(table);
     bool has_scenes = process_scenes_table(table.at_path("scene-graph.scenes"));
     if (!has_scenes) {
       return false;

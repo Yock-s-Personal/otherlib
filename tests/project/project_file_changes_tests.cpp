@@ -158,4 +158,41 @@ namespace other {
     EXPECT_EQ(moved.needs_reopen[0], "the scene list");
   }
 
+  TEST_F(project_file_changes_tests, scenes_that_are_only_called_something_else_can_be_taken_by_an_open_project) {
+    using renames = ostd::vector<std::pair<std::string, std::string>>;
+    const ostd::vector<project_scene_name> before = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    EXPECT_EQ(scene_names_of(toml::parse(kLoaded)).size(), 2u);
+    EXPECT_EQ(scene_names_of(toml::parse(kLoaded))[1].name, "Second");
+    EXPECT_TRUE(scene_names_of(toml::parse("[project]\n")).empty());
+
+    /// nothing differs: there is nothing to take, and that is not a refusal
+    const opt<renames> none = scene_renames(before, before);
+    ASSERT_TRUE(none.has_value());
+    EXPECT_TRUE(none->empty());
+
+    const ostd::vector<project_scene_name> one = { { "Title", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<renames> renamed = scene_renames(before, one);
+    ASSERT_TRUE(renamed.has_value());
+    EXPECT_EQ(*renamed, (renames{ { "Menu", "Title" } }));
+
+    /// two that take each other's names are both taken
+    const ostd::vector<project_scene_name> swapped = { { "Level", "menu.oscn" }, { "Menu", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const opt<renames> both = scene_renames(before, swapped);
+    ASSERT_TRUE(both.has_value());
+    EXPECT_EQ(*both, (renames{ { "Menu", "Level" }, { "Level", "Menu" } }));
+
+    /// anything more than a name is for the next time the project is opened
+    const ostd::vector<project_scene_name> fewer = { { "Menu", "menu.oscn" }, { "Level", "level.oscn" } };
+    const ostd::vector<project_scene_name> other_file = { { "Menu", "menu.oscn" }, { "Level", "other.oscn" }, { "Credits", "credits.oscn" } };
+    const ostd::vector<project_scene_name> moved = { { "Level", "level.oscn" }, { "Menu", "menu.oscn" }, { "Credits", "credits.oscn" } };
+    const ostd::vector<project_scene_name> shared = { { "Level", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    const ostd::vector<project_scene_name> unnamed = { { "", "menu.oscn" }, { "Level", "level.oscn" }, { "Credits", "credits.oscn" } };
+    EXPECT_FALSE(scene_renames(before, fewer).has_value());
+    EXPECT_FALSE(scene_renames(fewer, before).has_value());
+    EXPECT_FALSE(scene_renames(before, other_file).has_value());
+    EXPECT_FALSE(scene_renames(before, moved).has_value());
+    EXPECT_FALSE(scene_renames(before, shared).has_value());
+    EXPECT_FALSE(scene_renames(before, unnamed).has_value());
+  }
+
 }  // namespace other

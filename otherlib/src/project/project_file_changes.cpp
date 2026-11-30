@@ -60,6 +60,46 @@ namespace other {
 
   }  // namespace
 
+  ostd::vector<project_scene_name> scene_names_of(const toml::table& project_file) {
+    ostd::vector<project_scene_name> names;
+    const toml::array* rows = project_file.at_path("scene-graph.scenes").as_array();
+    if (rows == nullptr) {
+      return names;
+    }
+    for (const toml::node& row : *rows) {
+      const toml::table* written = row.as_table();
+      const opt<std::string> name = written != nullptr ? (*written)["name"].value<std::string>() : std::nullopt;
+      const opt<std::string> path = written != nullptr ? (*written)["path"].value<std::string>() : std::nullopt;
+      if (name.has_value() && path.has_value()) {
+        names.push_back({ .name = *name, .path = *path });
+      }
+    }
+    return names;
+  }
+
+  opt<ostd::vector<std::pair<std::string, std::string>>> scene_renames(std::span<const project_scene_name> before, std::span<const project_scene_name> now) {
+    if (before.size() != now.size()) {
+      return std::nullopt;
+    }
+
+    ostd::vector<std::pair<std::string, std::string>> renames;
+    for (size_t i = 0; i < now.size(); ++i) {
+      if (before[i].path != now[i].path || now[i].name.empty()) {
+        return std::nullopt;
+      }
+      /// a name two scenes share would be one scene to everything that asks by name
+      for (size_t j = 0; j < i; ++j) {
+        if (now[j].name == now[i].name) {
+          return std::nullopt;
+        }
+      }
+      if (before[i].name != now[i].name) {
+        renames.emplace_back(before[i].name, now[i].name);
+      }
+    }
+    return renames;
+  }
+
   project_file_changes compare_project_files(const std::string_view loaded, const std::string_view on_disk) {
     PROFILE_SECTION("compare_project_files");
     project_file_changes changes;

@@ -4,6 +4,7 @@
 #include "scripting/dotnet_bindings/ui_bindings.hpp"
 
 #include <string>
+#include <vector>
 
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
@@ -17,6 +18,58 @@
 
 namespace other {
   namespace bindings {
+    namespace {
+
+      struct noted_item {
+        std::string label;
+        ImVec2 min;
+        ImVec2 max;
+        int32_t frame = 0;
+      };
+
+      bool noting_items = false;
+      /// plain containers: these outlive the arena
+      std::vector<noted_item> noted_items;
+
+      /// the item that was just drawn, kept until the frame after the next
+      void note_item(const char* label) {
+        if (!noting_items || label == nullptr) {
+          return;
+        }
+        const int32_t frame = ImGui::GetFrameCount();
+        std::erase_if(noted_items, [frame](const noted_item& noted) -> bool { return noted.frame < frame - 1; });
+        noted_items.push_back({ .label = label, .min = ImGui::GetItemRectMin(), .max = ImGui::GetItemRectMax(), .frame = frame });
+      }
+
+    }  // namespace
+
+    void native_ui_note_items(nbool32 on) {
+      noting_items = on != 0;
+      if (!noting_items) {
+        noted_items.clear();
+      }
+    }
+
+    nbool32 native_ui_noted_item(const char* label, int32_t which, float* out_rectangle) {
+      if (label == nullptr || which < 0) {
+        return false;
+      }
+      /// the last frame that is whole: the one being drawn may not have reached the item
+      const int32_t frame = ImGui::GetFrameCount() - 1;
+      for (const noted_item& noted : noted_items) {
+        if (noted.frame != frame || noted.label != label) {
+          continue;
+        }
+        if (which-- == 0) {
+          out_rectangle[0] = noted.min.x;
+          out_rectangle[1] = noted.min.y;
+          out_rectangle[2] = noted.max.x;
+          out_rectangle[3] = noted.max.y;
+          return true;
+        }
+      }
+      return false;
+    }
 
     nbool32 native_begin_window(const char* title, int32_t flags) {
       return ImGui::Begin(title, nullptr, static_cast<ImGuiWindowFlags>(flags));
@@ -51,11 +104,15 @@ namespace other {
     }
 
     nbool32 native_ui_button(const char* label, float width, float height) {
-      return ImGui::Button(label, ImVec2(width, height));
+      const bool pressed = ImGui::Button(label, ImVec2(width, height));
+      note_item(label);
+      return pressed;
     }
 
     nbool32 native_ui_small_button(const char* label) {
-      return ImGui::SmallButton(label);
+      const bool pressed = ImGui::SmallButton(label);
+      note_item(label);
+      return pressed;
     }
 
     nbool32 native_ui_invisible_button(const char* str_id, float width, float height) {
@@ -65,12 +122,15 @@ namespace other {
     nbool32 native_ui_checkbox(const char* label, nbool32* value) {
       bool v = *value;
       bool changed = ImGui::Checkbox(label, &v);
+      note_item(label);
       *value = v;
       return changed;
     }
 
     nbool32 native_ui_radio_button(const char* label, nbool32 active) {
-      return ImGui::RadioButton(label, (bool)active);
+      const bool pressed = ImGui::RadioButton(label, (bool)active);
+      note_item(label);
+      return pressed;
     }
 
     void native_ui_progress_bar(float fraction, float width, float height, const char* overlay) {
@@ -108,11 +168,15 @@ namespace other {
     }
 
     nbool32 native_ui_input_text(const char* label, char* buffer, int32_t buffer_size, int32_t flags) {
-      return ImGui::InputText(label, buffer, static_cast<size_t>(buffer_size), static_cast<ImGuiInputTextFlags>(flags));
+      const bool changed = ImGui::InputText(label, buffer, static_cast<size_t>(buffer_size), static_cast<ImGuiInputTextFlags>(flags));
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_input_text_with_hint(const char* label, const char* hint, char* buffer, int32_t buffer_size, int32_t flags) {
-      return ImGui::InputTextWithHint(label, hint, buffer, static_cast<size_t>(buffer_size), static_cast<ImGuiInputTextFlags>(flags));
+      const bool changed = ImGui::InputTextWithHint(label, hint, buffer, static_cast<size_t>(buffer_size), static_cast<ImGuiInputTextFlags>(flags));
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_input_text_multiline(const char* label, char* buffer, int32_t buffer_size, float width, float height, int32_t flags) {
@@ -181,7 +245,9 @@ namespace other {
     }
 
     nbool32 native_ui_selectable(const char* label, nbool32 selected, int32_t flags) {
-      return ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags));
+      const bool pressed = ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags));
+      note_item(label);
+      return pressed;
     }
 
     nbool32 native_ui_begin_combo(const char* label, const char* preview_value, int32_t flags) {
@@ -243,7 +309,9 @@ namespace other {
     nbool32 native_ui_menu_item(const char* label, const char* shortcut, nbool32 selected, nbool32 enabled) {
       std::string shortcut_str = shortcut;
       const char* shortcut_ptr = shortcut_str.empty() ? nullptr : shortcut_str.c_str();
-      return ImGui::MenuItem(label, shortcut_ptr, (bool)selected, (bool)enabled);
+      const bool pressed = ImGui::MenuItem(label, shortcut_ptr, (bool)selected, (bool)enabled);
+      note_item(label);
+      return pressed;
     }
 
     void native_ui_open_popup(const char* str_id) {

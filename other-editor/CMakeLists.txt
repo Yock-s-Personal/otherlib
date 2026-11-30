@@ -16,6 +16,10 @@ target_sources(other_editor_services
     src/services/compile_service.cpp
     src/services/scene_pick.cpp
     src/services/scene_handles.cpp
+    src/services/scene_graph_edits.cpp
+    src/services/graph_layout.cpp
+    src/services/scene_graph_service.cpp
+    src/services/editor_graph_bindings.cpp
 )
 target_include_directories(other_editor_services
   PUBLIC

@@ -110,6 +110,32 @@ namespace other {
     }
   }
 
+  TEST_F(project_lua_tests, the_functions_the_files_made_are_listed_and_the_engines_are_not) {
+    const filepath first = write("game/first.lua", "function leave_menu(from, to) end\nlocal function hidden() end\nnot_a_function = 4\n");
+    const filepath second = write("game/second.lua", "function arrive() end\nfade_out = function() end\nhelpers = { inner = function() end }\n");
+
+    project_lua lua(environment->config);
+    EXPECT_TRUE(lua.functions().empty());
+    ASSERT_TRUE(open(lua, { first, second })) << lua.error();
+    /// in the order of the alphabet, whichever file made each; nothing of the engine's,
+    ///  such as print, and nothing that is not a global function
+    EXPECT_EQ((std::vector<std::string>{ lua.functions().begin(), lua.functions().end() }), (std::vector<std::string>{ "arrive", "fade_out", "leave_menu" }));
+    for (const std::string& name : lua.functions()) {
+      EXPECT_TRUE(lua.has_function(name)) << name;
+    }
+    EXPECT_TRUE(lua.has_function("print"));
+
+    /// opened again, they are what the files make now
+    write("game/second.lua", "function depart() end\n");
+    ASSERT_TRUE(lua.open()) << lua.error();
+    EXPECT_EQ((std::vector<std::string>{ lua.functions().begin(), lua.functions().end() }), (std::vector<std::string>{ "depart", "leave_menu" }));
+
+    /// files that fail leave none
+    write("game/second.lua", "function depart() end\nthis is not lua\n");
+    EXPECT_FALSE(lua.open());
+    EXPECT_TRUE(lua.functions().empty());
+  }
+
   TEST_F(project_lua_tests, a_project_that_names_no_file_has_no_state) {
     project_lua lua(environment->config);
     EXPECT_TRUE(open(lua, {}));

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Text;
 using OtherCsBindings;
@@ -71,11 +72,40 @@ namespace Other
       }
     }
 
-    /// a function a transition names, "Game.Levels.Begin": a static method that takes the
-    ///  names of the scene left and the scene entered, or takes nothing
+    /// the names of the methods marked with [CallbackBinding] that a transition can run:
+    ///  those that take the names of the scene left and the scene entered, or nothing. in
+    ///  the order of the alphabet
+    public static List<string> TransitionCallbacks()
+    {
+      var names = new List<string>();
+      foreach (Callback callback in Callbacks.All())
+      {
+        if ((callback.Takes(typeof(string), typeof(string)) || callback.Takes()) && !names.Contains(callback.Name))
+        {
+          names.Add(callback.Name);
+        }
+      }
+      names.Sort(StringComparer.Ordinal);
+      return names;
+    }
+
+    /// a function a transition names: a static method that takes the names of the scene
+    ///  left and the scene entered, or takes nothing. it is named by what [CallbackBinding]
+    ///  calls it, "Levels.Begin", or by where it is written, "Game.Levels.Begin"
     private static MethodInfo? Find(string written, out bool takes_names)
     {
       takes_names = false;
+      Callback? bound = Callbacks.Find(written);
+      if (bound != null && bound.Takes(typeof(string), typeof(string)))
+      {
+        takes_names = true;
+        return bound.Method;
+      }
+      if (bound != null && bound.Takes())
+      {
+        return bound.Method;
+      }
+
       int dot = written.LastIndexOf('.');
       if (dot <= 0 || dot == written.Length - 1)
       {

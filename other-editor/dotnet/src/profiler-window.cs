@@ -16,7 +16,7 @@ namespace Other.Editor
 
     private static readonly string[] kWindows =
     {
-      "scene-hierarchy", "object-editor", "scene-graph-editor", "project-overview", "project-compiler", "project-creator", "profiler",
+      "scene-hierarchy", "object-editor", "scene-graph-editor", "scene-list", "project-overview", "project-compiler", "project-creator", "profiler",
     };
 
     private readonly float[] history = new float[FrameStats.kHistory];

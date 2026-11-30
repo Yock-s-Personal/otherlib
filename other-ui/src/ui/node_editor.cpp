@@ -128,6 +128,7 @@ namespace other {
     }
     /// each frame: a node with an id of its own may be renamed
     itr->second.title = std::string{ title };
+    itr->second.header_color = header_color;
 
     const float zoom = view_transform.zoom;
     const float pad = style.node_padding * zoom;
@@ -330,7 +331,9 @@ namespace other {
   }
 
   std::pair<glm::vec2, glm::vec2> node_editor::link_controls(const glm::vec2& from, const glm::vec2& to, const link_style& look) const {
-    if (!look.feedback) {
+    /// a link whose end is to the left of its start runs back too, whatever it carries:
+    ///  drawn straight it would cross its own two nodes, and lie on the link the other way
+    if (!look.feedback && to.x >= from.x) {
       const float tangent = glm::min(look.tangent, 0.5f * glm::distance(from, to)) * view_transform.zoom;
       return { glm::vec2{ from.x + tangent, from.y }, glm::vec2{ to.x - tangent, to.y } };
     }
@@ -401,7 +404,13 @@ namespace other {
       const float zoom = view_transform.zoom;
       const float pad = style.node_padding * zoom;
 
-      const glm::vec4 header_color = (hovered_node_id == nid) ? style.node_header_hovered : style.node_header;
+      /// a node given no colour of its own has the canvas's, and one that was, its own a
+      ///  little lighter while the pointer is over it
+      const bool own_color = layout.header_color != ui::colors::kNodeHeaderColor && layout.header_color != style.node_header;
+      glm::vec4 header_color = (hovered_node_id == nid) ? style.node_header_hovered : style.node_header;
+      if (own_color) {
+        header_color = (hovered_node_id == nid) ? glm::mix(layout.header_color, glm::vec4{ 1.f, 1.f, 1.f, layout.header_color.a }, 0.12f) : layout.header_color;
+      }
 
       if (layout.size != glm::vec2{ 0.f, 0.f }) {
         const float rounding = style.node_rounding * zoom;

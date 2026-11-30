@@ -36,6 +36,7 @@ namespace Other.Editor
     private static bool read;
     private static ulong read_project;
     private static ulong read_scene;
+    private static ulong read_graph;
 
     /// goes up when what is kept here was read again
     public static ulong Revision
@@ -70,13 +71,16 @@ namespace Other.Editor
       /// another scene in the editor is another revision: no two scenes share one
       ulong project = Project.Revision;
       ulong scene = Scene.Revision;
-      if (read && project == read_project && scene == read_scene)
+      /// a scene that is renamed is the same project with the same scene in the editor
+      ulong graph = SceneGraph.Revision;
+      if (read && project == read_project && scene == read_scene && graph == read_graph)
       {
         return;
       }
       read = true;
       read_project = project;
       read_scene = scene;
+      read_graph = graph;
       revision++;
 
       all.Clear();

@@ -7,10 +7,34 @@
 #ifndef OTHERLIB_PROJECT_PROJECT_FILE_CHANGES_HPP
 #define OTHERLIB_PROJECT_PROJECT_FILE_CHANGES_HPP
 
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include <toml++/toml.hpp>
+
 #include "core/defines.hpp"
 #include "data-structures/std_container.hpp"
 
 namespace other {
+
+  /// a scene as a project file's list of scenes writes it: what the project calls it, and
+  ///  its file
+  struct project_scene_name {
+    std::string name;
+    std::string path;
+
+    bool operator==(const project_scene_name&) const = default;
+  };
+
+  /// the rows of [scene-graph] scenes that have a name and a file, in the file's order
+  ostd::vector<project_scene_name> scene_names_of(const toml::table& project_file);
+
+  /// what each scene that is called something else was called, and is called now, when
+  ///  that is all that differs: the same files in the same order, and no name used twice.
+  ///  none when a scene was added, taken away, moved, or names another file
+  opt<ostd::vector<std::pair<std::string, std::string>>> scene_renames(std::span<const project_scene_name> before, std::span<const project_scene_name> now);
 
   struct project_file_changes {
     /// why the text on disk cannot be used; nothing else is set when this is

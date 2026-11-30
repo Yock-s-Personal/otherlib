@@ -119,6 +119,9 @@ namespace other {
 
     /// a global function of the project's files, by its name
     bool has_function(const std::string_view name);
+    /// the global functions the project's files made, by name, in the order of the
+    ///  alphabet: what was not there before the first of them ran. as of the last open
+    std::span<const std::string> functions() const { return own_functions; }
     template <typename... Args>
     bool call_function(const std::string_view name, Args&&... args) {
       if (!has_function(name)) {
@@ -178,6 +181,9 @@ namespace other {
 
     ostd::vector<filepath> named;
     ostd::vector<file> files_seen;
+    ostd::vector<std::string> own_functions;
+    /// the names of the global functions that are there now
+    ostd::vector<std::string> global_functions();
     ostd::vector<observation> seen;
     ostd::vector<root> roots;
 

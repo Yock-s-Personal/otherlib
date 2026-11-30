@@ -12,6 +12,7 @@
 
 #include "dotnet/dotnet_assembly.hpp"
 
+#include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
 #include "tools/project_tool.hpp"
 
@@ -218,6 +219,12 @@ namespace other {
     ostd::vector<std::string> asked_scenes;
     /// scenes that were dropped because they could not be loaded, by name
     ostd::vector<std::string> failed_scenes;
+    /// the project file's list of scenes as this project has it: what was read at load,
+    ///  with the names that were taken from the file since
+    ostd::vector<project_scene_name> scene_names_read;
+    /// takes the names the file gives its scenes now, when only names differ. false when
+    ///  the list differs in more than that
+    bool take_scene_names(const toml::table& table);
     /// the csproj or the built assembly the load resolved, when it resolved one
     filepath script_resolve_root;
     void recount_scenes();

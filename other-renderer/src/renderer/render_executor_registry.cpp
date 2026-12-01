@@ -26,6 +26,16 @@ namespace other {
     return id;
   }
 
+  void render_executor_registry::register_idle_check(std::string_view name, pass_idle_fn fn) {
+    OTHER_ASSERT(fn != nullptr, "Can not register a null idle check! {}", name);
+    idle_checks[FNV(name)] = std::move(fn);
+  }
+
+  pass_idle_fn render_executor_registry::find_idle_check(std::string_view name) const {
+    const auto itr = idle_checks.find(FNV(name));
+    return itr != idle_checks.end() ? itr->second : nullptr;
+  }
+
   executor_factory_fn render_executor_registry::find(std::string_view name) const {
     auto id = FNV(name);
     auto itr = factories.find(id);

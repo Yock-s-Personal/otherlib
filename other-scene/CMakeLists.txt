@@ -20,6 +20,8 @@ target_sources(other_scene
       src/scene/scene_tree.cpp
       src/scene/scene_storage.cpp
       src/scene/scene.cpp
+      src/gui/gui_layout.cpp
+      src/gui/scene_canvases.cpp
       src/scene/scene_graph.cpp
 
       src/serialization/animation_serializer.cpp

@@ -62,6 +62,7 @@ shaders = [
   { name = "screen_shader", vertex_path = "engine://resources/basic-textured-quad.vert", fragment_path = "engine://resources/basic-textured-quad.frag" },
   { name = "scene_grid_shader", vertex_path = "engine://resources/scene-grid.vert", fragment_path = "engine://resources/scene-grid.frag" },
   { name = "scene_overlay_shader", vertex_path = "engine://resources/debug-overlay.vert", fragment_path = "engine://resources/debug-overlay.frag" },
+  { name = "game_ui_shader", vertex_path = "engine://resources/game-ui.vert", fragment_path = "engine://resources/game-ui.frag" },
   ## forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
   { name = "forward_transparent_shader", vertex_path = "engine://resources/basic-instancing-gbuffer.vert", fragment_path = "engine://resources/basic-forward-transparent.frag" },
   { name = "transparent_composite_shader", vertex_path = "engine://resources/basic-textured-quad.vert", fragment_path = "engine://resources/transparent-composite.frag" },
@@ -138,6 +139,8 @@ passes = [
   { name = "smaa-edges", pass_type = "RENDER_PASS", shader_name = "smaa_edges_shader" },
   { name = "smaa-weights", pass_type = "RENDER_PASS", shader_name = "smaa_weights_shader" },
   { name = "smaa-blend", pass_type = "RENDER_PASS", shader_name = "smaa_blend_shader" },
+  ## the game's UI, over the finished picture; not begun in a frame with no canvas to draw
+  { name = "ui-pass", pass_type = "RENDER_PASS", shader_name = "game_ui_shader", depends_on = [ "smaa-blend" ], clear_bits = [] },
   { name = "tonemap-pass", pass_type = "RENDER_PASS", shader_name = "tonemap_pass_shader" },
 ]
 pass-uniforms = [
@@ -216,6 +219,7 @@ outputs = [
   { pass_name = "smaa-edges", resource_name = "smaa_edge_texture", attachment = "COLOR" },
   { pass_name = "smaa-weights", resource_name = "smaa_weight_texture", attachment = "COLOR" },
   { pass_name = "smaa-blend", resource_name = "smaa_texture", attachment = "COLOR" },
+  { pass_name = "ui-pass", resource_name = "smaa_texture", attachment = "COLOR" },
 ]
 executors = [
   { pass_name = "voxel-clear-pass", name = "compute_dispatch", params = [ { name = "barrier", value = "shader_image_access" }, { name = "groups", value=[8,8,32] } ] },
@@ -231,6 +235,7 @@ executors = [
   { pass_name = "smaa-edges", name = "fullscreen_quad" },
   { pass_name = "smaa-weights", name = "fullscreen_quad" },
   { pass_name = "smaa-blend", name = "fullscreen_quad" },
+  { pass_name = "ui-pass", name = "game_ui" },
   { pass_name = "tonemap-pass", name = "fullscreen_quad" },
 ]
 ## ring tags (model/bone/material) have no rows here: required_tags demands a tagged static

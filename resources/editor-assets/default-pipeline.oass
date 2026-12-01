@@ -101,6 +101,10 @@ pipeline default-instancing {
     vertex = "engine://resources/debug-overlay.vert"
     fragment = "engine://resources/debug-overlay.frag"
   }
+  shader game_ui_shader {
+    vertex = "engine://resources/game-ui.vert"
+    fragment = "engine://resources/game-ui.frag"
+  }
   # forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
   shader forward_transparent_shader {
     vertex = "engine://resources/basic-instancing-gbuffer.vert"
@@ -312,6 +316,17 @@ pipeline default-instancing {
     write smaa_texture        { attach = color }
   }
 
+  # the game's UI, over the finished picture: after the tone curve and the anti-aliasing,
+  # so that a colour is the colour it was given and its edges are its own. not begun in a
+  # frame with no canvas to draw
+  pass ui-pass {
+    type = render
+    shader = game_ui_shader
+    run = game_ui
+    clear = []
+    write smaa_texture { attach = color }
+  }
+
   pass tonemap-pass {
     type = render
     shader = tonemap_pass_shader
@@ -325,4 +340,5 @@ pipeline default-instancing {
   # the order, where what is read and written does not already give it
   voxel-clear-pass |> voxelize-pass
   shading-pass |> grid-pass |> scene-overlay-pass |> transparent-pass |> transparent-composite-pass
+  smaa-blend |> ui-pass
 }

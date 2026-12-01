@@ -97,6 +97,7 @@ namespace other {
     void unbind_mesh_resource(const resource_handle& handle) override;
     void set_mesh_vertex_attributes(const resource_handle& handle, const std::span<const vertex_attribute> attributes) override;
     void draw_mesh(const resource_handle& handle, mesh::primitive_type prim_type, size_t vertex_count, size_t index_count = 0, mesh::attribute_type index_type = mesh::UNSIGNED_BYTE) override;
+    void draw_mesh_range(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_vertex, size_t vertex_count) override;
     void draw_mesh_instanced(const resource_handle& handle, const draw_call& call) override;
 
     void bind_framebuffer_resource(const resource_handle& handle, bool clear = true) override;

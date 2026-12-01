@@ -70,6 +70,12 @@ namespace other {
           return field_editors.edit(key, label, &value, ctx);
         }
 
+        /// any enum with no editor of its own: a list of its values by the names the code
+        ///  gives them. a value whose name begins NUM_ is a count and is not offered
+        if constexpr (std::is_enum_v<FT>) {
+          return inspector::property_enum(label, value);
+        }
+
         if constexpr (reflected_type<FT>) {
           bool changed = false;
           for_each(refl::reflect(value).members, [&](auto sub) {

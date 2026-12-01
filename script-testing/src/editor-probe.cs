@@ -95,7 +95,7 @@ public static class EditorProbe
   public static int ComponentTypes()
   {
     IReadOnlyList<ComponentType> all = ComponentType.All;
-    if (all.Count != 14 || all[0].Name != "Transform" || all[0].Removable || all[1].Name != "Scripts" || all[1].Removable) { return 2; }
+    if (all.Count != 17 || all[0].Name != "Transform" || all[0].Removable || all[1].Name != "Scripts" || all[1].Removable) { return 2; }
     /// a kind's id is the id its class has, and the list is the same list each time
     ComponentType transform = ComponentType.Of<Transform>();
     ComponentType light = ComponentType.Of<PointLightComponent>();

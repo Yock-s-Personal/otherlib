@@ -4,6 +4,8 @@
 #ifndef OTHERLIB_DRIVER_SYSTEMS_RENDERING_SYSTEM_HPP
 #define OTHERLIB_DRIVER_SYSTEMS_RENDERING_SYSTEM_HPP
 
+#include <chrono>
+
 #include "core/scope.hpp"
 
 #include "renderer/pass_executor_resolver.hpp"
@@ -12,6 +14,8 @@
 #include "driver/driver_kernel.hpp"
 #include "driver/systems/core_system.hpp"
 #include "ui/driver_ui.hpp"
+
+#include "gui/scene_canvases.hpp"
 
 namespace other {
 
@@ -72,6 +76,28 @@ namespace other {
     };
 
     ostd::vector<viewport> viewports;
+
+    /// `[rendering] game-ui`: false and no canvas is walked or drawn
+    bool game_ui_enabled = true;
+    /// `[rendering] game-ui-report-seconds`: above 0, what the game's UI costs is said in
+    ///  the log that often
+    double game_ui_report_seconds = 0.0;
+    struct game_ui_report {
+      std::chrono::steady_clock::time_point since = {};
+      uint64_t frames = 0;
+      double walk_ms = 0.0;
+      double made_ms = 0.0;
+      uint64_t made = 0;
+      size_t canvases = 0;
+      size_t elements = 0;
+      renderer::canvas_pass_totals passes_before = {};
+      uint64_t uploads_before = 0;
+    };
+    game_ui_report ui_report = {};
+    void report_game_ui(const gui::canvas_counts& counts);
+    /// the size of the picture the game's UI is laid out for: the window's with no views,
+    ///  else that of the first view shown that draws it. nothing when none does
+    opt<glm::vec2> game_picture_size() const;
 
     /// the window's size the pipelines' textures were made at, the size it has been since,
     ///  and for how many frames it has been that

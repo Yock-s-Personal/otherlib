@@ -10,6 +10,7 @@
 
 #include "gpu_resource/renderer_resource.hpp"
 #include "renderer/camera.hpp"
+#include "renderer/canvas_draw.hpp"
 #include "renderer/debug_draw.hpp"
 #include "renderer/draw_command.hpp"
 #include "renderer/frame_binding_registry.hpp"
@@ -71,6 +72,12 @@ namespace other {
     ///  when the material's or any live tint's base_color alpha < 1 (folds into fragment alpha)
     ostd::frame_vector<natural_t> opaque_draws;
     ostd::frame_vector<natural_t> transparent_draws;
+
+    /// the game's UI, in the order it is drawn. whoever fills this keeps what it points at
+    ///  for the frame
+    std::span<const canvas_draw> canvases = {};
+    /// false while a view is drawn that does not show the game's UI
+    bool draw_canvases = true;
   };
 
   struct viewport {
@@ -83,6 +90,9 @@ namespace other {
     glm::vec2 screen_position = { 0.f, 0.f };
 
     bool hovered = false;
+    /// whether the game's UI is drawn in it: in the game's own picture, and not in a view
+    ///  of the scene from some other camera
+    bool game_ui = true;
     /// false while nothing shows it (its window is shut, folded, or a tab behind another):
     ///  the scene is then not drawn for it. whoever shows it says so each frame
     bool visible = true;
@@ -184,6 +194,25 @@ namespace other {
 
     opt<resource_handle> get_pipeline_output(const std::string_view pipeline_name) const;
     resource_handle get_or_create_stream_mesh(std::string_view stream_name, const render_stream_definition& definition);
+
+    /// the mesh kept for a canvas, with the canvas's vertices in it. they are handed to
+    ///  the GPU only when the canvas's revision is another than the kept one
+    resource_handle canvas_mesh(const canvas_draw& canvas);
+    /// how many times a canvas's vertices were handed to the GPU since the renderer began
+    uint64_t canvas_uploads() const { return canvas_upload_count; }
+
+    /// what drawing canvases has taken since the renderer began: for whoever reports it
+    struct canvas_pass_totals {
+      uint64_t passes = 0;
+      uint64_t draws = 0;
+      double milliseconds = 0.0;
+    };
+    void note_canvas_pass(double milliseconds, uint32_t draws) {
+      ++canvas_totals.passes;
+      canvas_totals.draws += draws;
+      canvas_totals.milliseconds += milliseconds;
+    }
+    const canvas_pass_totals& canvas_passes() const { return canvas_totals; }
     opt<resource_handle> get_stream_shader_handle(std::string_view shader_name);
 
     resource_handle copy_texture(const std::string_view pipeline_name, const resource_handle& src_handle, const std::string_view dst_name);
@@ -296,6 +325,24 @@ namespace other {
 
     ostd::map<natural_t, resource_handle> stream_meshes;
     ostd::map<natural_t, resource_handle> stream_shaders;
+
+    struct kept_canvas_mesh {
+      resource_handle mesh = {};
+      uint64_t revision = 0;
+      bool uploaded = false;
+      /// how many vertices its buffer has room for. one that still fits is written over
+      ///  what is there; only one that has outgrown it gets another buffer
+      size_t room = 0;
+      /// the frame it was last asked for
+      uint64_t used = 0;
+    };
+    /// a canvas nobody has drawn for this many frames gives its mesh back
+    static constexpr uint64_t kCanvasMeshKept = 600;
+    ostd::unordered_map<natural_t, kept_canvas_mesh> canvas_meshes;
+    uint64_t canvas_frame = 0;
+    uint64_t canvas_upload_count = 0;
+    canvas_pass_totals canvas_totals = {};
+    void forget_unused_canvas_meshes();
     ostd::map<natural_t, render_pipeline*> pipelines;
 
     /// \todo replace this with chains to reduce current rendering time when we are rendering

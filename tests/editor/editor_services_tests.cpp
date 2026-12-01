@@ -344,7 +344,7 @@ namespace other {
 
   TEST_F(editor_services_tests, component_types_are_listed_added_and_removed_by_id) {
     edited_scene edited;
-    EXPECT_EQ(abi::oe_component_type_count(), 14);
+    EXPECT_EQ(abi::oe_component_type_count(), 17);
 
     uint64_t id = 0;
     nbool32 removable = true;

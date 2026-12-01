@@ -32,6 +32,12 @@ watch-assets = true
 [rendering]
 # fullscreen = true
 # enable-debug = false
+# the game's UI (canvases on scene objects) is laid out and drawn over the game's picture:
+#  one walk of the canvases a frame, and a drawing of what was kept. a scene with no canvas
+#  pays for neither. turned off, canvases are neither walked nor drawn
+# game-ui = false
+# above 0, what the game's UI costs is said in the log that often, in seconds
+# game-ui-report-seconds = 0
 ui-layout-ini = "${other-directory}/resources/ui/editor-layout.ini"
 imgui-font = "${other-directory}/resources/fonts/BlexMonoNerdFont-Regular.ttf"
 pipelines = [ "${other-directory}/resources/editor-assets/default-pipeline.toml" ]

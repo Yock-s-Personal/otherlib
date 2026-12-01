@@ -1,0 +1,51 @@
+/**
+ * \file renderer/canvas_draw.hpp
+ * what a canvas of game UI hands the renderer: flat triangles in the canvas's own units,
+ * in runs that share a texture, and the matrix that puts the canvas where it is drawn.
+ * whoever makes one says when it has changed, and the renderer keeps what it was given
+ * until then
+ **/
+#ifndef OTHER_RENDERER_RENDERER_CANVAS_DRAW_HPP
+#define OTHER_RENDERER_RENDERER_CANVAS_DRAW_HPP
+
+#include <span>
+
+#include <glm/glm.hpp>
+
+#include "core/defines.hpp"
+
+#include "gpu_resource/renderer_resource.hpp"
+
+namespace other {
+
+  /// one corner of a flat thing on a canvas, from the canvas's bottom left
+  struct canvas_vertex {
+    glm::vec2 position{ 0.f };
+    glm::vec2 uv{ 0.f };
+    glm::vec4 color{ 1.f };
+  };
+  static_assert(sizeof(canvas_vertex) == 8 * sizeof(float), "canvas_vertex is what the canvas shader's three inputs are read from.");
+
+  /// a run of a canvas's vertices drawn with one texture. with none it is its colour alone
+  struct canvas_batch {
+    resource_handle texture = {};
+    uint32_t first_vertex = 0;
+    uint32_t vertex_count = 0;
+  };
+
+  struct canvas_draw {
+    /// the object the canvas is on: what its kept mesh is known by
+    natural_t id = 0;
+    /// another number whenever the vertices are made again. while it is the same the
+    ///  renderer draws what it kept and reads none of the vertices
+    uint64_t revision = 0;
+    /// from the canvas's units to where it is drawn. on the screen that is its place in
+    ///  the picture; a canvas in the world would give its place there
+    glm::mat4 to_clip{ 1.f };
+    std::span<const canvas_vertex> vertices = {};
+    std::span<const canvas_batch> batches = {};
+  };
+
+}  // namespace other
+
+#endif  // OTHER_RENDERER_RENDERER_CANVAS_DRAW_HPP

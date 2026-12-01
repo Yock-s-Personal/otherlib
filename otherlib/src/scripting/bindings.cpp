@@ -18,6 +18,9 @@
 #include "object/physics_joint_component.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
+#include "object/ui_canvas_component.hpp"
+#include "object/ui_image_component.hpp"
+#include "object/ui_rect_component.hpp"
 
 #include "driver/driver.hpp"
 #include "scripting/binding_descriptor.hpp"
@@ -841,6 +844,9 @@ namespace other {
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
       bind_lua_component<audio_listener_component>(lua_state, "__native_audio_listener_component");
+      bind_lua_component<ui_canvas_component>(lua_state, "__native_ui_canvas_component");
+      bind_lua_component<ui_rect_component>(lua_state, "__native_ui_rect_component");
+      bind_lua_component<ui_image_component>(lua_state, "__native_ui_image_component");
     }
 
     void bind_native_types_dotnet(dotnet_host& dn_host) {
@@ -867,6 +873,9 @@ namespace other {
       bind_dotnet_component<audio_listener_component>(dn_host, obj, "Audio Listener", tint::kComponentAudio);
       bind_dotnet_component<network_component>(dn_host, obj, "Network", tint::kComponentCustom);
       bind_dotnet_component<network_settings_component>(dn_host, obj, "Network Settings", tint::kComponentCustom);
+      bind_dotnet_component<ui_canvas_component>(dn_host, obj, "UI Canvas", tint::kComponentCustom);
+      bind_dotnet_component<ui_rect_component>(dn_host, obj, "UI Rectangle", tint::kComponentCustom);
+      bind_dotnet_component<ui_image_component>(dn_host, obj, "UI Image", tint::kComponentCustom);
 
       // dn_host.destroy_managed_object(obj);
     }

@@ -15,6 +15,9 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/ui_canvas_component.hpp"
+#include "object/ui_image_component.hpp"
+#include "object/ui_rect_component.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
@@ -736,6 +739,9 @@ namespace other {
     component_reg->register_component_type<audio_listener_component>("Audio Listener");
     component_reg->register_component_type<network_component>("Network");
     component_reg->register_component_type<network_settings_component>("Network Settings");
+    component_reg->register_component_type<ui_canvas_component>("UI Canvas");
+    component_reg->register_component_type<ui_rect_component>("UI Rectangle");
+    component_reg->register_component_type<ui_image_component>("UI Image");
   }
 
   void scene_system::handle_scene_load_event(const value& data) {

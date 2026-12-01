@@ -17,6 +17,8 @@
 #include "scene/scene_network_context.hpp"
 #include "scene/scene_tree.hpp"
 
+#include "gui/scene_canvases.hpp"
+
 namespace other {
 
   class scene;
@@ -41,6 +43,9 @@ namespace other {
 
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
     std::optional<render_data> render_data_cache = std::nullopt;
+
+    /// the scene's game UI as it is drawn, kept from frame to frame
+    gui::scene_canvases canvases;
 
     scene_storage(sol::state& lua_env);
     ~scene_storage();

@@ -4,8 +4,14 @@
 #ifndef OTHERLIB_UI_INSPECTOR_WIDGETS_HPP
 #define OTHERLIB_UI_INSPECTOR_WIDGETS_HPP
 
+#include <array>
+#include <span>
+#include <string_view>
+#include <type_traits>
+
 #include <glm/glm.hpp>
 #include <imgui/imgui.h>
+#include <magic_enum/magic_enum.hpp>
 
 #include "core/defines.hpp"
 
@@ -82,6 +88,38 @@ namespace other {
       bool property_int64(const std::string_view label, int64_t& value);
       bool property_uint64(const std::string_view label, uint64_t& value);
       bool property_bool(const std::string_view label, bool& value);
+      /// one of a list of names, by its place in the list. a place outside it shows as
+      ///  nothing chosen
+      bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names);
+
+      /// any enum, as a list of its values by the names the code gives them. a value
+      ///  whose name begins NUM_ is a count of the others and is not offered
+      template <typename E>
+        requires std::is_enum_v<E>
+      bool property_enum(const std::string_view label, E& value) {
+        constexpr auto kEntries = magic_enum::enum_entries<E>();
+        std::array<std::string_view, kEntries.size()> names = {};
+        std::array<E, kEntries.size()> values = {};
+        size_t count = 0;
+        int32_t chosen = -1;
+        for (const auto& [entry, name] : kEntries) {
+          if (name.starts_with("NUM_")) {
+            continue;
+          }
+          if (entry == value) {
+            chosen = static_cast<int32_t>(count);
+          }
+          names[count] = name;
+          values[count] = entry;
+          ++count;
+        }
+
+        if (!property_choice(label, chosen, std::span{ names.data(), count }) || chosen < 0 || static_cast<size_t>(chosen) >= count) {
+          return false;
+        }
+        value = values[static_cast<size_t>(chosen)];
+        return true;
+      }
       bool property_text(const std::string_view label, char* buf, uint32_t buf_size);
       void property_display(const std::string_view label, const std::string_view value_text, const glm::vec4& text_color = glm::vec4(0));
 

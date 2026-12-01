@@ -50,6 +50,7 @@ namespace other {
     render_graph::pass_executor make_scene_overlay(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_scene_grids(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_debug_grids(const pipeline_pass_definition& def, render_pipeline* pl);
+    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl);
 
     void upload_camera_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
@@ -152,6 +153,50 @@ namespace other {
     renderer_ptr = nullptr;
   }
 
+  opt<glm::vec2> rendering_system::game_picture_size() const {
+    /// a driver with no views draws the game to the window
+    if (viewports.empty()) {
+      const glm::ivec2 window = renderer_ptr->get_window_size();
+      return window.x > 0 && window.y > 0 ? opt<glm::vec2>{ glm::vec2(window) } : std::nullopt;
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        const glm::ivec2 size = view.size.x > 0 && view.size.y > 0 ? view.size : renderer_ptr->get_window_size();
+        return size.x > 0 && size.y > 0 ? opt<glm::vec2>{ glm::vec2(size) } : std::nullopt;
+      }
+    }
+    return std::nullopt;
+  }
+
+  void rendering_system::report_game_ui(const gui::canvas_counts& counts) {
+    const auto now = std::chrono::steady_clock::now();
+    game_ui_report& report = ui_report;
+    if (report.frames == 0) {
+      report.since = now;
+      report.passes_before = renderer_ptr->canvas_passes();
+      report.uploads_before = renderer_ptr->canvas_uploads();
+    }
+    ++report.frames;
+    report.walk_ms += counts.update_ms - counts.made_ms;
+    report.made_ms += counts.made_ms;
+    report.made += counts.made_again;
+    report.canvases = counts.canvases;
+    report.elements = counts.elements;
+
+    if (std::chrono::duration<double>(now - report.since).count() < game_ui_report_seconds) {
+      return;
+    }
+    const renderer::canvas_pass_totals& passes = renderer_ptr->canvas_passes();
+    const uint64_t drawn = passes.passes - report.passes_before.passes;
+    const uint64_t draws = passes.draws - report.passes_before.draws;
+    const double pass_ms = passes.milliseconds - report.passes_before.milliseconds;
+    CORE_LOG_INFO("[GAME UI] {} frames, {} canvas(es) of {} element(s): walked in {:.4f} ms a frame; made again {} time(s), {:.4f} ms each; drawn {} time(s) in {:.4f} ms each with {:.1f} draw(s); handed to the GPU {} time(s)",
+                  report.frames, report.canvases, report.elements, report.walk_ms / static_cast<double>(report.frames), report.made,
+                  report.made > 0 ? report.made_ms / static_cast<double>(report.made) : 0.0, drawn, drawn > 0 ? pass_ms / static_cast<double>(drawn) : 0.0,
+                  drawn > 0 ? static_cast<double>(draws) / static_cast<double>(drawn) : 0.0, renderer_ptr->canvas_uploads() - report.uploads_before);
+    report = {};
+  }
+
   void rendering_system::render(driver_kernel* kernel) {
     PROFILE_SECTION("rendering_system::render");
 
@@ -175,6 +220,21 @@ namespace other {
       PROFILE_SECTION("rendering_system::render--prepare_render_data");
       prepared_data = active_scene->prepare_render_data(asset_mgr);
       data_ptr = &prepared_data;
+
+      if (game_ui_enabled) {
+        if (const opt<glm::vec2> picture = game_picture_size(); picture.has_value()) {
+          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, [&asset_mgr](natural_t texture_asset_id) -> opt<resource_handle> {
+            if (!asset_mgr->asset_exists(texture_asset_id) || !asset_mgr->asset_loaded(texture_asset_id)) {
+              return std::nullopt;
+            }
+            const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(asset_mgr->get_asset_hash(texture_asset_id));
+            return texture.id != 0 ? opt<resource_handle>{ texture } : std::nullopt;
+          });
+          if (game_ui_report_seconds > 0.0) {
+            report_game_ui(active_scene->canvases().counts());
+          }
+        }
+      }
     }
 
     {
@@ -537,6 +597,12 @@ namespace other {
     reg.register_executor("scene_overlay", &detail::make_scene_overlay);
     reg.register_executor("scene_grids", &detail::make_scene_grids);
     reg.register_executor("debug_grids", &detail::make_debug_grids);
+    reg.register_executor("game_ui", &detail::make_game_ui);
+    /// a frame with no canvas, and a view that does not show the game's UI: the pass is
+    ///  not begun
+    reg.register_idle_check("game_ui", [](const render_data& data) -> bool {
+      return !data.draw_canvases || data.canvases.empty();
+    });
   }
 
   void rendering_system::register_builtin_draw_streams() {
@@ -555,6 +621,9 @@ namespace other {
     OTHER_ASSERT(kernel != nullptr, "Driver kernel is null in configure_pipelines.");
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in configure_pipelines.");
     PROFILE_SECTION("rendering_system::configure_pipelines");
+
+    game_ui_enabled = get_driver().get_config_value<bool>("rendering.game-ui", true);
+    game_ui_report_seconds = get_driver().get_config_value<double>("rendering.game-ui-report-seconds", 0.0);
 
     std::string pass_resolver = get_driver().get_config_value<std::string>("rendering.pass-resolver", "default");
     if (pass_resolver == "default" && kernel->has_core_system<scripting_system>()) {
@@ -959,6 +1028,49 @@ namespace other {
 
     render_graph::pass_executor make_scene_grids(const pipeline_pass_definition& def, render_pipeline* pl) {
       return make_grids(def, false);
+    }
+
+    /// the game's UI: each canvas from the mesh kept for it, a draw for each run of it
+    ///  that shares a texture. nothing is tested against depth and what is drawn later
+    ///  covers what was drawn before
+    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl) {
+      return [pass = def.name](pass_context& ctx) {
+        const render_data& data = ctx.get_frame_data();
+        if (!data.draw_canvases || data.canvases.empty()) {
+          return;
+        }
+
+        const auto began = std::chrono::steady_clock::now();
+        uint32_t draws = 0;
+        renderer& drawing = ctx.get_renderer();
+        auto& api = drawing.rendering()->api();
+        api->set_blending(true);
+        api->set_depth_test(false);
+        api->set_depth_mask(false);
+        ctx.set_uniform("OE_canvas_texture", int32_t{ 0 });
+
+        for (const canvas_draw& canvas : data.canvases) {
+          if (canvas.vertices.empty() || canvas.batches.empty()) {
+            continue;
+          }
+          const resource_handle kept = drawing.canvas_mesh(canvas);
+          ctx.set_uniform("OE_canvas_to_clip", canvas.to_clip);
+          for (const canvas_batch& batch : canvas.batches) {
+            const bool textured = batch.texture.id != 0;
+            ctx.set_uniform("OE_canvas_textured", int32_t{ textured ? 1 : 0 });
+            if (textured) {
+              api->bind_texture_resource(batch.texture, 0);
+            }
+            api->draw_mesh_range(kept, mesh::TRIANGLES, batch.first_vertex, batch.vertex_count);
+            ++draws;
+          }
+        }
+
+        api->set_depth_mask(true);
+        api->set_depth_test(true);
+        api->set_blending(false);
+        drawing.note_canvas_pass(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(), draws);
+      };
     }
 
     /// the grids submitted for the debug overlay, in the overlay's own pass: behind

@@ -677,6 +677,28 @@ namespace other {
         return changed;
       }
 
+      bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        const bool known = chosen >= 0 && static_cast<size_t>(chosen) < names.size();
+        const std::string shown = known ? std::string{ names[static_cast<size_t>(chosen)] } : std::string{};
+        bool changed = false;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo(id.c_str(), shown.c_str())) {
+          for (size_t i = 0; i < names.size(); ++i) {
+            const std::string name{ names[i] };
+            const bool is_chosen = static_cast<int32_t>(i) == chosen;
+            if (ImGui::Selectable(name.c_str(), is_chosen) && !is_chosen) {
+              chosen = static_cast<int32_t>(i);
+              changed = true;
+            }
+          }
+          ImGui::EndCombo();
+        }
+        end_property_row();
+        return changed;
+      }
+
       bool property_text(const std::string_view label, char* buf, uint32_t buf_size) {
         begin_property_row(label);
         std::string id = std::format("##{}", label);

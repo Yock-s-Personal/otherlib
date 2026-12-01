@@ -68,6 +68,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_serializer_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/game_ui_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/project_tool_tests.cpp
 

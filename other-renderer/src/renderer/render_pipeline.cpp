@@ -378,6 +378,10 @@ namespace other {
       OTHER_ASSERT(exec_itr != execs.end(), "Executor for pass {} (id {}) not found.", pass->name, pass->id);
       const render_graph::pass_executor& exec = exec_itr->second;
 
+      if (runtime.idle != nullptr && runtime.idle(*frame_render_data)) {
+        continue;
+      }
+
       frame_binding_view bv{
         .defs = std::span{ runtime.def->bindings },
         .per_frame_handles = std::span{ runtime.state.per_frame_handles },
@@ -730,6 +734,9 @@ namespace other {
       OTHER_ASSERT(inserted, "Pass runtime for pass '{}' already exists", pass_def.name);
       pass_runtime& runtime = itr->second;
       build_pass_runtime(runtime, pass, pass_def);
+      if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
+        runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
+      }
     }
   }
 

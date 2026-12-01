@@ -343,6 +343,14 @@ namespace other {
 
     static std::string as_string(const scene& s);
 
+    /// the scene's game UI: walked once a frame by whoever draws it
+    gui::scene_canvases& canvases() { return get_storage().canvases; }
+    /// an object's place in the tree, with its children in the order the scene keeps
+    ///  them. for whoever walks a part of the tree every frame and can ask for no lists
+    const scene_tree::node* node_of(const scene_object* object) const {
+      return object != nullptr ? storage->tree.node_at(object->id) : nullptr;
+    }
+
     /// the scene's net-identity registry + replication role
     scene_network_context& network() { return get_storage().network; }
     const scene_network_context& network() const { return storage->network; }

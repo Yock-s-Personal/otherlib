@@ -22,6 +22,13 @@
 
 namespace other {
 
+  namespace {
+
+    /// one of the tests' own models: the engine's are mostly not in the repository
+    constexpr const char* kModel = "tests/resources/models/suzanne3.fbx";
+
+  }  // namespace
+
   class asset_picture_tests : public other_test {
    protected:
     void SetUp() override {
@@ -114,7 +121,7 @@ normal = "../textures/not-there.png"
   }
 
   TEST_F(asset_picture_tests, a_model_is_read_whole_with_a_box_round_it) {
-    const prepared_picture made = asset_pictures::prepare("resources/models/cube.fbx");
+    const prepared_picture made = asset_pictures::prepare(kModel);
     ASSERT_TRUE(made.valid());
     ASSERT_TRUE(made.model.has_value());
     EXPECT_FALSE(made.model->vertices.empty());
@@ -135,15 +142,15 @@ normal = "../textures/not-there.png"
   }
 
   TEST_F(asset_picture_tests, a_model_larger_than_asked_for_is_refused_before_anything_is_made_of_it) {
-    /// the cube has more than three points and more than one face
-    const model_import_result by_points = import("resources/models/cube.fbx", { .most_vertices = 3 });
+    /// the model has more than three points and more than one face
+    const model_import_result by_points = import(kModel, { .most_vertices = 3 });
     EXPECT_FALSE(by_points.data.has_value());
     EXPECT_NE(by_points.error.find("points"), std::string::npos) << by_points.error;
-    const model_import_result by_faces = import("resources/models/cube.fbx", { .most_faces = 1 });
+    const model_import_result by_faces = import(kModel, { .most_faces = 1 });
     EXPECT_FALSE(by_faces.data.has_value());
     /// with room for it, and with nothing asked, it is imported as ever
-    EXPECT_TRUE(import("resources/models/cube.fbx", { .most_vertices = 100000, .most_faces = 300000 }).data.has_value());
-    EXPECT_TRUE(import("resources/models/cube.fbx").data.has_value());
+    EXPECT_TRUE(import(kModel, { .most_vertices = 100000, .most_faces = 300000 }).data.has_value());
+    EXPECT_TRUE(import(kModel).data.has_value());
   }
 
   TEST_F(asset_picture_tests, whatever_is_in_a_box_is_put_at_the_origin_with_its_corners_as_far_out_as_a_picture_has_room_for) {

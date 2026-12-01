@@ -134,7 +134,12 @@ namespace other {
 
       constexpr auto operator<=>(const uniform_key&) const = default;
     };
-    ostd::map<uniform_key, uint32_t> shader_uniforms;
+    /// where a uniform is in its shader, and the type the shader declared it with
+    struct kept_uniform {
+      uint32_t location = 0;
+      uint32_t type = 0;
+    };
+    ostd::map<uniform_key, kept_uniform> shader_uniforms;
 
     ostd::map<natural_t, texture> texture_resources;
     ostd::map<natural_t, cube_map> cube_map_resources;
@@ -224,7 +229,9 @@ namespace other {
     uint32_t clamp_sample_count(uint32_t requested) const;
 
     int32_t get_resource_handle(natural_t id) const;
+    kept_uniform find_shader_uniform(const resource_handle& shader, const std::string_view name);
     uint32_t get_shader_uniform_location(const resource_handle& shader, const std::string_view name);
+    void set_integer_uniform(const resource_handle& shader, const std::string_view name, int64_t value);
     void ensure_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type);
   };
 

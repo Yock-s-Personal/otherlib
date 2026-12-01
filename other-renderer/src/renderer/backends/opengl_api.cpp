@@ -1418,100 +1418,62 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, int8_t value) {
-    PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
+  void opengl_api::set_integer_uniform(const resource_handle& shader, const std::string_view name, int64_t value) {
+    const kept_uniform found = find_shader_uniform(shader, name);
+    if (found.location == -1) {
       return;
     }
 
-    glUniform1i(shader_id, value);
+    /// gl takes a value only through the call for the type the shader declared, and the
+    ///  type of the value given here says nothing of that: a texture unit kept as an
+    ///  unsigned number is set on a sampler, which is signed
+    switch (found.type) {
+      case GL_UNSIGNED_INT: glUniform1ui(found.location, static_cast<GLuint>(value)); break;
+      case GL_INT64_ARB: glUniform1i64NV(found.location, value); break;
+      case GL_UNSIGNED_INT64_ARB: glUniform1ui64NV(found.location, static_cast<GLuint64EXT>(value)); break;
+      default: glUniform1i(found.location, static_cast<GLint>(value)); break;
+    }
     CHECKGL();
+  }
+
+  void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, int8_t value) {
+    PROFILE_SECTION("opengl_api::set_shader_uniform");
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, uint8_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, int16_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, uint16_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, int32_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, uint32_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, int64_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i64NV(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, value);
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, uint64_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
-
-    uint32_t shader_id = get_shader_uniform_location(shader, name);
-    if (shader_id == -1) {
-      return;
-    }
-
-    glUniform1i64NV(shader_id, value);
-    CHECKGL();
+    set_integer_uniform(shader, name, static_cast<int64_t>(value));
   }
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, real_t value) {
@@ -2443,6 +2405,10 @@ namespace other {
   }
 
   uint32_t opengl_api::get_shader_uniform_location(const resource_handle& shader, const std::string_view name) {
+    return find_shader_uniform(shader, name).location;
+  }
+
+  opengl_api::kept_uniform opengl_api::find_shader_uniform(const resource_handle& shader, const std::string_view name) {
     auto key = uniform_key{ shader.id, FNV(name) };
     {
       auto itr = shader_uniforms.find(key);
@@ -2454,7 +2420,7 @@ namespace other {
     auto shader_itr = gpu_resources.find(shader.id);
     if (shader_itr == gpu_resources.end()) {
       CORE_LOG_ERROR("Shader resource with ID {} not found.", shader.id);
-      return -1;
+      return kept_uniform{ .location = static_cast<uint32_t>(-1) };
     }
 
     uint32_t shader_id = shader_itr->second;
@@ -2462,13 +2428,30 @@ namespace other {
     GLint location = glGetUniformLocation(shader_id, name_str.c_str());
     CHECKGL();
 
+    GLint type = 0;
+    if (location != -1) {
+      /// gl lists an array by its name and not by an element's, and an element has the
+      ///  array's type
+      if (name_str.ends_with(']')) {
+        name_str.erase(name_str.rfind('['));
+      }
+      const char* listed = name_str.c_str();
+      GLuint index = GL_INVALID_INDEX;
+      glGetUniformIndices(shader_id, 1, &listed, &index);
+      if (index != GL_INVALID_INDEX) {
+        glGetActiveUniformsiv(shader_id, 1, &index, GL_UNIFORM_TYPE, &type);
+      }
+      CHECKGL();
+    }
+
     /// memoize -1 too, else absent names re-query gl every frame
-    auto [itr, inserted] = shader_uniforms.emplace(key, static_cast<uint32_t>(location));
+    const kept_uniform found{ .location = static_cast<uint32_t>(location), .type = static_cast<uint32_t>(type) };
+    auto [itr, inserted] = shader_uniforms.emplace(key, found);
     OTHER_ASSERT(inserted, "Failed to insert uniform '{}' for shader with ID {} into cache.", name, shader.id);
     if (location != -1) {
       CORE_LOG_DEBUG("Found uniform '{}' in shader with ID {} at location {}", name, shader.id, location);
     }
-    return static_cast<uint32_t>(location);
+    return found;
   }
 
   namespace {

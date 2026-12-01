@@ -1057,7 +1057,7 @@ namespace other {
           ctx.set_uniform("OE_canvas_to_clip", canvas.to_clip);
           for (const canvas_batch& batch : canvas.batches) {
             const bool textured = batch.texture.id != 0;
-            ctx.set_uniform("OE_canvas_textured", int32_t{ textured ? 1 : 0 });
+            ctx.set_uniform("OE_canvas_textured", uint32_t{ textured ? 1u : 0u });
             if (textured) {
               api->bind_texture_resource(batch.texture, 0);
             }

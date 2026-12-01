@@ -89,6 +89,7 @@ target_sources(other_tests
 
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/glob_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/asset_resolver_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/asset_database_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/file_watcher_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/network/network_thread_tests.cpp
@@ -139,6 +140,9 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_handles_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_edits_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_service_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/asset_picture_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scratch_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/other_test_main.cpp

@@ -1,0 +1,43 @@
+/**
+ * \file scripting/dotnet_bindings/material_bindings.hpp
+ * a loaded material as a script sees it: its values read and set by name. a value that is
+ * set is the material's while it is loaded, for every object that has it, and is not in
+ * its file. and what a pipeline has its materials say
+ **/
+#ifndef OTHERLIB_SCRIPTING_DOTNET_BINDINGS_MATERIAL_BINDINGS_HPP
+#define OTHERLIB_SCRIPTING_DOTNET_BINDINGS_MATERIAL_BINDINGS_HPP
+
+#include "core/defines.hpp"
+
+#include "dotnet/types.hpp"
+#include "gpu_resource/material.hpp"
+
+namespace other {
+  namespace bindings {
+
+    /// a value crosses as four floats and its kind. whole numbers and truths, which a
+    ///  material keeps as their bits, cross as numbers
+    void material_value_floats(const material_value& value, float* out_four);
+    opt<material_value> material_value_of(int32_t kind, const float* four);
+
+    /// what a loaded material is known by: 0 when the path leads to none that is loaded
+    natural_t native_material_find(const char* path);
+    /// the material an object is drawn with in place of its model's own. 0 for none
+    natural_t native_material_of_object(natural_t object_id);
+    const char* native_material_name(natural_t material);
+    /// false when the material is not loaded, or says nothing of that name
+    nbool32 native_material_get(natural_t material, const char* name, int32_t* out_kind, float* out_four);
+    /// false when the material is not loaded, or the kind is none a material has
+    nbool32 native_material_set(natural_t material, const char* name, int32_t kind, const float* four);
+
+    /// what a pipeline has its materials say, in its order. 0 for a pipeline that is not
+    ///  there or declares nothing of materials
+    int32_t native_material_layout_param_count(const char* pipeline);
+    const char* native_material_layout_param_at(const char* pipeline, int32_t index, int32_t* out_kind, float* out_default);
+    int32_t native_material_layout_slot_count(const char* pipeline);
+    const char* native_material_layout_slot_at(const char* pipeline, int32_t index);
+
+  }  // namespace bindings
+}  // namespace other
+
+#endif  // OTHERLIB_SCRIPTING_DOTNET_BINDINGS_MATERIAL_BINDINGS_HPP

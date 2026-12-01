@@ -20,6 +20,12 @@ target_sources(other_editor_services
     src/services/graph_layout.cpp
     src/services/scene_graph_service.cpp
     src/services/editor_graph_bindings.cpp
+    src/services/thumbnail_cache.cpp
+    src/services/system_shell.cpp
+    src/services/editor_asset_bindings.cpp
+    src/services/material_editor_service.cpp
+    src/services/editor_material_bindings.cpp
+    src/services/asset_picture.cpp
 )
 target_include_directories(other_editor_services
   PUBLIC
@@ -29,19 +35,14 @@ target_include_directories(other_editor_services
 target_link_libraries(other_editor_services PUBLIC otherlib)
 
 add_static_driver(other_editor
-  src/ui/asset-browser/asset_browser_widgets.cpp
-  src/ui/asset-browser/asset_browser_tree_node.cpp
-  src/ui/asset-browser/asset_browser_grid_node.cpp
-  src/ui/asset-browser/asset_browser.cpp
-  src/ui/asset-editor/asset_editor_registry.cpp
-  src/ui/asset-editor/asset_editor.cpp
-  src/ui/asset-editor/asset_editor_node.cpp
   src/ui/render-pipeline-ui/render_pipeline_widgets.cpp
   src/ui/render-pipeline-ui/render_pipeline_viewer.cpp
   src/ui/render-pipeline-ui/render_pipeline_editor.cpp
   src/ui/viewport/viewport.cpp
 
   src/editor_context.cpp
+  src/material_preview.cpp
+  src/asset_picture_drawer.cpp
   src/editor_driver.cpp
 )
 target_include_directories(other_editor 

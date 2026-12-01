@@ -3,6 +3,7 @@
  **/
 #include "driver/systems/rendering_system.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 #include <SDL3/SDL_dialog.h>
@@ -163,9 +164,14 @@ namespace other {
 
     follow_window_size();
 
+    /// a driver with views draws the scene into them, and one with none draws it to the
+    ///  window. with views and not one of them shown, nothing would be drawn from what
+    ///  the scene makes ready, so it is not made
+    const bool drawn_somewhere = viewports.empty() || std::ranges::any_of(viewports, [](const viewport& view) -> bool { return view.visible && view.cam != nullptr; });
+
     render_data* data_ptr = nullptr;
     render_data prepared_data = {};
-    if (active_scene != nullptr) {
+    if (active_scene != nullptr && drawn_somewhere) {
       PROFILE_SECTION("rendering_system::render--prepare_render_data");
       prepared_data = active_scene->prepare_render_data(asset_mgr);
       data_ptr = &prepared_data;

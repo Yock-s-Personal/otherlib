@@ -41,6 +41,11 @@ namespace other {
     /// after an item: the path of the asset the asset browser's drag dropped on it this
     ///  frame. false when none was, or its path does not fit
     nbool32 native_ui_asset_drop_target(char* out_path, int32_t capacity);
+    /// the same for an asset whose kind is one of kinds (a bit for each kind; 0 for any),
+    ///  and says which it was
+    nbool32 native_ui_asset_drop_target_of(uint32_t kinds, char* out_path, int32_t capacity, int32_t* out_kind);
+    /// after an item: a file is dragged from it as an asset of that kind
+    nbool32 native_ui_asset_drag_source(const char* file, int32_t kind);
 
   }  // namespace bindings
 }  // namespace other

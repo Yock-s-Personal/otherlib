@@ -1,0 +1,7 @@
+material test-mat {
+  base_color = [1.0, 0.0, 0.0, 1.0]
+  emissive_color = [1.0, 0.0, 0.0]
+  roughness = 0.2
+  metalness = 1.0
+  map base_color "../textures/floor.png"
+}

@@ -117,29 +117,32 @@ namespace other {
     }
 
     nbool32 native_ui_asset_drop_target(char* out_path, int32_t capacity) {
-      if (out_path == nullptr || capacity <= 0 || !ImGui::BeginDragDropTarget()) {
+      int32_t kind = 0;
+      return native_ui_asset_drop_target_of(0, out_path, capacity, &kind);
+    }
+
+    nbool32 native_ui_asset_drop_target_of(uint32_t kinds, char* out_path, int32_t capacity, int32_t* out_kind) {
+      if (out_path == nullptr || capacity <= 0) {
         return false;
       }
 
       std::string path = "";
-      if (const ImGuiPayload* dropped = ImGui::AcceptDragDropPayload(ui::inspector::kAssetDragDropPayloadType); dropped != nullptr && dropped->Data != nullptr) {
-        const auto* data = static_cast<const ui::inspector::asset_drag_drop_payload*>(dropped->Data);
-        path = data->path;
-        /// an asset the engine already holds is dragged by its id: its path is asked for
-        if (driver* drvr = detail::get_dotnet_native_driver_unchecked(); path.empty() && data->handler_asset_id != 0 && drvr != nullptr) {
-          const auto& assets = drvr->get_kernel().get_core_system<asset_system>().get_asset_manager();
-          if (const asset* held = assets->get_loaded_asset(data->handler_asset_id); held != nullptr) {
-            path = held->load_path.generic_string();
-          }
-        }
-      }
-      ImGui::EndDragDropTarget();
-
-      if (path.empty() || path.size() >= static_cast<size_t>(capacity)) {
+      asset::type type = asset::EMPTY;
+      if (!ui::inspector::asset_drop_target(kinds, detail::get_dotnet_native_driver_unchecked(), path, type) || path.size() >= static_cast<size_t>(capacity)) {
         return false;
       }
       std::memcpy(out_path, path.c_str(), path.size() + 1);
+      if (out_kind != nullptr) {
+        *out_kind = static_cast<int32_t>(type);
+      }
       return true;
+    }
+
+    nbool32 native_ui_asset_drag_source(const char* file, int32_t kind) {
+      if (file == nullptr || kind < 0 || kind > static_cast<int32_t>(asset::EMPTY)) {
+        return false;
+      }
+      return ui::inspector::asset_drag_source(file, static_cast<asset::type>(kind));
     }
 
   }  // namespace bindings

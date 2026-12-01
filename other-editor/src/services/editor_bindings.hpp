@@ -187,6 +187,63 @@ namespace other {
     nbool32 native_editor_pick_file();
     nbool32 native_editor_take_picked_file(char* out_path, int32_t capacity);
 
+    /// the small picture of an image file, asked for each frame it is shown, with when the
+    ///  file was written as whoever lists it has it. what the UI draws an image by, and
+    ///  its size; 0 until it is made. the state is thumbnail_cache::state
+    natural_t native_editor_thumbnail(const char* file, int64_t modified, int32_t* out_width, int32_t* out_height, int32_t* out_state);
+    /// the material the editor is changing: a copy of what its file holds, which is the
+    ///  editor's own until it is saved. each that answers text answers empty when it was
+    ///  done, and otherwise why it was not
+    const char* native_editor_material_open(const char* file);
+    void native_editor_material_close();
+    /// bit 0 one is open, 1 the copy is not what the file holds, 2 the file was written
+    ///  by something else while the copy has changes, 3 and 4 a step can be undone, redone
+    uint32_t native_editor_material_state(uint64_t* out_revision);
+    const char* native_editor_material_file();
+    const char* native_editor_material_name();
+    /// the parameters, the pipeline's layout's first: listed by the count, then asked for
+    ///  by place. a value is four floats; flags: bit 0 the material says it, 1 the layout has it
+    int32_t native_editor_material_row_count();
+    const char* native_editor_material_row_at(int32_t index, int32_t* out_kind, uint32_t* out_flags, float* out_value, float* out_otherwise);
+    int32_t native_editor_material_slot_count();
+    const char* native_editor_material_slot_at(int32_t index, nbool32* out_in_layout);
+    const char* native_editor_material_slot_path(int32_t index);
+    const char* native_editor_material_set(const char* name, int32_t kind, const float* value);
+    const char* native_editor_material_unset(const char* name);
+    const char* native_editor_material_set_texture(const char* slot, const char* path);
+    void native_editor_material_step_begin(const char* name);
+    void native_editor_material_step_end();
+    void native_editor_material_undo();
+    void native_editor_material_redo();
+    const char* native_editor_material_undo_name();
+    const char* native_editor_material_save();
+    nbool32 native_editor_material_check_disk();
+    const char* native_editor_material_reload();
+    void native_editor_material_keep_copy();
+    /// a new material's file, with the layout's own values said in it
+    const char* native_editor_material_create(const char* file);
+    /// gives the object drawn at a place of the screen the material of that file
+    const char* native_editor_material_assign(const char* file, float x, float y);
+    /// the picture of the copy on a ball: what the UI draws it by and its size. asking is
+    ///  what has it drawn. flags: bit 0 the picture is on, 1 it is to be drawn again
+    natural_t native_editor_material_preview(int32_t* out_width, int32_t* out_height, uint32_t* out_flags);
+    /// turns the picture's camera round the ball, in degrees
+    void native_editor_material_preview_turn(float right, float up);
+    /// how many times the picture was drawn since the editor started
+    uint64_t native_editor_material_preview_draws();
+
+    /// the small picture of a material's or a model's file, asked for each frame it is
+    ///  shown, as native_editor_thumbnail is asked. its first row is at the bottom
+    natural_t native_editor_asset_picture(const char* file, int64_t modified, int32_t* out_width, int32_t* out_height, int32_t* out_state);
+    /// how many pictures were drawn, in how many frames one was put off, and in how many
+    ///  one was drawn with the material editor's ball. false when pictures are turned off
+    nbool32 native_editor_asset_picture_counts(uint64_t* out_drawn, uint64_t* out_put_off, uint64_t* out_with_the_ball, double* out_spent_ms);
+
+    /// the system's file explorer with that file picked out; a folder is opened itself
+    nbool32 native_editor_show_in_file_explorer(const char* path);
+    /// hands a file to whatever the system opens its kind with
+    nbool32 native_editor_open_with_system(const char* path);
+
     /// makes a project as `oecli create` does, in a folder of its name inside that folder.
     ///  empty when it was made, otherwise why it was not. the editor opens it when no
     ///  project is open and it was made in the folder the editor works from; opening says

@@ -23,6 +23,12 @@ auto-play-loaded-scenes = false
 load-every-scene = true
 
 [filesystem]
+# the files of the open project, and the engine's own, by folder and by kind: what the
+# asset browser and the inspector's pickers show. a game does not keep one
+asset-database = true
+# the engine's own resources are looked at and used but not changed from the editor.
+# turn this on to rename, move, delete and save over them, as when working on the engine
+# edit-engine-resources = true
 # poll project files for hot-reload (off = assets treated as static)
 watch-assets = true
 # watch-interval-ms = 250
@@ -55,6 +61,14 @@ snap-rotate = 15.0
 snap-scale = 0.1
 # the ground grid of the Scene View. G over the view, or its toolbar, switches it too
 grid = true
+# the material editor shows the material it is changing on a ball: one more drawing, of
+#  the ball alone, on a frame in which the material or the ball's camera changed. turned
+#  off, a change is seen where the material is used, once it is saved
+# material-preview = false
+# the asset browser shows a material and a model as a small picture of it, drawn once
+#  for each file and again when the file is written: one drawing in a frame at most, and
+#  none while the scene plays. turned off, each is a plain tile
+# asset-pictures = false
 
 [scripting]
 init-lua = "resources/editor.lua"

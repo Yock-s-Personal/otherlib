@@ -4,6 +4,9 @@
 #ifndef OTHER_RENDERER_GPU_RESOURCE_MATERIAL_HPP
 #define OTHER_RENDERER_GPU_RESOURCE_MATERIAL_HPP
 
+#include <span>
+#include <string>
+
 #include <glm/glm.hpp>
 
 #include "core/defines.hpp"
@@ -44,6 +47,7 @@ namespace other {
     ostd::map<natural_t, material_value> params;      //< FNV(param name) -> value
     ostd::map<natural_t, std::string> param_names;    //< FNV(param name) -> name, kept for diagnostics
     ostd::map<natural_t, std::string> texture_paths;  //< FNV(slot name) -> as-authored path ("" = none)
+    ostd::map<natural_t, std::string> texture_names;  //< FNV(slot name) -> name, kept so the material can be written back
     ostd::map<natural_t, natural_t> texture_hashes;   //< FNV(slot name) -> texture asset path_hash (resolved at load)
 
     /// registry identity + revision, stamped by renderer_backend when registered;
@@ -70,6 +74,25 @@ namespace other {
   ///  and any other a file of declarations, read by what set_material_declarations_reader
   ///  was given. safe on any thread, as the TOML reader is
   material_parse_result read_material_file(const filepath& path);
+
+  /// the same parameters with the same values, and the same textures by their paths:
+  ///  what a file holds of a material. what it is registered as is not looked at
+  bool same_material_values(const material& a, const material& b);
+
+  /// a value as a file writes it. a float always has a point, so that it is read back as
+  ///  a float and not as a whole number, which is another kind
+  std::string material_value_text(const material_value& value);
+
+  /// the names of a material's parameters in the order a file is written in: those of
+  ///  first that it has, in that order, and then its others by name
+  ostd::vector<std::string> material_param_order(const material& mat, std::span<const std::string> first = {});
+  /// its texture slots that have a path, by name. a slot whose name was not kept is left out
+  ostd::vector<std::string> material_texture_order(const material& mat);
+
+  /// the material as a .omat file: what parse_material_toml reads back as the same
+  ///  material. first is the order a pipeline's layout has the parameters in. comments
+  ///  the file had are not kept: a material holds none
+  std::string material_toml_text(const material& mat, std::span<const std::string> first = {});
 
   using material_declarations_reader = material_parse_result (*)(const filepath& path);
   /// the renderer cannot read a file of declarations itself: the command language is above

@@ -18,15 +18,52 @@
 
 #include "scene/scene.hpp"
 
+#include "services/asset_picture.hpp"
 #include "services/compile_service.hpp"
 #include "services/edit_stack.hpp"
 #include "services/editor_camera.hpp"
 #include "services/editor_selection.hpp"
+#include "services/material_editor_service.hpp"
 #include "services/outside_commands.hpp"
 #include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
+#include "services/thumbnail_cache.hpp"
 
 namespace other {
+
+  /// the small pictures of materials and models, as the driver has drawn them
+  struct asset_picture_state {
+    /// off, none is made: a material or a model is shown as a plain tile
+    bool enabled = true;
+    /// how many were drawn; in how many frames one that was ready was put off, for the
+    ///  ball, the playing scene or a frame with no room; and in how many frames one was
+    ///  drawn together with the ball, which is never
+    uint64_t drawn = 0;
+    uint64_t put_off = 0;
+    uint64_t with_the_ball = 0;
+    /// what drawing them took of the frames they were drawn in, all together, as the
+    ///  main thread felt it
+    double spent_ms = 0.0;
+  };
+
+  /// the picture of the material being edited, as the windows ask for it and the driver
+  ///  draws it. the driver draws it on a frame in which it is stale and was asked for
+  struct material_preview_state {
+    /// off, no picture is drawn: an edit is then seen where the material is used, on Save
+    bool enabled = true;
+    bool stale = true;
+    /// frames counted by the driver, and the one a window last asked for the picture in
+    uint64_t frame = 0;
+    uint64_t asked = 0;
+    /// how many times it was drawn
+    uint64_t draws = 0;
+    /// where the camera is round the ball, in degrees
+    float yaw = 35.f;
+    float pitch = 18.f;
+    /// what the UI draws the picture by, and its size. 0 until it was drawn once
+    natural_t texture = 0;
+    glm::ivec2 size = { 0, 0 };
+  };
 
   class driver;
 
@@ -141,6 +178,18 @@ namespace other {
     /// the open project's scenes and the ways between them, as the editor changes them
     scene_graph_service scene_graph;
 
+    /// small pictures of image files, for the windows that show a project's files
+    thumbnail_cache thumbnails;
+
+    /// small pictures of materials and models: read from their files off the frame, and
+    ///  drawn by the driver one a frame at most
+    off_frame_cache<prepared_picture> pictures;
+    asset_picture_state picture_state;
+
+    /// the material that is being edited: the editor's own copy of it, and its picture
+    material_editor_service materials;
+    material_preview_state preview;
+
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;
 
@@ -197,6 +246,10 @@ namespace other {
     ///  for the file, is what is selected afterwards, and is one undo step. 0 when there is
     ///  no view, no scene, or the model cannot be loaded
     natural_t place_model(const std::string_view path, const glm::vec2& screen_place);
+    /// gives the object drawn at a place of the screen the material at that path, as one
+    ///  undo step. empty when it was done, and otherwise why it was not: nothing is
+    ///  there, or what is there has nothing to draw
+    std::string assign_material(const std::string_view path, const glm::vec2& screen_place);
     /// the handles the view's tools ask for while its window is drawn
     scene_handles handles;
     /// what a drag goes in steps of while Ctrl is held: metres, degrees, and times the size

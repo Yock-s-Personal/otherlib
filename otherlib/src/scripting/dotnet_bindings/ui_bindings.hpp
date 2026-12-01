@@ -64,6 +64,8 @@ namespace other {
     nbool32 native_ui_collapsing_header(const char* label, int32_t flags);
 
     nbool32 native_ui_selectable(const char* label, nbool32 selected, int32_t flags);
+    /// the same of a given size: 0 for a side leaves it to the label
+    nbool32 native_ui_selectable_sized(const char* label, nbool32 selected, int32_t flags, float width, float height);
 
     nbool32 native_ui_begin_combo(const char* label, const char* preview_value, int32_t flags);
     void native_ui_end_combo();
@@ -102,6 +104,8 @@ namespace other {
     void native_ui_end_table();
     void native_ui_table_next_row(int32_t flags, float min_row_height);
     nbool32 native_ui_table_next_column();
+    /// the first columns and rows of the table stay where they are while it scrolls
+    void native_ui_table_setup_scroll_freeze(int32_t columns, int32_t rows);
     nbool32 native_ui_table_set_column_index(int32_t column_n);
     void native_ui_table_setup_column(const char* label, int32_t flags, float init_width_or_weight);
     void native_ui_table_headers_row();

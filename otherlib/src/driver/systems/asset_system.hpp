@@ -11,6 +11,7 @@
 
 #include "driver/systems/core_system.hpp"
 
+#include "asset/asset_database.hpp"
 #include "asset/asset_handler.hpp"
 
 namespace other {
@@ -72,8 +73,19 @@ namespace other {
 
     ostd::vector<asset*> get_assets_of_type(asset::type type) const;
 
+    /// the files the open project has, and the engine's own, by folder and by kind. null
+    ///  unless the driver's config asks for it with `[filesystem] asset-database`: an
+    ///  editor does, a game does not
+    asset_database* get_asset_database() { return database.get(); }
+
    private:
     scope<asset_handler> asset_mgr = nullptr;
+
+    scope<asset_database> database = nullptr;
+    /// the project folder the database has as a root. empty with no project open
+    filepath database_project_folder;
+    /// the database's roots are the open project's folder and the engine's resources
+    void follow_project_with_database();
 
     /// watching is opt-in (editor); runtimes assume static assets
     bool watch_assets = false;

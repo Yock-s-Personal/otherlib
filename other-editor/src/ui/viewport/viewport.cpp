@@ -3,6 +3,8 @@
  **/
 #include "ui/viewport/viewport.hpp"
 
+#include <algorithm>
+
 #include <imgui/imgui.h>
 
 #include "core/profiler.hpp"
@@ -29,7 +31,11 @@ namespace other {
       PROFILE_SECTION("viewport::custom_render");
       auto viewports = get_driver().get_kernel().get_core_system<rendering_system>().get_viewports();
       for (auto& vp : viewports) {
-        draw_viewport(vp);
+        /// a view of the editor's that is no window of its own, as the picture a material
+        ///  is shown in, is not drawn here
+        if (std::ranges::contains(editor_ctx.viewports, vp.id, &editor_context::viewport_info::vp_id)) {
+          draw_viewport(vp);
+        }
       }
     }
 
@@ -190,11 +196,18 @@ namespace other {
           }
         }
 
-        if (data->asset_type != asset::MODEL_SOURCE) {
-          CORE_LOG_INFO("Only a model can be dropped into the Scene View; '{}' is not one.", path);
-        } else if (!path.empty()) {
-          const ImVec2 at = ImGui::GetMousePos();
+        const ImVec2 at = ImGui::GetMousePos();
+        if (path.empty()) {
+          /// nothing to drop
+        } else if (data->asset_type == asset::MODEL_SOURCE) {
           editor_ctx.place_model(path, { at.x, at.y });
+        } else if (data->asset_type == asset::MATERIAL) {
+          /// a material is given to the object it is let go on
+          if (const std::string refusal = editor_ctx.assign_material(path, { at.x, at.y }); !refusal.empty()) {
+            CORE_LOG_INFO("{}", refusal);
+          }
+        } else {
+          CORE_LOG_INFO("A model or a material can be dropped into the Scene View; '{}' is neither.", path);
         }
       }
       ImGui::EndDragDropTarget();

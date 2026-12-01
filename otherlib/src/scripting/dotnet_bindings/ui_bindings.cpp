@@ -15,60 +15,27 @@
 #include "theme/font.hpp"
 #include "theme/theme.hpp"
 #include "ui/inspector_widgets.hpp"
+#include "ui/item_probe.hpp"
 
 namespace other {
   namespace bindings {
     namespace {
 
-      struct noted_item {
-        std::string label;
-        ImVec2 min;
-        ImVec2 max;
-        int32_t frame = 0;
-      };
-
-      bool noting_items = false;
-      /// plain containers: these outlive the arena
-      std::vector<noted_item> noted_items;
-
-      /// the item that was just drawn, kept until the frame after the next
+      /// the item that was just drawn, for a tool that points at widgets from outside
       void note_item(const char* label) {
-        if (!noting_items || label == nullptr) {
-          return;
+        if (label != nullptr) {
+          ui::note_item(label);
         }
-        const int32_t frame = ImGui::GetFrameCount();
-        std::erase_if(noted_items, [frame](const noted_item& noted) -> bool { return noted.frame < frame - 1; });
-        noted_items.push_back({ .label = label, .min = ImGui::GetItemRectMin(), .max = ImGui::GetItemRectMax(), .frame = frame });
       }
 
     }  // namespace
 
     void native_ui_note_items(nbool32 on) {
-      noting_items = on != 0;
-      if (!noting_items) {
-        noted_items.clear();
-      }
+      ui::note_items(on != 0);
     }
 
     nbool32 native_ui_noted_item(const char* label, int32_t which, float* out_rectangle) {
-      if (label == nullptr || which < 0) {
-        return false;
-      }
-      /// the last frame that is whole: the one being drawn may not have reached the item
-      const int32_t frame = ImGui::GetFrameCount() - 1;
-      for (const noted_item& noted : noted_items) {
-        if (noted.frame != frame || noted.label != label) {
-          continue;
-        }
-        if (which-- == 0) {
-          out_rectangle[0] = noted.min.x;
-          out_rectangle[1] = noted.min.y;
-          out_rectangle[2] = noted.max.x;
-          out_rectangle[3] = noted.max.y;
-          return true;
-        }
-      }
-      return false;
+      return label != nullptr && ui::noted_item(label, which, out_rectangle);
     }
 
     nbool32 native_begin_window(const char* title, int32_t flags) {
@@ -116,7 +83,9 @@ namespace other {
     }
 
     nbool32 native_ui_invisible_button(const char* str_id, float width, float height) {
-      return ImGui::InvisibleButton(str_id, ImVec2(width, height));
+      const bool pressed = ImGui::InvisibleButton(str_id, ImVec2(width, height));
+      note_item(str_id);
+      return pressed;
     }
 
     nbool32 native_ui_checkbox(const char* label, nbool32* value) {
@@ -205,7 +174,9 @@ namespace other {
     }
 
     nbool32 native_ui_drag_float(const char* label, float* value, float speed, float min_val, float max_val) {
-      return ImGui::DragFloat(label, value, speed, min_val, max_val);
+      const bool changed = ImGui::DragFloat(label, value, speed, min_val, max_val);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_drag_float3(const char* label, float* values, float speed, float min_val, float max_val) {
@@ -221,11 +192,15 @@ namespace other {
     }
 
     nbool32 native_ui_color_edit3(const char* label, float* col) {
-      return ImGui::ColorEdit3(label, col);
+      const bool changed = ImGui::ColorEdit3(label, col);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_color_edit4(const char* label, float* col) {
-      return ImGui::ColorEdit4(label, col);
+      const bool changed = ImGui::ColorEdit4(label, col);
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_tree_node(const char* label) {
@@ -233,7 +208,9 @@ namespace other {
     }
 
     nbool32 native_ui_tree_node_ex(const char* label, int32_t flags) {
-      return ImGui::TreeNodeEx(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      const bool open = ImGui::TreeNodeEx(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      note_item(label);
+      return open;
     }
 
     void native_ui_tree_pop() {
@@ -246,6 +223,12 @@ namespace other {
 
     nbool32 native_ui_selectable(const char* label, nbool32 selected, int32_t flags) {
       const bool pressed = ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags));
+      note_item(label);
+      return pressed;
+    }
+
+    nbool32 native_ui_selectable_sized(const char* label, nbool32 selected, int32_t flags, float width, float height) {
+      const bool pressed = ImGui::Selectable(label, (bool)selected, static_cast<ImGuiSelectableFlags>(flags), ImVec2(width, height));
       note_item(label);
       return pressed;
     }
@@ -352,6 +335,10 @@ namespace other {
 
     void native_ui_table_next_row(int32_t flags, float min_row_height) {
       ImGui::TableNextRow(static_cast<ImGuiTableRowFlags>(flags), min_row_height);
+    }
+
+    void native_ui_table_setup_scroll_freeze(int32_t columns, int32_t rows) {
+      ImGui::TableSetupScrollFreeze(columns, rows);
     }
 
     nbool32 native_ui_table_next_column() {

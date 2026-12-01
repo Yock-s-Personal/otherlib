@@ -39,6 +39,10 @@ namespace Other.UI
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, int, NativeBool32> NativePropertyText;
     [NativeFunction("UIAssetDropTarget")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeAssetDropTarget;
+    [NativeFunction("UIAssetDropTargetOf")]
+    internal static unsafe delegate* unmanaged[Cdecl]<uint, byte*, int, int*, NativeBool32> NativeAssetDropTargetOf;
+    [NativeFunction("UIAssetDragSource")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeAssetDragSource;
 
     /// the longest text a row edits, in bytes of UTF-8 with its terminator
     public const int kTextSize = 256;
@@ -240,8 +244,58 @@ namespace Other.UI
       }
     }
 
-    /// after an item: the path of the asset that the asset browser's drag dropped on it this
-    ///  frame. null when none was
+    /// what a dragged asset is carried as, for a drop target that asks ImGui itself
+    public const string kAssetPayload = "OTHER_ASSET_DRAG";
+
+    /// after an item: a file is dragged from it, as an asset of that kind, onto anything
+    ///  that takes one: an asset field, the Scene View, a window's own drop target. true
+    ///  while it is being dragged
+    public static bool AssetDragSource(string file, AssetKind kind)
+    {
+      if (kind == AssetKind.Other)
+      {
+        return false;
+      }
+      unsafe
+      {
+        using var file_utf8 = new Utf8Arg(file, stackalloc byte[Utf8Arg.StackSize]);
+        return NativeAssetDragSource(file_utf8.Pointer, (int)kind);
+      }
+    }
+
+    public static bool AssetDragSource(Asset asset)
+    {
+      return !asset.IsFolder && AssetDragSource(asset.File, asset.Kind);
+    }
+
+    /// after an item: the file of the asset dropped on it this frame, when its kind is one
+    ///  of those given; of any kind for none. an asset of another kind is not taken, and
+    ///  the item is not lit while it is held over it. null when none was dropped
+    public static string? AssetDropTarget(out AssetKind kind, params AssetKind[] kinds)
+    {
+      uint mask = 0;
+      foreach (AssetKind wanted in kinds)
+      {
+        mask |= 1u << (int)wanted;
+      }
+      kind = AssetKind.Other;
+      unsafe
+      {
+        fixed (byte* buffer = text_buffer)
+        {
+          int dropped_kind = 0;
+          if (!NativeAssetDropTargetOf(mask, buffer, kPathSize, &dropped_kind))
+          {
+            return null;
+          }
+          kind = dropped_kind >= 0 && dropped_kind <= (int)AssetKind.Other ? (AssetKind)dropped_kind : AssetKind.Other;
+          return Utf8Arg.Read(buffer);
+        }
+      }
+    }
+
+    /// after an item: the path of the asset that a drag dropped on it this frame, whatever
+    ///  its kind. null when none was
     public static string? AssetDropTarget()
     {
       unsafe

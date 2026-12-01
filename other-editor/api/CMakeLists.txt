@@ -27,5 +27,10 @@ target_sources(OtherEditor PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/projects.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/commands.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/editor-commands.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-editors.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/thumbnails.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/shell.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/editor-state.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/material-edit.cs
 )
 target_link_libraries(OtherEditor PUBLIC OtherCs OtherCsBindings)

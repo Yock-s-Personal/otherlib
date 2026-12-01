@@ -15,6 +15,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/serializable-field.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/callback_binding_attribute.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/callbacks.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/assets.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/debug.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/other-object.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/other-behavior.cs
@@ -76,6 +77,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/widgets-behaviors.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/transform.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/render-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/material.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/grid-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs

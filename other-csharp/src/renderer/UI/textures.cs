@@ -24,6 +24,12 @@ namespace Other.UI
       Height = height;
     }
 
+    /// a texture another part of the engine handed over by its id, with its size
+    public static UITexture FromId(ulong id, int width, int height)
+    {
+      return new UITexture(id, width, height);
+    }
+
     /// false when the engine has no such texture, or has not finished loading it
     public bool IsValid => Id != 0;
   }

@@ -21,6 +21,7 @@
 
 #include "driver/driver.hpp"
 #include "scripting/binding_descriptor.hpp"
+#include "scripting/dotnet_bindings/asset_database_bindings.hpp"
 #include "scripting/dotnet_bindings/behavior_bindings.hpp"
 #include "scripting/dotnet_bindings/component_bindings.hpp"
 #include "scripting/dotnet_bindings/core_bindings.hpp"
@@ -30,6 +31,7 @@
 #include "scripting/dotnet_bindings/event_bindings.hpp"
 #include "scripting/dotnet_bindings/input_bindings.hpp"
 #include "scripting/dotnet_bindings/inspector_bindings.hpp"
+#include "scripting/dotnet_bindings/material_bindings.hpp"
 #include "scripting/dotnet_bindings/network_bindings.hpp"
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
@@ -175,6 +177,7 @@ namespace other {
     bindings::binding_context{ dn_host }
       /// UI - Selectables / Lists.
       .bind<bindings::native_ui_selectable>("UISelectable")
+      .bind<bindings::native_ui_selectable_sized>("UISelectableSized")
       .bind<bindings::native_ui_begin_combo>("UIBeginCombo")
       .bind<bindings::native_ui_end_combo>("UIEndCombo")
       .bind<bindings::native_ui_begin_listbox>("UIBeginListBox")
@@ -213,6 +216,7 @@ namespace other {
       .bind<bindings::native_ui_end_table>("UIEndTable")
       .bind<bindings::native_ui_table_next_row>("UITableNextRow")
       .bind<bindings::native_ui_table_next_column>("UITableNextColumn")
+      .bind<bindings::native_ui_table_setup_scroll_freeze>("UITableSetupScrollFreeze")
       .bind<bindings::native_ui_table_set_column_index>("UITableSetColumnIndex")
       .bind<bindings::native_ui_table_setup_column>("UITableSetupColumn")
       .bind<bindings::native_ui_table_headers_row>("UITableHeadersRow");
@@ -379,6 +383,36 @@ namespace other {
       .bind<bindings::native_ui_canvas_set_view>("UICanvasSetView")
       .bind<bindings::native_ui_canvas_show_everything>("UICanvasShowEverything")
       .bind<bindings::native_ui_canvas_arrange>("UICanvasArrange")
+      .bind<bindings::native_assets_available>("AssetsAvailable")
+      .bind<bindings::native_assets_revision>("AssetsRevision")
+      .bind<bindings::native_assets_root_count>("AssetsRootCount")
+      .bind<bindings::native_assets_root_at>("AssetsRootAt")
+      .bind<bindings::native_assets_root_folder>("AssetsRootFolder")
+      .bind<bindings::native_assets_list>("AssetsList")
+      .bind<bindings::native_material_find>("MaterialFind")
+      .bind<bindings::native_material_of_object>("MaterialOfObject")
+      .bind<bindings::native_material_name>("MaterialName")
+      .bind<bindings::native_material_get>("MaterialGet")
+      .bind<bindings::native_material_set>("MaterialSet")
+      .bind<bindings::native_material_layout_param_count>("MaterialLayoutParamCount")
+      .bind<bindings::native_material_layout_param_at>("MaterialLayoutParamAt")
+      .bind<bindings::native_material_layout_slot_count>("MaterialLayoutSlotCount")
+      .bind<bindings::native_material_layout_slot_at>("MaterialLayoutSlotAt")
+      .bind<bindings::native_assets_referrers>("AssetsReferrers")
+      .bind<bindings::native_assets_referrers_when_read>("AssetsReferrersWhenRead")
+      .bind<bindings::native_assets_listed>("AssetsListed")
+      .bind<bindings::native_assets_find>("AssetsFind")
+      .bind<bindings::native_assets_get>("AssetsGet")
+      .bind<bindings::native_assets_path>("AssetsPath")
+      .bind<bindings::native_assets_written>("AssetsWritten")
+      .bind<bindings::native_assets_file>("AssetsFile")
+      .bind<bindings::native_assets_load_state>("AssetsLoadState")
+      .bind<bindings::native_assets_make_folder>("AssetsMakeFolder")
+      .bind<bindings::native_assets_rename>("AssetsRename")
+      .bind<bindings::native_assets_move>("AssetsMove")
+      .bind<bindings::native_assets_remove>("AssetsRemove")
+      .bind<bindings::native_assets_refresh>("AssetsRefresh")
+      .bind<bindings::native_assets_kind_name>("AssetsKindName")
       .bind<bindings::native_ui_canvas_set_option>("UICanvasSetOption")
       /// UI - Images.
       .bind<bindings::native_ui_get_pipeline_texture>("UIGetPipelineTexture")
@@ -416,7 +450,9 @@ namespace other {
       .bind<bindings::native_ui_property_vec3>("UIPropertyVec3")
       .bind<bindings::native_ui_property_vec4>("UIPropertyVec4")
       .bind<bindings::native_ui_property_text>("UIPropertyText")
-      .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget");
+      .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget")
+      .bind<bindings::native_ui_asset_drop_target_of>("UIAssetDropTargetOf")
+      .bind<bindings::native_ui_asset_drag_source>("UIAssetDragSource");
 
     bindings::binding_context{ dn_host }
       /// Scene

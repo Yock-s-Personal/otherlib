@@ -11,7 +11,8 @@ namespace Other.Editor
     /// called by the editor, by name, once there is a menu bar
     internal static void Add()
     {
-      Commands.Add("scene.save", "Save Scene", () => EditorScene.Save(), new KeyChord(Key.S, KeyMods.Ctrl), "File");
+      /// the scene, or what the asset editor whose window is in front holds unsaved
+      Commands.Add("scene.save", "Save", () => EditFocus.Save(), new KeyChord(Key.S, KeyMods.Ctrl), "File");
       /// the scene's steps, or those of the asset editor whose window is in front
       Commands.Add("edit.undo", "Undo", () => EditFocus.Undo(), new KeyChord(Key.Z, KeyMods.Ctrl), "Edit", () => EditFocus.CanUndo);
       Commands.Add("edit.redo", "Redo", () => EditFocus.Redo(), new KeyChord(Key.Y, KeyMods.Ctrl), "Edit", () => EditFocus.CanRedo);

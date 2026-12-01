@@ -12,7 +12,11 @@
 #include "driver/driver.hpp"
 #include "driver/driver_mounts.hpp"
 #include "driver/systems/job_driver_system.hpp"
+#include "driver/systems/project_system.hpp"
+#include "driver/systems/system_bin.hpp"
 #include "render/pipeline_declarations.hpp"
+
+#include "asset/asset_resolver.hpp"
 
 namespace other {
 
@@ -50,6 +54,23 @@ namespace other {
     watch_interval = get_driver().get_config_value<double>("filesystem.watch-interval-ms", 250.0) / 1000.0;
 
     event_system& events = *get_driver().get_event_system();
+
+    events.register_event("assets.database-changed");
+    if (get_driver().get_config_value<bool>("filesystem.asset-database", false)) {
+      database = make_scope<asset_database>();
+      /// what is taken away from here can be had back
+      database->take_away = &move_to_system_bin;
+      /// a file is asked what it refers to as the resolver asks it when it is loaded
+      database->read_references = [](const filepath& file, asset::type kind) -> ostd::vector<std::string> {
+        ostd::vector<std::string> named;
+        for (const dependency_declaration& declared : asset_resolver_tables::parsers[static_cast<size_t>(kind)](file)) {
+          named.push_back(declared.virtual_path);
+        }
+        return named;
+      };
+      follow_project_with_database();
+      database->watch(get_driver().get_config_value<double>("filesystem.asset-database-interval-ms", 1000.0) / 1000.0);
+    }
 
     events.register_event("ls.files");
     events.add_listener("ls.files", [this](const value& data) { handle_ls_event(&get_driver().get_kernel(), data); });
@@ -94,6 +115,15 @@ namespace other {
       get_driver().get_event_system()->trigger_event("assets.all-assets-unloaded");
     }
 
+    if (database != nullptr) {
+      follow_project_with_database();
+      /// costs nothing on a frame in which the disk is as it was: the looking is on a
+      ///  thread of the database's own, and this takes only what that found
+      if (database->tick()) {
+        get_driver().get_event_system()->trigger_event("assets.database-changed");
+      }
+    }
+
     if (!watch_assets) {
       return;
     }
@@ -117,8 +147,48 @@ namespace other {
     }
   }
 
+  void asset_system::follow_project_with_database() {
+    filepath project_folder;
+    auto& kernel = get_driver().get_kernel();
+    if (kernel.has_core_system<project_system>()) {
+      auto& projects = kernel.get_core_system<project_system>();
+      if (projects.has_project() && projects.get_project().is_loaded() && projects.get_project_file().has_value()) {
+        std::error_code ec;
+        project_folder = std::filesystem::absolute(*projects.get_project_file(), ec).parent_path();
+      }
+    }
+    if (project_folder == database_project_folder && !database->roots().empty()) {
+      return;
+    }
+    PROFILE_SECTION("asset_system::follow_project_with_database");
+    database_project_folder = project_folder;
+
+    ostd::vector<asset_root> roots;
+    if (!project_folder.empty()) {
+      /// named as the project's mount is, which is its folder's name
+      roots.push_back({ .name = project_folder.filename().string(), .prefix = "", .folder = project_folder, .writable = true });
+    }
+    auto* fs = subsystem<file_system>::get();
+    OTHER_ASSERT(fs != nullptr, "File system subsystem is not available for the asset database.");
+    if (const ref<directory> engine = fs->get_mount("engine"); engine != nullptr) {
+      const filepath resources = engine->absolute_path() / "resources";
+      std::error_code ec;
+      if (std::filesystem::is_directory(resources, ec)) {
+        /// the engine's own are looked at and used, and changed only where that is asked for
+        const bool writable = get_driver().get_config_value<bool>("filesystem.edit-engine-resources", false);
+        roots.push_back({ .name = "engine", .prefix = "resources/", .folder = resources, .writable = writable });
+      }
+    }
+    if (roots.empty() && database->roots().empty()) {
+      return;
+    }
+    database->set_roots(roots);
+    get_driver().get_event_system()->trigger_event("assets.database-changed");
+  }
+
   void asset_system::shutdown(driver_kernel* kernel) {
     PROFILE_SECTION("asset_system::shutdown");
+    database = nullptr;
     asset_mgr = nullptr;
 
     auto* fs = subsystem<file_system>::get();

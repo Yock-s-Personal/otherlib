@@ -1,0 +1,9 @@
+# kept by the editor for this project. safe to delete
+folder = "models/sponza"
+icon-size = 88
+other-files = false
+root = "engine"
+sort = "name"
+sort-descending = false
+view = "icons"
+open = [ "0|", "1|models", "0|assets", "1|" ]

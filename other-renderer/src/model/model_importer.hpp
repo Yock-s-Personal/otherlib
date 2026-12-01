@@ -19,12 +19,20 @@ namespace other {
     ostd::vector<std::string> warnings;
   };
 
-  model_import_result import(const filepath& file_path);
+  /// what a model may have and still be imported: 0 for any number. asked of the file
+  ///  once it has been read and before anything is made of it, so that one too large is
+  ///  an error result and costs no more than the reading
+  struct import_limits {
+    size_t most_vertices = 0;
+    size_t most_faces = 0;
+  };
+
+  model_import_result import(const filepath& file_path, const import_limits& limits = {});
   model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices);
 
   namespace model_importer {
 
-    model_import_result import_assimp(const filepath& file_path);
+    model_import_result import_assimp(const filepath& file_path, const import_limits& limits = {});
     model_import_result import_omdl(const filepath& file_path);
 
   }  // namespace model_importer

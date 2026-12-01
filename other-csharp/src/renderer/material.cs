@@ -1,0 +1,162 @@
+using System.Collections.Generic;
+using OtherCsBindings;
+
+namespace Other
+{
+  /// what kind of value a parameter of a material is
+  /// \note the engine's material_value::kind is the same list in the same order
+  public enum MaterialValueKind
+  {
+    Float = 0,
+    Vec2,
+    Vec3,
+    Vec4,
+    Int,
+    Bool,
+  }
+
+  /// one thing a pipeline has its materials say, with what it is when a material leaves
+  ///  it unsaid
+  public readonly struct MaterialParameter
+  {
+    public string Name { get; }
+    public MaterialValueKind Kind { get; }
+    /// a number in X; a whole number or a truth as a number in X
+    public Vec4 Default { get; }
+
+    public MaterialParameter(string name, MaterialValueKind kind, Vec4 otherwise)
+    {
+      Name = name;
+      Kind = kind;
+      Default = otherwise;
+    }
+  }
+
+  /// a material that is loaded. a value set here is the material's for as long as it is
+  ///  loaded, for every object drawn with it; its file is not written, and loading it again
+  ///  gives what the file has
+  public sealed unsafe class Material
+  {
+    [NativeFunction("MaterialFind")]
+    internal static delegate* unmanaged[Cdecl]<byte*, ulong> NativeFind;
+    [NativeFunction("MaterialOfObject")]
+    internal static delegate* unmanaged[Cdecl]<ulong, ulong> NativeOfObject;
+    [NativeFunction("MaterialName")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*> NativeName;
+    [NativeFunction("MaterialGet")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, int*, float*, NativeBool32> NativeGet;
+    [NativeFunction("MaterialSet")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, int, float*, NativeBool32> NativeSet;
+    [NativeFunction("MaterialLayoutParamCount")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int> NativeLayoutParamCount;
+    [NativeFunction("MaterialLayoutParamAt")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int, int*, float*, byte*> NativeLayoutParamAt;
+    [NativeFunction("MaterialLayoutSlotCount")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int> NativeLayoutSlotCount;
+    [NativeFunction("MaterialLayoutSlotAt")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int, byte*> NativeLayoutSlotAt;
+
+    private readonly ulong handle;
+
+    private Material(ulong handle)
+    {
+      this.handle = handle;
+    }
+
+    /// the loaded material of a file, by the path a scene names it by. null when the path
+    ///  leads to no material that is loaded
+    public static Material? Find(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      ulong found = NativeFind(path_utf8.Pointer);
+      return found != 0 ? new Material(found) : null;
+    }
+
+    /// the material an object is drawn with in place of its model's own. null for none
+    public static Material? Of(SceneObject item)
+    {
+      return OfObject(item.ObjectID);
+    }
+
+    internal static Material? OfObject(ulong object_id)
+    {
+      ulong found = NativeOfObject(object_id);
+      return found != 0 ? new Material(found) : null;
+    }
+
+    /// what the material calls itself. empty once it is no longer loaded
+    public string Name => Utf8Arg.Read(NativeName(handle));
+
+    /// false when the material says nothing of that name, and the pipeline decides it
+    public bool TryGet(string name, out MaterialValueKind kind, out Vec4 value)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      float* four = stackalloc float[4];
+      int found_kind = 0;
+      bool found = NativeGet(handle, name_utf8.Pointer, &found_kind, four);
+      kind = found && found_kind >= 0 && found_kind <= (int)MaterialValueKind.Bool ? (MaterialValueKind)found_kind : MaterialValueKind.Float;
+      value = found ? new Vec4(four[0], four[1], four[2], four[3]) : default;
+      return found;
+    }
+
+    public float GetFloat(string name, float otherwise = 0f)
+    {
+      return TryGet(name, out _, out Vec4 value) ? value.X : otherwise;
+    }
+
+    public Vec4 GetVector(string name, Vec4 otherwise = default)
+    {
+      return TryGet(name, out _, out Vec4 value) ? value : otherwise;
+    }
+
+    /// each answers false when the material is no longer loaded
+    public bool Set(string name, float value) => Set(name, MaterialValueKind.Float, new Vec4(value, 0f, 0f, 0f));
+    public bool Set(string name, Vec2 value) => Set(name, MaterialValueKind.Vec2, new Vec4(value.X, value.Y, 0f, 0f));
+    public bool Set(string name, Vec3 value) => Set(name, MaterialValueKind.Vec3, new Vec4(value.X, value.Y, value.Z, 0f));
+    public bool Set(string name, Vec4 value) => Set(name, MaterialValueKind.Vec4, value);
+    public bool Set(string name, int value) => Set(name, MaterialValueKind.Int, new Vec4(value, 0f, 0f, 0f));
+    public bool Set(string name, bool value) => Set(name, MaterialValueKind.Bool, new Vec4(value ? 1f : 0f, 0f, 0f, 0f));
+
+    /// a value of a kind said outright: a number, a whole number or a truth is in X
+    public bool Set(string name, MaterialValueKind kind, Vec4 value)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      float* four = stackalloc float[4];
+      four[0] = value.X;
+      four[1] = value.Y;
+      four[2] = value.Z;
+      four[3] = value.W;
+      return NativeSet(handle, name_utf8.Pointer, (int)kind, four);
+    }
+
+    /// what a pipeline has its materials say, in its own order: "default-instancing" is
+    ///  the pipeline scenes are drawn by. empty for a pipeline that is not there
+    public static List<MaterialParameter> ParametersOf(string pipeline)
+    {
+      using var pipeline_utf8 = new Utf8Arg(pipeline, stackalloc byte[Utf8Arg.StackSize]);
+      var parameters = new List<MaterialParameter>();
+      int count = NativeLayoutParamCount(pipeline_utf8.Pointer);
+      float* four = stackalloc float[4];
+      for (int i = 0; i < count; i++)
+      {
+        int kind = 0;
+        string name = Utf8Arg.Read(NativeLayoutParamAt(pipeline_utf8.Pointer, i, &kind, four));
+        parameters.Add(new MaterialParameter(name, (MaterialValueKind)kind, new Vec4(four[0], four[1], four[2], four[3])));
+      }
+      return parameters;
+    }
+
+    /// the textures a pipeline's materials can carry, by the names of their slots
+    public static List<string> TextureSlotsOf(string pipeline)
+    {
+      using var pipeline_utf8 = new Utf8Arg(pipeline, stackalloc byte[Utf8Arg.StackSize]);
+      var slots = new List<string>();
+      int count = NativeLayoutSlotCount(pipeline_utf8.Pointer);
+      for (int i = 0; i < count; i++)
+      {
+        slots.Add(Utf8Arg.Read(NativeLayoutSlotAt(pipeline_utf8.Pointer, i)));
+      }
+      return slots;
+    }
+  }
+}

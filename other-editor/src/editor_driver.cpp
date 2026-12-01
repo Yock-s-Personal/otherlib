@@ -9,11 +9,14 @@
 #include <SDL3/SDL_keycode.h>
 
 #include "core/profiler.hpp"
+#include "file/path_helpers.hpp"
 #include "serialization/scene_serializer.hpp"
 #include "thread/thread_safety.hpp"
 
+#include "gpu_resource/texture.hpp"
 #include "model/vertex.hpp"
 #include "renderer/colors.hpp"
+#include "renderer/renderer_backend.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "object/camera_component.hpp"
@@ -26,7 +29,6 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/vm_system.hpp"
-#include "ui/asset-browser/asset_browser.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_editor.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_viewer.hpp"
 #include "ui/viewport/viewport.hpp"
@@ -97,6 +99,95 @@ namespace other {
           .active = active != nullptr && active->id == s.id,
           .starting = starting_scene_id != 0 && starting_scene_id == s.id,
         });
+      }
+    };
+    /// a small picture is a texture of the editor's own, never an asset
+    context.thumbnails.upload = [this](const thumbnail_cache::pixels& made, uint64_t& out_handle) -> natural_t {
+      static natural_t count = 0;
+      renderer& draws = get_renderer();
+      const resource_handle handle = draws.create_resource(std::format("editor-thumbnail-{}", ++count), resource_type::TEXTURE);
+      if (handle.id == 0) {
+        return 0;
+      }
+      texture& picture = draws.get_resource<texture>(handle);
+      picture.set_type(texture::tex_type::TEXTURE_2D)
+        .set_format(texture::format::RGBA8)
+        .set_size(static_cast<uint32_t>(made.width), static_cast<uint32_t>(made.height))
+        .set_generate_mips(false)
+        .set_filter(texture::filter::LINEAR, texture::filter::LINEAR)
+        .set_wrap_mode(texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE)
+        .set_data(const_cast<uint8_t*>(made.rgba.data()), made.rgba.size());
+      picture.finalize_texture();
+      /// the pixels are the cache's: nothing is left pointing at them
+      picture.data = nullptr;
+      picture.data_size = 0;
+      out_handle = handle.id;
+      return static_cast<natural_t>(picture.get_imgui_texture_id());
+    };
+    context.thumbnails.release = [this](uint64_t handle) {
+      get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
+    };
+    /// the pictures of materials and models: read off the frame, and drawn here one a
+    ///  frame, in a frame that has room for one
+    context.picture_state.enabled = get_config_value<bool>("editor.asset-pictures", true);
+    context.pictures.finishes_a_frame = 1;
+    context.pictures.make = [](const filepath& file) -> prepared_picture {
+      return asset_pictures::prepare(file);
+    };
+    context.pictures.may_finish = [this]() -> bool {
+      return picture_drawer.has_room();
+    };
+    context.pictures.finish = [this](prepared_picture& made) -> finished_picture {
+      return picture_drawer.finish(*this, context, preview, made);
+    };
+    context.pictures.release = [this](uint64_t handle) {
+      get_renderer().destroy_resource(resource_handle{ handle, resource_type::TEXTURE });
+    };
+    /// the material editor's copy: what a pipeline has materials say, the textures a
+    ///  copy names, the copy drawn on the ball, and a saved one handed to the engine
+    context.preview.enabled = get_config_value<bool>("editor.material-preview", true);
+    context.materials.layout = [this]() -> const material_layout* {
+      const render_pipeline* draws = get_renderer().get_pipeline("default-instancing");
+      return draws != nullptr && draws->get_definition().materials.has_value() ? &*draws->get_definition().materials : nullptr;
+    };
+    context.materials.resolve_textures = [this](material& mat, const filepath& file) {
+      /// as the engine does when it loads a material: a texture is another asset, named
+      ///  from where the material's file is
+      auto& assets = get_kernel().get_core_system<asset_system>().get_asset_manager();
+      auto* files = subsystem<file_system>::get();
+      mat.texture_hashes.clear();
+      std::error_code ec;
+      const filepath whole = std::filesystem::absolute(file, ec);
+      for (const auto& [slot, written] : mat.texture_paths) {
+        if (written.empty()) {
+          continue;
+        }
+        filepath texture = resolve_relative(whole, written);
+        if (!std::filesystem::exists(texture, ec)) {
+          continue;
+        }
+        if (files != nullptr && files->deep_search_for_mount(texture).is_valid()) {
+          texture = absolute_of(virtualize(texture));
+        }
+        if (const natural_t id = assets->load_asset(texture); id != 0) {
+          mat.texture_hashes[slot] = assets->get_asset_hash(id);
+        }
+      }
+    };
+    context.materials.show = [this](const material& mat) {
+      if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr) {
+        backend->update_material(material_preview::material_handle(), mat);
+      }
+      context.preview.stale = true;
+    };
+    context.materials.apply = [this](const filepath& file, const material& mat) {
+      /// the engine reads the file again when it notices it was written; until then what
+      ///  is drawn with the material would be drawn with what the file was
+      renderer_backend* backend = subsystem<renderer_backend>::get();
+      const natural_t id = get_asset_id_from_path(file);
+      const natural_t handle = id != 0 ? get_asset_hash(id) : 0;
+      if (backend != nullptr && handle != 0 && backend->get_material(handle) != nullptr) {
+        backend->update_material(handle, mat);
       }
     };
     /// the scene graph as the editor changes it: the open project takes the file as it
@@ -183,7 +274,6 @@ namespace other {
     viewport_id = ui->register_window<ui::viewport>("viewport", context, *get_event_system(), get_renderer(), this);
     ui->register_window<ui::render_pipeline_viewer>("render-pipeline-viewer", context, *get_event_system());
     ui->register_window<ui::render_pipeline_editor>("render-pipeline-editor", context, *get_event_system());
-    ui->register_window<ui::asset_browser>("asset-browser", *get_event_system(), this);
 
     /// each state a project's Lua runs in is given the editor's services as it is made
     auto& projects = get_kernel().get_core_system<project_system>();
@@ -300,6 +390,8 @@ namespace other {
       renderer_ptr.link_texture_resource(def.name, "depth", "default-instancing", "scene_depth");
 
       viewport_id = context.register_viewport("editor-viewport", "Scene View", "editor-debug-rendering");
+      preview.pipeline_loaded(*this);
+      picture_drawer.pipeline_loaded(*this);
     }
   }
 
@@ -308,6 +400,8 @@ namespace other {
     PROFILE_SECTION("editor_driver::on_rendering_pipeline_unloaded");
     const auto& definition = pipeline->get_definition();
     if (definition.name == "default-instancing") {
+      preview.pipeline_unloaded(*this);
+      picture_drawer.pipeline_unloaded(*this);
       get_renderer().remove_pipeline("editor-debug-rendering");
       context.remove_viewport(viewport_id);
     }
@@ -315,6 +409,11 @@ namespace other {
 
   void editor_driver::on_begin_frame(render_data* data) {
     PROFILE_SECTION("editor_driver::on_begin_frame");
+    /// before the views are drawn, and whether or not there is a scene to draw in them.
+    ///  one more drawing in a frame at most: the ball first, and a picture for the
+    ///  browser only in a frame the ball left alone
+    const bool ball_drawn = preview.draw(*this, context.preview);
+    picture_drawer.frame(*this, context, ball_drawn);
     if (data == nullptr) {
       return;
     }
@@ -392,6 +491,15 @@ namespace other {
     }
   }
 
+  void editor_driver::on_render() {
+    /// a view is drawn for whoever shows it, and its window says so each frame as the UI
+    ///  is drawn, which is next. until then no one has: with the window that holds the
+    ///  views closed no one will, and the scene is not drawn for a picture nobody sees
+    for (viewport& view : get_kernel().get_core_system<rendering_system>().get_viewports()) {
+      view.visible = false;
+    }
+  }
+
   void editor_driver::on_ui_render() {
     PROFILE_SECTION("editor_driver::on_ui_render");
     /// a project's Lua can add a command before the editor's own list is there
@@ -410,6 +518,15 @@ namespace other {
     PROFILE_SECTION("editor_driver::on_shutdown");
     /// only a compile started after the shutdown was asked for can still be running
     context.compile.session.wait();
+    /// its textures are the renderer's, which goes after this
+    context.thumbnails.clear();
+    context.pictures.clear();
+    picture_drawer.stop(*this);
+    context.materials.close();
+    preview.stop(*this);
+    if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {
+      backend->remove_material(material_preview::material_handle());
+    }
     context.remove_all_viewports();
     bindings::set_editor_services(nullptr);
     context.driver_ptr = nullptr;
@@ -448,6 +565,7 @@ namespace other {
     }
 
     context.keep_working_folder();
+    context.thumbnails.tick();
     context.tick_selection();
     context.tick_edit_tracker();
     /// the graph is the file's: read again when the project's file changed, and another

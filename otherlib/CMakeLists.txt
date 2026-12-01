@@ -25,6 +25,8 @@ target_sources(otherlib
     src/driver/systems/event_driver_system.cpp
     src/driver/systems/input_driver_system.cpp
     src/driver/systems/asset_system.cpp
+    src/driver/systems/system_bin.cpp
+    src/ui/item_probe.cpp
     src/driver/systems/audio_system.cpp
     src/driver/systems/scripting_system.cpp
     src/driver/systems/rendering_system.cpp
@@ -65,6 +67,8 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/ui_bindings.cpp
     src/scripting/dotnet_bindings/ui_draw_list_bindings.cpp
     src/scripting/dotnet_bindings/ui_node_canvas_bindings.cpp
+    src/scripting/dotnet_bindings/asset_database_bindings.cpp
+    src/scripting/dotnet_bindings/material_bindings.cpp
     src/scripting/dotnet_bindings/driver_bindings.cpp
     src/scripting/dotnet_bindings/scene_bindings.cpp
     src/scripting/dotnet_bindings/scene_object_bindings.cpp

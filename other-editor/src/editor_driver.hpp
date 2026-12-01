@@ -8,7 +8,9 @@
 
 #include "driver/driver.hpp"
 
+#include "asset_picture_drawer.hpp"
 #include "editor_context.hpp"
+#include "material_preview.hpp"
 #include "services/edit_stack.hpp"
 
 namespace other {
@@ -33,6 +35,7 @@ namespace other {
     void on_scene_stopped(natural_t scene_id) override;
     void on_scene_deactivated(natural_t scene_id) override;
     void on_begin_frame(render_data* data) override;
+    void on_render() override;
     void on_ui_render() override;
 
     void on_shutdown_request() override;
@@ -44,6 +47,8 @@ namespace other {
 
    private:
     editor_context context;
+    material_preview preview;
+    asset_picture_drawer picture_drawer;
     natural_t viewport_id = 0;
     /// OtherEditor.dll is loaded and every function of the editor's is bound to it
     bool editor_api_bound = false;

@@ -59,6 +59,24 @@ namespace other {
     EXPECT_FLOAT_EQ(result.clip->default_gain, 1.f);
   }
 
+  /// regression: decoded whole, 47.6 s in two channels at 44,100 asked the arena for more
+  ///  than its largest block, which ended the process
+  TEST_F(audio_import_tests, a_clip_longer_than_one_block_holds_is_decoded_whole) {
+    const filepath wav = import_test_dir() / "long.wav";
+    remove_sidecar(wav);
+    ASSERT_TRUE(write_test_wav(wav, 50.f, 44100, 2));
+
+    audio_import_result result = import_audio(wav);
+    ASSERT_TRUE(result.success()) << result.error;
+    EXPECT_FALSE(result.clip->streamed);
+    EXPECT_EQ(result.clip->frames, 50u * 44100u);
+    EXPECT_EQ(result.clip->pcm.size(), size_t{ 50 } * 44100 * 2);
+    EXPECT_GT(result.clip->pcm.size() * sizeof(float), arena::kLargestBlockRequest);
+
+    std::error_code ec;
+    std::filesystem::remove(wav, ec);
+  }
+
   TEST_F(audio_import_tests, garbage_header_fails_without_assert) {
     const filepath wav = import_test_dir() / "garbage.wav";
     remove_sidecar(wav);

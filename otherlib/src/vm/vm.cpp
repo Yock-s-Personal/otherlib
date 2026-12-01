@@ -26,8 +26,6 @@ namespace other {
 
   }  // namespace
 
-  diagnostic_engine vm::diagnostics;
-
   other_command_device* vm::get_initialized_device() {
     return initialized_device;
   }

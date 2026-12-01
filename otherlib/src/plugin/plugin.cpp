@@ -20,7 +20,11 @@
 namespace other {
 
   std::mutex plugin::plugin_mutex;
-  std::map<natural_t, library_handle*> plugin::loaded_libraries;
+
+  ostd::map<natural_t, library_handle*>& plugin::loaded_libraries() {
+    static ostd::map<natural_t, library_handle*> libraries;
+    return libraries;
+  }
 
   library_handle* plugin::load_plugin_library(const std::string_view plugin_path) {
     PROFILE_SECTION("plugin::load_plugin_library");
@@ -38,8 +42,8 @@ namespace other {
     CORE_LOG_DEBUG("plugin [{}] path: {}", name, plugin_path);
 
     natural_t hash = FNV(name);
-    auto it = loaded_libraries.find(hash);
-    if (it != loaded_libraries.end()) {
+    auto it = loaded_libraries().find(hash);
+    if (it != loaded_libraries().end()) {
       return it->second;
     }
 
@@ -112,8 +116,8 @@ namespace other {
     CORE_LOG_DEBUG("Plugin binding function '{}' called successfully for plugin '{}'", plugin::kPluginBindingSymbolName, plugin_path);
 
     std::lock_guard lock(plugin_mutex);
-    auto [itr2, success] = loaded_libraries.insert({ hash, std::move(lib_handle) });
-    if (!success || itr2 == loaded_libraries.end()) {
+    auto [itr2, success] = loaded_libraries().insert({ hash, std::move(lib_handle) });
+    if (!success || itr2 == loaded_libraries().end()) {
       CORE_LOG_ERROR("Failed to insert library handle into map for plugin '{}'", plugin_path);
       throw std::runtime_error("Failed to insert library handle into map");
     }
@@ -131,8 +135,8 @@ namespace other {
 
     std::lock_guard lock(plugin_mutex);
     natural_t hash = FNV(plugin_name);
-    auto it = loaded_libraries.find(hash);
-    if (it != loaded_libraries.end()) {
+    auto it = loaded_libraries().find(hash);
+    if (it != loaded_libraries().end()) {
       return it->second;
     }
 
@@ -149,10 +153,10 @@ namespace other {
     }
 
     std::lock_guard lock(plugin_mutex);
-    auto it = loaded_libraries.find(FNV(plugin_name));
-    if (it != loaded_libraries.end()) {
+    auto it = loaded_libraries().find(FNV(plugin_name));
+    if (it != loaded_libraries().end()) {
       lib_handle->unload();
-      loaded_libraries.erase(it);
+      loaded_libraries().erase(it);
     } else {
       CORE_LOG_ERROR("Plugin library '{}' not found in loaded libraries", plugin_name);
     }

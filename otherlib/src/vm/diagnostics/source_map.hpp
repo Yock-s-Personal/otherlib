@@ -21,8 +21,7 @@ namespace other {
       std::string name;
       std::string text;
     };
-    /// std: reachable from the static vm::diagnostics engine
-    std::map<natural_t, source> sources;
+    ostd::map<natural_t, source> sources;
   };
 
 }  // namespace other

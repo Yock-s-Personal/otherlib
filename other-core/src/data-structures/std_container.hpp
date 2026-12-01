@@ -7,6 +7,7 @@
 #include <map>
 // #include <string>
 #include <deque>
+#include <queue>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -24,6 +25,8 @@ namespace other {
 
     template <typename T>
     using deque = ::std::deque<T, std_arena_allocator<T>>;
+    template <typename T>
+    using queue = ::std::queue<T, deque<T>>;
     template <typename T>
     using vector = ::std::vector<T, std_arena_allocator<T>>;
     template <typename T>

@@ -21,8 +21,12 @@ namespace other {
 
       constexpr std::string_view kNoDatabase = "This driver keeps no database of assets.";
 
-      /// what list and referrers last found, by id. plain: this outlives the arena
-      std::vector<natural_t> listed;
+      /// what list and referrers last found, by id. built the first time it is asked for:
+      ///  a container with static storage would be built before the arena is there
+      ostd::vector<natural_t>& listed() {
+        static ostd::vector<natural_t> ids;
+        return ids;
+      }
 
       std::string_view text_of(const char* text) {
         return text != nullptr ? std::string_view{ text } : std::string_view{};
@@ -51,11 +55,11 @@ namespace other {
       }
 
       int32_t keep(const ostd::vector<const asset_entry*>& found) {
-        listed.clear();
+        listed().clear();
         for (const asset_entry* entry : found) {
-          listed.push_back(entry->id);
+          listed().push_back(entry->id);
         }
-        return static_cast<int32_t>(listed.size());
+        return static_cast<int32_t>(listed().size());
       }
 
     }  // namespace
@@ -96,7 +100,7 @@ namespace other {
       PROFILE_SECTION("bindings::native_assets_list");
       const asset_database* all = database();
       if (all == nullptr) {
-        listed.clear();
+        listed().clear();
         return 0;
       }
       asset_query query = {
@@ -119,7 +123,7 @@ namespace other {
       asset_database* all = database();
       const asset_entry* entry = all != nullptr ? all->find(id) : nullptr;
       if (entry == nullptr) {
-        listed.clear();
+        listed().clear();
         return 0;
       }
       return keep(all->referrers_of(*entry));
@@ -129,7 +133,7 @@ namespace other {
       asset_database* all = database();
       const asset_entry* entry = all != nullptr ? all->find(id) : nullptr;
       if (entry == nullptr) {
-        listed.clear();
+        listed().clear();
         return 0;
       }
       opt<ostd::vector<const asset_entry*>> read = all->referrers_when_read(*entry);
@@ -138,7 +142,7 @@ namespace other {
 
     const char* native_assets_listed(int32_t index, natural_t* out_id, int32_t* out_root, int32_t* out_kind, nbool32* out_folder, uint64_t* out_size, int64_t* out_modified) {
       const asset_database* all = database();
-      const asset_entry* entry = all != nullptr && index >= 0 && static_cast<size_t>(index) < listed.size() ? all->find(listed[index]) : nullptr;
+      const asset_entry* entry = all != nullptr && index >= 0 && static_cast<size_t>(index) < listed().size() ? all->find(listed()[index]) : nullptr;
       *out_id = entry != nullptr ? entry->id : 0;
       describe(entry, out_root, out_kind, out_folder, out_size, out_modified);
       return returned_string(entry != nullptr ? std::string_view{ entry->path } : std::string_view{});

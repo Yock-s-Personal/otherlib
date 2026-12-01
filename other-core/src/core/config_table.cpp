@@ -144,7 +144,7 @@ namespace other {
   template opt<double> config_table::try_get_value<double>(const std::string_view) const;
   template opt<std::string> config_table::try_get_value<std::string>(const std::string_view) const;
   template opt<ostd::vector<std::string>> config_table::try_get_value<ostd::vector<std::string>>(const std::string_view) const;
-  template opt<std::vector<int>> config_table::try_get_value<std::vector<int>>(const std::string_view) const;
+  template opt<ostd::vector<int>> config_table::try_get_value<ostd::vector<int>>(const std::string_view) const;
   template opt<toml::table> config_table::try_get_value<toml::table>(const std::string_view) const;
 
   bool config_table::has_path(const std::string_view toml_path) const {

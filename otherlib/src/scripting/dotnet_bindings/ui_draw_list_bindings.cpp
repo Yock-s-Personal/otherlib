@@ -52,9 +52,8 @@ namespace other {
       /// a path with no asset behind it is looked for again this often: it may be loading
       constexpr std::chrono::milliseconds kPathRetryInterval{ 250 };
 
-      /// plain containers: these outlive the arena
-      std::unordered_map<std::string, path_lookup, text_hash, std::equal_to<>>& texture_paths() {
-        static std::unordered_map<std::string, path_lookup, text_hash, std::equal_to<>> paths;
+      ostd::unordered_map<std::string, path_lookup, text_hash, std::equal_to<>>& texture_paths() {
+        static ostd::unordered_map<std::string, path_lookup, text_hash, std::equal_to<>> paths;
         return paths;
       }
 

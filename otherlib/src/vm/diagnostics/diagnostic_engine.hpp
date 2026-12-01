@@ -24,8 +24,7 @@ namespace other {
 
    private:
     source_map sources;
-    /// std: vm::diagnostics is a static-storage instance (no arena at static init/deinit)
-    std::map<natural_t, diagnostic_sink*> sinks;
+    ostd::map<natural_t, diagnostic_sink*> sinks;
   };
 
   /// keeps a sink registered for one scope, so an early return cannot leave the engine

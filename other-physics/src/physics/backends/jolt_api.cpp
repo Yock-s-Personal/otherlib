@@ -125,8 +125,9 @@ namespace other {
 
    private:
     std::mutex mutex;
-    std::vector<contact_event> events;  /// std:: - appended from jolt worker threads, the arena-backed
-  };  ///   ostd containers are main-thread machinery
+    /// appended from jolt's worker threads, under the mutex
+    ostd::vector<contact_event> events;
+  };
 
   /// per-world backend state; owns the jolt system, its listener, and this world's body/shape/joint maps
   struct jolt_world {

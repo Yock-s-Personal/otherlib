@@ -36,6 +36,10 @@ namespace other {
     // core arena
     page* pages[kMaxPages];
     // memory pools and other that want to manage their own memory
+    /// a plain container, and it cannot be the arena's: this is the arena's own record of
+    ///  its pages. it is changed with the arena's lock held, and the arena's containers
+    ///  ask the arena for memory, which takes that lock again: the thread would wait for
+    ///  itself. it is also needed to make the pages the arena's containers would be cut from
     std::vector<page*> requested_pages;
     frame_allocator* current_frame_allocator = nullptr;
   };

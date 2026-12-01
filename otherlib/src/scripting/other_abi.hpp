@@ -24,10 +24,10 @@ namespace other {
     const component_binding_descriptor* find_component(const std::string_view name) const;
     const service_binding_descriptor* find_service(uint64_t id) const;
 
-    const std::unordered_map<uint64_t, component_binding_descriptor>& get_component_descriptors() const { return component_descriptors; }
+    const ostd::unordered_map<uint64_t, component_binding_descriptor>& get_component_descriptors() const { return component_descriptors; }
     /// the components' ids in the order they were registered, which is the order a list shows
-    const std::vector<uint64_t>& get_component_order() const { return component_order; }
-    const std::unordered_map<uint64_t, service_binding_descriptor>& get_service_descriptors() const { return service_descriptors; }
+    const ostd::vector<uint64_t>& get_component_order() const { return component_order; }
+    const ostd::unordered_map<uint64_t, service_binding_descriptor>& get_service_descriptors() const { return service_descriptors; }
 
     driver* get_driver() const { return driver_ptr; }
     void set_driver(driver* drv) { driver_ptr = drv; }
@@ -35,9 +35,9 @@ namespace other {
    private:
     driver* driver_ptr = nullptr;
 
-    std::unordered_map<uint64_t, component_binding_descriptor> component_descriptors;
-    std::vector<uint64_t> component_order;
-    std::unordered_map<uint64_t, service_binding_descriptor> service_descriptors;
+    ostd::unordered_map<uint64_t, component_binding_descriptor> component_descriptors;
+    ostd::vector<uint64_t> component_order;
+    ostd::unordered_map<uint64_t, service_binding_descriptor> service_descriptors;
   };
 
   namespace abi {

@@ -4,6 +4,8 @@
 #include "memory/arena.hpp"
 
 #include <cstdint>
+#include <limits>
+#include <new>
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
@@ -18,6 +20,13 @@ namespace other {
 
   arena::~arena() {
     PROFILE_SECTION("arena::~arena");
+    while (large_blocks != nullptr) {
+      large_block* next = large_blocks->next;
+      ::operator delete(large_blocks, std::align_val_t{ page::kAlignment });
+      large_blocks = next;
+    }
+    large_allocations = 0;
+    large_memory = 0;
     freelist.cleanup();
     storage.cleanup(page_allocation_cursor);
     storage.finalize();
@@ -28,9 +37,11 @@ namespace other {
     PROFILE_SECTION("arena::allocate");
     OTHER_ASSERT(size > 0, "arena::allocate called with size 0.");
     OTHER_ASSERT(alignment <= page::kAlignment, "arena supports alignment <= {} (requested {}).", page::kAlignment, alignment);
-    OTHER_ASSERT(size + sizeof(alloc_header) <= free_list::bin_block_size(free_list::kNumBins - 1), "Allocation size {} exceeds arena maximum.", size);
 
     auto& instance = instance_ref();
+    if (size > kLargestBlockRequest) {
+      return instance.allocate_large(size);
+    }
     std::lock_guard lock(instance.arena_mutex);
 
     const size_t bin = free_list::bin_index(size + sizeof(alloc_header));
@@ -63,7 +74,7 @@ namespace other {
     if (ptr != nullptr) {
       auto* header = static_cast<alloc_header*>(ptr) - 1;
       OTHER_ASSERT(header->magic == kAllocationTag, "arena::free called on a pointer the arena does not own.");
-      OTHER_ASSERT(header->user_size == size, "arena::free size mismatch: allocated {}, freed {}.", header->user_size, size);
+      OTHER_ASSERT(requested_size(header) == size, "arena::free size mismatch: allocated {}, freed {}.", requested_size(header), size);
     }
     free(ptr);
   }
@@ -78,6 +89,10 @@ namespace other {
     PROFILE_DEALLOCATION(ptr);
 
     auto& instance = instance_ref();
+    if ((header->flags & kLargeAllocation) != 0) {
+      instance.free_large(header);
+      return;
+    }
     std::lock_guard lock_arena_mutex(instance.arena_mutex);
     /// the free-list node overlays the header (see the static_asserts in arena.hpp),
     ///  so the bin must be read before push clobbers it
@@ -114,7 +129,85 @@ namespace other {
       .live_allocations = live_allocations,
       .requested_memory = requested_memory,
       .used_memory = used_memory,
+      .large_allocations = large_allocations,
+      .large_memory = large_memory,
     };
+  }
+
+  void* arena::allocate_large(size_t size) {
+    PROFILE_SECTION("arena::allocate_large");
+    constexpr size_t kInFront = sizeof(large_block) + sizeof(alloc_header);
+    OTHER_ASSERT(size <= std::numeric_limits<size_t>::max() - kInFront, "Allocation size {} cannot be asked of the system.", size);
+
+    /// asked of the system before the lock is taken: it may take its time over this much
+    const size_t total = kInFront + size;
+    void* memory = ::operator new(total, std::align_val_t{ page::kAlignment }, std::nothrow);
+    OTHER_ASSERT(memory != nullptr, "The system has no {} bytes for one allocation.", total);
+
+    auto* block = new (memory) large_block{ .user_size = size, .total_size = total };
+    auto* header = reinterpret_cast<alloc_header*>(block + 1);
+    /// the size is kept whole in the block: the header has 32 bits for it
+    header->user_size = static_cast<uint32_t>(size < std::numeric_limits<uint32_t>::max() ? size : std::numeric_limits<uint32_t>::max());
+    header->bin = kNoBin;
+    header->flags = kLargeAllocation;
+    header->magic = kAllocationTag;
+    header->reserved = 0;
+
+    size_t held = 0;
+    size_t held_bytes = 0;
+    {
+      std::lock_guard lock(arena_mutex);
+      block->next = large_blocks;
+      if (large_blocks != nullptr) {
+        large_blocks->prev = block;
+      }
+      large_blocks = block;
+
+      live_allocations++;
+      total_allocations++;
+      requested_memory += size;
+      used_memory += total;
+      held = ++large_allocations;
+      large_memory += total;
+      held_bytes = large_memory;
+    }
+    CORE_LOG_TRACE("[ARENA] {} bytes taken from the system for one allocation ({} such held, {} bytes).", size, held, held_bytes);
+    PROFILE_ALLOCATION(header + 1, size);
+
+    void* mem = header + 1;
+    OTHER_ASSERT((reinterpret_cast<uintptr_t>(mem) & (page::kAlignment - 1)) == 0, "arena produced a misaligned pointer {:p}.", mem);
+    return mem;
+  }
+
+  void arena::free_large(alloc_header* header) {
+    PROFILE_SECTION("arena::free_large");
+    auto* block = reinterpret_cast<large_block*>(header) - 1;
+    {
+      std::lock_guard lock(arena_mutex);
+      if (block->prev != nullptr) {
+        block->prev->next = block->next;
+      } else {
+        large_blocks = block->next;
+      }
+      if (block->next != nullptr) {
+        block->next->prev = block->prev;
+      }
+
+      live_allocations--;
+      used_memory -= block->total_size;
+      large_allocations--;
+      large_memory -= block->total_size;
+    }
+    /// so that freeing it again is seen, as far as the memory is still there to be read
+    header->magic = 0;
+    ::operator delete(block, std::align_val_t{ page::kAlignment });
+  }
+
+  size_t arena::requested_size(const alloc_header* header) {
+    if ((header->flags & kLargeAllocation) != 0) {
+      return (reinterpret_cast<const large_block*>(header) - 1)->user_size;
+    }
+    return header->user_size;
   }
 
   void* arena::request_region(size_t size, size_t alignment) {

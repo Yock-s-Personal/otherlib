@@ -226,8 +226,8 @@ namespace other {
     job_system& jobs;
 
     ostd::map<natural_t, pipeline_context> asset_pipelines;
-    std::queue<natural_t> successful_pipelines;
-    std::queue<natural_t> failed_pipelines;
+    ostd::queue<natural_t> successful_pipelines;
+    ostd::queue<natural_t> failed_pipelines;
 
     ostd::vector<natural_t> all_assets;
     ostd::unordered_map<natural_t, asset> loaded_assets;
@@ -243,7 +243,7 @@ namespace other {
     bool remove_after_unload = false;
     /// unload requests that arrived while the asset was still loading; drained by
     /// update_pipelines once the load settles
-    std::queue<natural_t> pending_unloads;
+    ostd::queue<natural_t> pending_unloads;
 
     std::string default_mount = "assets";
 

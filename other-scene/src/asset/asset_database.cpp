@@ -124,9 +124,9 @@ namespace other {
       return folder.empty() ? std::string{ name } : std::format("{}/{}", folder, name);
     }
 
-    void look_into(const filepath& root, const filepath& folder, std::vector<std::string>& paths, std::vector<bool>& folders, std::vector<uintmax_t>& sizes, std::vector<int64_t>& times) {
+    void look_into(const filepath& root, const filepath& folder, ostd::vector<std::string>& paths, ostd::vector<bool>& folders, ostd::vector<uintmax_t>& sizes, ostd::vector<int64_t>& times) {
       std::error_code ec;
-      std::vector<std::filesystem::directory_entry> inside;
+      ostd::vector<std::filesystem::directory_entry> inside;
       for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
         inside.push_back(*it);
       }
@@ -190,17 +190,17 @@ namespace other {
     watch(0.0);
   }
 
-  std::vector<asset_database::seen> asset_database::look(const filepath& folder) {
-    std::vector<std::string> paths;
-    std::vector<bool> folders;
-    std::vector<uintmax_t> sizes;
-    std::vector<int64_t> times;
+  ostd::vector<asset_database::seen> asset_database::look(const filepath& folder) {
+    ostd::vector<std::string> paths;
+    ostd::vector<bool> folders;
+    ostd::vector<uintmax_t> sizes;
+    ostd::vector<int64_t> times;
     std::error_code ec;
     if (std::filesystem::is_directory(folder, ec)) {
       look_into(folder, folder, paths, folders, sizes, times);
     }
 
-    std::vector<seen> found;
+    ostd::vector<seen> found;
     found.reserve(paths.size());
     for (size_t i = 0; i < paths.size(); ++i) {
       found.push_back({ .path = std::move(paths[i]), .folder = folders[i], .size = sizes[i], .modified = times[i] });
@@ -250,10 +250,10 @@ namespace other {
 
   void asset_database::run(std::stop_token stop) {
     /// what was last posted for each root, so that a look that finds the same is not
-    std::vector<std::vector<seen>> last;
+    ostd::vector<ostd::vector<seen>> last;
     uint64_t last_generation = 0;
     while (!stop.stop_requested()) {
-      std::vector<filepath> folders;
+      ostd::vector<filepath> folders;
       uint64_t looking_for = 0;
       double wait = 1.0;
       {
@@ -268,7 +268,7 @@ namespace other {
       }
 
       for (size_t root = 0; root < folders.size() && !stop.stop_requested(); ++root) {
-        std::vector<seen> found = look(folders[root]);
+        ostd::vector<seen> found = look(folders[root]);
         if (found == last[root]) {
           continue;
         }
@@ -306,7 +306,7 @@ namespace other {
   }
 
   bool asset_database::take_looks() {
-    std::vector<posted_look> taken;
+    ostd::vector<posted_look> taken;
     uint64_t now = 0;
     {
       const std::lock_guard lock(shared);
@@ -345,7 +345,7 @@ namespace other {
     return entry;
   }
 
-  bool asset_database::apply(size_t root, const std::vector<seen>& found) {
+  bool asset_database::apply(size_t root, const ostd::vector<seen>& found) {
     PROFILE_SECTION("asset_database::apply");
     ostd::vector<asset_entry>& had = by_root[root];
     ostd::vector<asset_entry> now;

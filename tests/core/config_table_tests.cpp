@@ -25,7 +25,7 @@ namespace other {
     EXPECT_EQ(cfg.get_value<int>("section2.key2", 0), 42);
     EXPECT_EQ(cfg.get_value<bool>("section2.key4", false), true);
 
-    auto key3 = cfg.get_value<std::vector<int>>("section3.key3", {});
+    auto key3 = cfg.get_value<ostd::vector<int>>("section3.key3", {});
     EXPECT_EQ(key3.size(), 3);
     EXPECT_EQ(key3[0], 1);
     EXPECT_EQ(key3[1], 2);

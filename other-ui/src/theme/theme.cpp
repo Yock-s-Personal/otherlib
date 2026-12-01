@@ -237,10 +237,10 @@ namespace other {
     };
     // clang-format on
 
-    /// plain container: built before the arena is asked for anything
-    const std::unordered_map<std::string_view, const color_token*>& tokens_by_name() {
-      static const std::unordered_map<std::string_view, const color_token*> names = []() {
-        std::unordered_map<std::string_view, const color_token*> built;
+    /// built the first time a token is looked for by name
+    const ostd::unordered_map<std::string_view, const color_token*>& tokens_by_name() {
+      static const ostd::unordered_map<std::string_view, const color_token*> names = []() {
+        ostd::unordered_map<std::string_view, const color_token*> built;
         for (const color_token& token : color_token_table()) {
           built.emplace(token.name, &token);
         }

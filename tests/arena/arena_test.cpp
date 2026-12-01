@@ -143,7 +143,9 @@ namespace other {
     /// allocations may be served from recycled free-list bins rather than the bump
     ///  cursor, so the cursor carries no relation to this test's live bytes
     ASSERT_GE(current_page->cursor, 0) << "Current page cursor is negative.";
-    ASSERT_LT(current_page->cursor, page::kPageSize) << "Current page cursor exceeds page size limit.";
+    /// a page that is exactly full is as it should be: a block of the largest size cut from
+    ///  a page that was half used ends where the page does
+    ASSERT_LE(current_page->cursor, page::kPageSize) << "Current page cursor exceeds page size limit.";
   }
 
   /// allocation source (bump cursor vs recycled bin) depends on prior tests, so this checks

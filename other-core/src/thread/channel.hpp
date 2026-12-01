@@ -22,7 +22,7 @@ namespace other {
   struct channel_queue : public ref_counted {
     virtual ~channel_queue() = default;
 
-    std::queue<T> queue;
+    ostd::queue<T> queue;
     std::mutex mutex;
     std::condition_variable condition;
   };

@@ -706,7 +706,7 @@ namespace other {
       in_degree[id] = deps.size();
     }
 
-    std::queue<natural_t> ready;
+    ostd::queue<natural_t> ready;
     for (const auto& [id, degree] : in_degree) {
       if (degree == 0) {
         ready.push(id);

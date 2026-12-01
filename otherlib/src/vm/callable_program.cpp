@@ -139,7 +139,7 @@ namespace other {
   }
 
   void callable_program::deliver_queued() {
-    std::vector<queued_event> waiting;
+    ostd::vector<queued_event> waiting;
     {
       std::scoped_lock lock(queue_mutex);
       waiting.swap(queue);

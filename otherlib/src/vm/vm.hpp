@@ -76,8 +76,6 @@ namespace other {
     static const void* memory_pointer(const other_command_device* device, uint64_t address);
 
    private:
-    static diagnostic_engine diagnostics;
-
     static void update_device_timers(other_command_device* device);
 
     static void load_bytes_to_address(other_command_device* device, uint64_t address, const uint8_t* data, size_t size);

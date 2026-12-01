@@ -16,7 +16,6 @@
 namespace other {
   namespace bindings {
 
-    /// plain containers: this outlives the arena
     struct script_project {
       struct load_error {
         std::string subject;
@@ -36,9 +35,9 @@ namespace other {
 
       bool file_notice = false;
       std::string file_notice_error;
-      std::vector<std::string> file_notice_needs_reopen;
+      ostd::vector<std::string> file_notice_needs_reopen;
 
-      std::vector<load_error> load_errors;
+      ostd::vector<load_error> load_errors;
 
       std::string script_project_path;
       bool scripts_building = false;

@@ -55,7 +55,9 @@ namespace other {
    private:
     constexpr static const char* kPluginBindingSymbolName = "bind_plugin_systems";
     static std::mutex plugin_mutex;
-    static std::map<natural_t, library_handle*> loaded_libraries;
+    /// built the first time it is asked for: a container with static storage would be
+    ///  built before the arena is there
+    static ostd::map<natural_t, library_handle*>& loaded_libraries();
 
     static library_handle* create_library_handle(const std::string_view plugin_path);
 

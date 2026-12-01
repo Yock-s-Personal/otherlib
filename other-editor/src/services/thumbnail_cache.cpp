@@ -52,7 +52,7 @@ namespace other {
     if (!in.is_open()) {
       return {};
     }
-    const std::vector<uint8_t> bytes{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
+    const ostd::vector<uint8_t> bytes{ std::istreambuf_iterator<char>{ in }, std::istreambuf_iterator<char>{} };
     if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
       return {};
     }

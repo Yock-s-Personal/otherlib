@@ -8,9 +8,9 @@
 #define OTHER_EDITOR_SERVICES_THUMBNAIL_CACHE_HPP
 
 #include <functional>
-#include <vector>
 
 #include "core/defines.hpp"
+#include "data-structures/std_container.hpp"
 
 #include "services/off_frame_cache.hpp"
 
@@ -18,7 +18,7 @@ namespace other {
 
   /// an image as it is read from a file: four bytes a pixel, the top row first
   struct picture_pixels {
-    std::vector<uint8_t> rgba = {};
+    ostd::vector<uint8_t> rgba = {};
     int32_t width = 0;
     int32_t height = 0;
 

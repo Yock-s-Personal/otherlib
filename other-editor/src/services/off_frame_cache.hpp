@@ -11,17 +11,15 @@
 
 #include <algorithm>
 #include <condition_variable>
-#include <deque>
 #include <functional>
 #include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <utility>
-#include <vector>
 
 #include "core/defines.hpp"
+#include "data-structures/std_container.hpp"
 
 namespace other {
 
@@ -230,7 +228,7 @@ namespace other {
       }
       /// the ones not asked for longest go first. one that is being made stays: what is
       ///  made of it has to find it
-      std::vector<std::pair<uint64_t, const std::string*>> oldest;
+      ostd::vector<std::pair<uint64_t, const std::string*>> oldest;
       for (const auto& [key, kept_entry] : entries) {
         if (!kept_entry.queued && kept_entry.asked + forgotten_after < frame) {
           oldest.emplace_back(kept_entry.asked, &key);
@@ -271,15 +269,15 @@ namespace other {
       }
     }
 
-    /// plain containers: a thread other than the main one works with these
-    std::unordered_map<std::string, entry> entries = {};
-    std::deque<result> finished = {};
+    ostd::unordered_map<std::string, entry> entries = {};
+    ostd::deque<result> finished = {};
     uint64_t frame = 0;
 
     std::mutex mutex;
     std::condition_variable_any wake;
-    std::deque<job> jobs = {};
-    std::vector<result> done = {};
+    /// these two are the ones the cache's thread works with, under the mutex
+    ostd::deque<job> jobs = {};
+    ostd::vector<result> done = {};
     std::jthread worker;
   };
 

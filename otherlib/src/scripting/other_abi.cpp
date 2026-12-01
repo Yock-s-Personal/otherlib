@@ -21,7 +21,12 @@ namespace other {
   namespace detail {
     namespace {
 
-      static binding_registry bindings;
+      /// built the first time it is asked for: its containers are the arena's, and one
+      ///  with static storage would be built before the arena is there
+      binding_registry& bindings() {
+        static binding_registry registry;
+        return registry;
+      }
 
       struct field_access {
         void* component = nullptr;
@@ -33,7 +38,7 @@ namespace other {
         if (scene* bound = get_scene_for_bindings(); bound != nullptr) {
           return bound;
         }
-        driver* native_driver = bindings.get_driver();
+        driver* native_driver = bindings().get_driver();
         OTHER_ASSERT(native_driver != nullptr, "Driver pointer is null in get_active_scene.");
         scene* s = native_driver->get_active_scene();
         OTHER_ASSERT(s != nullptr, "Active scene is null in get_active_scene.");
@@ -46,7 +51,7 @@ namespace other {
           return {};
         }
 
-        const auto* comp_desc = bindings.find_component(comp_id);
+        const auto* comp_desc = bindings().find_component(comp_id);
         if (comp_desc == nullptr || comp_desc->try_get_fn == nullptr) {
           return {};
         }
@@ -102,15 +107,15 @@ namespace other {
 
     void oe_init_abi(driver* drv) {
       OTHER_ASSERT(drv != nullptr, "Driver pointer is null in oe_init_abi.");
-      detail::bindings.set_driver(drv);
+      detail::bindings().set_driver(drv);
     }
 
     void oe_cleanup_abi() {
-      detail::bindings.clear();
+      detail::bindings().clear();
     }
 
     binding_registry& oe_get_registry() {
-      return detail::bindings;
+      return detail::bindings();
     }
 
     nbool32 oe_validate_handle(uint64_t obj_id, uint32_t generation, uint32_t scene_id) {
@@ -123,20 +128,20 @@ namespace other {
     }
 
     int32_t oe_component_type_count() {
-      return static_cast<int32_t>(detail::bindings.get_component_order().size());
+      return static_cast<int32_t>(detail::bindings().get_component_order().size());
     }
 
     const char* oe_component_type_at(int32_t index, uint64_t* out_id, nbool32* out_removable) {
-      const std::vector<uint64_t>& order = detail::bindings.get_component_order();
-      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings.find_component(order[index]) : nullptr;
+      const ostd::vector<uint64_t>& order = detail::bindings().get_component_order();
+      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings().find_component(order[index]) : nullptr;
       *out_id = desc != nullptr ? desc->component_id : 0;
       *out_removable = desc != nullptr && desc->removable;
       return bindings::returned_string(desc != nullptr ? std::string_view{ desc->display_name } : std::string_view{});
     }
 
     void oe_component_type_color(int32_t index, float* out_rgba) {
-      const std::vector<uint64_t>& order = detail::bindings.get_component_order();
-      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings.find_component(order[index]) : nullptr;
+      const ostd::vector<uint64_t>& order = detail::bindings().get_component_order();
+      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings().find_component(order[index]) : nullptr;
       const glm::vec4 color = desc != nullptr && desc->color != nullptr ? *desc->color : glm::vec4{ 0.6f, 0.6f, 0.6f, 1.f };
       out_rgba[0] = color.r;
       out_rgba[1] = color.g;
@@ -145,8 +150,8 @@ namespace other {
     }
 
     const char* oe_component_type_native_name(int32_t index) {
-      const std::vector<uint64_t>& order = detail::bindings.get_component_order();
-      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings.find_component(order[index]) : nullptr;
+      const ostd::vector<uint64_t>& order = detail::bindings().get_component_order();
+      const component_binding_descriptor* desc = index >= 0 && static_cast<size_t>(index) < order.size() ? detail::bindings().find_component(order[index]) : nullptr;
       return bindings::returned_string(desc != nullptr ? std::string_view{ desc->name } : std::string_view{});
     }
 
@@ -155,7 +160,7 @@ namespace other {
       if (s == nullptr || !s->has_object(obj_id)) {
         return false;
       }
-      const auto* desc = detail::bindings.find_component(comp_id);
+      const auto* desc = detail::bindings().find_component(comp_id);
       if (desc == nullptr || desc->has_fn == nullptr) {
         return false;
       }
@@ -168,7 +173,7 @@ namespace other {
       if (s == nullptr || !s->has_object(obj_id)) {
         return false;
       }
-      const auto* desc = detail::bindings.find_component(comp_id);
+      const auto* desc = detail::bindings().find_component(comp_id);
       if (desc == nullptr || desc->add_fn == nullptr) {
         return false;
       }
@@ -181,7 +186,7 @@ namespace other {
       if (s == nullptr || !s->has_object(obj_id)) {
         return false;
       }
-      const auto* desc = detail::bindings.find_component(comp_id);
+      const auto* desc = detail::bindings().find_component(comp_id);
       if (desc == nullptr || desc->remove_fn == nullptr || !desc->removable) {
         return false;
       }

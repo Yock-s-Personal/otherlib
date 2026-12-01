@@ -67,10 +67,12 @@ namespace other {
 
     static std::mutex input_mutex;
     static std::atomic<bool> input_waiting;
-    static std::queue<console_input> input_queue;
+    /// this and history_lines are built the first time they are asked for: a container
+    ///  with static storage would be built before the arena is there
+    static ostd::queue<console_input>& input_queue();
 
     static size_t history_cursor;
-    static std::vector<console_input> history_lines;
+    static ostd::vector<console_input>& history_lines();
 
     static size_t max_history_lines;
     static lua_script* console_lua_script;

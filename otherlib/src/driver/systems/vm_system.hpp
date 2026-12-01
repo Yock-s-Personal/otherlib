@@ -76,7 +76,7 @@ namespace other {
     bool boot_loaded = false;
     uint32_t instruction_budget = kDefaultInstructionBudget;
 
-    std::queue<instruction> emitted_instructions;
+    ostd::queue<instruction> emitted_instructions;
   };
 
 }  // namespace other

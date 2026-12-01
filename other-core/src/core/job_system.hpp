@@ -62,7 +62,7 @@ namespace other {
     bool running_coroutines = false;
     std::mutex pending_coroutines_mutex;
     std::mutex live_coroutines_mutex;
-    std::queue<task> pending_coroutines;
+    ostd::queue<task> pending_coroutines;
     ostd::vector<live_coroutine> live_coroutines;
 
     mutable std::mutex completion_mutex;

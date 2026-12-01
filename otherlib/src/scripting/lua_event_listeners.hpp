@@ -62,7 +62,7 @@ namespace other {
     ostd::unordered_map<natural_t, listener> listeners;
 
     std::mutex queue_mutex;
-    std::vector<queued_event> queue;
+    ostd::vector<queued_event> queue;
 
     void raised(natural_t listener_id, const value& data);
     void deliver(natural_t listener_id, const value& data);

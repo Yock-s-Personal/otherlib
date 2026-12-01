@@ -15,14 +15,22 @@ namespace other {
 
   std::mutex environment_console::input_mutex;
   std::atomic<bool> environment_console::input_waiting = false;
-  std::queue<console_input> environment_console::input_queue = {};
 
   size_t environment_console::history_cursor = 0;
-  std::vector<console_input> environment_console::history_lines = {};
 
   size_t environment_console::max_history_lines = 100;
   std::array<char, environment_console::kInputBufferSize> environment_console::input_buffer = { 0 };
   lua_script* environment_console::console_lua_script = nullptr;
+
+  ostd::queue<console_input>& environment_console::input_queue() {
+    static ostd::queue<console_input> queue;
+    return queue;
+  }
+
+  ostd::vector<console_input>& environment_console::history_lines() {
+    static ostd::vector<console_input> lines;
+    return lines;
+  }
 
   void environment_console::initialize(lua_script* console_script) {
     if (console_initialized) {
@@ -51,12 +59,12 @@ namespace other {
     }
 
     if (input_waiting) {
-      while (!input_queue.empty()) {
+      while (!input_queue().empty()) {
         console_input input = {};
         {
           std::lock_guard lock(input_mutex);
-          input = std::move(input_queue.front());
-          input_queue.pop();
+          input = std::move(input_queue().front());
+          input_queue().pop();
         }
 
         bool is_command = false;
@@ -69,7 +77,7 @@ namespace other {
           type_flags |= CONSOLE_MESSAGE_COMMAND;
         }
 
-        history_lines.push_back({
+        history_lines().push_back({
           .input_text = std::string{ input.input_text },
           .message_type = type_flags,
           .timestamp = input.timestamp,
@@ -92,11 +100,11 @@ namespace other {
       return;
     }
 
-    history_lines.push_back(input);
+    history_lines().push_back(input);
     ++history_cursor;
 
-    if (history_lines.size() > max_history_lines) {
-      history_lines.erase(history_lines.begin());
+    if (history_lines().size() > max_history_lines) {
+      history_lines().erase(history_lines().begin());
     }
   }
 
@@ -117,7 +125,7 @@ namespace other {
     }
 
     std::lock_guard lock(input_mutex);
-    input_queue.push({
+    input_queue().push({
       .input_text = std::move(trimmed_text),
       .message_type = type,
       .timestamp = time_point,
@@ -134,7 +142,7 @@ namespace other {
       return;
     }
 
-    history_lines.clear();
+    history_lines().clear();
     history_cursor = 0;
   }
 
@@ -144,7 +152,7 @@ namespace other {
         --history_cursor;
       }
     } else if (move == HISTORY_MOVE_FORWARD) {
-      if (history_cursor < history_lines.size()) {
+      if (history_cursor < history_lines().size()) {
         ++history_cursor;
       }
     }

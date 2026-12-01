@@ -6,6 +6,7 @@
  *  submesh, and rigging indices consistent when assimp meshes are rejected.
  **/
 #include <filesystem>
+#include <format>
 #include <fstream>
 
 #include <gtest/gtest.h>
@@ -128,6 +129,54 @@ namespace other {
     /// the uri is captured verbatim; resolving it is the material system's job
     EXPECT_EQ(data.materials[0].name, "textured_mat");
     EXPECT_EQ(data.materials[0].base_color_texture, "../textures/checker4x4.png");
+  }
+
+  /// regression: at 138,256 points the list of them asked the arena for more than its
+  ///  largest block, which ended the process. this is 70,000 triangles of three points each
+  TEST_F(model_importer_tests, a_model_of_more_points_than_one_block_holds_is_imported) {
+    constexpr uint32_t kSide = 100;
+    constexpr uint32_t kTriangles = 70'000;
+    const filepath dir = std::filesystem::temp_directory_path() / "other-model-importer-tests";
+    std::filesystem::create_directories(dir);
+    const filepath file = dir / "many-points.obj";
+    {
+      std::string text;
+      text.reserve(4 * 1024 * 1024);
+      for (uint32_t y = 0; y < kSide; ++y) {
+        for (uint32_t x = 0; x < kSide; ++x) {
+          text += std::format("v {} 0 {}\n", x, y);
+        }
+      }
+      text += "vt 0 0\nvn 0 1 0\n";
+      const uint32_t points = kSide * kSide;
+      uint32_t written = 0;
+      for (uint32_t step = 1; written < kTriangles; ++step) {
+        for (uint32_t a = 0; a < points && written < kTriangles; ++a, ++written) {
+          text += std::format("f {}/1/1 {}/1/1 {}/1/1\n", a + 1, (a + step) % points + 1, (a + 2 * step + 1) % points + 1);
+        }
+      }
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << text;
+    }
+
+    model_import_result result = import(file);
+    ASSERT_TRUE(result.data.has_value()) << result.error;
+    const model_data& data = *result.data;
+    EXPECT_EQ(data.indices.size(), kTriangles);
+    EXPECT_EQ(data.vertices.size(), size_t{ kTriangles } * 3);
+    EXPECT_GT(data.vertices.size() * sizeof(vertex), arena::kLargestBlockRequest);
+    /// the last triangle is as it was written, with its points where they were written
+    const index& last = data.indices.back();
+    EXPECT_LT(last.v2, data.vertices.size());
+    EXPECT_FLOAT_EQ(data.vertices[last.v0].position.y, 0.f);
+
+    /// and what is made of the points for the GPU, which is asked for whole
+    const ostd::vector<float> for_gpu = vertex::to_gpu_buffer(data.vertices);
+    EXPECT_EQ(for_gpu.size(), data.vertices.size() * vertex::stride());
+    EXPECT_GT(for_gpu.size() * sizeof(float), arena::kLargestBlockRequest);
+
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
   }
 
   TEST_F(model_importer_tests, missing_file_errors) {

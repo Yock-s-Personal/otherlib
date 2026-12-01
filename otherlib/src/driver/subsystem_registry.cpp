@@ -262,7 +262,6 @@ namespace other {
   }
 
   std::string get_subsystem_profile(const config_table* config) {
-    std::vector<std::string> profile;
     if (config == nullptr) {
       return std::string{ subsystem_profile::kFullProfileName };
     }

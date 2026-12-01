@@ -35,15 +35,14 @@ namespace other {
         value data;
       };
 
-      /// plain containers: these outlive the arena
       struct bridge_state {
         event_system* events_override = nullptr;
         /// main thread only
-        std::unordered_map<natural_t, subscription> subscriptions;
+        ostd::unordered_map<natural_t, subscription> subscriptions;
         natural_t next_subscription = 1;
 
         std::mutex queue_mutex;
-        std::vector<queued_event> queue;
+        ostd::vector<queued_event> queue;
       };
 
       bridge_state& bridge() {
@@ -232,7 +231,7 @@ namespace other {
     }
 
     void deliver_queued_script_events() {
-      std::vector<queued_event> waiting;
+      ostd::vector<queued_event> waiting;
       {
         std::scoped_lock lock(bridge().queue_mutex);
         waiting.swap(bridge().queue);

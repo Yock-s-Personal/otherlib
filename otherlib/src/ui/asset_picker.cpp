@@ -37,7 +37,7 @@ namespace other {
           filepath abs_path;
         };
 
-        void collect_asset_files(const ref<directory>& dir, const filepath& mount_root, asset::type type, std::vector<picker_entry>& out) {
+        void collect_asset_files(const ref<directory>& dir, const filepath& mount_root, asset::type type, ostd::vector<picker_entry>& out) {
           if (dir == nullptr) {
             return;
           }
@@ -56,7 +56,7 @@ namespace other {
 
         /// what the picker offers: every file of the kind the database has, the open
         ///  project's and the engine's own. false where the driver keeps no database
-        bool collect_from_database(driver* drvr, asset::type type, std::vector<picker_entry>& out) {
+        bool collect_from_database(driver* drvr, asset::type type, ostd::vector<picker_entry>& out) {
           if (!drvr->get_kernel().has_core_system<asset_system>()) {
             return false;
           }
@@ -244,7 +244,7 @@ namespace other {
         if (ImGui::BeginPopup("##asset_pick")) {
           /// one picker popup is open at a time, so a single shared cache is safe
           static char search_buf[128] = {};
-          static std::vector<picker_entry> entries;
+          static ostd::vector<picker_entry> entries;
 
           if (ImGui::IsWindowAppearing()) {
             PROFILE_SECTION("property_asset_field--scan_assets");

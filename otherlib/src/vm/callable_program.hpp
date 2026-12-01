@@ -68,7 +68,7 @@ namespace other {
     int32_t calls_in_flight = 0;
 
     std::mutex queue_mutex;
-    std::vector<queued_event> queue;
+    ostd::vector<queued_event> queue;
 
     void raised(const std::string& name, const value& data);
   };

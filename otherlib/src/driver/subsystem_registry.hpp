@@ -36,6 +36,10 @@ namespace other {
 
    private:
     std::string_view current_profile = "";
+    /// plain containers here and in resolve_dependencies, and they cannot be the arena's:
+    ///  the registry is what starts the arena. subsystems are registered and put in order
+    ///  before any of them exists, the arena among them, and the order is read again to
+    ///  shut them down
     std::vector<natural_t> initialization_order;
     std::unordered_map<natural_t, subsystem_definition> registry;
 

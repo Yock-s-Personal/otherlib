@@ -38,7 +38,7 @@ namespace other {
    protected:
     std::string filepath;
 
-    std::map<natural_t, symbol> symbols;
+    ostd::map<natural_t, symbol> symbols;
 
     virtual symbol load_symbol(const std::string_view symbol) = 0;
   };

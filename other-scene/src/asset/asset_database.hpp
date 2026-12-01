@@ -152,7 +152,7 @@ namespace other {
     std::function<bool(const filepath&)> take_away = nullptr;
 
    private:
-    /// a file or folder as the disk has it. plain containers: these cross threads
+    /// a file or folder as the disk has it
     struct seen {
       std::string path;
       bool folder = false;
@@ -164,16 +164,16 @@ namespace other {
     struct posted_look {
       uint64_t generation = 0;
       size_t root = 0;
-      std::vector<seen> found;
+      ostd::vector<seen> found;
     };
     struct read_references_of {
       int64_t modified = 0;
       ostd::vector<natural_t> ids;
     };
 
-    static std::vector<seen> look(const filepath& folder);
+    static ostd::vector<seen> look(const filepath& folder);
     void run(std::stop_token stop);
-    bool apply(size_t root, const std::vector<seen>& found);
+    bool apply(size_t root, const ostd::vector<seen>& found);
     asset_entry made(size_t root, const seen& from) const;
     const ostd::vector<natural_t>& references_of(const asset_entry& entry);
     bool take_looks();
@@ -198,10 +198,10 @@ namespace other {
     /// what the watching thread reads and writes, under the mutex
     std::mutex shared;
     std::condition_variable_any woken;
-    std::vector<filepath> watched_folders;
+    ostd::vector<filepath> watched_folders;
     uint64_t generation = 0;
     double interval = 0.0;
-    std::vector<posted_look> posted;
+    ostd::vector<posted_look> posted;
     std::jthread watching;
   };
 

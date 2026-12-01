@@ -36,6 +36,10 @@ namespace other {
   class arena : public subsystem<arena> {
    public:
     constexpr static inline size_t kHeaderSize = sizeof(alloc_header);
+    /// the most one request is given from a page. a larger one is taken from the system on
+    ///  its own and given back to it when freed: a block is cut from one page, and pages are
+    ///  separate pieces of memory, so nothing larger than this could ever be cut
+    constexpr static inline size_t kLargestBlockRequest = free_list::bin_block_size(free_list::kNumBins - 1) - kHeaderSize;
 
     /// consistent snapshot of the allocation counters (diagnostics/soak testing)
     struct stats {
@@ -43,6 +47,10 @@ namespace other {
       size_t live_allocations = 0;
       size_t requested_memory = 0;
       size_t used_memory = 0;
+      /// the live ones that were taken from the system on their own, and the bytes they
+      ///  hold. both are counted in the numbers above as well
+      size_t large_allocations = 0;
+      size_t large_memory = 0;
     };
 
     arena() = default;
@@ -67,6 +75,20 @@ namespace other {
    private:
     // unique tag to help debug memory issues
     constexpr static inline uint16_t kAllocationTag = 0xA11C;
+    /// alloc_header::flags of a request taken from the system on its own
+    constexpr static inline uint8_t kLargeAllocation = 0x01;
+    /// alloc_header::bin of one: no list of freed blocks takes it
+    constexpr static inline uint8_t kNoBin = 0xFF;
+
+    /// in front of the header of a request taken from the system: the arena's list of the
+    ///  ones it holds, so that what is still held when the arena goes is given back
+    struct large_block {
+      large_block* prev = nullptr;
+      large_block* next = nullptr;
+      size_t user_size = 0;
+      size_t total_size = 0;
+    };
+    static_assert(sizeof(large_block) % page::kAlignment == 0, "the header behind a large_block must stay aligned.");
 
     PROFILE_MUTEX_TYPE(std::mutex, arena_mutex);
     page* current_page = nullptr;
@@ -80,6 +102,14 @@ namespace other {
     size_t used_memory = 0;
 
     size_t live_allocations = 0;
+
+    large_block* large_blocks = nullptr;
+    size_t large_allocations = 0;
+    size_t large_memory = 0;
+
+    void* allocate_large(size_t size);
+    void free_large(alloc_header* header);
+    static size_t requested_size(const alloc_header* header);
 
     void* bump(size_t size);
     void handle_spillover();

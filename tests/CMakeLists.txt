@@ -82,6 +82,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_scene_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/model_importer_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/texture_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pipeline_declarations_tests.cpp

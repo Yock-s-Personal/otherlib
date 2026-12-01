@@ -7,11 +7,10 @@
 #ifndef OTHER_EDITOR_SERVICES_ASSET_PICTURE_HPP
 #define OTHER_EDITOR_SERVICES_ASSET_PICTURE_HPP
 
-#include <vector>
-
 #include <glm/glm.hpp>
 
 #include "core/defines.hpp"
+#include "data-structures/std_container.hpp"
 #include "math/bounding_box.hpp"
 
 #include "gpu_resource/material.hpp"
@@ -34,8 +33,8 @@ namespace other {
     /// the material of a material's file; or a model with the materials it was imported
     ///  with, one for each its submeshes name
     opt<model_data> model = std::nullopt;
-    std::vector<material> materials = {};
-    std::vector<image> images = {};
+    ostd::vector<material> materials = {};
+    ostd::vector<image> images = {};
 
     bool valid() const { return model.has_value() || materials.size() == 1; }
   };

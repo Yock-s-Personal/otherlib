@@ -3,7 +3,11 @@
  */
 #include "arena_test.hpp"
 
+#include <atomic>
 #include <random>
+#include <thread>
+
+#include "data-structures/std_container.hpp"
 
 namespace other {
 
@@ -61,6 +65,15 @@ namespace other {
     EXPECT_EQ(header->magic, arena::kAllocationTag) << "Allocation header magic is corrupt for " << ptr;
     EXPECT_EQ(header->user_size, size) << "Allocation header does not record the requested size.";
     EXPECT_EQ(header->bin, free_list::bin_index(size + arena::kHeaderSize)) << "Allocation header records the wrong bin.";
+  }
+
+  bool arena_test::taken_from_the_system(void* ptr) {
+    const auto* header = static_cast<const alloc_header*>(ptr) - 1;
+    return header->magic == arena::kAllocationTag && (header->flags & arena::kLargeAllocation) != 0 && header->bin == arena::kNoBin;
+  }
+
+  size_t arena_test::requested_size_of(void* ptr) {
+    return arena::requested_size(static_cast<const alloc_header*>(ptr) - 1);
   }
 
   void arena_test::test_memory_boundaries(void* ptr, size_t size) {
@@ -130,7 +143,9 @@ namespace other {
     /// allocations may be served from recycled free-list bins rather than the bump
     ///  cursor, so the cursor carries no relation to this test's live bytes
     ASSERT_GE(current_page->cursor, 0) << "Current page cursor is negative.";
-    ASSERT_LT(current_page->cursor, page::kPageSize) << "Current page cursor exceeds page size limit.";
+    /// a page that is exactly full is as it should be: a block of the largest size cut from
+    ///  a page that was half used ends where the page does
+    ASSERT_LE(current_page->cursor, page::kPageSize) << "Current page cursor exceeds page size limit.";
   }
 
   /// allocation source (bump cursor vs recycled bin) depends on prior tests, so this checks
@@ -214,6 +229,145 @@ namespace other {
 
     std::memset(region, 0xAB, kLargeBlockSize);
     a->free_region(region);
+  }
+
+  TEST_F(arena_test, the_largest_request_a_page_gives_is_still_cut_from_a_page) {
+    arena* a = subsystem<arena>::get();
+    const arena::stats before = a->get_stats();
+
+    void* ptr = a->allocate(arena::kLargestBlockRequest);
+    ASSERT_NE(ptr, nullptr);
+    verify_allocation_header(ptr, arena::kLargestBlockRequest);
+    EXPECT_FALSE(taken_from_the_system(ptr));
+    EXPECT_EQ(requested_size_of(ptr), arena::kLargestBlockRequest);
+    EXPECT_EQ(a->get_stats().large_allocations, before.large_allocations);
+
+    a->free(ptr, arena::kLargestBlockRequest);
+    EXPECT_EQ(a->get_stats().used_memory, before.used_memory);
+  }
+
+  /// regression: a request of one byte more ended the process, which is what a texture of
+  ///  2048 x 2048 asks for
+  TEST_F(arena_test, a_request_over_the_largest_block_is_taken_from_the_system_and_given_back) {
+    arena* a = subsystem<arena>::get();
+    for (const size_t size : { arena::kLargestBlockRequest + 1, size_t{ 2048 } * 2048 * 4, size_t{ 64 } * 1024 * 1024 }) {
+      const arena::stats before = a->get_stats();
+
+      void* ptr = a->allocate(size);
+      ASSERT_NE(ptr, nullptr) << size;
+      verify_alignment(ptr, kAlignment);
+      EXPECT_TRUE(taken_from_the_system(ptr));
+      EXPECT_EQ(requested_size_of(ptr), size);
+
+      /// all of it is there to be written
+      auto* bytes = static_cast<uint8_t*>(ptr);
+      std::memset(bytes, 0x5A, size);
+      EXPECT_EQ(bytes[0], 0x5A);
+      EXPECT_EQ(bytes[size - 1], 0x5A);
+
+      const arena::stats held = a->get_stats();
+      EXPECT_EQ(held.total_allocations, before.total_allocations + 1);
+      EXPECT_EQ(held.live_allocations, before.live_allocations + 1);
+      EXPECT_EQ(held.requested_memory, before.requested_memory + size);
+      EXPECT_EQ(held.large_allocations, before.large_allocations + 1);
+      EXPECT_GE(held.large_memory, before.large_memory + size);
+      EXPECT_EQ(held.used_memory - before.used_memory, held.large_memory - before.large_memory);
+
+      a->free(ptr, size);
+      const arena::stats freed = a->get_stats();
+      EXPECT_EQ(freed.live_allocations, before.live_allocations);
+      EXPECT_EQ(freed.used_memory, before.used_memory);
+      EXPECT_EQ(freed.large_allocations, before.large_allocations);
+      EXPECT_EQ(freed.large_memory, before.large_memory);
+    }
+  }
+
+  TEST_F(arena_test, large_requests_are_freed_in_any_order_and_leave_each_other_alone) {
+    arena* a = subsystem<arena>::get();
+    const arena::stats before = a->get_stats();
+
+    const size_t sizes[] = { size_t{ 17 } * 1024 * 1024, size_t{ 20 } * 1024 * 1024, size_t{ 33 } * 1024 * 1024, size_t{ 18 } * 1024 * 1024 };
+    uint8_t* held[4] = {};
+    for (size_t i = 0; i < 4; ++i) {
+      held[i] = static_cast<uint8_t*>(a->allocate(sizes[i]));
+      ASSERT_NE(held[i], nullptr);
+      std::memset(held[i], static_cast<int32_t>(0x10 + i), sizes[i]);
+    }
+    EXPECT_EQ(a->get_stats().large_allocations, before.large_allocations + 4);
+
+    const auto is_whole = [&](size_t i) -> bool {
+      const uint8_t pattern = static_cast<uint8_t>(0x10 + i);
+      return held[i][0] == pattern && held[i][sizes[i] / 2] == pattern && held[i][sizes[i] - 1] == pattern;
+    };
+    /// one from the middle of the arena's list, then its head, then its tail
+    a->free(held[1]);
+    EXPECT_TRUE(is_whole(0) && is_whole(2) && is_whole(3));
+    a->free(held[3], sizes[3]);
+    EXPECT_TRUE(is_whole(0) && is_whole(2));
+    a->free(held[0]);
+    EXPECT_TRUE(is_whole(2));
+    EXPECT_EQ(a->get_stats().large_allocations, before.large_allocations + 1);
+    a->free(held[2]);
+
+    const arena::stats after = a->get_stats();
+    EXPECT_EQ(after.large_allocations, before.large_allocations);
+    EXPECT_EQ(after.large_memory, before.large_memory);
+    EXPECT_EQ(after.used_memory, before.used_memory);
+  }
+
+  /// what stopped the engine as a model was imported: a list that grows past the largest block
+  TEST_F(arena_test, a_list_grows_past_the_largest_block_and_keeps_what_is_in_it) {
+    arena* a = subsystem<arena>::get();
+    const arena::stats before = a->get_stats();
+    {
+      constexpr size_t kCount = 3'000'000;
+      ostd::vector<uint64_t> list;
+      for (size_t i = 0; i < kCount; ++i) {
+        list.push_back(i * 3);
+      }
+      ASSERT_EQ(list.size(), kCount);
+      EXPECT_GT(list.capacity() * sizeof(uint64_t), arena::kLargestBlockRequest);
+      EXPECT_EQ(list.front(), 0u);
+      EXPECT_EQ(list[kCount / 2], (kCount / 2) * 3);
+      EXPECT_EQ(list.back(), (kCount - 1) * 3);
+      EXPECT_EQ(a->get_stats().large_allocations, before.large_allocations + 1);
+    }
+    EXPECT_EQ(a->get_stats().large_allocations, before.large_allocations);
+    EXPECT_EQ(a->get_stats().large_memory, before.large_memory);
+  }
+
+  TEST_F(arena_test, large_requests_from_several_threads_at_once) {
+    arena* a = subsystem<arena>::get();
+    const arena::stats before = a->get_stats();
+
+    constexpr size_t kThreads = 4;
+    constexpr size_t kRounds = 12;
+    std::atomic<size_t> wrong = 0;
+    {
+      std::vector<std::jthread> threads;
+      for (size_t t = 0; t < kThreads; ++t) {
+        threads.emplace_back([t, &wrong]() {
+          for (size_t round = 0; round < kRounds; ++round) {
+            const size_t size = arena::kLargestBlockRequest + 1 + (t * 1024 + round) * 4096;
+            auto* bytes = static_cast<uint8_t*>(arena::allocate(size));
+            const uint8_t pattern = static_cast<uint8_t>(t * 16 + round);
+            bytes[0] = pattern;
+            bytes[size - 1] = pattern;
+            std::this_thread::yield();
+            if (bytes[0] != pattern || bytes[size - 1] != pattern) {
+              ++wrong;
+            }
+            arena::free(bytes, size);
+          }
+        });
+      }
+    }
+    EXPECT_EQ(wrong.load(), 0u);
+
+    const arena::stats after = a->get_stats();
+    EXPECT_EQ(after.large_allocations, before.large_allocations);
+    EXPECT_EQ(after.large_memory, before.large_memory);
+    EXPECT_EQ(after.total_allocations, before.total_allocations + kThreads * kRounds);
   }
 
 }  // namespace other

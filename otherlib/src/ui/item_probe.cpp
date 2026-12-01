@@ -20,15 +20,19 @@ namespace other {
       };
 
       bool noting = false;
-      /// plain containers: these outlive the arena
-      std::vector<noted> items;
+      /// built the first time it is asked for: a container with static storage would be
+      ///  built before the arena is there
+      ostd::vector<noted>& items() {
+        static ostd::vector<noted> noted_items;
+        return noted_items;
+      }
 
     }  // namespace
 
     void note_items(bool on) {
       noting = on;
       if (!noting) {
-        items.clear();
+        items().clear();
       }
     }
 
@@ -38,8 +42,8 @@ namespace other {
       }
       /// kept until the frame after the next
       const int32_t frame = ImGui::GetFrameCount();
-      std::erase_if(items, [frame](const noted& item) -> bool { return item.frame < frame - 1; });
-      items.push_back({ .label = std::string{ label }, .min = ImGui::GetItemRectMin(), .max = ImGui::GetItemRectMax(), .frame = frame });
+      std::erase_if(items(), [frame](const noted& item) -> bool { return item.frame < frame - 1; });
+      items().push_back({ .label = std::string{ label }, .min = ImGui::GetItemRectMin(), .max = ImGui::GetItemRectMax(), .frame = frame });
     }
 
     bool noted_item(const std::string_view label, int32_t which, float* out_rectangle) {
@@ -48,7 +52,7 @@ namespace other {
       }
       /// the last frame that is whole: the one being drawn may not have reached the item
       const int32_t frame = ImGui::GetFrameCount() - 1;
-      for (const noted& item : items) {
+      for (const noted& item : items()) {
         if (item.frame != frame || item.label != label) {
           continue;
         }

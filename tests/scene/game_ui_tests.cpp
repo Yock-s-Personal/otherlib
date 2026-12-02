@@ -109,6 +109,18 @@ namespace other {
       return { .position = { x * 2.f, kView.y - y * 2.f }, .down = down };
     }
 
+    /// a button of 20 by 10 units with its bottom left at a place of its canvas
+    static scene_object& make_button(scene& s, const std::string& name, scene_object& canvas, float left, float bottom) {
+      scene_object& object = make_element(s, name, canvas, box(left, bottom, left + 20.f, bottom + 10.f));
+      add_image(s, object, glm::vec4(1.f));
+      add_button(s, object);
+      return object;
+    }
+
+    static gui::navigation step(gui::nav_direction way) {
+      return { .move = way };
+    }
+
     static constexpr glm::vec2 kView{ 400.f, 200.f };
   };
 
@@ -860,6 +872,275 @@ namespace other {
       names.push_back(child->name);
     }
     EXPECT_EQ(names, (ostd::vector<std::string>{ "Red", "Blue", "Green" }));
+  }
+
+  TEST_F(game_ui_tests, a_step_moves_the_focus_to_the_nearest_button_that_way) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    /// two rows of two, and one far to the right of the top row and a little below it
+    scene_object& top_left = make_button(s, "TopLeft", canvas, 10.f, 60.f);
+    scene_object& top_right = make_button(s, "TopRight", canvas, 50.f, 60.f);
+    scene_object& bottom_left = make_button(s, "BottomLeft", canvas, 10.f, 30.f);
+    scene_object& bottom_right = make_button(s, "BottomRight", canvas, 50.f, 30.f);
+    scene_object& far_right = make_button(s, "FarRight", canvas, 120.f, 55.f);
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    /// with none in focus the first step gives it to the first button, and goes nowhere
+    EXPECT_EQ(canvases.pointing().focused, 0u);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::RIGHT)).focused, top_left.id);
+    EXPECT_TRUE(canvases.pointing().focus_shown);
+
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::RIGHT)).focused, top_right.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::DOWN)).focused, bottom_right.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::LEFT)).focused, bottom_left.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::UP)).focused, top_left.id);
+    /// nothing that way: it stays
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::LEFT)).focused, top_left.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::UP)).focused, top_left.id);
+    /// no step moves nothing
+    EXPECT_EQ(canvases.navigate(s, {}).focused, top_left.id);
+
+    /// the one straight ahead before a nearer one askew: right of the bottom right is
+    ///  the far one, a little above it, and not the top right, which is no way right
+    canvases.focus(bottom_right.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::RIGHT)).focused, far_right.id);
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::LEFT)).focused, top_right.id);
+  }
+
+  TEST_F(game_ui_tests, the_first_focus_is_the_first_button_of_the_first_canvas_in_the_scenes_tree) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    /// first in the tree, and drawn over the second by its number
+    scene_object& first = make_canvas(s, "First");
+    s.get_component<ui_canvas_component>(&first)->order = 9;
+    scene_object& label = make_element(s, "Label", first, box(0.f, 0.f, 50.f, 10.f));
+    add_text(s, label, "AB");
+    scene_object& play = make_button(s, "Play", first, 10.f, 60.f);
+    make_button(s, "Quit", first, 10.f, 30.f);
+    scene_object& second = make_canvas(s, "Second");
+    scene_object& other_button = make_button(s, "Other", second, 100.f, 60.f);
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    /// what has no button is passed over, and so is the canvas drawn first
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::DOWN)).focused, play.id);
+
+    /// with the first canvas hidden the first is the second's
+    canvases.reset_pointer();
+    s.get_component<ui_canvas_component>(&first)->visible = false;
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::DOWN)).focused, other_button.id);
+
+    /// and with no button anywhere there is none to give it to
+    canvases.reset_pointer();
+    s.get_component<ui_button_component>(&other_button)->interactable = false;
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::DOWN)).focused, 0u);
+  }
+
+  TEST_F(game_ui_tests, submit_presses_the_button_in_focus_and_letting_it_go_is_a_click) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_button(s, "Play", canvas, 10.f, 60.f);
+    scene_object& quit = make_button(s, "Quit", canvas, 10.f, 30.f);
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    /// with none in focus a submit gives the focus and presses nothing
+    gui::pointed now = canvases.navigate(s, { .submit = true });
+    EXPECT_EQ(now.focused, play.id);
+    EXPECT_EQ(now.pressed, 0u);
+    EXPECT_EQ(canvases.navigate(s, {}).clicked, 0u);
+
+    /// held, then let go
+    now = canvases.navigate(s, { .submit = true });
+    EXPECT_EQ(now.pressed, play.id);
+    EXPECT_TRUE(now.held_by_key);
+    EXPECT_EQ(now.clicked, 0u);
+    EXPECT_EQ(canvases.navigate(s, { .submit = true }).pressed, play.id);
+    /// the pointer, off every button with its own button up, does not let the key's press go
+    EXPECT_EQ(canvases.point(pointer_at(150.f, 80.f)).pressed, play.id);
+    now = canvases.navigate(s, {});
+    EXPECT_EQ(now.clicked, play.id);
+    EXPECT_EQ(now.pressed, 0u);
+    EXPECT_FALSE(now.held_by_key);
+    /// a click is said once: the pointer's turn the next frame takes it away
+    EXPECT_EQ(canvases.point(std::nullopt).clicked, 0u);
+
+    /// the focus moved while submit is held: the press is let go of and is no click
+    canvases.navigate(s, { .submit = true });
+    now = canvases.navigate(s, { .move = nav_direction::DOWN, .submit = true });
+    EXPECT_EQ(now.focused, quit.id);
+    EXPECT_EQ(now.pressed, 0u);
+    EXPECT_EQ(canvases.navigate(s, {}).clicked, 0u);
+
+    /// cancel is told in the frame it was pressed
+    EXPECT_TRUE(canvases.navigate(s, { .cancel = true }).cancelled);
+    canvases.point(std::nullopt);
+    EXPECT_FALSE(canvases.navigate(s, {}).cancelled);
+  }
+
+  TEST_F(game_ui_tests, the_pointer_coming_over_a_button_takes_the_focus_and_resting_on_it_does_not_take_it_back) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_button(s, "Play", canvas, 10.f, 60.f);
+    scene_object& quit = make_button(s, "Quit", canvas, 10.f, 30.f);
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    canvases.point(pointer_at(150.f, 80.f));
+    gui::pointed now = canvases.point(pointer_at(15.f, 35.f));
+    EXPECT_EQ(now.focused, quit.id);
+    EXPECT_FALSE(now.focus_shown);
+
+    /// the keys take it elsewhere, and the pointer, still where it was, leaves it there
+    EXPECT_EQ(canvases.navigate(s, step(nav_direction::UP)).focused, play.id);
+    now = canvases.point(pointer_at(16.f, 36.f));
+    EXPECT_EQ(now.focused, play.id);
+    EXPECT_EQ(now.hovered, quit.id);
+    EXPECT_TRUE(now.focus_shown);
+
+    /// off it and back on it is coming over it again
+    canvases.point(pointer_at(150.f, 80.f));
+    EXPECT_EQ(canvases.point(pointer_at(15.f, 35.f)).focused, quit.id);
+    /// a press on no button takes the focus from every button
+    canvases.point(pointer_at(150.f, 80.f));
+    EXPECT_EQ(canvases.point(pointer_at(150.f, 80.f, true)).focused, 0u);
+  }
+
+  TEST_F(game_ui_tests, the_button_in_focus_has_its_focused_tint_while_the_keys_were_used_last) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_button(s, "Play", canvas, 10.f, 60.f);
+    ui_button_component* button = s.get_component<ui_button_component>(&play);
+    button->hovered = { 0.5f, 0.5f, 0.5f, 1.f };
+    button->pressed = { 0.25f, 0.25f, 0.25f, 1.f };
+    button->focused = { 0.f, 0.f, 1.f, 1.f };
+    gui::scene_canvases& canvases = s.canvases();
+    const auto colour = [&]() -> glm::vec4 {
+      return canvases.update(s, kView, textures(), fonts())[0].vertices[0].color;
+    };
+    EXPECT_EQ(colour(), glm::vec4(1.f));
+
+    canvases.navigate(s, step(nav_direction::DOWN));
+    EXPECT_EQ(colour(), glm::vec4(0.f, 0.f, 1.f, 1.f));
+    /// held by the submit key it is pressed, with no pointer on it
+    canvases.navigate(s, { .submit = true });
+    EXPECT_EQ(colour(), glm::vec4(0.25f, 0.25f, 0.25f, 1.f));
+    canvases.navigate(s, {});
+    EXPECT_EQ(colour(), glm::vec4(0.f, 0.f, 1.f, 1.f));
+
+    /// the pointer comes over it: it has the focus still, and is drawn as under the
+    ///  pointer; when the pointer leaves it is drawn at rest, the pointer having been
+    ///  used last
+    canvases.point(pointer_at(15.f, 65.f));
+    EXPECT_EQ(colour(), glm::vec4(0.5f, 0.5f, 0.5f, 1.f));
+    canvases.point(pointer_at(150.f, 80.f));
+    EXPECT_EQ(canvases.pointing().focused, play.id);
+    EXPECT_EQ(colour(), glm::vec4(1.f));
+  }
+
+  TEST_F(game_ui_tests, a_button_that_goes_away_loses_the_focus_and_a_script_gives_it_only_to_a_button) {
+    using gui::nav_direction;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_button(s, "Play", canvas, 10.f, 60.f);
+    scene_object& quit = make_button(s, "Quit", canvas, 10.f, 30.f);
+    scene_object& plain = make_element(s, "Plain", canvas, box(100.f, 0.f, 120.f, 10.f));
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    canvases.focus(quit.id);
+    EXPECT_EQ(canvases.pointing().focused, quit.id);
+    EXPECT_TRUE(canvases.pointing().focus_shown);
+    /// what is no button is not given it, and the one that has it keeps it
+    canvases.focus(plain.id);
+    canvases.focus(9999);
+    EXPECT_EQ(canvases.pointing().focused, quit.id);
+
+    /// turned off while the submit key holds it: neither the focus nor the press is left
+    canvases.navigate(s, { .submit = true });
+    EXPECT_EQ(canvases.pointing().pressed, quit.id);
+    s.get_component<ui_button_component>(&quit)->interactable = false;
+    canvases.update(s, kView, textures(), fonts());
+    gui::pointed now = canvases.navigate(s, { .submit = true });
+    EXPECT_EQ(now.focused, 0u);
+    EXPECT_EQ(now.pressed, 0u);
+    EXPECT_EQ(canvases.navigate(s, {}).clicked, 0u);
+
+    canvases.focus(play.id);
+    canvases.focus(0);
+    EXPECT_EQ(canvases.pointing().focused, 0u);
+
+    /// a scene that is not playing has nothing under the pointer, held or in focus
+    canvases.focus(play.id);
+    canvases.point(pointer_at(15.f, 65.f, true));
+    canvases.reset_pointer();
+    EXPECT_EQ(canvases.pointing().focused, 0u);
+    EXPECT_EQ(canvases.pointing().hovered, 0u);
+    EXPECT_EQ(canvases.pointing().pressed, 0u);
+  }
+
+  TEST_F(game_ui_tests, a_direction_that_is_held_is_a_step_at_once_one_after_a_wait_and_then_one_after_another) {
+    using gui::nav_direction;
+    gui::navigation_repeat repeat;
+    EXPECT_EQ(repeat.step(nav_direction::NONE, 0.016), nav_direction::NONE);
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 0.016), nav_direction::DOWN);
+
+    /// nothing for the wait, then one
+    double waited = 0.0;
+    int32_t steps = 0;
+    while (waited < gui::navigation_repeat::kWait - 0.02) {
+      steps += repeat.step(nav_direction::DOWN, 0.01) != nav_direction::NONE ? 1 : 0;
+      waited += 0.01;
+    }
+    EXPECT_EQ(steps, 0);
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 0.05), nav_direction::DOWN);
+    /// and one each time the time between them has gone by, however long a frame is
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 0.05), nav_direction::NONE);
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 0.1), nav_direction::DOWN);
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 5.0), nav_direction::DOWN);
+    EXPECT_EQ(repeat.step(nav_direction::DOWN, 0.01), nav_direction::NONE);
+
+    /// another direction is a step at once, and letting go ends it
+    EXPECT_EQ(repeat.step(nav_direction::LEFT, 0.01), nav_direction::LEFT);
+    EXPECT_EQ(repeat.step(nav_direction::NONE, 0.01), nav_direction::NONE);
+    EXPECT_EQ(repeat.step(nav_direction::LEFT, 0.01), nav_direction::LEFT);
+  }
+
+  TEST_F(game_ui_tests, what_happened_to_a_button_between_two_frames_is_told_in_order) {
+    using gui::button_event;
+    ostd::vector<gui::button_change> told;
+    const auto between = [&told](const gui::pointed& before, const gui::pointed& after) -> const ostd::vector<gui::button_change>& {
+      told.clear();
+      gui::changes_between(before, after, told);
+      return told;
+    };
+
+    EXPECT_TRUE(between({}, {}).empty());
+    EXPECT_TRUE(between({ .hovered = 3, .pressed = 3, .focused = 3 }, { .hovered = 3, .pressed = 3, .focused = 3 }).empty());
+
+    /// the pointer goes from one button to another, and the focus with it
+    EXPECT_EQ(between({ .hovered = 3, .focused = 3 }, { .hovered = 4, .focused = 4 }),
+              (ostd::vector<gui::button_change>{ { button_event::UNHOVERED, 3 }, { button_event::HOVERED, 4 }, { button_event::UNFOCUSED, 3 }, { button_event::FOCUSED, 4 } }));
+    EXPECT_EQ(between({}, { .hovered = 4 }), (ostd::vector<gui::button_change>{ { button_event::HOVERED, 4 } }));
+    EXPECT_EQ(between({ .hovered = 4 }, {}), (ostd::vector<gui::button_change>{ { button_event::UNHOVERED, 4 } }));
+
+    /// a press, and its release that is a click: the release before the click
+    EXPECT_EQ(between({ .hovered = 4 }, { .hovered = 4, .pressed = 4 }), (ostd::vector<gui::button_change>{ { button_event::PRESSED, 4 } }));
+    EXPECT_EQ(between({ .hovered = 4, .pressed = 4 }, { .hovered = 4, .clicked = 4 }),
+              (ostd::vector<gui::button_change>{ { button_event::RELEASED, 4 }, { button_event::CLICKED, 4 } }));
+    /// and one that is not
+    EXPECT_EQ(between({ .pressed = 4 }, {}), (ostd::vector<gui::button_change>{ { button_event::RELEASED, 4 } }));
+
+    /// cancel, with the button in focus or with none
+    EXPECT_EQ(between({ .focused = 7 }, { .focused = 7, .cancelled = true }), (ostd::vector<gui::button_change>{ { button_event::CANCELLED, 7 } }));
+    EXPECT_EQ(between({}, { .cancelled = true }), (ostd::vector<gui::button_change>{ { button_event::CANCELLED, 0 } }));
   }
 
   TEST_F(game_ui_tests, the_three_components_go_through_both_forms_of_a_scene_file) {

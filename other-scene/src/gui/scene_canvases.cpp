@@ -59,16 +59,21 @@ namespace other {
         const pointed& pointer;
       };
 
-      /// the tint a button has for what the pointer is doing to it. held and under the
-      ///  pointer it is pressed; under the pointer with no other button held it is hovered
+      /// the tint a button has for what is being done to it. held, by the submit key or
+      ///  by the pointer while it is still on it, it is pressed; under the pointer with no
+      ///  other button held it is hovered; with the focus, when the keys or a gamepad
+      ///  were used last, it is focused
       const glm::vec4& tint_of(const ui_button_component& button, natural_t object, const pointed& pointer) {
         if (!button.interactable) {
           return button.disabled;
         }
         if (pointer.pressed == object) {
-          return pointer.hovered == object ? button.pressed : button.normal;
+          return pointer.hovered == object || pointer.held_by_key ? button.pressed : button.normal;
         }
-        return pointer.hovered == object && pointer.pressed == 0 ? button.hovered : button.normal;
+        if (pointer.hovered == object && pointer.pressed == 0) {
+          return button.hovered;
+        }
+        return pointer.focused == object && pointer.focus_shown ? button.focused : button.normal;
       }
 
       double milliseconds_since(std::chrono::steady_clock::time_point then) {
@@ -296,9 +301,14 @@ namespace other {
       PROFILE_SECTION("scene_canvases::point");
       const auto began = std::chrono::steady_clock::now();
       pointer_now.clicked = 0;
+      pointer_now.cancelled = false;
       if (!at.has_value() || order.empty()) {
         pointer_now.hovered = 0;
-        pointer_now.pressed = 0;
+        hovered_before = 0;
+        /// a press the submit key holds is not the pointer's to let go
+        if (!pointer_now.held_by_key) {
+          pointer_now.pressed = 0;
+        }
         pointer_was_down = at.has_value() && at->down;
         last_counts.point_ms = milliseconds_since(began);
         return pointer_now;
@@ -322,9 +332,19 @@ namespace other {
       }
 
       pointer_now.hovered = under;
-      if (at->down && !pointer_was_down) {
+      /// coming over a button gives it the focus, and the pointer is then what is in use
+      if (under != 0 && under != hovered_before) {
+        pointer_now.focused = under;
+        pointer_now.focus_shown = false;
+      }
+      hovered_before = under;
+
+      if (pointer_now.held_by_key) {
+        /// the submit key holds a button: the pointer's own button waits its turn
+      } else if (at->down && !pointer_was_down) {
         pointer_now.pressed = under;
         pointer_now.focused = under;
+        pointer_now.focus_shown = false;
       } else if (!at->down && pointer_was_down) {
         pointer_now.clicked = pointer_now.pressed != 0 && pointer_now.pressed == under ? under : 0;
         pointer_now.pressed = 0;
@@ -384,6 +404,196 @@ namespace other {
       return glm::vec2{ from_bottom_left.x, last_view_size.y - from_bottom_left.y };
     }
 
+    bool scene_canvases::is_button(natural_t object) const {
+      const opt<found_element> found = object != 0 ? find_element(object) : std::nullopt;
+      return found.has_value() && found->element.button;
+    }
+
+    natural_t scene_canvases::first_button(scene& s) const {
+      /// the tree is walked only here, when a first focus is asked for, and not each frame
+      const auto walk = [&](const auto& self, const scene_tree::node* node) -> natural_t {
+        if (node == nullptr) {
+          return 0;
+        }
+        for (const scene_tree::node* child : node->children) {
+          if (child->object == nullptr) {
+            continue;
+          }
+          if (const auto itr = kept.find(child->object->id); itr != kept.end() && std::ranges::contains(order, child->object->id)) {
+            const auto button = std::ranges::find(itr->second.elements, true, &placed_element::button);
+            if (button != itr->second.elements.end()) {
+              return button->object;
+            }
+          }
+          if (const natural_t found = self(self, child); found != 0) {
+            return found;
+          }
+        }
+        return 0;
+      };
+      return walk(walk, s.node_of(&s.root_object()));
+    }
+
+    natural_t scene_canvases::button_towards(natural_t from, nav_direction way) const {
+      const opt<found_element> start = find_element(from);
+      if (!start.has_value() || way == nav_direction::NONE) {
+        return 0;
+      }
+      /// in the picture, where every canvas is, x right and y down
+      const auto middle_of = [this](natural_t canvas, const rect& area) -> opt<glm::vec2> {
+        return to_picture(canvas, (area.min + area.max) * 0.5f);
+      };
+      const opt<glm::vec2> here = middle_of(start->canvas, start->element.area);
+      if (!here.has_value()) {
+        return 0;
+      }
+      glm::vec2 along{ 0.f, 0.f };
+      switch (way) {
+        case nav_direction::LEFT: along = { -1.f, 0.f }; break;
+        case nav_direction::RIGHT: along = { 1.f, 0.f }; break;
+        case nav_direction::UP: along = { 0.f, -1.f }; break;
+        case nav_direction::DOWN: along = { 0.f, 1.f }; break;
+        default: break;
+      }
+
+      /// the nearest that way, where being off to the side counts for twice as much as
+      ///  being far: the button straight ahead is taken before a nearer one askew
+      constexpr float kAside = 2.f;
+      constexpr float kAhead = 0.5f;
+      natural_t best = 0;
+      float best_cost = 0.f;
+      for (const natural_t canvas : order) {
+        const auto itr = kept.find(canvas);
+        if (itr == kept.end()) {
+          continue;
+        }
+        for (const placed_element& element : itr->second.elements) {
+          if (!element.button || element.object == from) {
+            continue;
+          }
+          const opt<glm::vec2> there = middle_of(canvas, element.area);
+          if (!there.has_value()) {
+            continue;
+          }
+          const glm::vec2 to = *there - *here;
+          const float ahead = glm::dot(to, along);
+          if (ahead <= kAhead) {
+            continue;
+          }
+          const float aside = std::abs(to.x * along.y - to.y * along.x);
+          const float cost = ahead + kAside * aside;
+          if (best == 0 || cost < best_cost) {
+            best = element.object;
+            best_cost = cost;
+          }
+        }
+      }
+      return best;
+    }
+
+    const pointed& scene_canvases::navigate(scene& s, const navigation& in) {
+      PROFILE_SECTION("scene_canvases::navigate");
+      /// a button that is gone, hidden or turned off has neither the focus nor a press
+      if (pointer_now.focused != 0 && !is_button(pointer_now.focused)) {
+        pointer_now.focused = 0;
+      }
+      if (pointer_now.held_by_key && (pointer_now.pressed == 0 || pointer_now.pressed != pointer_now.focused)) {
+        pointer_now.pressed = 0;
+        pointer_now.held_by_key = false;
+      }
+
+      pointer_now.cancelled = in.cancel;
+      if (in.cancel) {
+        pointer_now.focus_shown = true;
+      }
+
+      if (in.move != nav_direction::NONE) {
+        pointer_now.focus_shown = true;
+        if (pointer_now.focused == 0) {
+          pointer_now.focused = first_button(s);
+        } else if (const natural_t next = button_towards(pointer_now.focused, in.move); next != 0) {
+          pointer_now.focused = next;
+        }
+        /// a press does not go with the focus: moved off its button, it is let go of
+        if (pointer_now.held_by_key && pointer_now.pressed != pointer_now.focused) {
+          pointer_now.pressed = 0;
+          pointer_now.held_by_key = false;
+        }
+      }
+
+      if (in.submit && !submit_was_down) {
+        pointer_now.focus_shown = true;
+        if (pointer_now.focused == 0) {
+          pointer_now.focused = first_button(s);
+        } else if (pointer_now.pressed == 0) {
+          pointer_now.pressed = pointer_now.focused;
+          pointer_now.held_by_key = true;
+        }
+      } else if (!in.submit && submit_was_down && pointer_now.held_by_key) {
+        pointer_now.clicked = pointer_now.pressed == pointer_now.focused ? pointer_now.pressed : 0;
+        pointer_now.pressed = 0;
+        pointer_now.held_by_key = false;
+      }
+      submit_was_down = in.submit;
+      return pointer_now;
+    }
+
+    void scene_canvases::focus(natural_t button) {
+      if (button == 0 || is_button(button)) {
+        pointer_now.focused = button;
+        pointer_now.focus_shown = button != 0;
+      }
+    }
+
+    void scene_canvases::reset_pointer() {
+      pointer_now = {};
+      pointer_was_down = false;
+      submit_was_down = false;
+      hovered_before = 0;
+    }
+
+    nav_direction navigation_repeat::step(nav_direction now, double dt) {
+      if (now == nav_direction::NONE) {
+        held = nav_direction::NONE;
+        return nav_direction::NONE;
+      }
+      if (now != held) {
+        held = now;
+        left = kWait;
+        return now;
+      }
+      left -= dt;
+      if (left > 0.0) {
+        return nav_direction::NONE;
+      }
+      /// one step however long the frame was: a slow frame does not run the focus away
+      left = kEvery;
+      return now;
+    }
+
+    void changes_between(const pointed& before, const pointed& after, ostd::vector<button_change>& out) {
+      const auto moved = [&out](natural_t was, natural_t is, button_event left, button_event came) {
+        if (was == is) {
+          return;
+        }
+        if (was != 0) {
+          out.push_back({ .what = left, .button = was });
+        }
+        if (is != 0) {
+          out.push_back({ .what = came, .button = is });
+        }
+      };
+      moved(before.hovered, after.hovered, button_event::UNHOVERED, button_event::HOVERED);
+      moved(before.focused, after.focused, button_event::UNFOCUSED, button_event::FOCUSED);
+      moved(before.pressed, after.pressed, button_event::RELEASED, button_event::PRESSED);
+      if (after.clicked != 0) {
+        out.push_back({ .what = button_event::CLICKED, .button = after.clicked });
+      }
+      if (after.cancelled) {
+        out.push_back({ .what = button_event::CANCELLED, .button = after.focused });
+      }
+    }
+
     std::span<const placed_element> scene_canvases::elements_of(natural_t canvas_object) const {
       const auto itr = kept.find(canvas_object);
       if (itr == kept.end()) {
@@ -397,8 +607,7 @@ namespace other {
       drawn.clear();
       frame.clear();
       order.clear();
-      pointer_now = {};
-      pointer_was_down = false;
+      reset_pointer();
       last_counts = {};
     }
 

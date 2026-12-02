@@ -177,6 +177,17 @@ namespace other {
       ui::inspector::set_next_component_section_open(open);
     }
 
+    natural_t native_ui_focused_button() {
+      scene* active = detail::get_active_scene();
+      return active != nullptr ? active->canvases().pointing().focused : 0;
+    }
+
+    void native_ui_focus_button(natural_t object_id) {
+      if (scene* active = detail::get_active_scene(); active != nullptr) {
+        active->canvases().focus(object_id);
+      }
+    }
+
     const char* native_ui_image_get_texture(natural_t object_id) {
       const ui_image_component* image = component_of<ui_image_component>(object_id, "UI Image");
       return asset_path_of(image != nullptr ? image->texture_asset_id : 0);

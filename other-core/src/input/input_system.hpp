@@ -85,6 +85,8 @@ namespace other {
     action_state get_action_state(const std::string_view action_name) const;
     action_state get_action_state(natural_t action_id) const;
 
+    /// whether the input map in use has an action of that name
+    bool has_action(const std::string_view name) const;
     bool is_action_pressed(const std::string_view name) const;
     bool is_action_just_pressed(const std::string_view name) const;
     bool is_action_just_released(const std::string_view name) const;

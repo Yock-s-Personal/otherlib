@@ -15,6 +15,24 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64> NativeHoveredButton;
     [NativeFunction("GameUIPressedButton")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64> NativePressedButton;
+    [NativeFunction("GameUIFocusedButton")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64> NativeFocusedButton;
+    [NativeFunction("GameUIFocusButton")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, void> NativeFocusButton;
+
+    /// what the engine sends when something happens to a button, each with the button's
+    ///  object as a ulong: for a script the button does not name. Events.Subscribe<ulong>
+    ///  with one of these hears it
+    public const string ClickedEvent = "ui.button-clicked";
+    public const string PressedEvent = "ui.button-pressed";
+    public const string ReleasedEvent = "ui.button-released";
+    public const string HoveredEvent = "ui.button-hovered";
+    public const string UnhoveredEvent = "ui.button-unhovered";
+    public const string FocusedEvent = "ui.button-focused";
+    public const string UnfocusedEvent = "ui.button-unfocused";
+    /// cancel was pressed: Escape, or the east button of a gamepad. it carries the button
+    ///  that has the focus, or 0
+    public const string CancelledEvent = "ui.cancelled";
 
     /// the pointer is over a button of the UI. a press is still a script's to read: it is
     ///  for the script to leave alone what was meant for the UI
@@ -23,6 +41,16 @@ namespace Other
     /// the object of the button under the pointer, and of the one a press is held on
     public static SceneObject? HoveredButton { get { unsafe { ulong id = NativeHoveredButton(); return id != 0 ? SceneObject.FromId(id) : null; } } }
     public static SceneObject? PressedButton { get { unsafe { ulong id = NativePressedButton(); return id != 0 ? SceneObject.FromId(id) : null; } } }
+
+    /// the button the keys and a gamepad act on: the arrows, W A S D, the d-pad and the
+    ///  left stick move it, and Enter, Space and the south button click it. set to give
+    ///  a button the focus, as a menu does when it opens; null takes it from every button.
+    ///  a button that is not drawn, or cannot be used, is not given it
+    public static SceneObject? FocusedButton
+    {
+      get { unsafe { ulong id = NativeFocusedButton(); return id != 0 ? SceneObject.FromId(id) : null; } }
+      set { unsafe { NativeFocusButton(value != null && value.IsAlive ? value.ObjectID : 0); } }
+    }
 
     /// the names of the methods marked with [CallbackBinding] that a click can run: those
     ///  that take the object clicked, or nothing. in the order of the alphabet

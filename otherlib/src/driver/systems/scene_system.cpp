@@ -5,6 +5,7 @@
 
 #include <sol/types.hpp>
 
+#include "input/input_system.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "lua/lua_sandbox.hpp"
@@ -29,6 +30,22 @@
 #include "scripting/scene_interface.hpp"
 
 namespace other {
+
+  namespace {
+
+    /// by gui::button_event: what the engine calls each thing that happens to a button
+    constexpr std::array<std::string_view, static_cast<size_t>(gui::button_event::NUM_BUTTON_EVENTS)> kButtonEventNames = {
+      "ui.button-hovered",
+      "ui.button-unhovered",
+      "ui.button-pressed",
+      "ui.button-released",
+      "ui.button-clicked",
+      "ui.button-focused",
+      "ui.button-unfocused",
+      "ui.cancelled",
+    };
+
+  }  // namespace
 
   void scene_system::initialize(driver_kernel* kernel) {
     PROFILE_SECTION("scene_system::initialize");
@@ -63,6 +80,11 @@ namespace other {
     /// a change that waits for the scene it leads to: when the wait begins, when the scene
     ///  is ready, and when it could not be loaded. each with that scene's id
     events->register_event("scene.change-waiting");
+    /// what happens to a button of the game's UI, each with the button's object: for
+    ///  whoever the button does not name. the last is cancel, with the button in focus
+    for (const std::string_view name : kButtonEventNames) {
+      events->register_event(name);
+    }
     events->register_event("scene.change-ready");
     events->register_event("scene.change-failed");
 
@@ -85,7 +107,7 @@ namespace other {
     }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
-      point_at_game_ui(kernel, *active_scene);
+      point_at_game_ui(kernel, *active_scene, dt);
       active_scene->update(dt, sibling<asset_system>(*kernel).get_asset_manager());
       active_scene->late_update(dt);
       /// not gated on playback, scripts draw debug/scene overlays every frame
@@ -574,14 +596,68 @@ namespace other {
     CORE_LOG_INFO("[SCENE] Changed from '{}' to '{}'.", plan.from, plan.to);
   }
 
-  void scene_system::point_at_game_ui(driver_kernel* kernel, scene& active) {
-    /// a stopped scene's buttons are looked at and not pressed: nothing is under the
-    ///  pointer then, and none is left held from when it played
-    opt<gui::pointer> at;
-    if (active.is_playing() && !active.is_paused() && kernel->has_core_system<rendering_system>()) {
-      at = kernel->get_core_system<rendering_system>().game_pointer();
+  gui::navigation scene_system::read_ui_navigation(double dt) {
+    const input_system* input = subsystem<input_system>::get();
+    constexpr float kStick = 0.5f;
+    /// an action the project's input map has is the project's to bind, and the engine's
+    ///  own keys for it are then not read
+    const auto asked = [input](const std::string_view action, const auto& otherwise) -> bool {
+      return input->has_action(action) ? input->is_action_pressed(action) : otherwise();
+    };
+
+    const bool pad = input->is_gamepad_connected();
+    const float across = pad ? input->get_gamepad_axis(gamepad_axis::LEFT_STICK_X) : 0.f;
+    const float down = pad ? input->get_gamepad_axis(gamepad_axis::LEFT_STICK_Y) : 0.f;
+    const bool left = asked("ui-left", [&]() { return input->is_key_down(key_code::ARROW_LEFT) || input->is_key_down(key_code::A) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_LEFT) || across < -kStick)); });
+    const bool right = asked("ui-right", [&]() { return input->is_key_down(key_code::ARROW_RIGHT) || input->is_key_down(key_code::D) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_RIGHT) || across > kStick)); });
+    const bool up = asked("ui-up", [&]() { return input->is_key_down(key_code::ARROW_UP) || input->is_key_down(key_code::W) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_UP) || down < -kStick)); });
+    const bool below = asked("ui-down", [&]() { return input->is_key_down(key_code::ARROW_DOWN) || input->is_key_down(key_code::S) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_DOWN) || down > kStick)); });
+
+    /// two that are against each other are neither
+    gui::nav_direction held = gui::nav_direction::NONE;
+    if (left != right) {
+      held = left ? gui::nav_direction::LEFT : gui::nav_direction::RIGHT;
+    } else if (up != below) {
+      held = up ? gui::nav_direction::UP : gui::nav_direction::DOWN;
     }
-    const natural_t clicked = active.canvases().point(at).clicked;
+
+    gui::navigation asked_for;
+    asked_for.move = ui_repeat.step(held, dt);
+    asked_for.submit = asked("ui-submit", [&]() { return input->is_key_down(key_code::ENTER) || input->is_key_down(key_code::NUMPAD_ENTER) || input->is_key_down(key_code::SPACE) || (pad && input->is_gamepad_button_down(gamepad_button::FACE_DOWN)); });
+    asked_for.cancel = input->has_action("ui-cancel") ? input->is_action_just_pressed("ui-cancel") :
+                                                        input->is_key_pressed(key_code::ESCAPE) || (pad && input->is_gamepad_button_pressed(gamepad_button::FACE_RIGHT));
+    return asked_for;
+  }
+
+  void scene_system::point_at_game_ui(driver_kernel* kernel, scene& active, double dt) {
+    gui::scene_canvases& canvases = active.canvases();
+    const gui::pointed before = canvases.pointing();
+
+    /// a stopped scene's buttons are looked at and not pressed: nothing is under the
+    ///  pointer then, held or in focus, and none is left so from when it played
+    const bool answers = active.is_playing() && !active.is_paused() && kernel->has_core_system<rendering_system>() && kernel->get_core_system<rendering_system>().game_ui_on();
+    if (answers) {
+      canvases.point(kernel->get_core_system<rendering_system>().game_pointer());
+      canvases.navigate(active, read_ui_navigation(dt));
+    } else {
+      canvases.reset_pointer();
+      ui_repeat = {};
+    }
+
+    ui_changes.clear();
+    gui::changes_between(before, canvases.pointing(), ui_changes);
+    if (ui_changes.empty()) {
+      return;
+    }
+    /// told first, with the button still as it was: a function a click runs may take it away
+    auto& events = get_driver().get_event_system();
+    natural_t clicked = 0;
+    for (const gui::button_change& change : ui_changes) {
+      events->trigger_event(kButtonEventNames[static_cast<size_t>(change.what)], static_cast<uint64_t>(change.button));
+      if (change.what == gui::button_event::CLICKED) {
+        clicked = change.button;
+      }
+    }
     if (clicked != 0) {
       run_click_functions(active, clicked);
     }

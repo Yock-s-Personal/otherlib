@@ -46,6 +46,8 @@ namespace other {
     glm::vec4 normal{ 1.f, 1.f, 1.f, 1.f };
     glm::vec4 hovered{ 0.88f, 0.88f, 0.88f, 1.f };
     glm::vec4 pressed{ 0.7f, 0.7f, 0.7f, 1.f };
+    /// it has the focus, which the keys and a gamepad move, and the pointer is not on it
+    glm::vec4 focused{ 0.78f, 0.88f, 1.f, 1.f };
     glm::vec4 disabled{ 0.5f, 0.5f, 0.5f, 0.5f };
     ostd::vector<ui_function> on_click = {};
   };
@@ -63,6 +65,7 @@ OTHER_REFLECT(
   field(normal, other::attr::serializable("Normal"), other::attr::clamp<float>(0.f, 1.f)),
   field(hovered, other::attr::serializable("Hovered"), other::attr::clamp<float>(0.f, 1.f)),
   field(pressed, other::attr::serializable("Pressed"), other::attr::clamp<float>(0.f, 1.f)),
+  field(focused, other::attr::serializable("Focused"), other::attr::clamp<float>(0.f, 1.f)),
   field(disabled, other::attr::serializable("Disabled"), other::attr::clamp<float>(0.f, 1.f)),
   field(on_click, other::attr::serializable("On Click")))
 

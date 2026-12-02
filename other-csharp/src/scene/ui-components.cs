@@ -224,12 +224,16 @@ namespace Other
     public Vec4 Hovered { get => GetVec4(); set => SetVec4(value); }
     [NativeField("pressed")]
     public Vec4 Pressed { get => GetVec4(); set => SetVec4(value); }
+    /// its tint while it has the focus and the keys or a gamepad were used last
+    [NativeField("focused")]
+    public Vec4 Focused { get => GetVec4(); set => SetVec4(value); }
     [NativeField("disabled")]
     public Vec4 Disabled { get => GetVec4(); set => SetVec4(value); }
 
     /// the pointer is over this button, and a press that began on it is still held
     public bool IsHovered => GameUI.HoveredButton?.ObjectID == ObjectId;
     public bool IsPressed => GameUI.PressedButton?.ObjectID == ObjectId;
+    public bool IsFocused => GameUI.FocusedButton?.ObjectID == ObjectId;
   }
 #nullable disable
 }

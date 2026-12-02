@@ -104,6 +104,8 @@ namespace other {
     ///  there are no views, the game's view where there are. nothing when it is not over
     ///  that picture, or the game's UI is turned off
     opt<gui::pointer> game_pointer() const;
+    /// `[rendering] game-ui` is not false: the game's UI is walked, drawn and answers
+    bool game_ui_on() const { return game_ui_enabled; }
     /// where the pointer is from that picture's top left, in its pixels, over it or not:
     ///  what a script is told the mouse's place is
     glm::vec2 game_pointer_position() const;

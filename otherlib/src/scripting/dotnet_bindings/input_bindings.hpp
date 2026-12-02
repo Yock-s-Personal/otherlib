@@ -24,6 +24,9 @@ namespace other {
     nbool32 native_ui_pointer_over_ui();
     natural_t native_ui_hovered_button();
     natural_t native_ui_pressed_button();
+    /// the button with the focus, and giving it to one: 0 takes it from every button
+    natural_t native_ui_focused_button();
+    void native_ui_focus_button(natural_t object_id);
 
     /// the texture of a picture and the font of a text, by the file's path: "" for none
     const char* native_ui_image_get_texture(natural_t object_id);

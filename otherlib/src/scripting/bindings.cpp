@@ -512,6 +512,8 @@ namespace other {
       .bind<bindings::native_ui_pointer_over_ui>("GameUIPointerOverUI")
       .bind<bindings::native_ui_hovered_button>("GameUIHoveredButton")
       .bind<bindings::native_ui_pressed_button>("GameUIPressedButton")
+      .bind<bindings::native_ui_focused_button>("GameUIFocusedButton")
+      .bind<bindings::native_ui_focus_button>("GameUIFocusButton")
       .bind<bindings::native_ui_button_function_count>("GameUIButtonFunctionCount")
       .bind<bindings::native_ui_button_function_at>("GameUIButtonFunctionAt")
       .bind<bindings::native_ui_button_add_function>("GameUIButtonAddFunction")

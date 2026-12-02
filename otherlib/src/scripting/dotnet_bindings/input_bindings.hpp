@@ -19,6 +19,18 @@ namespace other {
     void native_input_get_mouse_delta(float* out_x, float* out_y);
     float native_input_get_mouse_wheel();
 
+    /// whether the pointer is over a button of the game's UI, and which it is over and
+    ///  which it holds, by their objects and 0 for none
+    nbool32 native_ui_pointer_over_ui();
+    natural_t native_ui_hovered_button();
+    natural_t native_ui_pressed_button();
+
+    /// the texture of a picture and the font of a text, by the file's path: "" for none
+    const char* native_ui_image_get_texture(natural_t object_id);
+    void native_ui_image_set_texture(natural_t object_id, const char* path);
+    const char* native_ui_text_get_font(natural_t object_id);
+    void native_ui_text_set_font(natural_t object_id, const char* path);
+
   }  // namespace bindings
 }  // namespace other
 

@@ -41,6 +41,29 @@ namespace other {
     struct placed_element {
       natural_t object = 0;
       rect area = {};
+      /// it has a button that can be used: what the pointer presses
+      bool button = false;
+    };
+
+    /// the pointer over the picture the game's UI is drawn in
+    struct pointer {
+      /// in the picture's pixels from its top left, as a mouse says where it is
+      glm::vec2 position{ 0.f };
+      /// its button is held
+      bool down = false;
+    };
+
+    /// what the pointer is doing to the buttons, each by its object and 0 for none
+    struct pointed {
+      /// the topmost button under the pointer. what has no button lets the pointer through
+      natural_t hovered = 0;
+      /// the button a press began on, until the press is let go
+      natural_t pressed = 0;
+      /// the button a press began on and was let go on: a click. only in the one frame
+      ///  the press was let go in
+      natural_t clicked = 0;
+      /// the button last pressed, until a press that is on no button
+      natural_t focused = 0;
     };
 
     struct canvas_counts {
@@ -53,6 +76,8 @@ namespace other {
       /// what the last update took, and the part of it that made canvases again
       double update_ms = 0.0;
       double made_ms = 0.0;
+      /// what the last asking of where the pointer is took
+      double point_ms = 0.0;
     };
 
     class scene_canvases {
@@ -60,6 +85,12 @@ namespace other {
       /// once a frame, with the size of the picture the game's UI is drawn in. what it
       ///  gives is in the order the canvases are drawn and holds until the next update
       std::span<const canvas_draw> update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts = {});
+
+      /// once a frame, before update, with the pointer where it is over the picture and
+      ///  nothing where it is not over it, or the scene is not playing: no button is then
+      ///  under it or held. it is asked against what the last update laid out
+      const pointed& point(const opt<pointer>& at);
+      const pointed& pointing() const { return pointer_now; }
 
       /// the elements of a canvas as last laid out, in the order they are drawn: a later
       ///  one is over an earlier. empty for an object that is no canvas, or not drawn
@@ -78,6 +109,9 @@ namespace other {
         ostd::vector<canvas_vertex> vertices = {};
         ostd::vector<canvas_batch> batches = {};
         ostd::vector<placed_element> elements = {};
+        /// where it was in the picture when it was last walked: what a point of the
+        ///  picture is turned into a point of the canvas by
+        ui_canvas_component placed = {};
       };
 
       struct drawn_canvas {
@@ -90,6 +124,11 @@ namespace other {
       ostd::vector<canvas_draw> frame = {};
       /// a text's glyphs between being laid out and being written as triangles
       ostd::vector<placed_glyph> glyphs = {};
+      /// the canvases as last drawn, the one on top last, and the picture's size then
+      ostd::vector<natural_t> order = {};
+      glm::vec2 last_view_size{ 0.f };
+      pointed pointer_now = {};
+      bool pointer_was_down = false;
       uint64_t updates = 0;
       uint64_t next_revision = 1;
       canvas_counts last_counts = {};

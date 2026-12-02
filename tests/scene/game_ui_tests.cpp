@@ -10,6 +10,7 @@
 
 #include "serialization/scene_serializer.hpp"
 
+#include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
@@ -95,6 +96,17 @@ namespace other {
     static ui_text_component& add_text(scene& s, scene_object& object, const std::string& string, natural_t font_asset = 5) {
       s.add_component<ui_text_component>(&object, ui_text_component{ .text = string, .font_asset_id = font_asset, .size = 10.f, .color = { 1.f, 0.f, 0.f, 1.f } });
       return *s.get_component<ui_text_component>(&object);
+    }
+
+    static ui_button_component& add_button(scene& s, scene_object& object) {
+      s.add_component<ui_button_component>(&object, ui_button_component{});
+      return *s.get_component<ui_button_component>(&object);
+    }
+
+    /// the pointer at a point of the canvas, which is in units from its bottom left. in
+    ///  the view of these tests a unit is two pixels, and a pointer counts from the top
+    static gui::pointer pointer_at(float x, float y, bool down = false) {
+      return { .position = { x * 2.f, kView.y - y * 2.f }, .down = down };
     }
 
     static constexpr glm::vec2 kView{ 400.f, 200.f };
@@ -539,6 +551,195 @@ namespace other {
 
     const std::string text = write_scene_toml(doc);
     EXPECT_NE(text.find("ui-text"), std::string::npos);
+    const scene_parse_result from_text = parse_scene_toml(text);
+    ASSERT_TRUE(from_text.document.has_value()) << from_text.error;
+    check(*from_text.document, "text");
+  }
+
+  TEST_F(game_ui_tests, the_topmost_button_under_the_pointer_is_the_one_it_is_over) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& first = make_element(s, "First", canvas, box(10.f, 10.f, 60.f, 40.f));
+    add_button(s, first);
+    /// drawn after the first and over a part of it
+    scene_object& second = make_element(s, "Second", canvas, box(40.f, 10.f, 90.f, 40.f));
+    add_button(s, second);
+    /// a picture with no button, over both: the pointer goes through it
+    scene_object& cover = make_element(s, "Cover", canvas, box(0.f, 0.f, 100.f, 50.f));
+    add_image(s, cover, { 1.f, 1.f, 1.f, 0.2f });
+    gui::scene_canvases& canvases = s.canvases();
+
+    /// nothing is laid out yet, so nothing is under anything
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).hovered, 0u);
+    canvases.update(s, kView, textures(), fonts());
+
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).hovered, first.id);
+    EXPECT_EQ(canvases.point(pointer_at(50.f, 20.f)).hovered, second.id);
+    EXPECT_EQ(canvases.point(pointer_at(80.f, 20.f)).hovered, second.id);
+    EXPECT_EQ(canvases.point(pointer_at(95.f, 20.f)).hovered, 0u);
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 45.f)).hovered, 0u);
+    /// the left and bottom edges are in a rectangle and the right and top are not
+    EXPECT_EQ(canvases.point(pointer_at(10.f, 10.f)).hovered, first.id);
+    EXPECT_EQ(canvases.point(pointer_at(90.f, 20.f)).hovered, 0u);
+
+    /// a button that cannot be used lets the pointer through to the one under it
+    s.get_component<ui_button_component>(&second)->interactable = false;
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(canvases.point(pointer_at(50.f, 20.f)).hovered, first.id);
+    EXPECT_EQ(canvases.point(pointer_at(80.f, 20.f)).hovered, 0u);
+
+    /// a canvas of a higher number is over this one, wherever it is in the scene
+    scene_object& over = make_canvas(s, "Over");
+    s.get_component<ui_canvas_component>(&over)->order = 5;
+    scene_object& top = make_element(s, "Top", over, box(0.f, 0.f, 30.f, 30.f));
+    add_button(s, top);
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).hovered, top.id);
+    EXPECT_EQ(canvases.point(pointer_at(35.f, 20.f)).hovered, first.id);
+
+    /// no pointer over the picture: nothing is under it
+    EXPECT_EQ(canvases.point(std::nullopt).hovered, 0u);
+  }
+
+  TEST_F(game_ui_tests, a_press_and_its_release_on_one_button_are_a_click_and_nothing_else_is) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_element(s, "Play", canvas, box(10.f, 10.f, 60.f, 40.f));
+    add_button(s, play);
+    scene_object& quit = make_element(s, "Quit", canvas, box(70.f, 10.f, 120.f, 40.f));
+    add_button(s, quit);
+    gui::scene_canvases& canvases = s.canvases();
+    canvases.update(s, kView, textures(), fonts());
+
+    /// over it, pressed on it, held, let go on it
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).pressed, 0u);
+    gui::pointed now = canvases.point(pointer_at(20.f, 20.f, true));
+    EXPECT_EQ(now.pressed, play.id);
+    EXPECT_EQ(now.focused, play.id);
+    EXPECT_EQ(now.clicked, 0u);
+    EXPECT_EQ(canvases.point(pointer_at(25.f, 25.f, true)).clicked, 0u);
+    now = canvases.point(pointer_at(25.f, 25.f));
+    EXPECT_EQ(now.clicked, play.id);
+    EXPECT_EQ(now.pressed, 0u);
+    /// a click is said once
+    EXPECT_EQ(canvases.point(pointer_at(25.f, 25.f)).clicked, 0u);
+    EXPECT_EQ(canvases.pointing().focused, play.id);
+
+    /// pressed on it and let go off it, on nothing and on another button
+    canvases.point(pointer_at(20.f, 20.f, true));
+    now = canvases.point(pointer_at(65.f, 20.f, true));
+    EXPECT_EQ(now.pressed, play.id);
+    EXPECT_EQ(now.hovered, 0u);
+    EXPECT_EQ(canvases.point(pointer_at(65.f, 20.f)).clicked, 0u);
+    canvases.point(pointer_at(20.f, 20.f, true));
+    EXPECT_EQ(canvases.point(pointer_at(80.f, 20.f, true)).hovered, quit.id);
+    EXPECT_EQ(canvases.point(pointer_at(80.f, 20.f)).clicked, 0u);
+
+    /// pressed off it and let go on it
+    now = canvases.point(pointer_at(65.f, 20.f, true));
+    EXPECT_EQ(now.pressed, 0u);
+    EXPECT_EQ(now.focused, 0u);
+    canvases.point(pointer_at(20.f, 20.f, true));
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).clicked, 0u);
+
+    /// the pointer gone from the picture while a press is held: nothing is held after
+    canvases.point(pointer_at(20.f, 20.f, true));
+    EXPECT_EQ(canvases.point(std::nullopt).pressed, 0u);
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).clicked, 0u);
+
+    /// a press that came with the pointer already down, from outside the picture, is not
+    ///  a press that began on the button
+    canvases.point(std::nullopt);
+    canvases.point(gui::pointer{ .position = { -5.f, -5.f }, .down = true });
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f, true)).pressed, 0u);
+    EXPECT_EQ(canvases.point(pointer_at(20.f, 20.f)).clicked, 0u);
+  }
+
+  TEST_F(game_ui_tests, a_buttons_picture_has_the_tint_for_what_the_pointer_is_doing_and_is_made_again_only_when_that_changes) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& play = make_element(s, "Play", canvas, box(10.f, 10.f, 60.f, 40.f));
+    add_image(s, play, { 1.f, 0.5f, 0.25f, 1.f });
+    ui_button_component& button = add_button(s, play);
+    button.normal = { 1.f, 1.f, 1.f, 1.f };
+    button.hovered = { 0.5f, 0.5f, 0.5f, 1.f };
+    button.pressed = { 0.25f, 0.25f, 0.25f, 1.f };
+    button.disabled = { 1.f, 1.f, 1.f, 0.5f };
+    gui::scene_canvases& canvases = s.canvases();
+
+    const auto colour = [&]() -> glm::vec4 {
+      return canvases.update(s, kView, textures(), fonts())[0].vertices[0].color;
+    };
+    EXPECT_EQ(colour(), glm::vec4(1.f, 0.5f, 0.25f, 1.f));
+
+    canvases.point(pointer_at(20.f, 20.f));
+    EXPECT_EQ(colour(), glm::vec4(0.5f, 0.25f, 0.125f, 1.f));
+    EXPECT_EQ(canvases.counts().made_again, 1u);
+    /// moved, and still over it: nothing is made again
+    canvases.point(pointer_at(30.f, 30.f));
+    colour();
+    EXPECT_EQ(canvases.counts().made_again, 0u);
+
+    canvases.point(pointer_at(30.f, 30.f, true));
+    EXPECT_EQ(colour(), glm::vec4(0.25f, 0.125f, 0.0625f, 1.f));
+    /// held and moved off it: as it is at rest, until the pointer is back on it
+    canvases.point(pointer_at(90.f, 30.f, true));
+    EXPECT_EQ(colour(), glm::vec4(1.f, 0.5f, 0.25f, 1.f));
+    canvases.point(pointer_at(30.f, 30.f, true));
+    EXPECT_EQ(colour(), glm::vec4(0.25f, 0.125f, 0.0625f, 1.f));
+    canvases.point(pointer_at(30.f, 30.f));
+    EXPECT_EQ(colour(), glm::vec4(0.5f, 0.25f, 0.125f, 1.f));
+
+    /// no pointer, as when the scene is not playing: at rest
+    canvases.point(std::nullopt);
+    EXPECT_EQ(colour(), glm::vec4(1.f, 0.5f, 0.25f, 1.f));
+
+    button.interactable = false;
+    canvases.point(pointer_at(30.f, 30.f));
+    EXPECT_EQ(colour(), glm::vec4(1.f, 0.5f, 0.25f, 0.5f));
+    /// the pointer is asked against what was last laid out: from the frame after the
+    ///  button was turned off, nothing is under it
+    EXPECT_EQ(canvases.point(pointer_at(30.f, 30.f)).hovered, 0u);
+  }
+
+  TEST_F(game_ui_tests, a_button_goes_through_both_forms_of_a_scene_file_with_the_functions_it_names) {
+    using namespace serialization;
+    scene source("Game UI Source");
+    scene_object& canvas_object = make_canvas(source, "HUD");
+    scene_object& play = make_element(source, "Play", canvas_object, box(0.f, 0.f, 80.f, 20.f));
+    ui_button_component button = {};
+    button.interactable = false;
+    button.hovered = { 0.1f, 0.2f, 0.3f, 0.4f };
+    button.on_click.push_back({ .written_in = ui_function_language::LUA, .name = "begin_game" });
+    button.on_click.push_back({ .written_in = ui_function_language::DOTNET, .name = "Menu.Begin" });
+    button.on_click.push_back({ .written_in = ui_function_language::OCMD, .name = "begin" });
+    source.add_component<ui_button_component>(&play, std::move(button));
+
+    const scene_document doc = capture_scene(source, default_codec_services());
+    const auto check = [](const scene_document& from, const std::string_view form) {
+      scene target("Game UI Target");
+      instantiate_scene(target, from, default_codec_services());
+      scene_object* placed = target.find_object("Play");
+      ASSERT_NE(placed, nullptr) << form;
+      const ui_button_component* read = target.get_component<ui_button_component>(placed);
+      ASSERT_NE(read, nullptr) << form;
+      EXPECT_FALSE(read->interactable) << form;
+      EXPECT_EQ(read->normal, glm::vec4(1.f)) << form;
+      EXPECT_EQ(read->hovered, glm::vec4(0.1f, 0.2f, 0.3f, 0.4f)) << form;
+      ASSERT_EQ(read->on_click.size(), 3u) << form;
+      EXPECT_EQ(read->on_click[0], (ui_function{ ui_function_language::LUA, "begin_game" })) << form;
+      EXPECT_EQ(read->on_click[1], (ui_function{ ui_function_language::DOTNET, "Menu.Begin" })) << form;
+      EXPECT_EQ(read->on_click[2], (ui_function{ ui_function_language::OCMD, "begin" })) << form;
+    };
+
+    check(doc, "as captured");
+
+    const scene_parse_result from_bytes = parse_scene_binary(write_scene_binary(doc));
+    ASSERT_TRUE(from_bytes.document.has_value()) << from_bytes.error;
+    check(*from_bytes.document, "binary");
+
+    const std::string text = write_scene_toml(doc);
+    EXPECT_NE(text.find("ui-button"), std::string::npos);
     const scene_parse_result from_text = parse_scene_toml(text);
     ASSERT_TRUE(from_text.document.has_value()) << from_text.error;
     check(*from_text.document, "text");

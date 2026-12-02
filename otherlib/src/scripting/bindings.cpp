@@ -18,6 +18,7 @@
 #include "object/physics_joint_component.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
+#include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
@@ -506,7 +507,14 @@ namespace other {
       .bind<bindings::native_input_is_mouse_button_clicked>("InputIsMouseButtonClicked")
       .bind<bindings::native_input_get_mouse_position>("InputGetMousePosition")
       .bind<bindings::native_input_get_mouse_delta>("InputGetMouseDelta")
-      .bind<bindings::native_input_get_mouse_wheel>("InputGetMouseWheel");
+      .bind<bindings::native_input_get_mouse_wheel>("InputGetMouseWheel")
+      .bind<bindings::native_ui_pointer_over_ui>("GameUIPointerOverUI")
+      .bind<bindings::native_ui_hovered_button>("GameUIHoveredButton")
+      .bind<bindings::native_ui_pressed_button>("GameUIPressedButton")
+      .bind<bindings::native_ui_image_get_texture>("GameUIGetImageTexture")
+      .bind<bindings::native_ui_image_set_texture>("GameUISetImageTexture")
+      .bind<bindings::native_ui_text_get_font>("GameUIGetTextFont")
+      .bind<bindings::native_ui_text_set_font>("GameUISetTextFont");
 
     bindings::binding_context{ dn_host }
       /// Dynamic drawing (in-scene overlay or debug view).
@@ -849,6 +857,7 @@ namespace other {
       bind_lua_component<ui_rect_component>(lua_state, "__native_ui_rect_component");
       bind_lua_component<ui_image_component>(lua_state, "__native_ui_image_component");
       bind_lua_component<ui_text_component>(lua_state, "__native_ui_text_component");
+      bind_lua_component<ui_button_component>(lua_state, "__native_ui_button_component");
     }
 
     void bind_native_types_dotnet(dotnet_host& dn_host) {
@@ -879,6 +888,7 @@ namespace other {
       bind_dotnet_component<ui_rect_component>(dn_host, obj, "UI Rectangle", tint::kComponentCustom);
       bind_dotnet_component<ui_image_component>(dn_host, obj, "UI Image", tint::kComponentCustom);
       bind_dotnet_component<ui_text_component>(dn_host, obj, "UI Text", tint::kComponentCustom);
+      bind_dotnet_component<ui_button_component>(dn_host, obj, "UI Button", tint::kComponentCustom);
 
       // dn_host.destroy_managed_object(obj);
     }

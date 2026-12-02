@@ -95,6 +95,9 @@ namespace other {
     void on_gamepad_connection(gamepad_connection_callback cb);
     void on_input_change_state(input_state_change_callback cb);
 
+    /// the engine's key for one of SDL's, by what the key is and not where it is
+    key_code key_from_sdl(uint32_t sdl_key) const { return translate_sdl_keycode(sdl_key); }
+
     bool imgui_wants_keyboard() const;
     bool imgui_wants_mouse() const;
 

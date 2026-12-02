@@ -63,6 +63,8 @@ namespace other {
       const ImVec2 position = ImGui::GetCursorScreenPos();
       vp.size = glm::ivec2(size.x, size.y);
       vp.screen_position = { position.x, position.y };
+      const ImVec2 mouse = ImGui::GetMousePos();
+      vp.pointer = { mouse.x - position.x, mouse.y - position.y };
 
       ImTextureID tex_id = rendering_sys.get_texture_id(vp.texture);
       if (tex_id == 0) {

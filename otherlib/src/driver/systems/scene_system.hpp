@@ -71,6 +71,9 @@ namespace other {
     void let_go_of_scenes(std::span<const project::scene_that_left> left);
     /// says in the log each function the project's scene graph names that is not there
     void check_transition_functions();
+    /// runs each function a button names, in order, with the object that was clicked.
+    ///  one that is not there or fails is said in the log, and the rest are run
+    void run_click_functions(scene& s, natural_t button_object);
     /// whether a function a transition names is there to be run now
     bool has_transition_function(const transition_function& function);
 
@@ -124,6 +127,9 @@ namespace other {
     /// scene_name is the scene the function is run for and other_name the other end of the
     ///  change. false when it was not there or it failed, which is said in the log
     bool run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name);
+    /// once a tick, before the scene is updated: where the pointer is over the game's UI
+    ///  while the scene plays, and the click it made
+    void point_at_game_ui(driver_kernel* kernel, scene& active);
 
     void register_components();
 

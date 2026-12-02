@@ -64,6 +64,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/scene_object_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/transition_callback_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp

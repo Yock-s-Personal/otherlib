@@ -89,6 +89,7 @@ namespace other {
       uint64_t frames = 0;
       double walk_ms = 0.0;
       double made_ms = 0.0;
+      double point_ms = 0.0;
       uint64_t made = 0;
       size_t canvases = 0;
       size_t elements = 0;
@@ -98,6 +99,16 @@ namespace other {
     game_ui_report ui_report = {};
     void report_game_ui(const gui::canvas_counts& counts);
 
+   public:
+    /// the pointer over the picture the game's UI is drawn in: the window's own where
+    ///  there are no views, the game's view where there are. nothing when it is not over
+    ///  that picture, or the game's UI is turned off
+    opt<gui::pointer> game_pointer() const;
+    /// where the pointer is from that picture's top left, in its pixels, over it or not:
+    ///  what a script is told the mouse's place is
+    glm::vec2 game_pointer_position() const;
+
+   private:
     /// `[rendering] game-ui-font`: what a text that names no font is drawn in
     std::string game_ui_font = std::string{ kEngineGameFont };
     natural_t engine_font_asset = 0;

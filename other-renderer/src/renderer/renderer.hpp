@@ -88,6 +88,9 @@ namespace other {
     glm::ivec2 size;
     /// where its picture is on the screen, for whoever maps the pointer into it
     glm::vec2 screen_position = { 0.f, 0.f };
+    /// where the pointer is in its picture, in the picture's pixels from its top left,
+    ///  over it or not. whoever shows the view says so each frame
+    glm::vec2 pointer = { 0.f, 0.f };
 
     bool hovered = false;
     /// whether the game's UI is drawn in it: in the game's own picture, and not in a view

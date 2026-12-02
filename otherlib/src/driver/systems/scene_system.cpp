@@ -15,6 +15,7 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
@@ -23,6 +24,7 @@
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
 #include "driver/systems/project_system.hpp"
+#include "driver/systems/rendering_system.hpp"
 #include "driver/systems/vm_system.hpp"
 #include "scripting/scene_interface.hpp"
 
@@ -83,6 +85,7 @@ namespace other {
     }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
+      point_at_game_ui(kernel, *active_scene);
       active_scene->update(dt, sibling<asset_system>(*kernel).get_asset_manager());
       active_scene->late_update(dt);
       /// not gated on playback, scripts draw debug/scene overlays every frame
@@ -571,6 +574,83 @@ namespace other {
     CORE_LOG_INFO("[SCENE] Changed from '{}' to '{}'.", plan.from, plan.to);
   }
 
+  void scene_system::point_at_game_ui(driver_kernel* kernel, scene& active) {
+    /// a stopped scene's buttons are looked at and not pressed: nothing is under the
+    ///  pointer then, and none is left held from when it played
+    opt<gui::pointer> at;
+    if (active.is_playing() && !active.is_paused() && kernel->has_core_system<rendering_system>()) {
+      at = kernel->get_core_system<rendering_system>().game_pointer();
+    }
+    const natural_t clicked = active.canvases().point(at).clicked;
+    if (clicked != 0) {
+      run_click_functions(active, clicked);
+    }
+  }
+
+  void scene_system::run_click_functions(scene& s, natural_t button_object) {
+    PROFILE_SECTION("scene_system::run_click_functions");
+    if (!s.has_object(button_object)) {
+      return;
+    }
+    const scene_object& object = s.get_object(button_object);
+    const ui_button_component* button = s.get_component<ui_button_component>(&object);
+    if (button == nullptr || !button->interactable) {
+      return;
+    }
+
+    /// what a function does may take the button, or its scene, away: its list is kept
+    const ostd::vector<ui_function> functions = button->on_click;
+    const std::string object_name = object.name;
+    auto& kernel = get_driver().get_kernel();
+    for (const ui_function& named : functions) {
+      static_assert(static_cast<uint32_t>(ui_function_language::DOTNET) == static_cast<uint32_t>(transition_function::language::DOTNET) &&
+                      static_cast<uint32_t>(ui_function_language::LUA) == static_cast<uint32_t>(transition_function::language::LUA) &&
+                      static_cast<uint32_t>(ui_function_language::OCMD) == static_cast<uint32_t>(transition_function::language::OCMD),
+                    "a click's function and a scene change's are written in the same languages, in the same order.");
+      const transition_function function{ .written_in = static_cast<transition_function::language>(named.written_in), .name = named.name };
+      const std::string what = std::format("the {} function '{}' of button '{}'", transition_language_key(function.written_in), function.name, object_name);
+      if (function.name.empty()) {
+        continue;
+      }
+
+      switch (function.written_in) {
+        case transition_function::language::LUA:
+          if (!has_transition_function(function)) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: the project's Lua files have no function of that name.", what);
+          } else if (!kernel.get_core_system<project_system>().get_project_lua().call_function(function.name, button_object)) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+          break;
+
+        case transition_function::language::DOTNET: {
+          auto* env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
+          const int32_t ran = env == nullptr ? 0 :
+                                               env->call_static_dotnet_method<int32_t>("Other.GameUI", "RunClick", static_cast<const void*>(function.name.data()),
+                                                                                       static_cast<int32_t>(function.name.size()), static_cast<uint64_t>(button_object));
+          if (ran == 0) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: no script assembly has a static method of that name that takes the object clicked or nothing.", what);
+          } else if (ran != 1) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+        } break;
+
+        case transition_function::language::OCMD: {
+          if (!has_transition_function(function)) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: the project's command-language sources have no function of that name, or did not build.", what);
+            break;
+          }
+          /// a number is what a program can be handed: the object by its id
+          const uint64_t arguments[] = { static_cast<uint64_t>(button_object) };
+          if (kernel.get_core_system<vm_system>().project_program().call_all(callable_kind::FUNCTION, function.name, {}, arguments) == 0) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+        } break;
+
+        default: break;
+      }
+    }
+  }
+
   bool scene_system::has_transition_function(const transition_function& function) {
     auto& kernel = get_driver().get_kernel();
     switch (function.written_in) {
@@ -744,6 +824,7 @@ namespace other {
     component_reg->register_component_type<ui_rect_component>("UI Rectangle");
     component_reg->register_component_type<ui_image_component>("UI Image");
     component_reg->register_component_type<ui_text_component>("UI Text");
+    component_reg->register_component_type<ui_button_component>("UI Button");
   }
 
   void scene_system::handle_scene_load_event(const value& data) {

@@ -12,6 +12,7 @@
 
 #include "core/profiler.hpp"
 
+#include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
@@ -50,11 +51,25 @@ namespace other {
       /// in place of a texture or a font that is named and not loaded
       constexpr uint64_t kWaiting = ~uint64_t{ 0 };
 
-      /// where the textures and the fonts that elements name are looked up
+      /// where the textures and the fonts that elements name are looked up, and what
+      ///  the pointer is doing to the buttons
       struct sources {
         const texture_lookup& textures;
         const font_lookup& fonts;
+        const pointed& pointer;
       };
+
+      /// the tint a button has for what the pointer is doing to it. held and under the
+      ///  pointer it is pressed; under the pointer with no other button held it is hovered
+      const glm::vec4& tint_of(const ui_button_component& button, natural_t object, const pointed& pointer) {
+        if (!button.interactable) {
+          return button.disabled;
+        }
+        if (pointer.pressed == object) {
+          return pointer.hovered == object ? button.pressed : button.normal;
+        }
+        return pointer.hovered == object && pointer.pressed == 0 ? button.hovered : button.normal;
+      }
 
       double milliseconds_since(std::chrono::steady_clock::time_point then) {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count();
@@ -75,6 +90,13 @@ namespace other {
             into.add(area->anchor_max);
             into.add(area->offset_min);
             into.add(area->offset_max);
+
+            /// the one tint it has now is all of a button that is drawn, and whether it
+            ///  can be used is all that is asked of it at a point
+            if (const ui_button_component* button = s.get_component<ui_button_component>(object); button != nullptr) {
+              into.add(tint_of(*button, object->id, from.pointer));
+              into.word(button->interactable ? 1 : 2);
+            }
 
             if (const ui_image_component* image = s.get_component<ui_image_component>(object); image != nullptr && image->visible) {
               into.add(image->tint);
@@ -151,13 +173,15 @@ namespace other {
           rect area = parent;
           if (const ui_rect_component* own = s.get_component<ui_rect_component>(object); own != nullptr) {
             area = child_rect(parent, *own);
-            made.elements.push_back({ .object = object->id, .area = area });
+            const ui_button_component* button = s.get_component<ui_button_component>(object);
+            made.elements.push_back({ .object = object->id, .area = area, .button = button != nullptr && button->interactable });
 
             if (const ui_image_component* image = s.get_component<ui_image_component>(object); image != nullptr && image->visible) {
+              const glm::vec4 tint = button != nullptr ? image->tint * tint_of(*button, object->id, from.pointer) : image->tint;
               if (image->texture_asset_id == 0) {
-                quad(made, area, kWholeTexture, image->tint, {}, 0.f);
+                quad(made, area, kWholeTexture, tint, {}, 0.f);
               } else if (const opt<resource_handle> texture = from.textures ? from.textures(image->texture_asset_id) : std::nullopt; texture.has_value()) {
-                quad(made, area, kWholeTexture, image->tint, *texture, 0.f);
+                quad(made, area, kWholeTexture, tint, *texture, 0.f);
               }
             }
 
@@ -186,7 +210,8 @@ namespace other {
 
     std::span<const canvas_draw> scene_canvases::update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts) {
       PROFILE_SECTION("scene_canvases::update");
-      const sources from{ .textures = textures, .fonts = fonts };
+      const sources from{ .textures = textures, .fonts = fonts, .pointer = pointer_now };
+      last_view_size = view_size;
       const auto began = std::chrono::steady_clock::now();
       ++updates;
       last_counts.canvases = 0;
@@ -214,6 +239,7 @@ namespace other {
 
         kept_canvas& canvas_kept = kept[object->id];
         canvas_kept.seen = updates;
+        canvas_kept.placed = canvas;
         ++last_counts.canvases;
         last_counts.elements += elements;
 
@@ -256,12 +282,58 @@ namespace other {
       std::ranges::sort(drawn, [](const drawn_canvas& a, const drawn_canvas& b) -> bool {
         return a.order != b.order ? a.order < b.order : a.draw.id < b.draw.id;
       });
+      order.clear();
       for (const drawn_canvas& canvas : drawn) {
         frame.push_back(canvas.draw);
+        order.push_back(canvas.draw.id);
       }
 
       last_counts.update_ms = milliseconds_since(began);
       return frame;
+    }
+
+    const pointed& scene_canvases::point(const opt<pointer>& at) {
+      PROFILE_SECTION("scene_canvases::point");
+      const auto began = std::chrono::steady_clock::now();
+      pointer_now.clicked = 0;
+      if (!at.has_value() || order.empty()) {
+        pointer_now.hovered = 0;
+        pointer_now.pressed = 0;
+        pointer_was_down = at.has_value() && at->down;
+        last_counts.point_ms = milliseconds_since(began);
+        return pointer_now;
+      }
+
+      /// the canvas drawn last is on top, and in it the element drawn last
+      natural_t under = 0;
+      const glm::vec2 from_bottom_left{ at->position.x, last_view_size.y - at->position.y };
+      for (auto canvas = order.rbegin(); canvas != order.rend() && under == 0; ++canvas) {
+        const auto itr = kept.find(*canvas);
+        if (itr == kept.end()) {
+          continue;
+        }
+        const glm::vec2 in_canvas = view_to_canvas(itr->second.placed, last_view_size, from_bottom_left);
+        for (auto element = itr->second.elements.rbegin(); element != itr->second.elements.rend(); ++element) {
+          if (element->button && element->area.contains(in_canvas)) {
+            under = element->object;
+            break;
+          }
+        }
+      }
+
+      pointer_now.hovered = under;
+      if (at->down && !pointer_was_down) {
+        pointer_now.pressed = under;
+        pointer_now.focused = under;
+      } else if (!at->down && pointer_was_down) {
+        pointer_now.clicked = pointer_now.pressed != 0 && pointer_now.pressed == under ? under : 0;
+        pointer_now.pressed = 0;
+      } else if (!at->down) {
+        pointer_now.pressed = 0;
+      }
+      pointer_was_down = at->down;
+      last_counts.point_ms = milliseconds_since(began);
+      return pointer_now;
     }
 
     std::span<const placed_element> scene_canvases::elements_of(natural_t canvas_object) const {
@@ -276,6 +348,9 @@ namespace other {
       kept.clear();
       drawn.clear();
       frame.clear();
+      order.clear();
+      pointer_now = {};
+      pointer_was_down = false;
       last_counts = {};
     }
 

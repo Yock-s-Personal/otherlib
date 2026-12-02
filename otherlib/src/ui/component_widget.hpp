@@ -89,9 +89,33 @@ namespace other {
 
         if constexpr (is_container<FT>) {
           bool changed = false;
+          /// rough: each thing in the list with a way to take it out, and a way to add
+          ///  one, where the list is one that can be added to and taken from
+          constexpr bool kGrows = requires(FT& list) {
+            list.emplace_back();
+            list.erase(list.begin());
+          };
+          inspector::list_heading(label, std::ranges::size(value));
+          opt<size_t> taken;
+          size_t index = 0;
           for (auto& item : value) {
+            const inspector::list_item_scope row{ index };
             field_context child = ctx;
             changed |= draw_field("", item, child);
+            if (kGrows && inspector::list_remove_button()) {
+              taken = index;
+            }
+            ++index;
+          }
+          if constexpr (kGrows) {
+            if (taken.has_value()) {
+              value.erase(value.begin() + static_cast<std::ptrdiff_t>(*taken));
+              changed = true;
+            }
+            if (inspector::list_add_button(label)) {
+              value.emplace_back();
+              changed = true;
+            }
           }
           return changed;
         }

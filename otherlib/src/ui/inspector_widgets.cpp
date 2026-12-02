@@ -699,6 +699,27 @@ namespace other {
         return changed;
       }
 
+      void list_heading(const std::string_view label, size_t count) {
+        ImGui::TextDisabled("%.*s (%zu)", static_cast<int>(label.size()), label.data(), count);
+      }
+
+      list_item_scope::list_item_scope(size_t index) {
+        ImGui::PushID(static_cast<int>(index));
+      }
+
+      list_item_scope::~list_item_scope() {
+        ImGui::PopID();
+      }
+
+      bool list_remove_button() {
+        return ImGui::SmallButton("Remove");
+      }
+
+      bool list_add_button(const std::string_view label) {
+        const std::string text = std::format("Add###add:{}", label);
+        return ImGui::SmallButton(text.c_str());
+      }
+
       bool property_text(const std::string_view label, char* buf, uint32_t buf_size) {
         begin_property_row(label);
         std::string id = std::format("##{}", label);

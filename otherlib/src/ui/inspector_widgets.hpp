@@ -92,6 +92,21 @@ namespace other {
       ///  nothing chosen
       bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names);
 
+      /// a list's name and how many it holds, over its things
+      void list_heading(const std::string_view label, size_t count);
+      /// one thing of a list: its rows are its own while this lives, whatever their names
+      class list_item_scope {
+       public:
+        explicit list_item_scope(size_t index);
+        ~list_item_scope();
+        list_item_scope(const list_item_scope&) = delete;
+        list_item_scope& operator=(const list_item_scope&) = delete;
+      };
+      /// under a thing's rows: true when it is to be taken out
+      bool list_remove_button();
+      /// under a list's things: true when one is to be added
+      bool list_add_button(const std::string_view label);
+
       /// any enum, as a list of its values by the names the code gives them. a value
       ///  whose name begins NUM_ is a count of the others and is not offered
       template <typename E>

@@ -168,6 +168,37 @@ namespace other {
     return std::nullopt;
   }
 
+  glm::vec2 rendering_system::game_pointer_position() const {
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.pointer;
+      }
+    }
+    return subsystem<input_system>::get()->get_mouse_position();
+  }
+
+  opt<gui::pointer> rendering_system::game_pointer() const {
+    if (!game_ui_enabled) {
+      return std::nullopt;
+    }
+    const input_system* input = subsystem<input_system>::get();
+    const bool down = input->is_mouse_down(mouse_button::LEFT);
+    if (viewports.empty()) {
+      const glm::vec2 at = input->get_mouse_position();
+      const glm::vec2 window = glm::vec2(renderer_ptr->get_window_size());
+      if (at.x < 0.f || at.y < 0.f || at.x >= window.x || at.y >= window.y) {
+        return std::nullopt;
+      }
+      return gui::pointer{ .position = at, .down = down };
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.hovered ? opt<gui::pointer>{ gui::pointer{ .position = view.pointer, .down = down } } : std::nullopt;
+      }
+    }
+    return std::nullopt;
+  }
+
   natural_t rendering_system::engine_font(asset_handler& assets) {
     if (engine_font_asset != 0 && assets.asset_exists(engine_font_asset)) {
       return engine_font_asset;
@@ -197,6 +228,7 @@ namespace other {
     ++report.frames;
     report.walk_ms += counts.update_ms - counts.made_ms;
     report.made_ms += counts.made_ms;
+    report.point_ms += counts.point_ms;
     report.made += counts.made_again;
     report.canvases = counts.canvases;
     report.elements = counts.elements;
@@ -208,10 +240,11 @@ namespace other {
     const uint64_t drawn = passes.passes - report.passes_before.passes;
     const uint64_t draws = passes.draws - report.passes_before.draws;
     const double pass_ms = passes.milliseconds - report.passes_before.milliseconds;
-    CORE_LOG_INFO("[GAME UI] {} frames, {} canvas(es) of {} element(s): walked in {:.4f} ms a frame; made again {} time(s), {:.4f} ms each; drawn {} time(s) in {:.4f} ms each with {:.1f} draw(s); handed to the GPU {} time(s)",
+    CORE_LOG_INFO("[GAME UI] {} frames, {} canvas(es) of {} element(s): walked in {:.4f} ms a frame; made again {} time(s), {:.4f} ms each; drawn {} time(s) in {:.4f} ms each with {:.1f} draw(s); handed to the GPU {} time(s); the pointer asked in {:.4f} ms a frame",
                   report.frames, report.canvases, report.elements, report.walk_ms / static_cast<double>(report.frames), report.made,
                   report.made > 0 ? report.made_ms / static_cast<double>(report.made) : 0.0, drawn, drawn > 0 ? pass_ms / static_cast<double>(drawn) : 0.0,
-                  drawn > 0 ? static_cast<double>(draws) / static_cast<double>(drawn) : 0.0, renderer_ptr->canvas_uploads() - report.uploads_before);
+                  drawn > 0 ? static_cast<double>(draws) / static_cast<double>(drawn) : 0.0, renderer_ptr->canvas_uploads() - report.uploads_before,
+                  report.point_ms / static_cast<double>(report.frames));
     report = {};
   }
 

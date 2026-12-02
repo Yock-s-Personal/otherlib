@@ -85,6 +85,8 @@ namespace other {
     action_state get_action_state(const std::string_view action_name) const;
     action_state get_action_state(natural_t action_id) const;
 
+    /// whether the input map in use has an action of that name
+    bool has_action(const std::string_view name) const;
     bool is_action_pressed(const std::string_view name) const;
     bool is_action_just_pressed(const std::string_view name) const;
     bool is_action_just_released(const std::string_view name) const;
@@ -94,6 +96,9 @@ namespace other {
 
     void on_gamepad_connection(gamepad_connection_callback cb);
     void on_input_change_state(input_state_change_callback cb);
+
+    /// the engine's key for one of SDL's, by what the key is and not where it is
+    key_code key_from_sdl(uint32_t sdl_key) const { return translate_sdl_keycode(sdl_key); }
 
     bool imgui_wants_keyboard() const;
     bool imgui_wants_mouse() const;

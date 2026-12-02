@@ -88,6 +88,9 @@ namespace other {
       bind<native_editor_view_orbit>(host, "EditorViewOrbit", refused);
       bind<native_editor_view_look_along>(host, "EditorViewLookAlong", refused);
       bind<native_editor_view_state>(host, "EditorViewState", refused);
+      /// GameView. and CanvasView.
+      bind<native_editor_ui_element_rect>(host, "EditorUIElementRect", refused);
+      bind<native_editor_ui_canvas_frame>(host, "EditorUICanvasFrame", refused);
       bind<native_editor_view_ray>(host, "EditorViewRay", refused);
       bind<native_editor_view_place>(host, "EditorViewPlace", refused);
       bind<native_editor_view_pixel_size>(host, "EditorViewPixelSize", refused);
@@ -99,6 +102,7 @@ namespace other {
       bind<native_editor_handles_snaps>(host, "EditorHandlesSnaps", refused);
       bind<native_editor_handles_slide_axis>(host, "EditorHandlesSlideAxis", refused);
       bind<native_editor_handles_slide_plane>(host, "EditorHandlesSlidePlane", refused);
+      bind<native_editor_handles_rect>(host, "EditorHandlesRect", refused);
       bind<native_editor_handles_turn>(host, "EditorHandlesTurn", refused);
       bind<native_editor_handles_grab_direction>(host, "EditorHandlesGrabDirection", refused);
       bind<native_editor_handles_stretch_axis>(host, "EditorHandlesStretchAxis", refused);

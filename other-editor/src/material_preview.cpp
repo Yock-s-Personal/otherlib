@@ -85,8 +85,10 @@ namespace other {
     if (view_id == 0) {
       return;
     }
-    /// it is drawn when asked for here, and never with the scene's views
+    /// it is drawn when asked for here, and never with the scene's views; and it is not
+    ///  the game's picture, which the game's UI is laid out for
     rendering.get_viewport(view_id).visible = false;
+    rendering.get_viewport(view_id).game_ui = false;
     drawn_into = 0;
   }
 

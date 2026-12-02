@@ -42,6 +42,8 @@ namespace Other.Editor
       MoveUnder,
       ToggleVisible,
       Create,
+      CreateUI,
+      MoveAmongSiblings,
       Delete,
       DeleteSelected,
       Rename,
@@ -50,6 +52,8 @@ namespace Other.Editor
     private Act asked;
     private SceneObject? asked_of;
     private SceneObject? asked_with;
+    /// for CreateUI which kind, and for MoveAmongSiblings how far
+    private int asked_number;
 
     private SceneObject? renaming;
     private string rename_text = "";
@@ -113,6 +117,7 @@ namespace Other.Editor
         {
           Ask(Act.Create, null, null);
         }
+        CreateUIMenu(null);
         UIWidgets.EndPopup();
       }
 
@@ -133,11 +138,30 @@ namespace Other.Editor
       Do();
     }
 
-    private void Ask(Act what, SceneObject? of, SceneObject? with)
+    private void Ask(Act what, SceneObject? of, SceneObject? with, int number = 0)
     {
       asked = what;
       asked_of = of;
       asked_with = with;
+      asked_number = number;
+    }
+
+    /// the kinds of UI object, each made with what it needs, under the object the menu
+    ///  is of or at the top of the scene
+    private void CreateUIMenu(SceneObject? under)
+    {
+      if (!UIWidgets.BeginMenu("UI"))
+      {
+        return;
+      }
+      for (int kind = 0; kind < UIObjects.Kinds; kind++)
+      {
+        if (UIWidgets.MenuItem(UIObjects.NameOf((UIObjects.Kind)kind)))
+        {
+          Ask(Act.CreateUI, under, null, kind);
+        }
+      }
+      UIWidgets.EndMenu();
     }
 
     private void DrawItem(SceneViewItem item)
@@ -218,6 +242,17 @@ namespace Other.Editor
         if (UIWidgets.MenuItem("Create Child"))
         {
           Ask(Act.Create, target, null);
+        }
+        CreateUIMenu(target);
+        /// the order among its siblings is the order a scene is saved in, and for the
+        ///  game's UI which is drawn over which
+        if (UIWidgets.MenuItem("Move Up"))
+        {
+          Ask(Act.MoveAmongSiblings, target, null, -1);
+        }
+        if (UIWidgets.MenuItem("Move Down"))
+        {
+          Ask(Act.MoveAmongSiblings, target, null, 1);
         }
         if (UIWidgets.MenuItem("Rename", "F2"))
         {
@@ -350,6 +385,7 @@ namespace Other.Editor
       Act what = asked;
       SceneObject? of = asked_of;
       SceneObject? with = asked_with;
+      int number = asked_number;
       Ask(Act.None, null, null);
       if (what == Act.None || (of != null && !of.IsAlive) || (with != null && !with.IsAlive))
       {
@@ -408,6 +444,28 @@ namespace Other.Editor
           own_selection = Selection.Revision;
           break;
         }
+
+        case Act.CreateUI:
+        {
+          SceneObject made;
+          var kind = (UIObjects.Kind)number;
+          using (Edits.Begin($"Create {UIObjects.NameOf(kind)}"))
+          {
+            made = UIObjects.Create(kind, of);
+          }
+          OpenRow(of);
+          OpenRow(made.Parent);
+          Selection.Set(made);
+          own_selection = Selection.Revision;
+          break;
+        }
+
+        case Act.MoveAmongSiblings:
+          using (Edits.Begin(number < 0 ? "Move Up" : "Move Down"))
+          {
+            of!.MoveAmongSiblings(number);
+          }
+          break;
 
         case Act.Delete:
           using (Edits.Begin("Delete"))

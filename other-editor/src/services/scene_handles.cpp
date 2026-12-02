@@ -234,6 +234,108 @@ namespace other {
     return flags;
   }
 
+  uint32_t scene_handles::rect(natural_t id, const glm::vec3& origin, const glm::vec3& u, const glm::vec3& v, glm::vec2& min, glm::vec2& max, float smallest, glm::ivec2& part) {
+    PROFILE_SECTION_VERBOSE("scene_handles::rect");
+    part = { 0, 0 };
+    const float u_size = glm::dot(u, u);
+    const float v_size = glm::dot(v, v);
+    if (in.cam == nullptr || u_size <= 0.f || v_size <= 0.f) {
+      return HANDLE_NONE;
+    }
+    const glm::vec3 normal = glm::normalize(glm::cross(u, v));
+    const pick_ray r = view_ray(*in.cam, in.view_size, in.pointer);
+    const auto in_rect = [&](const glm::vec3& point) -> glm::vec2 {
+      return { glm::dot(point - origin, u) / u_size, glm::dot(point - origin, v) / v_size };
+    };
+    const auto in_world = [&](float x, float y) -> glm::vec3 {
+      return origin + u * x + v * y;
+    };
+
+    /// a corner before an edge and an edge before the inside, and all of them give way
+    ///  to another handle the pointer is as near to
+    opt<float> distance = std::nullopt;
+    if (active != id) {
+      float nearest_part = kReach;
+      for (int32_t y = -1; y <= 1; y += 2) {
+        for (int32_t x = -1; x <= 1; x += 2) {
+          const opt<glm::vec2> shown = view_place(*in.cam, in.view_size, in_world(x < 0 ? min.x : max.x, y < 0 ? min.y : max.y));
+          if (shown.has_value() && glm::distance(in.pointer, *shown) < nearest_part) {
+            nearest_part = glm::distance(in.pointer, *shown);
+            part = { x, y };
+          }
+        }
+      }
+      if (part == glm::ivec2{ 0, 0 }) {
+        const glm::ivec2 edges[4] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+        for (const glm::ivec2& edge : edges) {
+          const glm::vec3 from = in_world(edge.x > 0 ? max.x : min.x, edge.y > 0 ? max.y : min.y);
+          const glm::vec3 to = in_world(edge.x < 0 ? min.x : max.x, edge.y < 0 ? min.y : max.y);
+          const opt<std::pair<glm::vec2, glm::vec2>> shown = view_segment(*in.cam, in.view_size, from, to);
+          if (shown.has_value() && distance_to_segment(in.pointer, shown->first, shown->second) < nearest_part) {
+            nearest_part = distance_to_segment(in.pointer, shown->first, shown->second);
+            part = edge;
+          }
+        }
+      }
+      if (part != glm::ivec2{ 0, 0 }) {
+        distance = nearest_part * 0.5f;
+      } else if (const opt<glm::vec3> hit = on_plane(r, origin, normal); hit.has_value()) {
+        const glm::vec2 at = in_rect(*hit);
+        if (at.x >= min.x && at.x <= max.x && at.y >= min.y && at.y <= max.y) {
+          distance = kReach * 0.5f;
+        }
+      }
+    }
+
+    uint32_t flags = track(id, distance);
+    if ((flags & HANDLE_STARTED) != 0) {
+      start_min = min;
+      start_max = max;
+      held_part = part;
+      /// the whole of it is under whatever else is in it: a press on its inside that
+      ///  is let go without a drag is a click on the view, which picks what is there
+      if (part == glm::ivec2{ 0, 0 }) {
+        taken = false;
+      }
+      start_hit = on_plane(r, origin, normal).value_or(in_world(min.x, min.y));
+      return flags;
+    }
+    if ((flags & (HANDLE_ACTIVE | HANDLE_ENDED)) != 0) {
+      part = held_part;
+    }
+    if ((flags & HANDLE_CANCELLED) != 0) {
+      min = start_min;
+      max = start_max;
+      return flags;
+    }
+    if ((flags & HANDLE_ACTIVE) != 0) {
+      const opt<glm::vec3> hit = on_plane(r, origin, normal);
+      if (hit.has_value()) {
+        const glm::vec2 dragged = in_rect(*hit) - in_rect(start_hit);
+        glm::vec2 low = start_min;
+        glm::vec2 high = start_max;
+        if (held_part == glm::ivec2{ 0, 0 }) {
+          low += dragged;
+          high += dragged;
+        } else {
+          for (int32_t i = 0; i < 2; ++i) {
+            if (held_part[i] < 0) {
+              low[i] = std::min(start_min[i] + dragged[i], start_max[i] - smallest);
+            } else if (held_part[i] > 0) {
+              high[i] = std::max(start_max[i] + dragged[i], start_min[i] + smallest);
+            }
+          }
+        }
+        if (low != min || high != max) {
+          flags |= HANDLE_CHANGED;
+        }
+        min = low;
+        max = high;
+      }
+    }
+    return flags;
+  }
+
   uint32_t scene_handles::turn(natural_t id, const glm::vec3& centre, const glm::vec3& axis, float radius, float& angle, float snap, bool near_half_only) {
     PROFILE_SECTION_VERBOSE("scene_handles::turn");
     if (in.cam == nullptr) {

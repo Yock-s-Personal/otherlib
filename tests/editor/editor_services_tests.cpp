@@ -337,6 +337,31 @@ namespace other {
     EXPECT_EQ(probe("SelectedCount"), 2);
   }
 
+  TEST_F(editor_services_tests, the_objects_of_the_games_ui_are_made_with_what_each_needs) {
+    edited_scene edited;
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Made"), 1 | 2 | 4 | 8 | 16 | 32);
+  }
+
+  TEST_F(editor_services_tests, a_ui_object_made_in_one_edit_is_one_undo_step_with_everything_made_for_it) {
+    edited_scene edited;
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "MadeIsOneStep"), 1 | 2);
+  }
+
+  TEST_F(editor_services_tests, a_ui_component_added_to_an_object_is_given_what_it_needs_to_be_drawn) {
+    edited_scene edited;
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Completed"), 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128);
+  }
+
+  TEST_F(editor_services_tests, an_objects_place_among_its_siblings_is_moved_and_undone) {
+    edited_scene edited;
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Reordered"), 1 | 2 | 4 | 8);
+  }
+
+  TEST_F(editor_services_tests, a_buttons_functions_are_added_read_and_taken_out_from_a_script) {
+    edited_scene edited;
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Functions"), 1 | 2 | 4 | 8);
+  }
+
   TEST_F(editor_services_tests, a_kept_view_of_the_scene_is_read_again_only_when_it_changes) {
     edited_scene edited;
     EXPECT_EQ(probe("SceneViewFollows"), 1);
@@ -344,7 +369,7 @@ namespace other {
 
   TEST_F(editor_services_tests, component_types_are_listed_added_and_removed_by_id) {
     edited_scene edited;
-    EXPECT_EQ(abi::oe_component_type_count(), 14);
+    EXPECT_EQ(abi::oe_component_type_count(), 19);
 
     uint64_t id = 0;
     nbool32 removable = true;

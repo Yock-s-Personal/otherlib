@@ -50,6 +50,9 @@ namespace other {
     render_graph::pass_executor make_scene_overlay(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_scene_grids(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_debug_grids(const pipeline_pass_definition& def, render_pipeline* pl);
+    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl);
+    render_graph::pass_executor make_world_canvases(const pipeline_pass_definition& def, render_pipeline* pl);
+    bool draws_a_canvas(const render_data& data, bool things_of_the_world);
 
     void upload_camera_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
@@ -152,6 +155,109 @@ namespace other {
     renderer_ptr = nullptr;
   }
 
+  opt<glm::vec2> rendering_system::game_picture_size() const {
+    /// a driver with no views draws the game to the window
+    if (viewports.empty()) {
+      const glm::ivec2 window = renderer_ptr->get_window_size();
+      return window.x > 0 && window.y > 0 ? opt<glm::vec2>{ glm::vec2(window) } : std::nullopt;
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        const glm::ivec2 size = view.size.x > 0 && view.size.y > 0 ? view.size : renderer_ptr->get_window_size();
+        return size.x > 0 && size.y > 0 ? opt<glm::vec2>{ glm::vec2(size) } : std::nullopt;
+      }
+    }
+    /// the game's own view is not shown, and another view shows the game's UI in the
+    ///  world: it is laid out for the game's picture as that was when last shown
+    for (const viewport& view : viewports) {
+      if (view.game_ui) {
+        const glm::ivec2 size = view.size.x > 0 && view.size.y > 0 ? view.size : renderer_ptr->get_window_size();
+        return size.x > 0 && size.y > 0 ? opt<glm::vec2>{ glm::vec2(size) } : std::nullopt;
+      }
+    }
+    return std::nullopt;
+  }
+
+  glm::vec2 rendering_system::game_pointer_position() const {
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.pointer;
+      }
+    }
+    return subsystem<input_system>::get()->get_mouse_position();
+  }
+
+  opt<gui::pointer> rendering_system::game_pointer() const {
+    if (!game_ui_enabled) {
+      return std::nullopt;
+    }
+    const input_system* input = subsystem<input_system>::get();
+    const bool down = input->is_mouse_down(mouse_button::LEFT);
+    if (viewports.empty()) {
+      const glm::vec2 at = input->get_mouse_position();
+      const glm::vec2 window = glm::vec2(renderer_ptr->get_window_size());
+      if (at.x < 0.f || at.y < 0.f || at.x >= window.x || at.y >= window.y) {
+        return std::nullopt;
+      }
+      return gui::pointer{ .position = at, .down = down };
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.hovered ? opt<gui::pointer>{ gui::pointer{ .position = view.pointer, .down = down } } : std::nullopt;
+      }
+    }
+    return std::nullopt;
+  }
+
+  natural_t rendering_system::engine_font(asset_handler& assets) {
+    if (engine_font_asset != 0 && assets.asset_exists(engine_font_asset)) {
+      return engine_font_asset;
+    }
+    /// gone with whatever was unloaded since, or never asked for; and one that could not
+    ///  be found is not looked for again every frame
+    engine_font_asset = 0;
+    if (engine_font_missing) {
+      return 0;
+    }
+    engine_font_asset = assets.load_asset(std::string_view{ game_ui_font });
+    if (engine_font_asset == 0) {
+      engine_font_missing = true;
+      CORE_LOG_ERROR("the game UI's font '{}' is not there; a text that names no font is not drawn", game_ui_font);
+    }
+    return engine_font_asset;
+  }
+
+  void rendering_system::report_game_ui(const gui::canvas_counts& counts) {
+    const auto now = std::chrono::steady_clock::now();
+    game_ui_report& report = ui_report;
+    if (report.frames == 0) {
+      report.since = now;
+      report.passes_before = renderer_ptr->canvas_passes();
+      report.uploads_before = renderer_ptr->canvas_uploads();
+    }
+    ++report.frames;
+    report.walk_ms += counts.update_ms - counts.made_ms;
+    report.made_ms += counts.made_ms;
+    report.point_ms += counts.point_ms;
+    report.made += counts.made_again;
+    report.canvases = counts.canvases;
+    report.elements = counts.elements;
+
+    if (std::chrono::duration<double>(now - report.since).count() < game_ui_report_seconds) {
+      return;
+    }
+    const renderer::canvas_pass_totals& passes = renderer_ptr->canvas_passes();
+    const uint64_t drawn = passes.passes - report.passes_before.passes;
+    const uint64_t draws = passes.draws - report.passes_before.draws;
+    const double pass_ms = passes.milliseconds - report.passes_before.milliseconds;
+    CORE_LOG_INFO("[GAME UI] {} frames, {} canvas(es) of {} element(s): walked in {:.4f} ms a frame; made again {} time(s), {:.4f} ms each; drawn {} time(s) in {:.4f} ms each with {:.1f} draw(s); handed to the GPU {} time(s); the pointer asked in {:.4f} ms a frame",
+                  report.frames, report.canvases, report.elements, report.walk_ms / static_cast<double>(report.frames), report.made,
+                  report.made > 0 ? report.made_ms / static_cast<double>(report.made) : 0.0, drawn, drawn > 0 ? pass_ms / static_cast<double>(drawn) : 0.0,
+                  drawn > 0 ? static_cast<double>(draws) / static_cast<double>(drawn) : 0.0, renderer_ptr->canvas_uploads() - report.uploads_before,
+                  report.point_ms / static_cast<double>(report.frames));
+    report = {};
+  }
+
   void rendering_system::render(driver_kernel* kernel) {
     PROFILE_SECTION("rendering_system::render");
 
@@ -175,6 +281,45 @@ namespace other {
       PROFILE_SECTION("rendering_system::render--prepare_render_data");
       prepared_data = active_scene->prepare_render_data(asset_mgr);
       data_ptr = &prepared_data;
+
+      if (game_ui_enabled) {
+        if (const opt<glm::vec2> picture = game_picture_size(); picture.has_value()) {
+          const gui::texture_lookup textures = [&asset_mgr](natural_t texture_asset_id) -> opt<resource_handle> {
+            if (!asset_mgr->asset_exists(texture_asset_id) || !asset_mgr->asset_loaded(texture_asset_id)) {
+              return std::nullopt;
+            }
+            const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(asset_mgr->get_asset_hash(texture_asset_id));
+            return texture.id != 0 ? opt<resource_handle>{ texture } : std::nullopt;
+          };
+          const gui::font_lookup fonts = [this, &asset_mgr](natural_t font_asset_id) -> const font* {
+            /// a text that names none is in the engine's own, asked for when the first
+            ///  such text is seen and not before
+            const natural_t asset_id = font_asset_id != 0 ? font_asset_id : engine_font(*asset_mgr);
+            if (asset_id == 0 || !asset_mgr->asset_exists(asset_id) || !asset_mgr->asset_loaded(asset_id)) {
+              return nullptr;
+            }
+            return subsystem<renderer_backend>::get()->get_font(asset_mgr->get_asset_hash(asset_id));
+          };
+          /// where the game's picture is seen from: the scene's own camera, when it has
+          ///  one. it looks along its direction, as its view matrix has it, and not along
+          ///  its basis
+          opt<gui::eye> seen_from = std::nullopt;
+          if (const camera* game_camera = prepared_data.primary_camera; game_camera != nullptr) {
+            seen_from = gui::eye{
+              .position = game_camera->position,
+              .forward = glm::normalize(game_camera->direction),
+              .up = game_camera->up(),
+              .fov = game_camera->fov,
+              .near_plane = game_camera->clip.near_plane,
+              .far_plane = game_camera->clip.far_plane,
+            };
+          }
+          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
+          if (game_ui_report_seconds > 0.0) {
+            report_game_ui(active_scene->canvases().counts());
+          }
+        }
+      }
     }
 
     {
@@ -421,8 +566,18 @@ namespace other {
     });
 
     field_editors.register_editor<glm::vec2>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec2(l, *static_cast<glm::vec2*>(d), c.flags.speed.value_or(0.01f)); });
-    field_editors.register_editor<glm::vec3>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec3(l, *static_cast<glm::vec3*>(d), c.flags.speed.value_or(0.01f)); });
-    field_editors.register_editor<glm::vec4>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec4(l, *static_cast<glm::vec4*>(d), c.flags.speed.value_or(0.01f)); });
+    field_editors.register_editor<glm::vec3>([](auto l, void* d, const ui::field_context& c) {
+      if (c.flags.is_color) {
+        return ui::inspector::property_color(l, *static_cast<glm::vec3*>(d));
+      }
+      return ui::inspector::property_vec3(l, *static_cast<glm::vec3*>(d), c.flags.speed.value_or(0.01f));
+    });
+    field_editors.register_editor<glm::vec4>([](auto l, void* d, const ui::field_context& c) {
+      if (c.flags.is_color) {
+        return ui::inspector::property_color(l, *static_cast<glm::vec4*>(d));
+      }
+      return ui::inspector::property_vec4(l, *static_cast<glm::vec4*>(d), c.flags.speed.value_or(0.01f));
+    });
     field_editors.register_editor<glm::mat3>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_mat3(l, *static_cast<glm::mat3*>(d), c.flags.speed.value_or(0.01f)); });
     field_editors.register_editor<glm::mat4>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_mat4(l, *static_cast<glm::mat4*>(d), c.flags.speed.value_or(0.01f)); });
     field_editors.register_editor<glm::quat>([](const std::string_view label, void* d, const ui::field_context& c) {
@@ -537,6 +692,15 @@ namespace other {
     reg.register_executor("scene_overlay", &detail::make_scene_overlay);
     reg.register_executor("scene_grids", &detail::make_scene_grids);
     reg.register_executor("debug_grids", &detail::make_debug_grids);
+    reg.register_executor("game_ui", &detail::make_game_ui);
+    reg.register_executor("world_canvases", &detail::make_world_canvases);
+    /// a frame with no canvas for it: the pass is not begun
+    reg.register_idle_check("game_ui", [](const render_data& data) -> bool {
+      return !detail::draws_a_canvas(data, false);
+    });
+    reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
+      return !detail::draws_a_canvas(data, true);
+    });
   }
 
   void rendering_system::register_builtin_draw_streams() {
@@ -555,6 +719,10 @@ namespace other {
     OTHER_ASSERT(kernel != nullptr, "Driver kernel is null in configure_pipelines.");
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in configure_pipelines.");
     PROFILE_SECTION("rendering_system::configure_pipelines");
+
+    game_ui_enabled = get_driver().get_config_value<bool>("rendering.game-ui", true);
+    game_ui_report_seconds = get_driver().get_config_value<double>("rendering.game-ui-report-seconds", 0.0);
+    game_ui_font = get_driver().get_config_value<std::string>("rendering.game-ui-font", std::string{ kEngineGameFont });
 
     std::string pass_resolver = get_driver().get_config_value<std::string>("rendering.pass-resolver", "default");
     if (pass_resolver == "default" && kernel->has_core_system<scripting_system>()) {
@@ -959,6 +1127,117 @@ namespace other {
 
     render_graph::pass_executor make_scene_grids(const pipeline_pass_definition& def, render_pipeline* pl) {
       return make_grids(def, false);
+    }
+
+    /// the canvases that are things of the world are drawn in the world's own pass, and
+    ///  every other over the finished picture
+    bool draws_a_canvas(const render_data& data, bool things_of_the_world) {
+      return std::ranges::any_of(data.canvases, [things_of_the_world](const canvas_draw& canvas) -> bool {
+        return (canvas.place == canvas_place::IN_WORLD) == things_of_the_world;
+      });
+    }
+
+    /// canvases: each from the mesh kept for it, a draw for each run of it that shares a
+    ///  texture. one of the screen is flat over the game's picture and behind nothing;
+    ///  what is in the world is drawn from the farthest to the nearest, and so is one of
+    ///  the screen in a view that is not the game's, which shows it in the world
+    render_graph::pass_executor make_canvases(const pipeline_pass_definition& def, bool things_of_the_world) {
+      struct ordered {
+        float distance = 0.f;
+        uint32_t index = 0;
+      };
+      return [pass = def.name, things_of_the_world, in_order = ostd::vector<ordered>{}](pass_context& ctx) mutable {
+        const render_data& data = ctx.get_frame_data();
+        if (!draws_a_canvas(data, things_of_the_world)) {
+          return;
+        }
+
+        const auto began = std::chrono::steady_clock::now();
+        uint32_t draws = 0;
+        renderer& drawing = ctx.get_renderer();
+        auto& api = drawing.rendering()->api();
+
+        glm::mat4 world_to_clip{ 1.f };
+        glm::vec3 seen_from{ 0.f };
+        if (data.primary_camera != nullptr) {
+          const gpu::camera_data view = data.primary_camera->to_gpu_data();
+          world_to_clip = view.projection_matrix * view.view_matrix;
+          seen_from = data.primary_camera->position;
+        }
+
+        in_order.clear();
+        for (uint32_t i = 0; i < data.canvases.size(); ++i) {
+          const canvas_draw& canvas = data.canvases[i];
+          if ((canvas.place == canvas_place::IN_WORLD) != things_of_the_world || canvas.vertices.empty() || canvas.batches.empty()) {
+            continue;
+          }
+          const bool flat = canvas.place == canvas_place::SCREEN && data.game_picture;
+          in_order.push_back({ .distance = flat ? -1.f : glm::distance(seen_from, canvas.at), .index = i });
+        }
+        std::ranges::sort(in_order, [](const ordered& a, const ordered& b) -> bool {
+          return a.distance != b.distance ? a.distance > b.distance : a.index < b.index;
+        });
+
+        /// a thing of the world is behind what is in front of it and in front of what
+        ///  is behind. the game's UI is behind nothing in the game's picture; another
+        ///  view shows it where it is in the world, and never in front of anything else
+        ///  that is drawn here
+        api->set_blending(true);
+        api->set_depth_test(things_of_the_world || !data.game_picture);
+        api->set_depth_mask(false);
+        ctx.set_uniform("OE_canvas_texture", int32_t{ 0 });
+
+        /// what is in the world is drawn twice: its colours with no depth written, since
+        ///  all that is laid out on a canvas is at one depth and what is drawn later is
+        ///  over what was drawn before; and then its depth alone, which puts it in front
+        ///  of what is behind it for whatever is drawn after. the game's UI in the
+        ///  game's own picture is in front of everything and has no depth to write
+        constexpr uint32_t kOwnColours = 0;
+        constexpr uint32_t kWorldsLight = 1;
+        constexpr uint32_t kDepthAlone = 2;
+        const uint32_t times = things_of_the_world || !data.game_picture ? 2 : 1;
+        for (uint32_t pass_of_two = 0; pass_of_two < in_order.size() * times; ++pass_of_two) {
+          const ordered& next = in_order[pass_of_two / times];
+          const bool depth_alone = pass_of_two % times == 1;
+          if (times == 2) {
+            api->set_depth_mask(depth_alone);
+            api->set_color_mask(!depth_alone);
+          }
+          ctx.set_uniform("OE_canvas_in_world", things_of_the_world ? kWorldsLight : depth_alone ? kDepthAlone :
+                                                                                                   kOwnColours);
+          const canvas_draw& canvas = data.canvases[next.index];
+          const resource_handle kept = drawing.canvas_mesh(canvas);
+          ctx.set_uniform("OE_canvas_to_clip", next.distance < 0.f ? canvas.to_clip : world_to_clip * canvas.to_world);
+          for (const canvas_batch& batch : canvas.batches) {
+            const bool textured = batch.texture.id != 0;
+            const bool glyphs = textured && batch.distance_range > 0.f;
+            ctx.set_uniform("OE_canvas_textured", uint32_t{ glyphs ? 2u : textured ? 1u :
+                                                                                     0u });
+            if (glyphs) {
+              ctx.set_uniform("OE_canvas_distance_range", batch.distance_range);
+            }
+            if (textured) {
+              api->bind_texture_resource(batch.texture, 0);
+            }
+            api->draw_mesh_range(kept, mesh::TRIANGLES, batch.first_vertex, batch.vertex_count);
+            ++draws;
+          }
+        }
+
+        api->set_color_mask(true);
+        api->set_depth_mask(true);
+        api->set_depth_test(true);
+        api->set_blending(false);
+        drawing.note_canvas_pass(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(), draws);
+      };
+    }
+
+    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl) {
+      return make_canvases(def, false);
+    }
+
+    render_graph::pass_executor make_world_canvases(const pipeline_pass_definition& def, render_pipeline* pl) {
+      return make_canvases(def, true);
     }
 
     /// the grids submitted for the debug overlay, in the overlay's own pass: behind

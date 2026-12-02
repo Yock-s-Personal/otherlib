@@ -734,8 +734,8 @@ room hall {
     for (const std::string_view kind : { "buffer", "texture", "shader", "binding", "material-layout", "lighting", "param", "slot", "pass", "read", "write", "bind", "set", "with" }) {
       EXPECT_EQ(parts_of(pipeline, kind), parts_of(declared, kind)) << kind;
     }
-    EXPECT_EQ(parts_of(pipeline, "pass"), 14);
-    EXPECT_EQ(pipeline.edges.size(), 5);
+    EXPECT_EQ(parts_of(pipeline, "pass"), 16);
+    EXPECT_EQ(pipeline.edges.size(), 7);
 
     /// what the declaration left to its struct is written out
     const auto part = [&](const std::string_view kind, const std::string_view name) -> const asset_node& {
@@ -941,9 +941,9 @@ room hall {
     ASSERT_TRUE(display != nullptr);
     EXPECT_EQ(display->how, ASSET_FIELD_REF);
     EXPECT_EQ(display->value.text, "smaa_texture");
-    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("pass"), &footprint_node::kind), 14);
+    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("pass"), &footprint_node::kind), 16);
     EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("texture"), &footprint_node::kind), 20);
-    EXPECT_EQ(pipeline->edges.size(), 5);
+    EXPECT_EQ(pipeline->edges.size(), 7);
     /// none of it is in the 64 KB the device holds
     EXPECT_LT(obin_program_bytes(bytes).size(), 64);
   }
@@ -967,17 +967,17 @@ room hall {
     EXPECT_EQ(pipeline.name, "default-instancing");
     EXPECT_EQ(parts_of(pipeline, "buffer"), 3);
     EXPECT_EQ(parts_of(pipeline, "texture"), 20);
-    EXPECT_EQ(parts_of(pipeline, "shader"), 15);
+    EXPECT_EQ(parts_of(pipeline, "shader"), 17);
     EXPECT_EQ(parts_of(pipeline, "binding"), 6);
     EXPECT_EQ(parts_of(pipeline, "param"), 4);
     EXPECT_EQ(parts_of(pipeline, "slot"), 2);
-    EXPECT_EQ(parts_of(pipeline, "pass"), 14);
+    EXPECT_EQ(parts_of(pipeline, "pass"), 16);
     EXPECT_EQ(parts_of(pipeline, "read"), 40);
-    EXPECT_EQ(parts_of(pipeline, "write"), 22);
+    EXPECT_EQ(parts_of(pipeline, "write"), 26);
     EXPECT_EQ(parts_of(pipeline, "bind"), 19);
     EXPECT_EQ(parts_of(pipeline, "set"), 4);
     EXPECT_EQ(parts_of(pipeline, "with"), 5);
-    EXPECT_EQ(pipeline.edges.size(), 5);
+    EXPECT_EQ(pipeline.edges.size(), 7);
   }
 
 }  // namespace other

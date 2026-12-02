@@ -396,6 +396,10 @@ namespace other {
     return action_state{};
   }
 
+  bool input_system::has_action(const std::string_view name) const {
+    return action_cache.contains(FNV(name));
+  }
+
   bool input_system::is_action_pressed(const std::string_view name) const {
     return get_action_state(name).active;
   }

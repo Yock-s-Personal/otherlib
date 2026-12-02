@@ -6,6 +6,9 @@
 
 #include "renderer/camera.hpp"
 
+#include "scene/scene.hpp"
+
+#include "gui/scene_canvases.hpp"
 #include "services/editor_bindings.hpp"
 #include "services/editor_services.hpp"
 #include "services/scene_pick.hpp"
@@ -74,6 +77,43 @@ namespace other {
       rectangle[2] = view.size.x;
       rectangle[3] = view.size.y;
       return (view.shown ? kViewShown : 0u) | (view.hovered ? kViewHovered : 0u) | (view.clicked ? kViewClicked : 0u);
+    }
+
+    nbool32 native_editor_ui_element_rect(natural_t object, natural_t* canvas, float* rectangle) {
+      const editor_services* editor = get_editor_services();
+      scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
+      const opt<gui::found_element> found = edited != nullptr ? edited->canvases().find_element(object) : std::nullopt;
+      if (!found.has_value() || canvas == nullptr || rectangle == nullptr) {
+        return false;
+      }
+      *canvas = found->canvas;
+      rectangle[0] = found->element.area.min.x;
+      rectangle[1] = found->element.area.min.y;
+      rectangle[2] = found->element.area.max.x;
+      rectangle[3] = found->element.area.max.y;
+      return true;
+    }
+
+    nbool32 native_editor_ui_canvas_frame(natural_t canvas, float* frame, float* rectangle) {
+      const editor_services* editor = get_editor_services();
+      scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
+      const opt<glm::mat4> placed = edited != nullptr ? edited->canvases().to_world(canvas) : std::nullopt;
+      const opt<gui::rect> whole = edited != nullptr ? edited->canvases().area_of(canvas) : std::nullopt;
+      if (!placed.has_value() || !whole.has_value() || frame == nullptr || rectangle == nullptr) {
+        return false;
+      }
+      /// the corner, then a unit along x, then a unit along y
+      const int32_t columns[3] = { 3, 0, 1 };
+      for (int32_t i = 0; i < 3; ++i) {
+        frame[i * 3 + 0] = (*placed)[columns[i]].x;
+        frame[i * 3 + 1] = (*placed)[columns[i]].y;
+        frame[i * 3 + 2] = (*placed)[columns[i]].z;
+      }
+      rectangle[0] = whole->min.x;
+      rectangle[1] = whole->min.y;
+      rectangle[2] = whole->max.x;
+      rectangle[3] = whole->max.y;
+      return true;
     }
 
     nbool32 native_editor_view_ray(float x, float y, float* origin, float* direction) {

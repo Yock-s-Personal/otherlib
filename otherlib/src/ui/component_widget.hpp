@@ -42,6 +42,9 @@ namespace other {
         if constexpr (refl::descriptor::has_attribute<attr::asset_identifier_field>(field)) {
           f.asset_type = refl::descriptor::get_attribute<attr::asset_identifier_field>(field).asset_type;
         }
+        if constexpr (refl::descriptor::has_attribute<attr::color>(field)) {
+          f.is_color = true;
+        }
         if constexpr (refl::descriptor::has_attribute<attr::clamp>(field)) {
           const auto& c = refl::descriptor::get_attribute<attr::clamp>(field);
           f.has_range = true;
@@ -70,6 +73,12 @@ namespace other {
           return field_editors.edit(key, label, &value, ctx);
         }
 
+        /// any enum with no editor of its own: a list of its values by the names the code
+        ///  gives them. a value whose name begins NUM_ is a count and is not offered
+        if constexpr (std::is_enum_v<FT>) {
+          return inspector::property_enum(label, value);
+        }
+
         if constexpr (reflected_type<FT>) {
           bool changed = false;
           for_each(refl::reflect(value).members, [&](auto sub) {
@@ -83,9 +92,33 @@ namespace other {
 
         if constexpr (is_container<FT>) {
           bool changed = false;
+          /// rough: each thing in the list with a way to take it out, and a way to add
+          ///  one, where the list is one that can be added to and taken from
+          constexpr bool kGrows = requires(FT& list) {
+            list.emplace_back();
+            list.erase(list.begin());
+          };
+          inspector::list_heading(label, std::ranges::size(value));
+          opt<size_t> taken;
+          size_t index = 0;
           for (auto& item : value) {
+            const inspector::list_item_scope row{ index };
             field_context child = ctx;
             changed |= draw_field("", item, child);
+            if (kGrows && inspector::list_remove_button()) {
+              taken = index;
+            }
+            ++index;
+          }
+          if constexpr (kGrows) {
+            if (taken.has_value()) {
+              value.erase(value.begin() + static_cast<std::ptrdiff_t>(*taken));
+              changed = true;
+            }
+            if (inspector::list_add_button(label)) {
+              value.emplace_back();
+              changed = true;
+            }
           }
           return changed;
         }

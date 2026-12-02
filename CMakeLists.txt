@@ -130,6 +130,8 @@ set(OTHER_LIBRARIES_PATH
   "${CMAKE_CURRENT_SOURCE_DIR}/extern/box3d/lib/${OTHER_LIB_FAMILY}"
   "${CMAKE_CURRENT_SOURCE_DIR}/extern/tinyxml2/lib/${OTHER_LIB_FAMILY}"
   "${CMAKE_CURRENT_SOURCE_DIR}/extern/xxHash/lib/${OTHER_LIB_FAMILY}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/extern/freetype/lib/${OTHER_LIB_FAMILY}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/extern/msdf-atlas-gen/lib/${OTHER_LIB_FAMILY}"
 )
 
 set(ASSIMP_NAME "assimp-vc143-mt")
@@ -272,6 +274,10 @@ other_install_external_library("jolt" "${OTHER_EXTERN_DIR}/jolt/lib")
 other_install_external_library("sol2" "${OTHER_EXTERN_DIR}/sol2/lib")
 other_install_external_library("tinyxml2" "${OTHER_EXTERN_DIR}/tinyxml2/lib")
 other_install_external_library("xxHash" "${OTHER_EXTERN_DIR}/xxHash/lib")
+## the two the renderer's text is made with. their headers stay here: only the renderer's
+##  own sources include them
+other_install_external_library("freetype" "${OTHER_EXTERN_DIR}/freetype/lib")
+other_install_external_library("msdf-atlas-gen" "${OTHER_EXTERN_DIR}/msdf-atlas-gen/lib")
   
 install(
   FILES

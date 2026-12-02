@@ -235,6 +235,67 @@ namespace other {
     EXPECT_NEAR(position.z, 0.f, kNear);
   }
 
+  TEST_F(scene_handles_tests, a_rectangle_is_moved_from_inside_and_sized_from_a_corner_or_an_edge) {
+    /// two by two about the origin, in units a half of the world's: from -1 to 1 of it
+    const glm::vec3 across = kRight * 0.5f;
+    const glm::vec3 upward = kUp * 0.5f;
+    glm::vec2 low{ -2.f, -2.f };
+    glm::vec2 high{ 2.f, 2.f };
+    glm::ivec2 part{ 9, 9 };
+    const auto ask = [&]() -> uint32_t {
+      return handles.rect(kPlane, { 0.f, 0.f, 0.f }, across, upward, low, high, 1.f, part);
+    };
+
+    /// outside it nothing is taken
+    EXPECT_EQ(press_at({ 2.f, 2.f, 0.f }, ask), 0u);
+    let_go_at({ 2.f, 2.f, 0.f }, ask);
+
+    /// inside, the whole of it goes with the pointer
+    ASSERT_TRUE(has(press_at({ 0.25f, 0.f, 0.f }, ask), HANDLE_STARTED));
+    EXPECT_EQ(part, glm::ivec2(0, 0));
+    uint32_t flags = drag_to({ 0.75f, 0.25f, 0.f }, ask);
+    EXPECT_TRUE(has(flags, HANDLE_CHANGED));
+    EXPECT_NEAR(low.x, -1.f, kNear);
+    EXPECT_NEAR(low.y, -1.5f, kNear);
+    EXPECT_NEAR(high.x, 3.f, kNear);
+    EXPECT_NEAR(high.y, 2.5f, kNear);
+    EXPECT_TRUE(has(let_go_at({ 0.75f, 0.25f, 0.f }, ask), HANDLE_ENDED));
+
+    /// a corner goes alone, and the one across from it stays
+    low = { -2.f, -2.f };
+    high = { 2.f, 2.f };
+    ASSERT_TRUE(has(press_at({ 1.f, 1.f, 0.f }, ask), HANDLE_STARTED));
+    EXPECT_EQ(part, glm::ivec2(1, 1));
+    drag_to({ 2.f, 1.5f, 0.f }, ask);
+    EXPECT_EQ(part, glm::ivec2(1, 1));
+    EXPECT_NEAR(high.x, 4.f, kNear);
+    EXPECT_NEAR(high.y, 3.f, kNear);
+    EXPECT_NEAR(low.x, -2.f, kNear);
+    EXPECT_NEAR(low.y, -2.f, kNear);
+    let_go_at({ 2.f, 1.5f, 0.f }, ask);
+
+    /// an edge goes along its own way only, and stops short of the one across from it
+    low = { -2.f, -2.f };
+    high = { 2.f, 2.f };
+    ASSERT_TRUE(has(press_at({ -1.f, 0.3f, 0.f }, ask), HANDLE_STARTED));
+    EXPECT_EQ(part, glm::ivec2(-1, 0));
+    drag_to({ 3.f, 0.9f, 0.f }, ask);
+    EXPECT_NEAR(low.x, 1.f, kNear);
+    EXPECT_NEAR(low.y, -2.f, kNear);
+    EXPECT_NEAR(high.x, 2.f, kNear);
+    EXPECT_NEAR(high.y, 2.f, kNear);
+
+    /// escape puts it back as it was when the drag began
+    handle_input cancelled = frame_at({ 3.f, 0.9f, 0.f }, true);
+    cancelled.cancel = true;
+    handles.begin_frame(cancelled);
+    flags = ask();
+    handles.end_frame();
+    EXPECT_TRUE(has(flags, HANDLE_CANCELLED));
+    EXPECT_EQ(low, glm::vec2(-2.f, -2.f));
+    EXPECT_EQ(high, glm::vec2(2.f, 2.f));
+  }
+
   TEST_F(scene_handles_tests, a_ring_gives_the_angle_it_has_been_taken_round_and_goes_on_past_half_a_turn) {
     const glm::vec3 centre{ 0.f, 0.f, 0.f };
     float angle = 7.f;

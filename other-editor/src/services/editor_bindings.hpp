@@ -67,6 +67,14 @@ namespace other {
     ///  true of it: bit 0 it is on the screen, bit 1 the pointer is over it, bit 2 it was
     ///  clicked this frame
     uint32_t native_editor_view_state(float* rectangle);
+    /// CanvasView: the game's UI as it was last laid out, for whoever edits it in the
+    ///  Scene View, where every canvas is in the world. an element's rectangle is in its
+    ///  canvas's units from the canvas's bottom left, and so is a canvas's own. a
+    ///  canvas's frame is nine floats: where the world has its bottom left corner, and
+    ///  what one of its units is in the world along its x and along its y. each is
+    ///  false where there is nothing
+    nbool32 native_editor_ui_element_rect(natural_t object, natural_t* canvas, float* rectangle);
+    nbool32 native_editor_ui_canvas_frame(natural_t canvas, float* frame, float* rectangle);
     /// the ray from the view's camera through a place of the screen, three floats each.
     ///  false when there is no view
     nbool32 native_editor_view_ray(float x, float y, float* origin, float* direction);
@@ -93,6 +101,8 @@ namespace other {
     void native_editor_handles_snaps(float* move, float* turn_degrees, float* scale);
     uint32_t native_editor_handles_slide_axis(uint64_t id, float* position, float* axis, float reach, float snap);
     uint32_t native_editor_handles_slide_plane(uint64_t id, float* position, float* u, float* v, float near_edge, float far_edge, float snap);
+    /// low_high is the rectangle's min and max, four floats, and part two integers
+    uint32_t native_editor_handles_rect(uint64_t id, float* origin, float* u, float* v, float* low_high, float smallest, int32_t* part);
     uint32_t native_editor_handles_turn(uint64_t id, float* centre, float* axis, float radius, float* angle, float snap, uint32_t near_half_only);
     /// from the centre of the ring being turned towards where it was taken hold of, three
     ///  floats. false, and nothing written, when no handle is being dragged

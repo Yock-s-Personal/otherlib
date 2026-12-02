@@ -62,6 +62,8 @@ shaders = [
   { name = "screen_shader", vertex_path = "engine://resources/basic-textured-quad.vert", fragment_path = "engine://resources/basic-textured-quad.frag" },
   { name = "scene_grid_shader", vertex_path = "engine://resources/scene-grid.vert", fragment_path = "engine://resources/scene-grid.frag" },
   { name = "scene_overlay_shader", vertex_path = "engine://resources/debug-overlay.vert", fragment_path = "engine://resources/debug-overlay.frag" },
+  { name = "game_ui_shader", vertex_path = "engine://resources/game-ui.vert", fragment_path = "engine://resources/game-ui.frag" },
+  { name = "world_canvas_shader", vertex_path = "engine://resources/game-ui.vert", fragment_path = "engine://resources/game-ui.frag" },
   ## forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
   { name = "forward_transparent_shader", vertex_path = "engine://resources/basic-instancing-gbuffer.vert", fragment_path = "engine://resources/basic-forward-transparent.frag" },
   { name = "transparent_composite_shader", vertex_path = "engine://resources/basic-textured-quad.vert", fragment_path = "engine://resources/transparent-composite.frag" },
@@ -126,7 +128,10 @@ passes = [
   { name = "environment-map-pass", pass_type = "COMPUTE_PASS", shader_name = "environment_map_pass" },
   { name = "shading-pass", pass_type = "RENDER_PASS", shader_name = "shading_pass_shader" },
   ## in-scene overlays (procedural grids + dynamic scene draw streams), depth tested against scene_depth
-  { name = "grid-pass", pass_type = "RENDER_PASS", shader_name = "scene_grid_shader", depends_on = [ "shading-pass" ], clear_bits = [] },
+  ## canvases that are things of the world: after the light, behind what is in front of
+  ## them and under the glass; not begun in a frame with none
+  { name = "world-canvas-pass", pass_type = "RENDER_PASS", shader_name = "world_canvas_shader", depends_on = [ "shading-pass" ], clear_bits = [] },
+  { name = "grid-pass", pass_type = "RENDER_PASS", shader_name = "scene_grid_shader", depends_on = [ "world-canvas-pass" ], clear_bits = [] },
   { name = "scene-overlay-pass", pass_type = "RENDER_PASS", shader_name = "scene_overlay_shader", depends_on = [ "grid-pass" ], clear_bits = [] },
   ## blended forward transparency, painter-sorted, depth-tested against scene_depth without
   ## writing it; last in-scene pass so glass composites over grids and overlays too
@@ -138,6 +143,8 @@ passes = [
   { name = "smaa-edges", pass_type = "RENDER_PASS", shader_name = "smaa_edges_shader" },
   { name = "smaa-weights", pass_type = "RENDER_PASS", shader_name = "smaa_weights_shader" },
   { name = "smaa-blend", pass_type = "RENDER_PASS", shader_name = "smaa_blend_shader" },
+  ## the game's UI, over the finished picture; not begun in a frame with no canvas to draw
+  { name = "ui-pass", pass_type = "RENDER_PASS", shader_name = "game_ui_shader", depends_on = [ "smaa-blend" ], clear_bits = [] },
   { name = "tonemap-pass", pass_type = "RENDER_PASS", shader_name = "tonemap_pass_shader" },
 ]
 pass-uniforms = [
@@ -204,6 +211,8 @@ outputs = [
   { pass_name = "shadow-map-pass", resource_name = "ambient_shadow_map", attachment = "DEPTH" },
   { pass_name = "environment-map-pass", resource_name = "environment_map", binding = 0, uniform_name = "OE_env_cubemap" },
   { pass_name = "shading-pass", resource_name = "shaded_texture", attachment = "COLOR" },
+  { pass_name = "world-canvas-pass", resource_name = "shaded_texture", attachment = "COLOR" },
+  { pass_name = "world-canvas-pass", resource_name = "scene_depth", attachment = "DEPTH" },
   { pass_name = "grid-pass", resource_name = "shaded_texture", attachment = "COLOR" },
   { pass_name = "grid-pass", resource_name = "scene_depth", attachment = "DEPTH" },
   { pass_name = "scene-overlay-pass", resource_name = "shaded_texture", attachment = "COLOR" },
@@ -216,6 +225,8 @@ outputs = [
   { pass_name = "smaa-edges", resource_name = "smaa_edge_texture", attachment = "COLOR" },
   { pass_name = "smaa-weights", resource_name = "smaa_weight_texture", attachment = "COLOR" },
   { pass_name = "smaa-blend", resource_name = "smaa_texture", attachment = "COLOR" },
+  { pass_name = "ui-pass", resource_name = "smaa_texture", attachment = "COLOR" },
+  { pass_name = "ui-pass", resource_name = "scene_depth", attachment = "DEPTH" },
 ]
 executors = [
   { pass_name = "voxel-clear-pass", name = "compute_dispatch", params = [ { name = "barrier", value = "shader_image_access" }, { name = "groups", value=[8,8,32] } ] },
@@ -224,6 +235,7 @@ executors = [
   { pass_name = "shadow-map-pass", name = "draw_scene" },
   { pass_name = "environment-map-pass", name = "compute_dispatch", params = [ { name = "barrier", value = "all" }, { name = "groups", value=[4,4,64] } ] },
   { pass_name = "shading-pass", name = "fullscreen_quad" },
+  { pass_name = "world-canvas-pass", name = "world_canvases" },
   { pass_name = "grid-pass", name = "scene_grids" },
   { pass_name = "scene-overlay-pass", name = "scene_overlay" },
   { pass_name = "transparent-pass", name = "draw_scene_transparent_summed" },
@@ -231,6 +243,7 @@ executors = [
   { pass_name = "smaa-edges", name = "fullscreen_quad" },
   { pass_name = "smaa-weights", name = "fullscreen_quad" },
   { pass_name = "smaa-blend", name = "fullscreen_quad" },
+  { pass_name = "ui-pass", name = "game_ui" },
   { pass_name = "tonemap-pass", name = "fullscreen_quad" },
 ]
 ## ring tags (model/bone/material) have no rows here: required_tags demands a tagged static

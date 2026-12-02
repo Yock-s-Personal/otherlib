@@ -16,6 +16,8 @@
 #include "model/model_source.hpp"
 #include "renderer/rendering_api.hpp"
 
+#include "text/font.hpp"
+
 struct ImGuiContext;
 namespace other {
 
@@ -61,6 +63,19 @@ namespace other {
     resource_handle get_texture(natural_t handle) const;
     void remove_texture(natural_t handle);
 
+    /// fonts keyed by asset path hash: the texture is made here from what was made of
+    ///  the font, and destroyed on removal. main thread only. nothing for a font that
+    ///  is not there, and what is given holds until the font is removed
+    void add_font(natural_t handle, const std::string& name, const font_data& data);
+    const font* get_font(natural_t handle) const;
+    void remove_font(natural_t handle);
+
+    /// where a font made from its file is kept between runs, so that it is made once on
+    ///  a machine: an open project's `.other/fonts`. empty, as in a packaged game, and
+    ///  none is kept
+    void set_kept_fonts_folder(const filepath& folder) { kept_fonts = folder; }
+    const filepath& kept_fonts_folder() const { return kept_fonts; }
+
     /// material assets keyed by asset path hash; pure cpu data. revision is monotonic per handle
     ///  across remove/add so pack caches invalidate on refresh (unload runs first, so add still asserts on duplicates)
     void add_material(natural_t handle, material mat);
@@ -91,6 +106,8 @@ namespace other {
 
     ostd::map<natural_t, ref<model_source>> model_sources;
     ostd::map<natural_t, resource_handle> texture_assets;
+    ostd::map<natural_t, font> font_assets;
+    filepath kept_fonts = {};
     ostd::map<natural_t, material> material_assets;
     ostd::map<natural_t, uint32_t> material_revisions;  //< high-water marks, survive remove_material
     ostd::map<natural_t, animation_clip> animation_assets;

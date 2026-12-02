@@ -1,7 +1,6 @@
 add_library(imgui STATIC)
 target_sources(imgui
     PRIVATE
-        imgui/misc/freetype/imgui_freetype.cpp       
         imgui/misc/cpp/imgui_stdlib.cpp       
         imguizmo/ImGuizmo.cpp
         imguizmo/ImVectorEditor.cpp
@@ -17,7 +16,7 @@ target_sources(imgui
         imgui/backends/imgui_impl_sdl3.cpp
         imgui/backends/imgui_impl_opengl3.cpp
 )
-set(IMGUI_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/imgui ${CMAKE_CURRENT_SOURCE_DIR}/freetype ${CMAKE_CURRENT_SOURCE_DIR}/../sdl)
+set(IMGUI_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/imgui ${CMAKE_CURRENT_SOURCE_DIR}/../sdl)
 set(IMGUI_INCLUDE_DIRS ${IMGUI_INCLUDE_DIRS} PARENT_SCOPE)
 
 ### TODO fix this to use interface generator expressions $<...>

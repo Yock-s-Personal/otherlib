@@ -16,6 +16,10 @@ namespace Other.Editor
     private SceneObject? shown;
     private ulong shown_revision;
     private string name = "";
+    /// the transform was shut for an object of the game's UI, and what it is to be made
+    ///  the next time it is drawn
+    private bool transform_shut;
+    private bool? fold_transform;
 
     private readonly List<ComponentType> components = new();
     private string search = "";
@@ -48,6 +52,18 @@ namespace Other.Editor
         return;
       }
 
+      if (!ReferenceEquals(item, shown))
+      {
+        /// an object of the game's UI is placed by its rectangle and not by where it is
+        ///  in the world: its transform is shut when it is first shown, and opened again
+        ///  for the next object that is not
+        bool is_ui = UIObjects.IsInCanvas(item);
+        if (is_ui != transform_shut)
+        {
+          fold_transform = !is_ui;
+          transform_shut = is_ui;
+        }
+      }
       if (!ReferenceEquals(item, shown) || SceneView.Revision != shown_revision)
       {
         shown = item;
@@ -69,13 +85,29 @@ namespace Other.Editor
       for (int i = 0; i < components.Count; i++)
       {
         ComponentType type = components[i];
+        if (fold_transform.HasValue && type.Name == "Transform")
+        {
+          Widgets.SetNextComponentSectionOpen(fold_transform.Value);
+          fold_transform = null;
+        }
         if (Widgets.BeginComponentSection(type, out bool remove))
         {
+          /// what the game's UI has beside its rows is one undo step each, made where
+          ///  it is drawn
+          UIInspector.Notes(item, type.Name);
+          if (type.Name == "UI Rectangle")
+          {
+            UIInspector.AnchorPresets(item);
+          }
           /// a value that is dragged changes every frame: it is one undo step once it stops
           bool changed = ReferenceEquals(type, scripts) ? Widgets.Behaviors(item) : Widgets.ComponentFields(item, type);
           if (changed)
           {
             Edits.Changed();
+          }
+          if (type.Name == "UI Button")
+          {
+            UIInspector.FunctionPicker(item);
           }
         }
         Widgets.EndComponentSection();
@@ -134,7 +166,11 @@ namespace Other.Editor
           {
             using (Edits.Begin("Add Component"))
             {
-              type.AddTo(item);
+              /// with what it needs beside it to be drawn
+              if (type.AddTo(item))
+              {
+                UIObjects.Complete(item, type.Name);
+              }
             }
             UIWidgets.CloseCurrentPopup();
           }

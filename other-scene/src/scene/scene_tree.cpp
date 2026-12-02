@@ -248,6 +248,30 @@ namespace other {
     return true;
   }
 
+  bool scene_tree::move_among_siblings(natural_t id, int32_t by) {
+    PROFILE_SECTION("scene_tree::move_among_siblings");
+    OTHER_ASSERT(nodes != nullptr, "Node array is not initialized.");
+    OTHER_ASSERT(id < kMaxNodes, "ID out of bounds for scene tree nodes.");
+
+    node* n = node_at(id);
+    if (n == nullptr || n->object == nullptr || n == root || n->parent == nullptr || by == 0) {
+      return false;
+    }
+    ostd::vector<node*>& siblings = n->parent->children;
+    const auto at = std::ranges::find(siblings, n);
+    if (at == siblings.end()) {
+      return false;
+    }
+    const int64_t from = at - siblings.begin();
+    const int64_t to = std::clamp<int64_t>(from + by, 0, static_cast<int64_t>(siblings.size()) - 1);
+    if (to == from) {
+      return false;
+    }
+    siblings.erase(at);
+    siblings.insert(siblings.begin() + to, n);
+    return true;
+  }
+
   ostd::vector<uint64_t> scene_tree::get_all_object_ids() const {
     PROFILE_SECTION("scene_tree::get_all_object_ids");
 

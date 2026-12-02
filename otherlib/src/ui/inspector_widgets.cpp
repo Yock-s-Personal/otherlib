@@ -115,6 +115,8 @@ namespace other {
 
       /// internal stack to track open/closed state per section
       static bool s_component_section_open = false;
+      /// what the next section is to be, said by set_next_component_section_open
+      static opt<bool> s_next_section_open = std::nullopt;
 
       bool begin_component_section(const std::string_view component_name, const glm::vec4& color, component_section_flags flags, bool* out_remove_requested) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -181,6 +183,10 @@ namespace other {
         {
           ImGuiStorage* storage = ImGui::GetStateStorage();
           ImGuiID state_id = ImGui::GetID("##comp_open");
+          if (s_next_section_open.has_value()) {
+            storage->SetBool(state_id, *s_next_section_open);
+            s_next_section_open.reset();
+          }
           s_component_section_open = storage->GetBool(state_id, true);
         }
 
@@ -573,6 +579,24 @@ namespace other {
         detail::property_vecn_readonly<3>("X2", row2, 0.f);
       }
 
+      bool property_color(const std::string_view label, glm::vec3& value) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool changed = ImGui::ColorEdit3(id.c_str(), &value.x, ImGuiColorEditFlags_Float);
+        end_property_row();
+        return changed;
+      }
+
+      bool property_color(const std::string_view label, glm::vec4& value) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool changed = ImGui::ColorEdit4(id.c_str(), &value.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+        end_property_row();
+        return changed;
+      }
+
       bool property_vec4(const std::string_view label, glm::vec4& value, float speed) {
         return detail::property_vecn<4>(label, value, speed);
       }
@@ -675,6 +699,53 @@ namespace other {
         bool changed = inspector_checkbox(id.c_str(), value);
         end_property_row();
         return changed;
+      }
+
+      bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        const bool known = chosen >= 0 && static_cast<size_t>(chosen) < names.size();
+        const std::string shown = known ? std::string{ names[static_cast<size_t>(chosen)] } : std::string{};
+        bool changed = false;
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo(id.c_str(), shown.c_str())) {
+          for (size_t i = 0; i < names.size(); ++i) {
+            const std::string name{ names[i] };
+            const bool is_chosen = static_cast<int32_t>(i) == chosen;
+            if (ImGui::Selectable(name.c_str(), is_chosen) && !is_chosen) {
+              chosen = static_cast<int32_t>(i);
+              changed = true;
+            }
+          }
+          ImGui::EndCombo();
+        }
+        end_property_row();
+        return changed;
+      }
+
+      void set_next_component_section_open(bool open) {
+        s_next_section_open = open;
+      }
+
+      void list_heading(const std::string_view label, size_t count) {
+        ImGui::TextDisabled("%.*s (%zu)", static_cast<int>(label.size()), label.data(), count);
+      }
+
+      list_item_scope::list_item_scope(size_t index) {
+        ImGui::PushID(static_cast<int>(index));
+      }
+
+      list_item_scope::~list_item_scope() {
+        ImGui::PopID();
+      }
+
+      bool list_remove_button() {
+        return ImGui::SmallButton("Remove");
+      }
+
+      bool list_add_button(const std::string_view label) {
+        const std::string text = std::format("Add###add:{}", label);
+        return ImGui::SmallButton(text.c_str());
       }
 
       bool property_text(const std::string_view label, char* buf, uint32_t buf_size) {

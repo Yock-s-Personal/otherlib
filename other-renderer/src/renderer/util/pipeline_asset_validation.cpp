@@ -203,6 +203,8 @@ namespace other {
         "script",
         "scene_grids",
         "scene_overlay",
+        "game_ui",
+        "world_canvases",
       };
 
       constexpr std::string_view kValidParamNames[] = {

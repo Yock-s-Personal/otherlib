@@ -100,7 +100,12 @@ namespace other {
     field_binding_descriptor fd;
     fd.field_id = FNV(std::string{ member.name });
     fd.name = std::string{ member.name };
-    fd.type = get_value_type<field_t>();
+    /// an enum is told as the number under it: a script reads that as an enum of its own
+    if constexpr (std::is_enum_v<field_t>) {
+      fd.type = get_value_type<std::underlying_type_t<field_t>>();
+    } else {
+      fd.type = get_value_type<field_t>();
+    }
     fd.size = sizeof(field_t);
     fd.offset = reinterpret_cast<size_t>(&(static_cast<CT*>(nullptr)->*member.pointer));
 

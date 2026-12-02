@@ -32,6 +32,7 @@
 #include "vm/command_files/ocmd_toolchain.hpp"
 
 #include "other_test.hpp"
+#include "text/font.hpp"
 
 namespace other {
   namespace {
@@ -67,6 +68,35 @@ namespace other {
       "material_asset_id = \"game/assets/materials/crate.omat\"\n"
       "[objects.components.audio-source]\n"
       "clip_asset_id = \"game/assets/audio/thud.wav\"\n";
+
+    /// a scene with a text in a font of the project's and a text that names none
+    constexpr std::string_view kSceneWithText =
+      "[scene]\n"
+      "schema-version = 1\n"
+      "name = \"main\"\n"
+      "\n"
+      "[[objects]]\n"
+      "id = 1\n"
+      "name = \"HUD\"\n"
+      "[objects.components.ui-canvas]\n"
+      "reference_height = 100.0\n"
+      "\n"
+      "[[objects]]\n"
+      "id = 2\n"
+      "name = \"Score\"\n"
+      "parent = 1\n"
+      "[objects.components.ui-rect]\n"
+      "[objects.components.ui-text]\n"
+      "text = \"SCORE\"\n"
+      "font_asset_id = \"game/assets/fonts/hud.ttf\"\n"
+      "\n"
+      "[[objects]]\n"
+      "id = 3\n"
+      "name = \"Lives\"\n"
+      "parent = 1\n"
+      "[objects.components.ui-rect]\n"
+      "[objects.components.ui-text]\n"
+      "text = \"LIVES\"\n";
 
     /// one triangle, with a material file that names a texture beside the model
     constexpr std::string_view kCrateModel = "mtllib crate.mtl\nusemtl skin\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n";
@@ -275,6 +305,75 @@ namespace other {
     EXPECT_TRUE(std::filesystem::exists(package / kPackageMarker));
     EXPECT_FALSE(std::filesystem::exists(output / ".staging"));
     EXPECT_TRUE(report.warnings.empty());
+  }
+
+  TEST_F(project_compiler_tests, a_package_has_its_fonts_baked_and_a_projects_font_file_is_left_out) {
+    write("game/assets/scenes/main.oscn", kSceneWithText);
+    /// the project's own font is the engine's under another name, made small and of few
+    ///  characters so that it is quick to make; a second font nothing uses; and what the
+    ///  editor keeps for the project
+    const filepath engine_font = resolve_asset_path(kEngineGameFont).resolved;
+    std::filesystem::create_directories(project_folder / "assets/fonts");
+    std::filesystem::copy_file(engine_font, project_folder / "assets/fonts/hud.ttf");
+    std::filesystem::copy_file(engine_font, project_folder / "assets/fonts/unused.ttf");
+    write("game/assets/fonts/hud.ttf.odecl.toml", "[font]\nsize = 16\nranges = [ [ 65, 90 ] ]\n");
+    write("game/.other/scene-graph.toml", "# the editor's own\n");
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+
+    /// the project's font: baked beside where its file was, and neither its file nor its
+    ///  settings; the one nothing uses not at all
+    const filepath baked = game / "assets/fonts/hud.ttf.ofont";
+    ASSERT_TRUE(std::filesystem::is_regular_file(baked));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/fonts/hud.ttf"));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/fonts/hud.ttf.odecl.toml"));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/fonts/unused.ttf"));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/fonts/unused.ttf.ofont"));
+    const opt<font_data> read = read_baked_font(baked);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read->table.glyphs.size(), 26u);
+    EXPECT_EQ(read->table.glyph_size, 16u);
+
+    /// the engine's font, for the text that names none: its file is in every package,
+    ///  and its baked copy is beside it
+    const filepath engines = report.package_root / "engine/resources/fonts" / engine_font.filename();
+    EXPECT_TRUE(std::filesystem::is_regular_file(engines));
+    filepath engines_baked = engines;
+    engines_baked += kBakedFontExtension;
+    ASSERT_TRUE(std::filesystem::is_regular_file(engines_baked));
+    EXPECT_TRUE(read_baked_font_stamp(engines_baked).has_value());
+
+    /// the packaged scene names the baked font, which is all the package has of it
+    const serialization::scene_parse_result packaged = serialization::load_scene_document(game / "assets/scenes/main.oscnb");
+    ASSERT_TRUE(packaged.success()) << packaged.error;
+    const ostd::vector<serialization::component_asset_ref> named = serialization::collect_scene_asset_refs(*packaged.document);
+    ASSERT_EQ(named.size(), 1u);
+    EXPECT_EQ(named[0].path, "game/assets/fonts/hud.ttf.ofont");
+
+    /// what the editor keeps for itself is no part of a game, and the fonts the compile
+    ///  made are kept there for the next one
+    EXPECT_FALSE(std::filesystem::exists(game / ".other"));
+    size_t kept = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(project_folder / ".other/fonts")) {
+      kept += entry.path().extension() == kBakedFontExtension ? 1 : 0;
+    }
+    EXPECT_EQ(kept, 2u);
+  }
+
+  TEST_F(project_compiler_tests, a_font_the_project_asks_to_keep_goes_as_its_file_beside_its_baked_copy) {
+    write("game/game.toml", std::string{ kProject } + "\n[package]\nkeep = [ \"assets/fonts/*.ttf\" ]\n");
+    /// without the text that names no font: the engine's font is not what this is about
+    write("game/assets/scenes/main.oscn", kSceneWithText.substr(0, kSceneWithText.find("[[objects]]\nid = 3")));
+    std::filesystem::create_directories(project_folder / "assets/fonts");
+    std::filesystem::copy_file(resolve_asset_path(kEngineGameFont).resolved, project_folder / "assets/fonts/hud.ttf");
+    write("game/assets/fonts/hud.ttf.odecl.toml", "[font]\nsize = 16\nranges = [ [ 65, 90 ] ]\n");
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/fonts/hud.ttf"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/fonts/hud.ttf.ofont"));
   }
 
   TEST_F(project_compiler_tests, the_projects_plugins_are_packaged_in_the_packages_own_configuration) {

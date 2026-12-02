@@ -83,6 +83,17 @@ namespace other {
     ///  factor grows as the pointer goes right or up and shrinks the other way
     uint32_t stretch_all(natural_t id, const glm::vec3& centre, float radius_pixels, float& factor, float snap = 0.f);
 
+    /// a rectangle in the plane of u and v, which are what one of its units is in the
+    ///  world along each and square to each other: its corners are at origin + u * x +
+    ///  v * y, from min to max. taken hold of at a corner or an edge, that corner or
+    ///  edge goes with the pointer and stops `smallest` short of the one across from
+    ///  it; taken hold of inside, the whole of it goes. part is what the pointer is on,
+    ///  or has hold of: along each of x and y, -1 the low edge, 1 the high edge and 0
+    ///  neither, so (0, 0) on a rectangle that is hot or dragged is the whole of it. a
+    ///  press on its inside does not take the press from the view: let go without a
+    ///  drag, it is a click there
+    uint32_t rect(natural_t id, const glm::vec3& origin, const glm::vec3& u, const glm::vec3& v, glm::vec2& min, glm::vec2& max, float smallest, glm::ivec2& part);
+
     bool any_hot() const { return hot != 0; }
     bool any_active() const { return active != 0; }
     /// the press of the left button that is held, or was last let go, took a handle: its
@@ -112,6 +123,9 @@ namespace other {
     float last_angle = 0.f;
     float turned = 0.f;
     float given = 0.f;
+    glm::vec2 start_min = { 0.f, 0.f };
+    glm::vec2 start_max = { 0.f, 0.f };
+    glm::ivec2 held_part = { 0, 0 };
 
     /// the part every handle has: whether it is hot, is taken hold of, or is let go.
     ///  distance is how near the pointer is, none when the handle cannot be told where it is

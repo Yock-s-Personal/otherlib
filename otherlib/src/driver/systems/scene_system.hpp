@@ -71,6 +71,9 @@ namespace other {
     void let_go_of_scenes(std::span<const project::scene_that_left> left);
     /// says in the log each function the project's scene graph names that is not there
     void check_transition_functions();
+    /// runs each function a button names, in order, with the object that was clicked.
+    ///  one that is not there or fails is said in the log, and the rest are run
+    void run_click_functions(scene& s, natural_t button_object);
     /// whether a function a transition names is there to be run now
     bool has_transition_function(const transition_function& function);
 
@@ -124,6 +127,15 @@ namespace other {
     /// scene_name is the scene the function is run for and other_name the other end of the
     ///  change. false when it was not there or it failed, which is said in the log
     bool run_transition_function(const transition_function& function, const std::string_view when, const std::string_view scene_name, const std::string_view other_name);
+    /// once a tick, before the scene is updated, while the scene plays: where the
+    ///  pointer is over the game's UI, what the keys and a gamepad ask of it, what
+    ///  happened to its buttons sent as events, and the click that was made
+    void point_at_game_ui(driver_kernel* kernel, scene& active, double dt);
+    /// what the keys and a gamepad ask of the game's UI this frame: the project's own
+    ///  actions where its input map has them, and the engine's keys where it has not
+    gui::navigation read_ui_navigation(double dt);
+    gui::navigation_repeat ui_repeat = {};
+    ostd::vector<gui::button_change> ui_changes = {};
 
     void register_components();
 

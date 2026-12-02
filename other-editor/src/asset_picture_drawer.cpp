@@ -99,6 +99,8 @@ namespace other {
     auto& rendering = host.get_kernel().get_core_system<rendering_system>();
     view_id = rendering.register_viewport(kView, { .name = std::string{ kView }, .render_pipeline_name = std::string{ kPipeline }, .cam = &eye });
     if (view_id != 0) {
+      /// not the game's picture: the game's UI is laid out for another
+      rendering.get_viewport(view_id).game_ui = false;
       /// it is drawn when a picture is, and never with the scene's views
       rendering.get_viewport(view_id).visible = false;
     }

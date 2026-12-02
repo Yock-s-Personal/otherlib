@@ -390,6 +390,13 @@ namespace other {
       renderer_ptr.link_texture_resource(def.name, "depth", "default-instancing", "scene_depth");
 
       viewport_id = context.register_viewport("editor-viewport", "Scene View", "editor-debug-rendering");
+      /// the Scene View is the world from the editor's own camera, and not the game's
+      ///  picture: the game's UI is laid out for that, and is shown here in the world
+      for (viewport& view : get_kernel().get_core_system<rendering_system>().get_viewports()) {
+        if (view.id == viewport_id) {
+          view.game_ui = false;
+        }
+      }
       preview.pipeline_loaded(*this);
       picture_drawer.pipeline_loaded(*this);
     }

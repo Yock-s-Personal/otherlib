@@ -157,6 +157,10 @@ namespace other {
     /// moves the object under a new parent, keeping its world placement; false on
     ///  refused moves (root, self, descendant cycle)
     bool reparent_object(natural_t id, natural_t new_parent_id);
+    /// an object's place among its parent's children, which is the order they are saved
+    ///  in and, for what is drawn in that order, which is over which. false when it did
+    ///  not move: it was at that end already
+    bool move_among_siblings(natural_t id, int32_t by);
 
     bool has_object(const std::string_view name) const;
     bool has_object(natural_t id) const;
@@ -342,6 +346,14 @@ namespace other {
     }
 
     static std::string as_string(const scene& s);
+
+    /// the scene's game UI: walked once a frame by whoever draws it
+    gui::scene_canvases& canvases() { return get_storage().canvases; }
+    /// an object's place in the tree, with its children in the order the scene keeps
+    ///  them. for whoever walks a part of the tree every frame and can ask for no lists
+    const scene_tree::node* node_of(const scene_object* object) const {
+      return object != nullptr ? storage->tree.node_at(object->id) : nullptr;
+    }
 
     /// the scene's net-identity registry + replication role
     scene_network_context& network() { return get_storage().network; }

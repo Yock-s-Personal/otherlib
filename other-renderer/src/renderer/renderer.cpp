@@ -44,6 +44,10 @@ namespace other {
     for (auto& [_, res] : stream_meshes) {
       destroy_resource(res);
     }
+    for (auto& [_, kept] : canvas_meshes) {
+      destroy_resource(kept.mesh);
+    }
+    canvas_meshes.clear();
     for (auto& [_, res] : stream_shaders) {
       destroy_resource(res);
     }
@@ -109,6 +113,56 @@ namespace other {
     draw_streams.clear();
     pending_grids.clear();
     pending_debug_grids.clear();
+
+    ++canvas_frame;
+    if (!canvas_meshes.empty() && canvas_frame % kCanvasMeshKept == 0) {
+      forget_unused_canvas_meshes();
+    }
+  }
+
+  resource_handle renderer::canvas_mesh(const canvas_draw& canvas) {
+    ASSERT_MAIN_THREAD();
+    auto [itr, added] = canvas_meshes.try_emplace(canvas.id);
+    kept_canvas_mesh& kept = itr->second;
+    kept.used = canvas_frame;
+    if (added) {
+      kept.mesh = create_resource(std::format("__canvas.mesh.{}", canvas.id), resource_type::MESH);
+      get_resource<mesh>(kept.mesh)
+        .set_primitive_type(mesh::TRIANGLES)
+        .add_attribute("OE_position", value_type::VEC2, 2, offsetof(canvas_vertex, position))
+        .add_attribute("OE_uv", value_type::VEC2, 2, offsetof(canvas_vertex, uv))
+        .add_attribute("OE_color", value_type::VEC4, 4, offsetof(canvas_vertex, color));
+    }
+
+    if ((!kept.uploaded || kept.revision != canvas.revision) && !canvas.vertices.empty()) {
+      PROFILE_SECTION("renderer::canvas_mesh--upload");
+      mesh& held = get_resource<mesh>(kept.mesh);
+      if (canvas.vertices.size() > kept.room) {
+        /// room for half as many again, so that a canvas that grows by an element at a
+        ///  time is not given a buffer for each
+        kept.room = std::max<size_t>(canvas.vertices.size() + canvas.vertices.size() / 2, 96);
+        held
+          .upload_vertex_buffer(std::format("__canvas.vertices.{}", canvas.id), gpu_buffer::usage::DYNAMIC, static_cast<uint32_t>(kept.room), nullptr,
+                                kept.room * sizeof(canvas_vertex))
+          .finalize_mesh();
+      }
+      rendering()->api()->buffer_range(held.vertex_handle(), 0, 0, canvas.vertices.size_bytes(), canvas.vertices.data());
+      kept.revision = canvas.revision;
+      kept.uploaded = true;
+      ++canvas_upload_count;
+    }
+    return kept.mesh;
+  }
+
+  void renderer::forget_unused_canvas_meshes() {
+    for (auto itr = canvas_meshes.begin(); itr != canvas_meshes.end();) {
+      if (itr->second.used + kCanvasMeshKept < canvas_frame) {
+        destroy_resource(itr->second.mesh);
+        itr = canvas_meshes.erase(itr);
+      } else {
+        ++itr;
+      }
+    }
   }
 
   void renderer::render_view(viewport& view, render_data& data) {
@@ -801,6 +855,7 @@ namespace other {
 
         restore_cam = scene_data->primary_camera;
         scene_data->primary_camera = vp.cam;
+        scene_data->game_picture = vp.game_ui;
       }
 
       render_current_scene(scene_data, vp.pipeline->get_name());
@@ -826,6 +881,7 @@ namespace other {
 
       if (restore_cam != nullptr) {
         scene_data->primary_camera = restore_cam;
+        scene_data->game_picture = true;
       }
       rendering()->api()->debug_group_end();
     }

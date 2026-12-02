@@ -79,6 +79,10 @@ namespace other {
     ///  move that would create a cycle
     bool reparent(natural_t id, natural_t new_parent_id);
 
+    /// moves an object among the children of its parent: by -1 it is one earlier, by 1
+    ///  one later, and it stops at either end. false when it did not move
+    bool move_among_siblings(natural_t id, int32_t by);
+
     ostd::vector<uint64_t> get_all_object_ids() const;
 
     size_t get_object_count() const;

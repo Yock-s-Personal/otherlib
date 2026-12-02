@@ -42,6 +42,11 @@ target_sources(other_renderer
 
       src/renderer/backends/opengl_api.cpp
       src/renderer/backends/gl_profiler_backend.cpp
+
+      src/text/font.cpp
+      src/text/font_maker.cpp
+      src/text/font_source.cpp
+      src/text/text_layout.cpp
 )
 
 target_include_directories(other_renderer 
@@ -53,7 +58,15 @@ target_link_directories(other_renderer PUBLIC
   $<BUILD_INTERFACE:${OTHER_LIBRARIES_PATH}>
   $<INSTALL_INTERFACE:${OTHER_INSTALL_LIBDIR}>
 )
-target_link_libraries(other_renderer PRIVATE imgui SDL3 glad ${ASSIMP_NAME} other_core)
+target_link_libraries(other_renderer PRIVATE imgui SDL3 glad ${ASSIMP_NAME} other_core msdf-atlas-gen freetype)
+
+## msdfgen and msdf-atlas-gen, which make a font's glyphs from what FreeType reads of it.
+##  private: text/font_maker.cpp is the one file that includes them, and FreeType has no
+##  headers here at all
+target_include_directories(other_renderer PRIVATE
+  ${OTHER_EXTERN_DIR}/msdf-atlas-gen
+  ${OTHER_EXTERN_DIR}/msdf-atlas-gen/msdfgen
+)
 
 ## gpu timestamp zones (gl_profiler.hpp) talk to the host image's tracy client directly;
 ##  renderer objects must never be pulled into an unloadable plugin image (the client's

@@ -174,6 +174,12 @@ namespace other {
       return true;
     }
 
+    nbool32 native_scene_move_among_siblings(natural_t id, int32_t by) {
+      PROFILE_SECTION("native_scene_move_among_siblings");
+      scene* active_scene = detail::get_active_scene();
+      return active_scene != nullptr && active_scene->has_object(id) && active_scene->move_among_siblings(id, by);
+    }
+
     natural_t native_scene_find_object_with_tag(const char* tag) {
       PROFILE_SECTION("native_scene_find_object_with_tag");
       scene* active_scene = detail::get_active_scene();

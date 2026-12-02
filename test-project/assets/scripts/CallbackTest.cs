@@ -15,5 +15,11 @@ namespace Testing
     {
       Debug.Log("TestCallback2 invoked!");
     }
+
+    [CallbackBinding("Test.Callback.3")]
+    public static void TestCallback3()
+    {
+      Debug.Log("TestCallback3 invoked!");
+    }
   }
 }

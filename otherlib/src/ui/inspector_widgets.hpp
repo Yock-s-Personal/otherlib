@@ -4,8 +4,14 @@
 #ifndef OTHERLIB_UI_INSPECTOR_WIDGETS_HPP
 #define OTHERLIB_UI_INSPECTOR_WIDGETS_HPP
 
+#include <array>
+#include <span>
+#include <string_view>
+#include <type_traits>
+
 #include <glm/glm.hpp>
 #include <imgui/imgui.h>
+#include <magic_enum/magic_enum.hpp>
 
 #include "core/defines.hpp"
 
@@ -48,6 +54,9 @@ namespace other {
       void end_component_section();
 
       void begin_property_row(const std::string_view label, float label_width = kPropertyLabelWidth);
+      /// a colour as a swatch that opens a picker, with its numbers beside it
+      bool property_color(const std::string_view label, glm::vec3& value);
+      bool property_color(const std::string_view label, glm::vec4& value);
       void end_property_row();
 
       bool drag_float_field(const char* id, float& value, float speed = 0.1f, const glm::vec4* axis_color = nullptr);
@@ -82,6 +91,57 @@ namespace other {
       bool property_int64(const std::string_view label, int64_t& value);
       bool property_uint64(const std::string_view label, uint64_t& value);
       bool property_bool(const std::string_view label, bool& value);
+      /// one of a list of names, by its place in the list. a place outside it shows as
+      ///  nothing chosen
+      bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names);
+
+      /// the next component section is drawn open, or shut, whatever it was: for a
+      ///  section that is of no use on the object that is shown
+      void set_next_component_section_open(bool open);
+
+      /// a list's name and how many it holds, over its things
+      void list_heading(const std::string_view label, size_t count);
+      /// one thing of a list: its rows are its own while this lives, whatever their names
+      class list_item_scope {
+       public:
+        explicit list_item_scope(size_t index);
+        ~list_item_scope();
+        list_item_scope(const list_item_scope&) = delete;
+        list_item_scope& operator=(const list_item_scope&) = delete;
+      };
+      /// under a thing's rows: true when it is to be taken out
+      bool list_remove_button();
+      /// under a list's things: true when one is to be added
+      bool list_add_button(const std::string_view label);
+
+      /// any enum, as a list of its values by the names the code gives them. a value
+      ///  whose name begins NUM_ is a count of the others and is not offered
+      template <typename E>
+        requires std::is_enum_v<E>
+      bool property_enum(const std::string_view label, E& value) {
+        constexpr auto kEntries = magic_enum::enum_entries<E>();
+        std::array<std::string_view, kEntries.size()> names = {};
+        std::array<E, kEntries.size()> values = {};
+        size_t count = 0;
+        int32_t chosen = -1;
+        for (const auto& [entry, name] : kEntries) {
+          if (name.starts_with("NUM_")) {
+            continue;
+          }
+          if (entry == value) {
+            chosen = static_cast<int32_t>(count);
+          }
+          names[count] = name;
+          values[count] = entry;
+          ++count;
+        }
+
+        if (!property_choice(label, chosen, std::span{ names.data(), count }) || chosen < 0 || static_cast<size_t>(chosen) >= count) {
+          return false;
+        }
+        value = values[static_cast<size_t>(chosen)];
+        return true;
+      }
       bool property_text(const std::string_view label, char* buf, uint32_t buf_size);
       void property_display(const std::string_view label, const std::string_view value_text, const glm::vec4& text_color = glm::vec4(0));
 

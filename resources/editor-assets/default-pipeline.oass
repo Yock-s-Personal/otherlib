@@ -101,6 +101,14 @@ pipeline default-instancing {
     vertex = "engine://resources/debug-overlay.vert"
     fragment = "engine://resources/debug-overlay.frag"
   }
+  shader game_ui_shader {
+    vertex = "engine://resources/game-ui.vert"
+    fragment = "engine://resources/game-ui.frag"
+  }
+  shader world_canvas_shader {
+    vertex = "engine://resources/game-ui.vert"
+    fragment = "engine://resources/game-ui.frag"
+  }
   # forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
   shader forward_transparent_shader {
     vertex = "engine://resources/basic-instancing-gbuffer.vert"
@@ -226,6 +234,17 @@ pipeline default-instancing {
     write shaded_texture { attach = color }
   }
 
+  # canvases that are things of the world: after the light, behind what is in front of
+  # them and under the glass; not begun in a frame with none
+  pass world-canvas-pass {
+    type = render
+    shader = world_canvas_shader
+    run = world_canvases
+    clear = []
+    write shaded_texture { attach = color }
+    write scene_depth    { attach = depth }
+  }
+
   # in-scene overlays (procedural grids + dynamic scene draw streams), depth tested against scene_depth
   pass grid-pass {
     type = render
@@ -312,6 +331,19 @@ pipeline default-instancing {
     write smaa_texture        { attach = color }
   }
 
+  # the game's UI, over the finished picture: after the tone curve and the anti-aliasing,
+  # so that a colour is the colour it was given and its edges are its own. not begun in a
+  # frame with no canvas to draw
+  pass ui-pass {
+    type = render
+    shader = game_ui_shader
+    run = game_ui
+    clear = []
+    write smaa_texture { attach = color }
+    # only tested against, in a view that shows the game's UI in the world
+    write scene_depth  { attach = depth }
+  }
+
   pass tonemap-pass {
     type = render
     shader = tonemap_pass_shader
@@ -324,5 +356,6 @@ pipeline default-instancing {
 
   # the order, where what is read and written does not already give it
   voxel-clear-pass |> voxelize-pass
-  shading-pass |> grid-pass |> scene-overlay-pass |> transparent-pass |> transparent-composite-pass
+  shading-pass |> world-canvas-pass |> grid-pass |> scene-overlay-pass |> transparent-pass |> transparent-composite-pass
+  smaa-blend |> ui-pass
 }

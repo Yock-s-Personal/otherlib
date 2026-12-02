@@ -4,6 +4,8 @@
 #ifndef OTHERLIB_DRIVER_SYSTEMS_RENDERING_SYSTEM_HPP
 #define OTHERLIB_DRIVER_SYSTEMS_RENDERING_SYSTEM_HPP
 
+#include <chrono>
+
 #include "core/scope.hpp"
 
 #include "renderer/pass_executor_resolver.hpp"
@@ -13,7 +15,11 @@
 #include "driver/systems/core_system.hpp"
 #include "ui/driver_ui.hpp"
 
+#include "gui/scene_canvases.hpp"
+
 namespace other {
+
+  class asset_handler;
 
   struct viewport_definition {
     natural_t id;
@@ -72,6 +78,49 @@ namespace other {
     };
 
     ostd::vector<viewport> viewports;
+
+    /// `[rendering] game-ui`: false and no canvas is walked or drawn
+    bool game_ui_enabled = true;
+    /// `[rendering] game-ui-report-seconds`: above 0, what the game's UI costs is said in
+    ///  the log that often
+    double game_ui_report_seconds = 0.0;
+    struct game_ui_report {
+      std::chrono::steady_clock::time_point since = {};
+      uint64_t frames = 0;
+      double walk_ms = 0.0;
+      double made_ms = 0.0;
+      double point_ms = 0.0;
+      uint64_t made = 0;
+      size_t canvases = 0;
+      size_t elements = 0;
+      renderer::canvas_pass_totals passes_before = {};
+      uint64_t uploads_before = 0;
+    };
+    game_ui_report ui_report = {};
+    void report_game_ui(const gui::canvas_counts& counts);
+
+   public:
+    /// the pointer over the picture the game's UI is drawn in: the window's own where
+    ///  there are no views, the game's view where there are. nothing when it is not over
+    ///  that picture, or the game's UI is turned off
+    opt<gui::pointer> game_pointer() const;
+    /// `[rendering] game-ui` is not false: the game's UI is walked, drawn and answers
+    bool game_ui_on() const { return game_ui_enabled; }
+    /// where the pointer is from that picture's top left, in its pixels, over it or not:
+    ///  what a script is told the mouse's place is
+    glm::vec2 game_pointer_position() const;
+
+   private:
+    /// `[rendering] game-ui-font`: what a text that names no font is drawn in
+    std::string game_ui_font = std::string{ kEngineGameFont };
+    natural_t engine_font_asset = 0;
+    bool engine_font_missing = false;
+    /// the asset of that font, asked to load the first time it is wanted. 0 when the
+    ///  file is not there
+    natural_t engine_font(asset_handler& assets);
+    /// the size of the picture the game's UI is laid out for: the window's with no views,
+    ///  else that of the first view shown that draws it. nothing when none does
+    opt<glm::vec2> game_picture_size() const;
 
     /// the window's size the pipelines' textures were made at, the size it has been since,
     ///  and for how many frames it has been that

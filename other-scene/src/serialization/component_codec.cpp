@@ -22,6 +22,11 @@
 #include "object/render_component.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
+#include "object/ui_button_component.hpp"
+#include "object/ui_canvas_component.hpp"
+#include "object/ui_image_component.hpp"
+#include "object/ui_rect_component.hpp"
+#include "object/ui_text_component.hpp"
 
 namespace other {
   namespace serialization {
@@ -474,6 +479,11 @@ namespace other {
         codecs.push_back(make_generic_codec<audio_listener_component>("audio-listener", "Audio Listener", /*implicit=*/false));
         codecs.push_back(make_generic_codec<network_component>("network", "Network", /*implicit=*/false));
         codecs.push_back(make_generic_codec<network_settings_component>("network-settings", "Network Settings", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<ui_canvas_component>("ui-canvas", "UI Canvas", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<ui_rect_component>("ui-rect", "UI Rectangle", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<ui_image_component>("ui-image", "UI Image", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<ui_text_component>("ui-text", "UI Text", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<ui_button_component>("ui-button", "UI Button", /*implicit=*/false));
 
         for (size_t i = 0; i < codecs.size(); ++i) {
           for (size_t j = i + 1; j < codecs.size(); ++j) {

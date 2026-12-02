@@ -5,6 +5,7 @@
 
 #include <sol/types.hpp>
 
+#include "input/input_system.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "lua/lua_sandbox.hpp"
@@ -15,14 +16,36 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/ui_button_component.hpp"
+#include "object/ui_canvas_component.hpp"
+#include "object/ui_image_component.hpp"
+#include "object/ui_rect_component.hpp"
+#include "object/ui_text_component.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
 #include "driver/systems/project_system.hpp"
+#include "driver/systems/rendering_system.hpp"
 #include "driver/systems/vm_system.hpp"
 #include "scripting/scene_interface.hpp"
 
 namespace other {
+
+  namespace {
+
+    /// by gui::button_event: what the engine calls each thing that happens to a button
+    constexpr std::array<std::string_view, static_cast<size_t>(gui::button_event::NUM_BUTTON_EVENTS)> kButtonEventNames = {
+      "ui.button-hovered",
+      "ui.button-unhovered",
+      "ui.button-pressed",
+      "ui.button-released",
+      "ui.button-clicked",
+      "ui.button-focused",
+      "ui.button-unfocused",
+      "ui.cancelled",
+    };
+
+  }  // namespace
 
   void scene_system::initialize(driver_kernel* kernel) {
     PROFILE_SECTION("scene_system::initialize");
@@ -57,6 +80,11 @@ namespace other {
     /// a change that waits for the scene it leads to: when the wait begins, when the scene
     ///  is ready, and when it could not be loaded. each with that scene's id
     events->register_event("scene.change-waiting");
+    /// what happens to a button of the game's UI, each with the button's object: for
+    ///  whoever the button does not name. the last is cancel, with the button in focus
+    for (const std::string_view name : kButtonEventNames) {
+      events->register_event(name);
+    }
     events->register_event("scene.change-ready");
     events->register_event("scene.change-failed");
 
@@ -79,6 +107,7 @@ namespace other {
     }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
+      point_at_game_ui(kernel, *active_scene, dt);
       active_scene->update(dt, sibling<asset_system>(*kernel).get_asset_manager());
       active_scene->late_update(dt);
       /// not gated on playback, scripts draw debug/scene overlays every frame
@@ -567,6 +596,137 @@ namespace other {
     CORE_LOG_INFO("[SCENE] Changed from '{}' to '{}'.", plan.from, plan.to);
   }
 
+  gui::navigation scene_system::read_ui_navigation(double dt) {
+    const input_system* input = subsystem<input_system>::get();
+    constexpr float kStick = 0.5f;
+    /// an action the project's input map has is the project's to bind, and the engine's
+    ///  own keys for it are then not read
+    const auto asked = [input](const std::string_view action, const auto& otherwise) -> bool {
+      return input->has_action(action) ? input->is_action_pressed(action) : otherwise();
+    };
+
+    const bool pad = input->is_gamepad_connected();
+    const float across = pad ? input->get_gamepad_axis(gamepad_axis::LEFT_STICK_X) : 0.f;
+    const float down = pad ? input->get_gamepad_axis(gamepad_axis::LEFT_STICK_Y) : 0.f;
+    const bool left = asked("ui-left", [&]() { return input->is_key_down(key_code::ARROW_LEFT) || input->is_key_down(key_code::A) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_LEFT) || across < -kStick)); });
+    const bool right = asked("ui-right", [&]() { return input->is_key_down(key_code::ARROW_RIGHT) || input->is_key_down(key_code::D) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_RIGHT) || across > kStick)); });
+    const bool up = asked("ui-up", [&]() { return input->is_key_down(key_code::ARROW_UP) || input->is_key_down(key_code::W) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_UP) || down < -kStick)); });
+    const bool below = asked("ui-down", [&]() { return input->is_key_down(key_code::ARROW_DOWN) || input->is_key_down(key_code::S) || (pad && (input->is_gamepad_button_down(gamepad_button::DPAD_DOWN) || down > kStick)); });
+
+    /// two that are against each other are neither
+    gui::nav_direction held = gui::nav_direction::NONE;
+    if (left != right) {
+      held = left ? gui::nav_direction::LEFT : gui::nav_direction::RIGHT;
+    } else if (up != below) {
+      held = up ? gui::nav_direction::UP : gui::nav_direction::DOWN;
+    }
+
+    gui::navigation asked_for;
+    asked_for.move = ui_repeat.step(held, dt);
+    asked_for.submit = asked("ui-submit", [&]() { return input->is_key_down(key_code::ENTER) || input->is_key_down(key_code::NUMPAD_ENTER) || input->is_key_down(key_code::SPACE) || (pad && input->is_gamepad_button_down(gamepad_button::FACE_DOWN)); });
+    asked_for.cancel = input->has_action("ui-cancel") ? input->is_action_just_pressed("ui-cancel") :
+                                                        input->is_key_pressed(key_code::ESCAPE) || (pad && input->is_gamepad_button_pressed(gamepad_button::FACE_RIGHT));
+    return asked_for;
+  }
+
+  void scene_system::point_at_game_ui(driver_kernel* kernel, scene& active, double dt) {
+    gui::scene_canvases& canvases = active.canvases();
+    const gui::pointed before = canvases.pointing();
+
+    /// a stopped scene's buttons are looked at and not pressed: nothing is under the
+    ///  pointer then, held or in focus, and none is left so from when it played
+    const bool answers = active.is_playing() && !active.is_paused() && kernel->has_core_system<rendering_system>() && kernel->get_core_system<rendering_system>().game_ui_on();
+    if (answers) {
+      canvases.point(kernel->get_core_system<rendering_system>().game_pointer());
+      canvases.navigate(active, read_ui_navigation(dt));
+    } else {
+      canvases.reset_pointer();
+      ui_repeat = {};
+    }
+
+    ui_changes.clear();
+    gui::changes_between(before, canvases.pointing(), ui_changes);
+    if (ui_changes.empty()) {
+      return;
+    }
+    /// told first, with the button still as it was: a function a click runs may take it away
+    auto& events = get_driver().get_event_system();
+    natural_t clicked = 0;
+    for (const gui::button_change& change : ui_changes) {
+      events->trigger_event(kButtonEventNames[static_cast<size_t>(change.what)], static_cast<uint64_t>(change.button));
+      if (change.what == gui::button_event::CLICKED) {
+        clicked = change.button;
+      }
+    }
+    if (clicked != 0) {
+      run_click_functions(active, clicked);
+    }
+  }
+
+  void scene_system::run_click_functions(scene& s, natural_t button_object) {
+    PROFILE_SECTION("scene_system::run_click_functions");
+    if (!s.has_object(button_object)) {
+      return;
+    }
+    const scene_object& object = s.get_object(button_object);
+    const ui_button_component* button = s.get_component<ui_button_component>(&object);
+    if (button == nullptr || !button->interactable) {
+      return;
+    }
+
+    /// what a function does may take the button, or its scene, away: its list is kept
+    const ostd::vector<ui_function> functions = button->on_click;
+    const std::string object_name = object.name;
+    auto& kernel = get_driver().get_kernel();
+    for (const ui_function& named : functions) {
+      static_assert(static_cast<uint32_t>(ui_function_language::DOTNET) == static_cast<uint32_t>(transition_function::language::DOTNET) &&
+                      static_cast<uint32_t>(ui_function_language::LUA) == static_cast<uint32_t>(transition_function::language::LUA) &&
+                      static_cast<uint32_t>(ui_function_language::OCMD) == static_cast<uint32_t>(transition_function::language::OCMD),
+                    "a click's function and a scene change's are written in the same languages, in the same order.");
+      const transition_function function{ .written_in = static_cast<transition_function::language>(named.written_in), .name = named.name };
+      const std::string what = std::format("the {} function '{}' of button '{}'", transition_language_key(function.written_in), function.name, object_name);
+      if (function.name.empty()) {
+        continue;
+      }
+
+      switch (function.written_in) {
+        case transition_function::language::LUA:
+          if (!has_transition_function(function)) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: the project's Lua files have no function of that name.", what);
+          } else if (!kernel.get_core_system<project_system>().get_project_lua().call_function(function.name, button_object)) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+          break;
+
+        case transition_function::language::DOTNET: {
+          auto* env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
+          const int32_t ran = env == nullptr ? 0 :
+                                               env->call_static_dotnet_method<int32_t>("Other.GameUI", "RunClick", static_cast<const void*>(function.name.data()),
+                                                                                       static_cast<int32_t>(function.name.size()), static_cast<uint64_t>(button_object));
+          if (ran == 0) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: no script assembly has a static method of that name that takes the object clicked or nothing.", what);
+          } else if (ran != 1) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+        } break;
+
+        case transition_function::language::OCMD: {
+          if (!has_transition_function(function)) {
+            CORE_LOG_ERROR("[GAME UI] {} was not run: the project's command-language sources have no function of that name, or did not build.", what);
+            break;
+          }
+          /// a number is what a program can be handed: the object by its id
+          const uint64_t arguments[] = { static_cast<uint64_t>(button_object) };
+          if (kernel.get_core_system<vm_system>().project_program().call_all(callable_kind::FUNCTION, function.name, {}, arguments) == 0) {
+            CORE_LOG_ERROR("[GAME UI] {} failed.", what);
+          }
+        } break;
+
+        default: break;
+      }
+    }
+  }
+
   bool scene_system::has_transition_function(const transition_function& function) {
     auto& kernel = get_driver().get_kernel();
     switch (function.written_in) {
@@ -736,6 +896,11 @@ namespace other {
     component_reg->register_component_type<audio_listener_component>("Audio Listener");
     component_reg->register_component_type<network_component>("Network");
     component_reg->register_component_type<network_settings_component>("Network Settings");
+    component_reg->register_component_type<ui_canvas_component>("UI Canvas");
+    component_reg->register_component_type<ui_rect_component>("UI Rectangle");
+    component_reg->register_component_type<ui_image_component>("UI Image");
+    component_reg->register_component_type<ui_text_component>("UI Text");
+    component_reg->register_component_type<ui_button_component>("UI Button");
   }
 
   void scene_system::handle_scene_load_event(const value& data) {

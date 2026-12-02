@@ -28,6 +28,15 @@ namespace other {
     /// the texture of a picture and the font of a text, by the file's path: "" for none
     const char* native_ui_image_get_texture(natural_t object_id);
     void native_ui_image_set_texture(natural_t object_id, const char* path);
+    /// the functions a button's click runs: how many, one by its place, one more at
+    ///  the end, and one taken out. a language is 0 C#, 1 Lua, 2 the command language
+    int32_t native_ui_button_function_count(natural_t object_id);
+    const char* native_ui_button_function_at(natural_t object_id, int32_t index, int32_t* language);
+    void native_ui_button_add_function(natural_t object_id, int32_t language, const char* name);
+    void native_ui_button_remove_function(natural_t object_id, int32_t index);
+    /// the next component section of the inspector is drawn open, or shut
+    void native_ui_set_next_component_section_open(nbool32 open);
+
     const char* native_ui_text_get_font(natural_t object_id);
     void native_ui_text_set_font(natural_t object_id, const char* path);
 

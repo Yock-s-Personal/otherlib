@@ -92,6 +92,10 @@ namespace other {
       ///  nothing chosen
       bool property_choice(const std::string_view label, int32_t& chosen, std::span<const std::string_view> names);
 
+      /// the next component section is drawn open, or shut, whatever it was: for a
+      ///  section that is of no use on the object that is shown
+      void set_next_component_section_open(bool open);
+
       /// a list's name and how many it holds, over its things
       void list_heading(const std::string_view label, size_t count);
       /// one thing of a list: its rows are its own while this lives, whatever their names

@@ -17,6 +17,8 @@ target_sources(OtherEditor PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/playback.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/playback-bar.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-viewport.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/game-view.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/ui-objects.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-tools.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/handles.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/project-scenes.cs

@@ -1081,6 +1081,16 @@ namespace other {
     }
   }
 
+  bool scene::move_among_siblings(natural_t id, int32_t by) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::move_among_siblings");
+    if (!storage->tree.move_among_siblings(id, by)) {
+      return false;
+    }
+    mark_changed();
+    return true;
+  }
+
   bool scene::reparent_object(natural_t id, natural_t new_parent_id) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::reparent_object");

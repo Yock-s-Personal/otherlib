@@ -40,6 +40,7 @@ namespace other {
     ///  world; without it, where it was under its old parent is where it is under the new.
     ///  false when the parent is the object or one under it, or either is no object
     nbool32 native_scene_set_parent(natural_t id, natural_t parent_id, nbool32 keep_world);
+    nbool32 native_scene_move_among_siblings(natural_t id, int32_t by);
     /// 0 when no object has the tag
     natural_t native_scene_find_object_with_tag(const char* tag);
     void native_scene_find_objects_with_tag(const char* tag, natural_t* out_ids, int32_t* out_count, int32_t max_count);

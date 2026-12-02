@@ -745,6 +745,123 @@ namespace other {
     check(*from_text.document, "text");
   }
 
+  TEST_F(game_ui_tests, whoever_edits_is_told_the_topmost_element_at_a_point_and_where_an_element_is) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& back = make_element(s, "Back", canvas, box(10.f, 10.f, 110.f, 60.f));
+    add_image(s, back, glm::vec4(1.f));
+    /// a text with no button over a part of it: what the pointer of a game goes through
+    ///  is still what a click in the editor picks
+    scene_object& label = make_element(s, "Label", back, box(5.f, 5.f, 45.f, 25.f));
+    add_text(s, label, "AB");
+    gui::scene_canvases& canvases = s.canvases();
+
+    EXPECT_FALSE(canvases.element_at(pointer_at(20.f, 20.f).position).has_value());
+    EXPECT_FALSE(canvases.find_element(back.id).has_value());
+    canvases.update(s, kView, textures(), fonts());
+
+    opt<gui::found_element> found = canvases.element_at(pointer_at(20.f, 20.f).position);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found->element.object, label.id);
+    EXPECT_EQ(found->canvas, canvas.id);
+    found = canvases.element_at(pointer_at(100.f, 50.f).position);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found->element.object, back.id);
+    EXPECT_FALSE(canvases.element_at(pointer_at(150.f, 50.f).position).has_value());
+
+    found = canvases.find_element(label.id);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found->canvas, canvas.id);
+    EXPECT_EQ(found->element.area, (gui::rect{ { 15.f, 15.f }, { 55.f, 35.f } }));
+    /// the canvas itself is no element, and neither is an object with no rectangle
+    EXPECT_FALSE(canvases.find_element(canvas.id).has_value());
+    EXPECT_FALSE(canvases.find_element(9999).has_value());
+  }
+
+  TEST_F(game_ui_tests, a_point_of_the_picture_and_a_point_of_a_canvas_are_turned_into_each_other) {
+    scene s("Game UI Scene");
+    /// the whole of the view, two pixels a unit
+    scene_object& whole = make_canvas(s, "Whole");
+    /// the top right quarter of the view, one pixel a unit
+    scene_object& quarter = make_canvas(s, "Quarter");
+    ui_canvas_component* placed = s.get_component<ui_canvas_component>(&quarter);
+    placed->size = { 0.5f, 0.5f };
+    placed->position = { 0.5f, 0.5f };
+    placed->reference_height = 0.f;
+    gui::scene_canvases& canvases = s.canvases();
+
+    EXPECT_FALSE(canvases.to_canvas(whole.id, { 0.f, 0.f }).has_value());
+    canvases.update(s, kView, textures(), fonts());
+
+    /// the picture counts from its top left, a canvas from its bottom left
+    EXPECT_EQ(canvases.to_canvas(whole.id, { 0.f, 200.f }), opt<glm::vec2>(glm::vec2(0.f, 0.f)));
+    EXPECT_EQ(canvases.to_canvas(whole.id, { 400.f, 0.f }), opt<glm::vec2>(glm::vec2(200.f, 100.f)));
+    EXPECT_EQ(canvases.to_picture(whole.id, { 50.f, 25.f }), opt<glm::vec2>(glm::vec2(100.f, 150.f)));
+
+    /// the quarter's bottom left is the middle of the picture
+    EXPECT_EQ(canvases.to_canvas(quarter.id, { 200.f, 100.f }), opt<glm::vec2>(glm::vec2(0.f, 0.f)));
+    EXPECT_EQ(canvases.to_canvas(quarter.id, { 400.f, 0.f }), opt<glm::vec2>(glm::vec2(200.f, 100.f)));
+    EXPECT_EQ(canvases.to_picture(quarter.id, { 10.f, 20.f }), opt<glm::vec2>(glm::vec2(210.f, 80.f)));
+
+    /// there and back is where it was
+    const glm::vec2 point{ 123.f, 45.f };
+    EXPECT_EQ(canvases.to_picture(whole.id, *canvases.to_canvas(whole.id, point)), opt<glm::vec2>(point));
+    EXPECT_EQ(canvases.to_picture(quarter.id, *canvases.to_canvas(quarter.id, point)), opt<glm::vec2>(point));
+
+    /// an object that is no canvas has no such points
+    EXPECT_FALSE(canvases.to_canvas(9999, point).has_value());
+    EXPECT_FALSE(canvases.to_picture(9999, point).has_value());
+  }
+
+  TEST_F(game_ui_tests, an_object_is_moved_among_its_siblings_and_that_is_the_order_it_is_drawn_and_saved_in) {
+    using namespace serialization;
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& red = make_element(s, "Red", canvas, box(0.f, 0.f, 10.f, 10.f));
+    add_image(s, red, { 1.f, 0.f, 0.f, 1.f });
+    scene_object& green = make_element(s, "Green", canvas, box(0.f, 0.f, 10.f, 10.f));
+    add_image(s, green, { 0.f, 1.f, 0.f, 1.f });
+    scene_object& blue = make_element(s, "Blue", canvas, box(0.f, 0.f, 10.f, 10.f));
+    add_image(s, blue, { 0.f, 0.f, 1.f, 1.f });
+
+    const auto order = [&](scene& of, natural_t parent) -> ostd::vector<uint64_t> {
+      return of.get_children_ids(parent);
+    };
+    EXPECT_EQ(order(s, canvas.id), (ostd::vector<uint64_t>{ red.id, green.id, blue.id }));
+
+    /// one earlier, and it stops at the front
+    EXPECT_TRUE(s.move_among_siblings(blue.id, -1));
+    EXPECT_EQ(order(s, canvas.id), (ostd::vector<uint64_t>{ red.id, blue.id, green.id }));
+    EXPECT_TRUE(s.move_among_siblings(blue.id, -5));
+    EXPECT_EQ(order(s, canvas.id), (ostd::vector<uint64_t>{ blue.id, red.id, green.id }));
+    EXPECT_FALSE(s.move_among_siblings(blue.id, -1));
+    /// one later, and it stops at the back; by nothing it does not move
+    EXPECT_TRUE(s.move_among_siblings(blue.id, 1));
+    EXPECT_FALSE(s.move_among_siblings(green.id, 1));
+    EXPECT_FALSE(s.move_among_siblings(green.id, 0));
+    EXPECT_EQ(order(s, canvas.id), (ostd::vector<uint64_t>{ red.id, blue.id, green.id }));
+
+    /// the last child is drawn last, over the others
+    const canvas_draw& made = s.canvases().update(s, kView, textures(), fonts())[0];
+    ASSERT_EQ(made.vertices.size(), 18u);
+    EXPECT_EQ(made.vertices[0].color, glm::vec4(1.f, 0.f, 0.f, 1.f));
+    EXPECT_EQ(made.vertices[6].color, glm::vec4(0.f, 0.f, 1.f, 1.f));
+    EXPECT_EQ(made.vertices[12].color, glm::vec4(0.f, 1.f, 0.f, 1.f));
+
+    /// and a scene read back from its file has them in that order
+    const scene_parse_result read = parse_scene_toml(write_scene_toml(capture_scene(s, default_codec_services())));
+    ASSERT_TRUE(read.document.has_value()) << read.error;
+    scene target("Game UI Target");
+    instantiate_scene(target, *read.document, default_codec_services());
+    scene_object* read_canvas = target.find_object("Canvas");
+    ASSERT_NE(read_canvas, nullptr);
+    ostd::vector<std::string> names;
+    for (const scene_object* child : target.get_children(read_canvas->id)) {
+      names.push_back(child->name);
+    }
+    EXPECT_EQ(names, (ostd::vector<std::string>{ "Red", "Blue", "Green" }));
+  }
+
   TEST_F(game_ui_tests, the_three_components_go_through_both_forms_of_a_scene_file) {
     using namespace serialization;
     scene source("Game UI Source");

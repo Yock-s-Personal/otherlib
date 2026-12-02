@@ -93,6 +93,12 @@ namespace Other.UI
 
     public static void EndComponentSection() { unsafe { NativeEndComponentSection(); } }
 
+    [NativeFunction("UISetNextComponentSectionOpen")]
+    internal static unsafe delegate* unmanaged[Cdecl]<NativeBool32, void> NativeSetNextComponentSectionOpen;
+
+    /// the next component section is drawn open, or shut, whatever it was
+    public static void SetNextComponentSectionOpen(bool open) { unsafe { NativeSetNextComponentSectionOpen(open); } }
+
     /// the rows of the object's component of that kind, drawn by the engine from what the
     ///  component is. true when one was changed. an object's scripts have no rows here:
     ///  Behaviors draws them

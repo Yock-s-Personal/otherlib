@@ -201,6 +201,20 @@ namespace other {
     ///  no view
     bool focus_view_on_selection();
 
+    /// the Game View as its window drew it this frame, said by the window each frame:
+    ///  where the game's UI is edited while the scene is stopped
+    struct game_view_state {
+      bool shown = false;
+      /// where the picture is on the screen and how big, in the UI's units
+      glm::vec2 position = { 0.f, 0.f };
+      glm::vec2 size = { 0.f, 0.f };
+      /// the pointer is over the picture with nothing in front of it
+      bool hovered = false;
+      /// the left button was pressed and let go on the picture this frame with the
+      ///  pointer not dragged between
+      bool clicked = false;
+    } game_view;
+
     /// that view as its window drew it this frame, said by the window each frame
     struct scene_view_state {
       /// its window is open and in front, so its picture is on the screen

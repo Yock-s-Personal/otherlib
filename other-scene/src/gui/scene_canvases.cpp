@@ -336,6 +336,54 @@ namespace other {
       return pointer_now;
     }
 
+    opt<found_element> scene_canvases::element_at(const glm::vec2& picture_point) const {
+      const glm::vec2 from_bottom_left{ picture_point.x, last_view_size.y - picture_point.y };
+      for (auto canvas = order.rbegin(); canvas != order.rend(); ++canvas) {
+        const auto itr = kept.find(*canvas);
+        if (itr == kept.end()) {
+          continue;
+        }
+        const glm::vec2 in_canvas = view_to_canvas(itr->second.placed, last_view_size, from_bottom_left);
+        for (auto element = itr->second.elements.rbegin(); element != itr->second.elements.rend(); ++element) {
+          if (element->area.contains(in_canvas)) {
+            return found_element{ .canvas = *canvas, .element = *element };
+          }
+        }
+      }
+      return std::nullopt;
+    }
+
+    opt<found_element> scene_canvases::find_element(natural_t object) const {
+      for (const natural_t canvas : order) {
+        const auto itr = kept.find(canvas);
+        if (itr == kept.end()) {
+          continue;
+        }
+        const auto element = std::ranges::find(itr->second.elements, object, &placed_element::object);
+        if (element != itr->second.elements.end()) {
+          return found_element{ .canvas = canvas, .element = *element };
+        }
+      }
+      return std::nullopt;
+    }
+
+    opt<glm::vec2> scene_canvases::to_canvas(natural_t canvas, const glm::vec2& picture_point) const {
+      const auto itr = kept.find(canvas);
+      if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
+        return std::nullopt;
+      }
+      return view_to_canvas(itr->second.placed, last_view_size, { picture_point.x, last_view_size.y - picture_point.y });
+    }
+
+    opt<glm::vec2> scene_canvases::to_picture(natural_t canvas, const glm::vec2& canvas_point) const {
+      const auto itr = kept.find(canvas);
+      if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
+        return std::nullopt;
+      }
+      const glm::vec2 from_bottom_left = canvas_point * unit_in_pixels(itr->second.placed, last_view_size) + itr->second.placed.position * last_view_size;
+      return glm::vec2{ from_bottom_left.x, last_view_size.y - from_bottom_left.y };
+    }
+
     std::span<const placed_element> scene_canvases::elements_of(natural_t canvas_object) const {
       const auto itr = kept.find(canvas_object);
       if (itr == kept.end()) {

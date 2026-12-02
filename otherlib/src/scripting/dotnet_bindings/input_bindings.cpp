@@ -9,6 +9,7 @@
 
 #include "input/input_system.hpp"
 
+#include "object/ui_button_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_text_component.hpp"
 #include "scene/scene.hpp"
@@ -18,6 +19,7 @@
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "ui/inspector_widgets.hpp"
 
 namespace other {
   namespace bindings {
@@ -137,6 +139,42 @@ namespace other {
     natural_t native_ui_pressed_button() {
       scene* active = detail::get_active_scene();
       return active != nullptr ? active->canvases().pointing().pressed : 0;
+    }
+
+    int32_t native_ui_button_function_count(natural_t object_id) {
+      const ui_button_component* button = component_of<ui_button_component>(object_id, "UI Button");
+      return button != nullptr ? static_cast<int32_t>(button->on_click.size()) : 0;
+    }
+
+    const char* native_ui_button_function_at(natural_t object_id, int32_t index, int32_t* language) {
+      const ui_button_component* button = component_of<ui_button_component>(object_id, "UI Button");
+      if (button == nullptr || index < 0 || static_cast<size_t>(index) >= button->on_click.size()) {
+        return returned_string("");
+      }
+      const ui_function& function = button->on_click[static_cast<size_t>(index)];
+      if (language != nullptr) {
+        *language = static_cast<int32_t>(function.written_in);
+      }
+      return returned_string(function.name);
+    }
+
+    void native_ui_button_add_function(natural_t object_id, int32_t language, const char* name) {
+      ui_button_component* button = component_of<ui_button_component>(object_id, "UI Button");
+      if (button == nullptr || name == nullptr || language < 0 || language >= static_cast<int32_t>(ui_function_language::NUM_UI_FUNCTION_LANGUAGES)) {
+        return;
+      }
+      button->on_click.push_back({ .written_in = static_cast<ui_function_language>(language), .name = name });
+    }
+
+    void native_ui_button_remove_function(natural_t object_id, int32_t index) {
+      ui_button_component* button = component_of<ui_button_component>(object_id, "UI Button");
+      if (button != nullptr && index >= 0 && static_cast<size_t>(index) < button->on_click.size()) {
+        button->on_click.erase(button->on_click.begin() + index);
+      }
+    }
+
+    void native_ui_set_next_component_section_open(nbool32 open) {
+      ui::inspector::set_next_component_section_open(open);
     }
 
     const char* native_ui_image_get_texture(natural_t object_id) {

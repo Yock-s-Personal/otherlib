@@ -24,6 +24,22 @@ namespace Other
     public static SceneObject? HoveredButton { get { unsafe { ulong id = NativeHoveredButton(); return id != 0 ? SceneObject.FromId(id) : null; } } }
     public static SceneObject? PressedButton { get { unsafe { ulong id = NativePressedButton(); return id != 0 ? SceneObject.FromId(id) : null; } } }
 
+    /// the names of the methods marked with [CallbackBinding] that a click can run: those
+    ///  that take the object clicked, or nothing. in the order of the alphabet
+    public static System.Collections.Generic.List<string> ClickCallbacks()
+    {
+      var names = new System.Collections.Generic.List<string>();
+      foreach (Callback callback in Callbacks.All())
+      {
+        if ((callback.Takes(typeof(SceneObject)) || callback.Takes()) && !names.Contains(callback.Name))
+        {
+          names.Add(callback.Name);
+        }
+      }
+      names.Sort(StringComparer.Ordinal);
+      return names;
+    }
+
     /// a function a click runs: one a script marked [CallbackBinding] with the name, or a
     ///  static method by its type's full name and its own. it takes the object that was
     ///  clicked, or nothing

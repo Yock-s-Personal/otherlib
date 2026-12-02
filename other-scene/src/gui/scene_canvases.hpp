@@ -53,6 +53,12 @@ namespace other {
       bool down = false;
     };
 
+    /// an element as it was last laid out, and the canvas it is on
+    struct found_element {
+      natural_t canvas = 0;
+      placed_element element = {};
+    };
+
     /// what the pointer is doing to the buttons, each by its object and 0 for none
     struct pointed {
       /// the topmost button under the pointer. what has no button lets the pointer through
@@ -95,6 +101,18 @@ namespace other {
       /// the elements of a canvas as last laid out, in the order they are drawn: a later
       ///  one is over an earlier. empty for an object that is no canvas, or not drawn
       std::span<const placed_element> elements_of(natural_t canvas_object) const;
+
+      /// for whoever edits: the topmost element of any kind at a point of the picture,
+      ///  which is in the picture's pixels from its top left, and an element by its
+      ///  object. nothing where there is none, or it is not drawn
+      opt<found_element> element_at(const glm::vec2& picture_point) const;
+      opt<found_element> find_element(natural_t object) const;
+      /// a point of the picture as a point of a canvas, in the canvas's units from its
+      ///  bottom left, and back. the two places the screen comes into a canvas: a canvas
+      ///  in the world answers these another way and nothing that asks them changes.
+      ///  nothing for an object that is no canvas, or one not drawn
+      opt<glm::vec2> to_canvas(natural_t canvas, const glm::vec2& picture_point) const;
+      opt<glm::vec2> to_picture(natural_t canvas, const glm::vec2& canvas_point) const;
 
       const canvas_counts& counts() const { return last_counts; }
       void clear();

@@ -115,6 +115,8 @@ namespace other {
 
       /// internal stack to track open/closed state per section
       static bool s_component_section_open = false;
+      /// what the next section is to be, said by set_next_component_section_open
+      static opt<bool> s_next_section_open = std::nullopt;
 
       bool begin_component_section(const std::string_view component_name, const glm::vec4& color, component_section_flags flags, bool* out_remove_requested) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -181,6 +183,10 @@ namespace other {
         {
           ImGuiStorage* storage = ImGui::GetStateStorage();
           ImGuiID state_id = ImGui::GetID("##comp_open");
+          if (s_next_section_open.has_value()) {
+            storage->SetBool(state_id, *s_next_section_open);
+            s_next_section_open.reset();
+          }
           s_component_section_open = storage->GetBool(state_id, true);
         }
 
@@ -697,6 +703,10 @@ namespace other {
         }
         end_property_row();
         return changed;
+      }
+
+      void set_next_component_section_open(bool open) {
+        s_next_section_open = open;
       }
 
       void list_heading(const std::string_view label, size_t count) {

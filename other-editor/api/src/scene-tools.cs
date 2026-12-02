@@ -44,6 +44,13 @@ namespace Other.Editor
     /// called each frame the Scene View is on the screen, when this is the active tool or
     ///  one that always runs
     public abstract void OnSceneView();
+
+    /// called once a frame while the Game View's picture is on the screen, after it is
+    ///  drawn, whether the scene plays or not: where the game's UI is edited. what a
+    ///  tool draws here is over the game's picture and not past its edges
+    public virtual void OnGameView()
+    {
+    }
   }
 
   /// the tools of the Scene View: every class declared with [SceneTool] in an assembly
@@ -52,6 +59,8 @@ namespace Other.Editor
   {
     [NativeFunction("EditorSetSceneViewFunction")]
     internal static delegate* unmanaged[Cdecl]<void*, void> NativeSetSceneViewFunction;
+    [NativeFunction("EditorSetGameViewFunction")]
+    internal static delegate* unmanaged[Cdecl]<void*, void> NativeSetGameViewFunction;
 
     private sealed class Entry
     {
@@ -131,6 +140,7 @@ namespace Other.Editor
       ScriptAssemblies.Loaded += AssemblyLoaded;
       ScriptAssemblies.Unloading += AssemblyUnloading;
       NativeSetSceneViewFunction((delegate* unmanaged[Cdecl]<void>)&Run);
+      NativeSetGameViewFunction((delegate* unmanaged[Cdecl]<void>)&RunInGameView);
     }
 
     private static void AssemblyLoaded(Assembly assembly)
@@ -161,6 +171,7 @@ namespace Other.Editor
       {
         /// this code is going too: the editor must not call into it again
         NativeSetSceneViewFunction(null);
+        NativeSetGameViewFunction(null);
         ScriptAssemblies.Loaded -= AssemblyLoaded;
         ScriptAssemblies.Unloading -= AssemblyUnloading;
         unread.Clear();
@@ -277,6 +288,41 @@ namespace Other.Editor
         {
           tool.Stopped = true;
           Core.Logger.LogError($"The scene tool '{tool.Name}' threw and is stopped until its Stopped is made false: {e}");
+        }
+      }
+    }
+
+    /// what the Game View's window calls once it has drawn its picture: the same tools,
+    ///  asked what they do there
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void RunInGameView()
+    {
+      try
+      {
+        ReadAssemblies();
+      }
+      catch (Exception e)
+      {
+        Core.Logger.LogError($"The scene tools could not be read: {e}");
+        unread.Clear();
+      }
+
+      for (int i = 0; i < tools.Count; i++)
+      {
+        SceneTool tool = tools[i];
+        if (tool.Stopped || !(tool.Always || ReferenceEquals(tool, active)))
+        {
+          continue;
+        }
+
+        try
+        {
+          tool.OnGameView();
+        }
+        catch (Exception e)
+        {
+          tool.Stopped = true;
+          Core.Logger.LogError($"The scene tool '{tool.Name}' threw in the Game View and is stopped until its Stopped is made false: {e}");
         }
       }
     }

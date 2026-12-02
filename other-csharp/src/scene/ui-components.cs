@@ -25,6 +25,14 @@ namespace Other
     Bottom,
   }
 
+  /// the language a function a click runs is written in
+  public enum UIFunctionLanguage : int
+  {
+    CSharp = 0,
+    Lua = 1,
+    Ocmd = 2,
+  }
+
   /// what the objects under its object are laid out in and drawn on. its size and where
   ///  its bottom left corner is are shares of the game's picture
   [NativeComponent("ui_canvas_component")]
@@ -163,11 +171,46 @@ namespace Other
     public bool Visible { get => GetBool(); set => SetBool(value); }
   }
 
-  /// makes its object's rectangle something the pointer presses while the scene plays.
-  ///  the functions a click runs are named in the scene, not here
+  /// makes its object's rectangle something the pointer presses while the scene plays
   [NativeComponent("ui_button_component")]
   public class UIButton : Component
   {
+    [NativeFunction("GameUIButtonFunctionCount")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int> NativeFunctionCount;
+    [NativeFunction("GameUIButtonFunctionAt")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, int*, byte*> NativeFunctionAt;
+    [NativeFunction("GameUIButtonAddFunction")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, byte*, void> NativeAddFunction;
+    [NativeFunction("GameUIButtonRemoveFunction")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, void> NativeRemoveFunction;
+
+    /// the functions a click runs, in the order they are run
+    public int FunctionCount { get { unsafe { return NativeFunctionCount(ObjectId); } } }
+
+    public string FunctionAt(int index, out UIFunctionLanguage language)
+    {
+      unsafe
+      {
+        int written_in = 0;
+        string name = Utf8Arg.Read(NativeFunctionAt(ObjectId, index, &written_in));
+        language = (UIFunctionLanguage)written_in;
+        return name;
+      }
+    }
+
+    /// a C# function is named by what [CallbackBinding] calls it, or by its type's full
+    ///  name and its own; it takes the SceneObject that was clicked, or nothing
+    public void AddFunction(UIFunctionLanguage language, string name)
+    {
+      unsafe
+      {
+        using var name_utf8 = new Utf8Arg(name ?? "", stackalloc byte[Utf8Arg.StackSize]);
+        NativeAddFunction(ObjectId, (int)language, name_utf8.Pointer);
+      }
+    }
+
+    public void RemoveFunctionAt(int index) { unsafe { NativeRemoveFunction(ObjectId, index); } }
+
     public UIButton(ulong object_id)
       : base(object_id)
     {

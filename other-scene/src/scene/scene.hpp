@@ -157,6 +157,10 @@ namespace other {
     /// moves the object under a new parent, keeping its world placement; false on
     ///  refused moves (root, self, descendant cycle)
     bool reparent_object(natural_t id, natural_t new_parent_id);
+    /// an object's place among its parent's children, which is the order they are saved
+    ///  in and, for what is drawn in that order, which is over which. false when it did
+    ///  not move: it was at that end already
+    bool move_among_siblings(natural_t id, int32_t by);
 
     bool has_object(const std::string_view name) const;
     bool has_object(natural_t id) const;

@@ -34,11 +34,17 @@ namespace other {
       ///  until asked, and the view says why
       bool tools_stopped = false;
       std::string tools_stopped_reason;
+      /// the same for the tools of the Game View
+      bool game_tools_stopped = false;
+      std::string game_tools_stopped_reason;
 
       void draw_viewport(other::viewport& vp);
       /// what is the Scene View's alone, once its picture is drawn: what its tools ask
       ///  about it, and the tools
       void draw_scene_view(const other::viewport& vp, const ImVec2& position, const ImVec2& size);
+      /// the same for the Game View: what a tool asks about it, and the tools, which
+      ///  edit the game's UI over its picture
+      void draw_game_view(const other::viewport& vp, const ImVec2& position, const ImVec2& size);
       /// an icon for each light and camera of the scene, over the picture
       void draw_icons(const ImVec2& position, const ImVec2& size);
       /// a model dragged from the asset browser and let go on the picture is put in the scene

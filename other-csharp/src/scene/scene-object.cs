@@ -16,6 +16,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, void*> NativeObjectInstance;
     [NativeFunction("SceneSetParent")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, UInt64, NativeBool32, NativeBool32> NativeSetParent;
+    [NativeFunction("SceneMoveAmongSiblings")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, NativeBool32> NativeMoveAmongSiblings;
     [NativeFunction("SceneFindObjectWithTag")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, UInt64> NativeFindObjectWithTag;
     [NativeFunction("SceneFindObjectsWithTag")]
@@ -142,6 +144,17 @@ namespace Other
     ///  leaves it where it is in the world; without it, where it was under its old parent
     ///  is where it is under the new one. false when the parent is the object itself or
     ///  one under it
+    /// its place among its parent's children: by -1 one earlier, by 1 one later, stopping
+    ///  at either end. the order is the one a scene is saved in, and for the game's UI
+    ///  the one it is drawn in, a later child over an earlier. false when it did not move
+    public bool MoveAmongSiblings(int by)
+    {
+      unsafe
+      {
+        return NativeMoveAmongSiblings(Live(), by);
+      }
+    }
+
     public bool SetParent(SceneObject parent, bool keep_world = true)
     {
       ulong parent_id = parent != null ? parent.Live() : 0;

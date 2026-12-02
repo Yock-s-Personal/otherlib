@@ -94,6 +94,7 @@ namespace Other.Editor
         {
           /// what the game's UI has beside its rows is one undo step each, made where
           ///  it is drawn
+          UIInspector.Notes(item, type.Name);
           if (type.Name == "UI Rectangle")
           {
             UIInspector.AnchorPresets(item);
@@ -165,7 +166,11 @@ namespace Other.Editor
           {
             using (Edits.Begin("Add Component"))
             {
-              type.AddTo(item);
+              /// with what it needs beside it to be drawn
+              if (type.AddTo(item))
+              {
+                UIObjects.Complete(item, type.Name);
+              }
             }
             UIWidgets.CloseCurrentPopup();
           }

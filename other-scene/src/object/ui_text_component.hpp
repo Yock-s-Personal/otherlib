@@ -40,7 +40,7 @@ OTHER_REFLECT(
   field(font_asset_id, other::attr::serializable("Font"),
         other::attr::asset_identifier_field(other::asset::FONT)),
   field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.f, 4096.f)),
-  field(color, other::attr::serializable("Color"), other::attr::clamp<float>(0.f, 1.f)),
+  field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
   field(align, other::attr::serializable("Align")),
   field(vertical, other::attr::serializable("Vertical Align")),
   field(wrap, other::attr::serializable("Wrap")),

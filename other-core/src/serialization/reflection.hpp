@@ -64,6 +64,10 @@ namespace other {
       constexpr clamp(int64_t min, int64_t max) : min(min), max(max) {}
     };
 
+    /// the field is a colour, red, green, blue and, of four, how solid it is: whoever
+    ///  shows it for editing shows a colour, and not its numbers alone
+    struct color : refl::attr::usage::field {};
+
   }  // namespace attr
 
   struct reflection_data {

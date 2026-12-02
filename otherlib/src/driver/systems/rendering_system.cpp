@@ -566,8 +566,18 @@ namespace other {
     });
 
     field_editors.register_editor<glm::vec2>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec2(l, *static_cast<glm::vec2*>(d), c.flags.speed.value_or(0.01f)); });
-    field_editors.register_editor<glm::vec3>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec3(l, *static_cast<glm::vec3*>(d), c.flags.speed.value_or(0.01f)); });
-    field_editors.register_editor<glm::vec4>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_vec4(l, *static_cast<glm::vec4*>(d), c.flags.speed.value_or(0.01f)); });
+    field_editors.register_editor<glm::vec3>([](auto l, void* d, const ui::field_context& c) {
+      if (c.flags.is_color) {
+        return ui::inspector::property_color(l, *static_cast<glm::vec3*>(d));
+      }
+      return ui::inspector::property_vec3(l, *static_cast<glm::vec3*>(d), c.flags.speed.value_or(0.01f));
+    });
+    field_editors.register_editor<glm::vec4>([](auto l, void* d, const ui::field_context& c) {
+      if (c.flags.is_color) {
+        return ui::inspector::property_color(l, *static_cast<glm::vec4*>(d));
+      }
+      return ui::inspector::property_vec4(l, *static_cast<glm::vec4*>(d), c.flags.speed.value_or(0.01f));
+    });
     field_editors.register_editor<glm::mat3>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_mat3(l, *static_cast<glm::mat3*>(d), c.flags.speed.value_or(0.01f)); });
     field_editors.register_editor<glm::mat4>([](auto l, void* d, const ui::field_context& c) { return ui::inspector::property_mat4(l, *static_cast<glm::mat4*>(d), c.flags.speed.value_or(0.01f)); });
     field_editors.register_editor<glm::quat>([](const std::string_view label, void* d, const ui::field_context& c) {

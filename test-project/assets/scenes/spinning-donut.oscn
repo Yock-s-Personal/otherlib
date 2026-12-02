@@ -172,6 +172,8 @@ local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
 i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
+[objects.components.script]
+behaviors = [ "CameraSpinning" ]
 [objects.components.camera]
 [objects.components.camera.camera]
 position = [ 0.0, 1.0, 4.5 ]
@@ -181,7 +183,7 @@ world_up = [ 0.0, 1.0, 0.0 ]
 defocus_angle = 0.0
 focus_dist = 10.0
 image_width = 2.0
-aspect_ratio = 0.8748222
+aspect_ratio = 1.1211072
 samples_per_pixel = 100
 max_bounce_depth = 50
 fov = 60.0
@@ -191,5 +193,87 @@ constrain_pitch = true
 i = [ -1.0, 0.0, 0.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ 0.0, 0.0, -1.0 ]
-[objects.components.script]
-behaviors = [ "CameraSpinning" ]
+
+[[objects]]
+id = 7
+name = "Canvas"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-canvas]
+space = 0
+size = [ 1.0, 1.0 ]
+position = [ 0.0, 0.0 ]
+reference_height = 1080.0
+layer = 0
+local_position = [ 0.0, 0.0, 0.0 ]
+local_rotation = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+order = 0
+visible = true
+
+[[objects]]
+id = 8
+parent = 7
+name = "Test UI"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-rect]
+anchor_min = [ 0.5, 0.5 ]
+anchor_max = [ 0.5, 0.5 ]
+offset_min = [ -435.36102, -76.605316 ]
+offset_max = [ -121.460144, 293.3534 ]
+
+[[objects]]
+id = 9
+parent = 7
+name = "Test Button"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-button]
+interactable = true
+normal = [ 1.0, 1.0, 1.0, 1.0 ]
+hovered = [ 0.88, 0.88, 0.88, 1.0 ]
+pressed = [ 0.7, 0.7, 0.7, 1.0 ]
+focused = [ 0.78, 0.88, 1.0, 1.0 ]
+disabled = [ 0.5, 0.5, 0.5, 0.5 ]
+on_click = [
+]
+
+[[objects]]
+id = 12
+parent = 9
+name = "ButtonText"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-text]
+text = "Hooplah"
+size = 32.0
+color = [ 1.0, 1.0, 1.0, 1.0 ]
+align = 1
+vertical = 0
+wrap = true
+visible = true

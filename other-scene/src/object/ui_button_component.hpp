@@ -62,11 +62,11 @@ OTHER_REFLECT(
 OTHER_REFLECT(
   other::ui_button_component,
   field(interactable, other::attr::serializable("Interactable")),
-  field(normal, other::attr::serializable("Normal"), other::attr::clamp<float>(0.f, 1.f)),
-  field(hovered, other::attr::serializable("Hovered"), other::attr::clamp<float>(0.f, 1.f)),
-  field(pressed, other::attr::serializable("Pressed"), other::attr::clamp<float>(0.f, 1.f)),
-  field(focused, other::attr::serializable("Focused"), other::attr::clamp<float>(0.f, 1.f)),
-  field(disabled, other::attr::serializable("Disabled"), other::attr::clamp<float>(0.f, 1.f)),
+  field(normal, other::attr::serializable("Normal"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
+  field(hovered, other::attr::serializable("Hovered"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
+  field(pressed, other::attr::serializable("Pressed"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
+  field(focused, other::attr::serializable("Focused"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
+  field(disabled, other::attr::serializable("Disabled"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
   field(on_click, other::attr::serializable("On Click")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_BUTTON_COMPONENT_HPP

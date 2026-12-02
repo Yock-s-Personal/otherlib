@@ -579,6 +579,24 @@ namespace other {
         detail::property_vecn_readonly<3>("X2", row2, 0.f);
       }
 
+      bool property_color(const std::string_view label, glm::vec3& value) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool changed = ImGui::ColorEdit3(id.c_str(), &value.x, ImGuiColorEditFlags_Float);
+        end_property_row();
+        return changed;
+      }
+
+      bool property_color(const std::string_view label, glm::vec4& value) {
+        begin_property_row(label);
+        const std::string id = std::format("##{}", label);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool changed = ImGui::ColorEdit4(id.c_str(), &value.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf);
+        end_property_row();
+        return changed;
+      }
+
       bool property_vec4(const std::string_view label, glm::vec4& value, float speed) {
         return detail::property_vecn<4>(label, value, speed);
       }

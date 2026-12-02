@@ -54,6 +54,9 @@ namespace other {
       void end_component_section();
 
       void begin_property_row(const std::string_view label, float label_width = kPropertyLabelWidth);
+      /// a colour as a swatch that opens a picker, with its numbers beside it
+      bool property_color(const std::string_view label, glm::vec3& value);
+      bool property_color(const std::string_view label, glm::vec4& value);
       void end_property_row();
 
       bool drag_float_field(const char* id, float& value, float speed = 0.1f, const glm::vec4* axis_color = nullptr);

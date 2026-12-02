@@ -15,6 +15,85 @@ namespace Other.Editor
     private static int language;
     private static string chosen = "";
 
+    /// a small button that adds a component, with what it needs, as one undo step
+    private static bool Offer(SceneObject item, string label, ComponentType? type)
+    {
+      if (type == null || !UIWidgets.SmallButton($"{label}###offer:{type.Name}"))
+      {
+        return false;
+      }
+      using (Edits.Begin($"Add {type.Name} to {item.Name}"))
+      {
+        if (type.AddTo(item))
+        {
+          UIObjects.Complete(item, type.Name);
+        }
+      }
+      return true;
+    }
+
+    /// at the top of a component of the game's UI: why nothing of it is drawn, when
+    ///  nothing is, and a button for what it lacks. a rectangle is a place and no
+    ///  picture, a picture, a text and a button each need a rectangle on their object,
+    ///  and all of it needs a canvas above
+    public static bool Notes(SceneObject item, string component)
+    {
+      Vec4 alert = Theme.Color("core.text_friendly_alert");
+      bool is_drawn = component == "UI Image" || component == "UI Text" || component == "UI Button";
+      if (component != "UI Rectangle" && !is_drawn)
+      {
+        return false;
+      }
+      if (UIObjects.CanvasOf(item) == null)
+      {
+        UIWidgets.PushStyleColor(StyleColor.Text, alert);
+        UIWidgets.TextWrapped("Not drawn: no object above this one has a UI Canvas. Put it under one in the hierarchy.");
+        UIWidgets.PopStyleColor();
+        return false;
+      }
+
+      bool changed = false;
+      if (component == "UI Rectangle")
+      {
+        if (!item.HasComponent<UIImage>() && !item.HasComponent<UIText>())
+        {
+          UIWidgets.TextWrapped("A rectangle is a place and draws nothing itself. A UI Image on this object fills it with a colour or a picture; a UI Text writes in it.");
+          changed |= Offer(item, "Add Image", ComponentType.Of<UIImage>());
+          UIWidgets.SameLine();
+          changed |= Offer(item, "Add Text", ComponentType.Of<UIText>());
+        }
+        return changed;
+      }
+
+      if (!item.HasComponent<UIRect>())
+      {
+        UIWidgets.PushStyleColor(StyleColor.Text, alert);
+        UIWidgets.TextWrapped("Not drawn: it needs a UI Rectangle on this object to say where it is.");
+        UIWidgets.PopStyleColor();
+        if (UIWidgets.SmallButton("Add Rectangle###offer:rect"))
+        {
+          using (Edits.Begin($"Add UI Rectangle to {item.Name}"))
+          {
+            UIObjects.Complete(item, component);
+          }
+          changed = true;
+        }
+        return changed;
+      }
+      if (component == "UI Text" && UIObjects.SameColourAsWhatIsUnder(item))
+      {
+        UIWidgets.PushStyleColor(StyleColor.Text, alert);
+        UIWidgets.TextWrapped("Not seen: it is the colour of the picture it is written on. Change its colour below.");
+        UIWidgets.PopStyleColor();
+      }
+      if (component == "UI Button" && !item.HasComponent<UIImage>())
+      {
+        UIWidgets.TextWrapped("A button's colours are seen on the UI Image of its object, and this object has none.");
+        changed |= Offer(item, "Add Image", ComponentType.Of<UIImage>());
+      }
+      return changed;
+    }
+
     /// nine buttons, one for each place a rectangle can be anchored to of its parent's:
     ///  both anchors go there and the rectangle stays where it is
     public static bool AnchorPresets(SceneObject item)

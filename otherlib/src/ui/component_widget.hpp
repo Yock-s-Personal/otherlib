@@ -42,6 +42,9 @@ namespace other {
         if constexpr (refl::descriptor::has_attribute<attr::asset_identifier_field>(field)) {
           f.asset_type = refl::descriptor::get_attribute<attr::asset_identifier_field>(field).asset_type;
         }
+        if constexpr (refl::descriptor::has_attribute<attr::color>(field)) {
+          f.is_color = true;
+        }
         if constexpr (refl::descriptor::has_attribute<attr::clamp>(field)) {
           const auto& c = refl::descriptor::get_attribute<attr::clamp>(field);
           f.has_range = true;

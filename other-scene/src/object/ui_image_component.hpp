@@ -28,7 +28,7 @@ OTHER_REFLECT(
   other::ui_image_component,
   field(texture_asset_id, other::attr::serializable("Texture"),
         other::attr::asset_identifier_field(other::asset::TEXTURE)),
-  field(tint, other::attr::serializable("Tint"), other::attr::clamp<float>(0.f, 1.f)),
+  field(tint, other::attr::serializable("Tint"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
   field(visible, other::attr::serializable("Visible")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_IMAGE_COMPONENT_HPP

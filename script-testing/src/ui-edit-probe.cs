@@ -31,6 +31,57 @@ public static class UIEditProbe
     return answer;
   }
 
+  /// as the object editor adds a component. bit 0 a button added to a bare object under
+  ///  a canvas is given a rectangle of a button's size about the middle and a picture,
+  ///  bit 1 a text added to a bare object under that button is given a rectangle that
+  ///  fills the button and is made dark, being written on white, bit 2 an image added
+  ///  to an object that has a rectangle leaves
+  ///  the rectangle as it was, bit 3 a rectangle added alone is given nothing, bit 4 the
+  ///  canvas of each is the canvas above it and of an object under none is none
+  public static int Completed()
+  {
+    int answer = 0;
+    SceneObject canvas = UIObjects.Create(UIObjects.Kind.Canvas, null);
+    SceneObject button = SceneObject.Create("Bare Button", canvas);
+    button.AddComponent<UIButton>();
+    UIObjects.Complete(button, "UI Button");
+    if (button.HasComponent<UIRect>() && button.HasComponent<UIImage>())
+    {
+      UIRect area = button.GetComponent<UIRect>();
+      Vec2 size = area.OffsetMax - area.OffsetMin;
+      if (area.AnchorMin.X == 0.5f && area.AnchorMax.Y == 0.5f && size.X == 320f && size.Y == 96f) { answer |= 1; }
+    }
+
+    SceneObject words = SceneObject.Create("Bare Text", button);
+    words.AddComponent<UIText>();
+    UIObjects.Complete(words, "UI Text");
+    if (words.HasComponent<UIRect>() && !words.HasComponent<UIImage>())
+    {
+      UIRect area = words.GetComponent<UIRect>();
+      bool dark = words.GetComponent<UIText>().Color.X < 0.5f && !UIObjects.SameColourAsWhatIsUnder(words);
+      words.GetComponent<UIText>().Color = new Vec4(1f, 1f, 1f, 1f);
+      bool unseen = UIObjects.SameColourAsWhatIsUnder(words);
+      if (dark && unseen && area.AnchorMin.X == 0f && area.AnchorMin.Y == 0f && area.AnchorMax.X == 1f && area.AnchorMax.Y == 1f && area.OffsetMin.X == 0f && area.OffsetMax.Y == 0f) { answer |= 2; }
+    }
+
+    SceneObject placed = SceneObject.Create("Placed", canvas);
+    placed.AddComponent<UIRect>();
+    UIRect own = placed.GetComponent<UIRect>();
+    own.OffsetMin = new Vec2(3f, 4f);
+    UIObjects.Complete(placed, "UI Rectangle");
+    bool alone = !placed.HasComponent<UIImage>() && !placed.HasComponent<UIText>();
+    placed.AddComponent<UIImage>();
+    UIObjects.Complete(placed, "UI Image");
+    UIRect kept = placed.GetComponent<UIRect>();
+    if (kept.OffsetMin.X == 3f && kept.OffsetMin.Y == 4f && kept.AnchorMax.X == 1f) { answer |= 4; }
+    if (alone) { answer |= 8; }
+
+    SceneObject stray = SceneObject.Create("Stray");
+    SceneObject? of_words = UIObjects.CanvasOf(words);
+    if (of_words != null && of_words.ObjectID == canvas.ObjectID && UIObjects.CanvasOf(stray) == null && UIObjects.CanvasOf(canvas)?.ObjectID == canvas.ObjectID) { answer |= 16; }
+    return answer;
+  }
+
   /// bit 0 a button made in one edit is gone, with its canvas and its words, after one
   ///  undo, bit 1 and back after one redo
   public static int MadeIsOneStep()

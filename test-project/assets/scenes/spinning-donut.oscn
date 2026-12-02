@@ -5,7 +5,7 @@ name = "spinning-donut"
 clear-color = [ 0.2, 0.22, 0.233, 1.0 ]
 
 [[objects]]
-id = 1
+id = 16
 name = "Floor"
 [objects.components.transform]
 local_position = [ 0.0, -5.0, 0.0 ]
@@ -39,7 +39,7 @@ half_height = 0.5
 fit_render_bounds = true
 
 [[objects]]
-id = 2
+id = 17
 name = "Donut"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -66,7 +66,7 @@ speed = 1.0
 time = 0.0
 
 [[objects]]
-id = 3
+id = 18
 name = "GlassDonut"
 [objects.components.transform]
 local_position = [ 1.7, 0.15, 1.7 ]
@@ -100,7 +100,7 @@ half_height = 0.5
 fit_render_bounds = false
 
 [[objects]]
-id = 4
+id = 19
 name = "GoldDonut"
 [objects.components.transform]
 local_position = [ -2.2, 0.0, 0.4 ]
@@ -134,7 +134,7 @@ half_height = 0.5
 fit_render_bounds = false
 
 [[objects]]
-id = 5
+id = 20
 name = "Light"
 [objects.components.transform]
 local_position = [ 0.0, 2.0, 0.0 ]
@@ -161,7 +161,7 @@ max_distance = 50.0
 doppler_factor = 1.0
 
 [[objects]]
-id = 6
+id = 21
 name = "Camera"
 tags = [ "main-camera" ]
 [objects.components.transform]
@@ -195,7 +195,7 @@ j = [ 0.0, 1.0, 0.0 ]
 k = [ 0.0, 0.0, -1.0 ]
 
 [[objects]]
-id = 7
+id = 22
 name = "Canvas"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -218,8 +218,8 @@ order = 0
 visible = true
 
 [[objects]]
-id = 8
-parent = 7
+id = 23
+parent = 22
 name = "Test UI"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -232,17 +232,80 @@ k = [ -1.0, 0.0, 0.0 ]
 [objects.components.ui-rect]
 anchor_min = [ 0.5, 0.5 ]
 anchor_max = [ 0.5, 0.5 ]
-offset_min = [ -435.36102, -76.605316 ]
-offset_max = [ -121.460144, 293.3534 ]
+offset_min = [ -582.9757, 89.69446 ]
+offset_max = [ -269.07483, 459.6532 ]
 
 [[objects]]
-id = 9
-parent = 7
-name = "Test Button"
+id = 24
+parent = 23
+name = "Image 1"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
 local_scale = [ 1.0, 1.0, 1.0 ]
 local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-rect]
+anchor_min = [ 0.0, 0.0 ]
+anchor_max = [ 1.0, 1.0 ]
+offset_min = [ 0.0, 196.19589 ]
+offset_max = [ 0.0, 0.0 ]
+[objects.components.ui-image]
+tint = [ 0.0, 0.018957376, 1.0, 1.0 ]
+visible = true
+
+[[objects]]
+id = 25
+parent = 23
+name = "Image 2"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-rect]
+anchor_min = [ 0.0, 0.0 ]
+anchor_max = [ 1.0, 1.0 ]
+offset_min = [ 0.0, 0.0 ]
+offset_max = [ 0.0, -173.77386 ]
+[objects.components.ui-image]
+tint = [ 1.0, 0.0, 0.0, 1.0 ]
+visible = true
+
+[[objects]]
+id = 26
+parent = 22
+name = "Test UI 2"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-rect]
+anchor_min = [ 0.5, 0.5 ]
+anchor_max = [ 0.5, 0.5 ]
+offset_min = [ -140.1344, -117.71341 ]
+offset_max = [ 115.84143, -65.40561 ]
+[objects.components.ui-image]
+tint = [ 0.0, 0.0, 0.0, 1.0 ]
+visible = true
+
+[[objects]]
+id = 27
+parent = 26
+name = "Test Button"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
 [objects.components.transform.local_basis]
 i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
@@ -255,11 +318,12 @@ pressed = [ 0.7, 0.7, 0.7, 1.0 ]
 focused = [ 0.78, 0.88, 1.0, 1.0 ]
 disabled = [ 0.5, 0.5, 0.5, 0.5 ]
 on_click = [
+  { written_in = 0, name = "Test.Callback.3" },
 ]
 
 [[objects]]
-id = 12
-parent = 9
+id = 28
+parent = 27
 name = "ButtonText"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -274,6 +338,6 @@ text = "Hooplah"
 size = 32.0
 color = [ 1.0, 1.0, 1.0, 1.0 ]
 align = 1
-vertical = 0
+vertical = 1
 wrap = true
 visible = true

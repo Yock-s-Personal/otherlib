@@ -29,10 +29,10 @@ namespace Other.Editor
     }
 
     /// whether what is put under an object is laid out by a canvas: it is a canvas, or
-    ///  has a rectangle of one
+    ///  is under one
     public static bool IsInCanvas(SceneObject? item)
     {
-      return item != null && item.IsAlive && (item.HasComponent<UICanvas>() || item.HasComponent<UIRect>());
+      return CanvasOf(item) != null;
     }
 
     /// the canvas an object is laid out by: its own, or the nearest above it. null when
@@ -49,76 +49,110 @@ namespace Other.Editor
       return null;
     }
 
-    /// what a component of the game's UI needs beside it to be drawn, added with it. the
-    ///  component is named as a list of components names it. an image, a text and a
-    ///  button each need a rectangle on their object; and a button's tints are seen on
-    ///  its object's picture, so one with none is given one. the caller wraps it in the
-    ///  edit the component is added in
+    /// the object whose rectangle an object is laid out in: itself, or the nearest above
+    ///  it that has one. null when there is none below its canvas, and nothing of it is
+    ///  drawn
+    public static SceneObject? RectangleOf(SceneObject? item)
+    {
+      for (SceneObject? at = item; at != null && at.IsAlive && !at.HasComponent<UICanvas>(); at = at.Parent)
+      {
+        if (at.HasComponent<UIRect>())
+        {
+          return at;
+        }
+      }
+      return null;
+    }
+
+    /// the picture a text is written on and a button with none of its own is seen on:
+    ///  its own object's, or the nearest above it up to the object whose rectangle it
+    ///  uses. null when there is none
+    public static SceneObject? PictureUnder(SceneObject? item)
+    {
+      for (SceneObject? at = item; at != null && at.IsAlive && !at.HasComponent<UICanvas>(); at = at.Parent)
+      {
+        if (at.HasComponent<UIImage>() && at.GetComponent<UIImage>().Visible)
+        {
+          return at;
+        }
+        if (at.HasComponent<UIRect>())
+        {
+          break;
+        }
+      }
+      return null;
+    }
+
+    /// gives an object a rectangle of its own. with one above it, it fills that, and so
+    ///  is where it was; with none it is a size of its own about the middle of the
+    ///  canvas, as one made from the hierarchy's menu is. the component it is for is
+    ///  named as a list of components names it
+    public static void GiveRectangle(SceneObject item, string component)
+    {
+      if (item == null || !item.IsAlive || item.HasComponent<UIRect>())
+      {
+        return;
+      }
+      bool one_above = RectangleOf(item) != null;
+      item.AddComponent<UIRect>();
+      if (one_above)
+      {
+        return;
+      }
+      switch (component)
+      {
+        case "UI Text": Centre(item, 400f, 80f); break;
+        case "UI Button": Centre(item, 320f, 96f); break;
+        default: Centre(item, 200f, 200f); break;
+      }
+    }
+
+    /// what a component of the game's UI needs beside it to be seen, added with it. the
+    ///  component is named as a list of components names it. a picture is given a
+    ///  rectangle of its own, which begins as the one above it and is then sized and
+    ///  moved apart from it. a text and a button use the rectangle above them, so one
+    ///  is added only where there is none; a button with no picture to be seen on is
+    ///  given one; and a new text written on a picture of its own colour is made dark.
+    ///  the caller wraps it in the edit the component is added in
     public static void Complete(SceneObject item, string added)
     {
       if (item == null || !item.IsAlive || (added != "UI Image" && added != "UI Text" && added != "UI Button"))
       {
         return;
       }
-      if (!item.HasComponent<UIRect>())
+      if (added == "UI Image" || RectangleOf(item) == null)
       {
-        item.AddComponent<UIRect>();
-        /// under an element it fills it, as a button's words fill the button. under
-        ///  anything else it is a size of its own about the middle, as one made from
-        ///  the hierarchy's menu is
-        SceneObject? above = item.Parent;
-        if (above == null || !above.IsAlive || !above.HasComponent<UIRect>())
-        {
-          switch (added)
-          {
-            case "UI Text": Centre(item, 400f, 80f); break;
-            case "UI Button": Centre(item, 320f, 96f); break;
-            default: Centre(item, 200f, 200f); break;
-          }
-        }
+        GiveRectangle(item, added);
       }
-      if (added == "UI Button" && !item.HasComponent<UIImage>())
+      if (added == "UI Button" && PictureUnder(item) == null)
       {
         item.AddComponent<UIImage>();
       }
-      /// a new text is white and a new picture is white: written on one, it is made
-      ///  dark, as the words of a button made from the hierarchy's menu are
+      /// a new text is white and a new picture is white: as the words of a button made
+      ///  from the hierarchy's menu are
       if (added == "UI Text" && SameColourAsWhatIsUnder(item))
       {
         item.GetComponent<UIText>().Color = new Vec4(0.1f, 0.1f, 0.1f, 1f);
       }
     }
 
-    /// the flat colour a text is written on: its own object's picture, or its parent's.
-    ///  false when there is none, or it has a texture
-    private static bool ColourUnder(SceneObject item, out Vec4 colour)
-    {
-      SceneObject? above = item.Parent;
-      SceneObject? painted = item.HasComponent<UIImage>() ? item : above != null && above.IsAlive && above.HasComponent<UIImage>() ? above : null;
-      colour = default;
-      if (painted == null)
-      {
-        return false;
-      }
-      UIImage picture = painted.GetComponent<UIImage>();
-      colour = picture.Tint;
-      return picture.Visible && picture.Texture.Length == 0;
-    }
-
-    /// a text is not seen because it is the colour of the picture it is written on
+    /// a text is not seen because it is the colour of the flat picture it is written on
     public static bool SameColourAsWhatIsUnder(SceneObject? item)
     {
-      if (item == null || !item.IsAlive || !item.HasComponent<UIText>() || !ColourUnder(item, out Vec4 under))
+      SceneObject? painted = item != null && item.IsAlive && item.HasComponent<UIText>() ? PictureUnder(item) : null;
+      if (painted == null || painted.GetComponent<UIImage>().Texture.Length > 0)
       {
         return false;
       }
-      Vec4 own = item.GetComponent<UIText>().Color;
+      Vec4 under = painted.GetComponent<UIImage>().Tint;
+      Vec4 own = item!.GetComponent<UIText>().Color;
       const float near = 0.04f;
       return System.MathF.Abs(own.X - under.X) < near && System.MathF.Abs(own.Y - under.Y) < near && System.MathF.Abs(own.Z - under.Z) < near && under.W > 0.5f;
     }
 
-    /// where it is drawn is not its transform's to say: an element, which its rectangle
-    ///  places, and a canvas of the screen. a canvas in the world is where its object is
+    /// where it is drawn is not its transform's to say: what has a rectangle, or is drawn
+    ///  in the one above it, and a canvas of the screen. a canvas in the world is where
+    ///  its object is
     public static bool PlacedByLayout(SceneObject? item)
     {
       if (item == null || !item.IsAlive)
@@ -129,7 +163,11 @@ namespace Other.Editor
       {
         return item.GetComponent<UICanvas>().Space == CanvasSpace.Screen;
       }
-      return item.HasComponent<UIRect>();
+      if (item.HasComponent<UIRect>())
+      {
+        return true;
+      }
+      return (item.HasComponent<UIImage>() || item.HasComponent<UIText>() || item.HasComponent<UIButton>()) && RectangleOf(item) != null;
     }
 
     /// makes one under an object, or at the top of the scene for none. an image, a text

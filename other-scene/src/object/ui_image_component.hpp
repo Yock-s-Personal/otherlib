@@ -13,7 +13,7 @@
 
 namespace other {
 
-  /// a picture over the whole of its object's rectangle, which it needs: its texture
+  /// a picture over the whole of its object's rectangle, or of the one above it: its texture
   ///  times its tint. with no texture it is the tint as a flat colour; with a texture that
   ///  is not loaded yet it is not drawn until it is
   struct ui_image_component {

@@ -48,6 +48,8 @@ namespace other {
       ///  the same objects in another shape of tree are another number
       constexpr uint64_t kDown = 0xD0;
       constexpr uint64_t kUp = 0xB0;
+      /// before the rectangle of an object that has one of its own
+      constexpr uint64_t kOwnRectangle = 0xA0;
       /// in place of a texture or a font that is named and not loaded
       constexpr uint64_t kWaiting = ~uint64_t{ 0 };
 
@@ -80,8 +82,10 @@ namespace other {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - then).count();
       }
 
-      /// the first walk: nothing is laid out, the parts are only folded together
-      void fold(scene& s, const scene_tree::node* node, const sources& from, folded& into, size_t& elements) {
+      /// the first walk: nothing is laid out, the parts are only folded together. what
+      ///  is drawn on an object is folded whether it has a rectangle of its own or uses
+      ///  the one above it
+      void fold(scene& s, const scene_tree::node* node, bool in_rectangle, const sources& from, folded& into, size_t& elements) {
         for (const scene_tree::node* child : node->children) {
           const scene_object* object = child->object;
           if (object == nullptr || !object->visible || s.get_component<ui_canvas_component>(object) != nullptr) {
@@ -89,43 +93,51 @@ namespace other {
           }
 
           into.word(object->id);
-          if (const ui_rect_component* area = s.get_component<ui_rect_component>(object); area != nullptr) {
-            ++elements;
+          const ui_rect_component* area = s.get_component<ui_rect_component>(object);
+          const ui_button_component* button = s.get_component<ui_button_component>(object);
+          const ui_image_component* image = s.get_component<ui_image_component>(object);
+          const ui_text_component* text = s.get_component<ui_text_component>(object);
+          if (area != nullptr) {
+            into.word(kOwnRectangle);
             into.add(area->anchor_min);
             into.add(area->anchor_max);
             into.add(area->offset_min);
             into.add(area->offset_max);
+          }
+          const bool placed = area != nullptr || in_rectangle;
+          if (area != nullptr || (in_rectangle && (button != nullptr || image != nullptr || text != nullptr))) {
+            ++elements;
+          }
 
-            /// the one tint it has now is all of a button that is drawn, and whether it
-            ///  can be used is all that is asked of it at a point
-            if (const ui_button_component* button = s.get_component<ui_button_component>(object); button != nullptr) {
-              into.add(tint_of(*button, object->id, from.pointer));
-              into.word(button->interactable ? 1 : 2);
-            }
+          /// the one tint it has now is all of a button that is drawn, and whether it
+          ///  can be used is all that is asked of it at a point
+          if (button != nullptr) {
+            into.add(tint_of(*button, object->id, from.pointer));
+            into.word(button->interactable ? 1 : 2);
+          }
 
-            if (const ui_image_component* image = s.get_component<ui_image_component>(object); image != nullptr && image->visible) {
-              into.add(image->tint);
-              if (image->texture_asset_id == 0) {
-                into.word(0);
-              } else {
-                const opt<resource_handle> texture = from.textures ? from.textures(image->texture_asset_id) : std::nullopt;
-                into.word(texture.has_value() ? texture->id : kWaiting);
-              }
+          if (image != nullptr && image->visible) {
+            into.add(image->tint);
+            if (image->texture_asset_id == 0) {
+              into.word(0);
+            } else {
+              const opt<resource_handle> texture = from.textures ? from.textures(image->texture_asset_id) : std::nullopt;
+              into.word(texture.has_value() ? texture->id : kWaiting);
             }
+          }
 
-            if (const ui_text_component* text = s.get_component<ui_text_component>(object); text != nullptr && text->visible) {
-              const font* drawn_in = from.fonts ? from.fonts(text->font_asset_id) : nullptr;
-              into.word(drawn_in != nullptr ? drawn_in->texture.id : kWaiting);
-              into.word(XXH3_64bits(text->text.data(), text->text.size()));
-              into.add(text->size);
-              into.add(text->color);
-              into.word((uint64_t{ static_cast<uint32_t>(text->align) } << 32) | (uint64_t{ static_cast<uint32_t>(text->vertical) } << 1) | (text->wrap ? 1u : 0u));
-            }
+          if (text != nullptr && text->visible) {
+            const font* drawn_in = from.fonts ? from.fonts(text->font_asset_id) : nullptr;
+            into.word(drawn_in != nullptr ? drawn_in->texture.id : kWaiting);
+            into.word(XXH3_64bits(text->text.data(), text->text.size()));
+            into.add(text->size);
+            into.add(text->color);
+            into.word((uint64_t{ static_cast<uint32_t>(text->align) } << 32) | (uint64_t{ static_cast<uint32_t>(text->vertical) } << 1) | (text->wrap ? 1u : 0u));
           }
 
           if (!child->children.empty()) {
             into.word(kDown);
-            fold(s, child, from, into, elements);
+            fold(s, child, placed, from, into, elements);
             into.word(kUp);
           }
         }
@@ -165,48 +177,81 @@ namespace other {
         made.vertices.insert(made.vertices.end(), { bottom_left, bottom_right, top_right, bottom_left, top_right, top_left });
       }
 
+      /// the picture drawn last in a rectangle, by the object that has the rectangle or
+      ///  by one under it that uses it: what a button with no picture of its own tints
+      struct drawn_picture {
+        size_t first_vertex = 0;
+        size_t vertex_count = 0;
+      };
+
       /// the second walk, only for a canvas the first found changed: each rectangle from
       ///  its parent's, and what is drawn in it. an object with no rectangle of its own
-      ///  hands its parent's on to its children
-      void make(scene& s, const scene_tree::node* node, const rect& parent, const sources& from, made_canvas& made) {
+      ///  uses the nearest above it: what it has is drawn and pressed there, as if the
+      ///  object with the rectangle had it, and it hands the rectangle on to its
+      ///  children. with none above it, it is not drawn: the canvas's own is what
+      ///  rectangles are laid out in, and nothing is put over the whole of a canvas
+      ///  for having been given no place
+      void make(scene& s, const scene_tree::node* node, const rect& parent, bool in_rectangle, drawn_picture& parents_picture, const sources& from, made_canvas& made) {
         for (const scene_tree::node* child : node->children) {
           const scene_object* object = child->object;
           if (object == nullptr || !object->visible || s.get_component<ui_canvas_component>(object) != nullptr) {
             continue;
           }
 
-          rect area = parent;
-          if (const ui_rect_component* own = s.get_component<ui_rect_component>(object); own != nullptr) {
-            area = child_rect(parent, *own);
-            const ui_button_component* button = s.get_component<ui_button_component>(object);
-            made.elements.push_back({ .object = object->id, .area = area, .button = button != nullptr && button->interactable });
-
-            if (const ui_image_component* image = s.get_component<ui_image_component>(object); image != nullptr && image->visible) {
-              const glm::vec4 tint = button != nullptr ? image->tint * tint_of(*button, object->id, from.pointer) : image->tint;
-              if (image->texture_asset_id == 0) {
-                quad(made, area, kWholeTexture, tint, {}, 0.f);
-              } else if (const opt<resource_handle> texture = from.textures ? from.textures(image->texture_asset_id) : std::nullopt; texture.has_value()) {
-                quad(made, area, kWholeTexture, tint, *texture, 0.f);
-              }
+          const ui_rect_component* own = s.get_component<ui_rect_component>(object);
+          const ui_button_component* button = s.get_component<ui_button_component>(object);
+          const ui_image_component* image = s.get_component<ui_image_component>(object);
+          const ui_text_component* text = s.get_component<ui_text_component>(object);
+          const rect area = own != nullptr ? child_rect(parent, *own) : parent;
+          const bool placed = own != nullptr || in_rectangle;
+          drawn_picture own_picture = {};
+          drawn_picture& picture = own != nullptr ? own_picture : parents_picture;
+          if (!placed) {
+            if (!child->children.empty()) {
+              make(s, child, area, false, picture, from, made);
             }
+            continue;
+          }
 
-            /// over the picture of the same object, which is then what it is written on
-            if (const ui_text_component* text = s.get_component<ui_text_component>(object); text != nullptr && text->visible && !text->text.empty() && !area.empty()) {
-              if (const font* drawn_in = from.fonts ? from.fonts(text->font_asset_id) : nullptr; drawn_in != nullptr) {
-                made.glyphs.clear();
-                lay_out_text(drawn_in->table, text->text,
-                             { .area_min = area.min, .area_max = area.max, .size = text->size, .align = text->align, .vertical = text->vertical, .wrap = text->wrap },
-                             made.glyphs);
-                for (const placed_glyph& glyph : made.glyphs) {
-                  const rect drawn{ .min = { glyph.plane.x, glyph.plane.y }, .max = { glyph.plane.z, glyph.plane.w } };
-                  quad(made, drawn, glyph.uv, text->color, drawn_in->texture, drawn_in->table.distance_range);
-                }
+          if (own != nullptr || button != nullptr || image != nullptr || text != nullptr) {
+            made.elements.push_back({ .object = object->id, .area = area, .button = button != nullptr && button->interactable });
+          }
+
+          if (image != nullptr && image->visible) {
+            const glm::vec4 tint = button != nullptr ? image->tint * tint_of(*button, object->id, from.pointer) : image->tint;
+            const size_t before = made.vertices.size();
+            if (image->texture_asset_id == 0) {
+              quad(made, area, kWholeTexture, tint, {}, 0.f);
+            } else if (const opt<resource_handle> texture = from.textures ? from.textures(image->texture_asset_id) : std::nullopt; texture.has_value()) {
+              quad(made, area, kWholeTexture, tint, *texture, 0.f);
+            }
+            if (made.vertices.size() > before) {
+              picture = { .first_vertex = before, .vertex_count = made.vertices.size() - before };
+            }
+          } else if (button != nullptr && picture.vertex_count > 0) {
+            /// a button with no picture of its own is seen on the one under it
+            const glm::vec4& tint = tint_of(*button, object->id, from.pointer);
+            for (size_t i = picture.first_vertex; i < picture.first_vertex + picture.vertex_count; ++i) {
+              made.vertices[i].color *= tint;
+            }
+          }
+
+          /// over the picture of the same rectangle, which is then what it is written on
+          if (text != nullptr && text->visible && !text->text.empty() && !area.empty()) {
+            if (const font* drawn_in = from.fonts ? from.fonts(text->font_asset_id) : nullptr; drawn_in != nullptr) {
+              made.glyphs.clear();
+              lay_out_text(drawn_in->table, text->text,
+                           { .area_min = area.min, .area_max = area.max, .size = text->size, .align = text->align, .vertical = text->vertical, .wrap = text->wrap },
+                           made.glyphs);
+              for (const placed_glyph& glyph : made.glyphs) {
+                const rect drawn{ .min = { glyph.plane.x, glyph.plane.y }, .max = { glyph.plane.z, glyph.plane.w } };
+                quad(made, drawn, glyph.uv, text->color, drawn_in->texture, drawn_in->table.distance_range);
               }
             }
           }
 
           if (!child->children.empty()) {
-            make(s, child, area, from, made);
+            make(s, child, area, true, picture, from, made);
           }
         }
       }
@@ -245,7 +290,7 @@ namespace other {
         folded hash;
         hash.add(whole.max);
         size_t elements = 0;
-        fold(s, node, from, hash, elements);
+        fold(s, node, false, from, hash, elements);
 
         /// where it is makes none of its triangles: a canvas that only moves is not
         ///  made again
@@ -266,7 +311,8 @@ namespace other {
           canvas_kept.batches.clear();
           canvas_kept.elements.clear();
           made_canvas made{ .vertices = canvas_kept.vertices, .batches = canvas_kept.batches, .elements = canvas_kept.elements, .glyphs = glyphs };
-          make(s, node, whole, from, made);
+          drawn_picture canvas_picture = {};
+          make(s, node, whole, false, canvas_picture, from, made);
 
           canvas_kept.hash = hash.value;
           canvas_kept.revision = next_revision++;

@@ -32,12 +32,15 @@ public static class UIEditProbe
   }
 
   /// as the object editor adds a component. bit 0 a button added to a bare object under
-  ///  a canvas is given a rectangle of a button's size about the middle and a picture,
-  ///  bit 1 a text added to a bare object under that button is given a rectangle that
-  ///  fills the button and is made dark, being written on white, bit 2 an image added
-  ///  to an object that has a rectangle leaves
-  ///  the rectangle as it was, bit 3 a rectangle added alone is given nothing, bit 4 the
-  ///  canvas of each is the canvas above it and of an object under none is none
+  ///  a canvas, where no rectangle is above it, is given one of a button's size about
+  ///  the middle and a picture, bit 1 a text added to a bare object under that button
+  ///  uses the button's rectangle and is given none, and is made dark, being written
+  ///  on white, bit 2 an image added to an object that has a rectangle leaves the
+  ///  rectangle as it was, bit 3 a rectangle added alone is given nothing, bit 4 the
+  ///  canvas of each is the canvas above it and of an object under none is none, bit 5
+  ///  a button added under a rectangle with a picture is given neither, and is seen on
+  ///  that picture, bit 6 given a rectangle of its own it fills the one above it, bit 7
+  ///  a picture added under a rectangle is given one of its own, which fills that one
   public static int Completed()
   {
     int answer = 0;
@@ -55,13 +58,12 @@ public static class UIEditProbe
     SceneObject words = SceneObject.Create("Bare Text", button);
     words.AddComponent<UIText>();
     UIObjects.Complete(words, "UI Text");
-    if (words.HasComponent<UIRect>() && !words.HasComponent<UIImage>())
+    if (!words.HasComponent<UIRect>() && !words.HasComponent<UIImage>() && UIObjects.RectangleOf(words)?.ObjectID == button.ObjectID)
     {
-      UIRect area = words.GetComponent<UIRect>();
       bool dark = words.GetComponent<UIText>().Color.X < 0.5f && !UIObjects.SameColourAsWhatIsUnder(words);
       words.GetComponent<UIText>().Color = new Vec4(1f, 1f, 1f, 1f);
       bool unseen = UIObjects.SameColourAsWhatIsUnder(words);
-      if (dark && unseen && area.AnchorMin.X == 0f && area.AnchorMin.Y == 0f && area.AnchorMax.X == 1f && area.AnchorMax.Y == 1f && area.OffsetMin.X == 0f && area.OffsetMax.Y == 0f) { answer |= 2; }
+      if (dark && unseen && UIObjects.PlacedByLayout(words)) { answer |= 2; }
     }
 
     SceneObject placed = SceneObject.Create("Placed", canvas);
@@ -75,6 +77,28 @@ public static class UIEditProbe
     UIRect kept = placed.GetComponent<UIRect>();
     if (kept.OffsetMin.X == 3f && kept.OffsetMin.Y == 4f && kept.AnchorMax.X == 1f) { answer |= 4; }
     if (alone) { answer |= 8; }
+
+    /// a picture added under a rectangle has one of its own, which begins as that one
+    SceneObject painted = SceneObject.Create("Painted", placed);
+    painted.AddComponent<UIImage>();
+    UIObjects.Complete(painted, "UI Image");
+    if (painted.HasComponent<UIRect>())
+    {
+      UIRect begun = painted.GetComponent<UIRect>();
+      if (begun.AnchorMin.X == 0f && begun.AnchorMin.Y == 0f && begun.AnchorMax.X == 1f && begun.AnchorMax.Y == 1f && begun.OffsetMin.X == 0f && begun.OffsetMax.Y == 0f) { answer |= 128; }
+    }
+    painted.Destroy();
+
+    SceneObject press = SceneObject.Create("Press", placed);
+    press.AddComponent<UIButton>();
+    UIObjects.Complete(press, "UI Button");
+    if (!press.HasComponent<UIRect>() && !press.HasComponent<UIImage>() && UIObjects.PictureUnder(press)?.ObjectID == placed.ObjectID) { answer |= 32; }
+    UIObjects.GiveRectangle(press, "UI Button");
+    if (press.HasComponent<UIRect>())
+    {
+      UIRect filled = press.GetComponent<UIRect>();
+      if (filled.AnchorMin.X == 0f && filled.AnchorMax.X == 1f && filled.AnchorMax.Y == 1f && filled.OffsetMin.X == 0f && filled.OffsetMax.Y == 0f) { answer |= 64; }
+    }
 
     SceneObject stray = SceneObject.Create("Stray");
     SceneObject? of_words = UIObjects.CanvasOf(words);

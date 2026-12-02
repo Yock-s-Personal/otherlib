@@ -14,6 +14,7 @@ namespace Other.Editor
   {
     private static readonly Vec4 kFrame = new(0.25f, 0.65f, 1f, 1f);
     private static readonly Vec4 kCanvas = new(1f, 1f, 1f, 0.55f);
+    private static readonly Vec4 kBorrowed = new(0.25f, 0.65f, 1f, 0.55f);
     private static readonly Vec4 kHandle = new(1f, 1f, 1f, 1f);
     private static readonly Vec4 kTaken = new(1f, 0.8f, 0.2f, 1f);
     /// half the width of a corner's dot, in the screen's units
@@ -49,13 +50,21 @@ namespace Other.Editor
         DrawCanvas(selected.ObjectID);
         return;
       }
-      if (!selected.HasComponent<UIRect>() || !CanvasView.ElementRect(selected, out ulong canvas, out Vec2 min, out Vec2 max) ||
-          !CanvasView.Frame(canvas, out Vec3 origin, out Vec3 across, out Vec3 upward))
+      if (!CanvasView.ElementRect(selected, out ulong canvas, out Vec2 min, out Vec2 max) || !CanvasView.Frame(canvas, out Vec3 origin, out Vec3 across, out Vec3 upward))
       {
         End(false);
         return;
       }
       DrawCanvas(canvas);
+
+      /// what is drawn in the rectangle above it is shown where it is, and is moved by
+      ///  the object that has the rectangle
+      if (!selected.HasComponent<UIRect>())
+      {
+        End(false);
+        DrawRect(origin, across, upward, min, max, kBorrowed, 0, 0, false, false);
+        return;
+      }
 
       /// a playing scene's UI is the game's to press: it is shown and not dragged
       if (Playback.State != PlaybackState.Stopped)
@@ -115,9 +124,9 @@ namespace Other.Editor
       }
     }
 
-    /// the frame, and a dot at each corner: what the pointer is on, or has hold of, in
-    ///  another colour
-    private static void DrawRect(Vec3 origin, Vec3 across, Vec3 upward, Vec2 min, Vec2 max, Vec4 color, int part_x, int part_y, bool held)
+    /// the frame, and a dot at each corner, which is what is dragged: what the pointer is
+    ///  on, or has hold of, in another colour. a frame that is not dragged has no dots
+    private static void DrawRect(Vec3 origin, Vec3 across, Vec3 upward, Vec2 min, Vec2 max, Vec4 color, int part_x, int part_y, bool held, bool dots = true)
     {
       bool whole = held && part_x == 0 && part_y == 0;
       for (int side = 0; side < 4; side++)
@@ -130,7 +139,7 @@ namespace Other.Editor
         bool taken = whole || (held && ((x != 0 && x == part_x) || (y != 0 && y == part_y)));
         Handles.Line(from, to, taken ? kTaken : color, 1.5f);
       }
-      for (int y = -1; y <= 1; y += 2)
+      for (int y = -1; dots && y <= 1; y += 2)
       {
         for (int x = -1; x <= 1; x += 2)
         {

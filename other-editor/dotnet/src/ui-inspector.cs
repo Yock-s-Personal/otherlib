@@ -32,10 +32,9 @@ namespace Other.Editor
       return true;
     }
 
-    /// at the top of a component of the game's UI: why nothing of it is drawn, when
-    ///  nothing is, and a button for what it lacks. a rectangle is a place and no
-    ///  picture, a picture, a text and a button each need a rectangle on their object,
-    ///  and all of it needs a canvas above
+    /// at the top of a component of the game's UI: what a user would not know from its
+    ///  rows. why nothing of it is drawn, when nothing is, with a button for what it
+    ///  lacks; and whose rectangle it uses, when it has none of its own
     public static bool Notes(SceneObject item, string component)
     {
       Vec4 alert = Theme.Color("core.text_friendly_alert");
@@ -55,9 +54,16 @@ namespace Other.Editor
       bool changed = false;
       if (component == "UI Rectangle")
       {
-        if (!item.HasComponent<UIImage>() && !item.HasComponent<UIText>())
+        /// what is under it with no rectangle of its own is drawn in it too
+        bool used = item.HasComponent<UIImage>() || item.HasComponent<UIText>();
+        IReadOnlyList<SceneObject> under = item.Children;
+        for (int i = 0; i < under.Count && !used; i++)
         {
-          UIWidgets.TextWrapped("A rectangle is a place and draws nothing itself. A UI Image on this object fills it with a colour or a picture; a UI Text writes in it.");
+          used = !under[i].HasComponent<UIRect>() && (under[i].HasComponent<UIImage>() || under[i].HasComponent<UIText>() || under[i].HasComponent<UIButton>());
+        }
+        if (!used)
+        {
+          UIWidgets.TextWrapped("A rectangle is a place and draws nothing itself. A UI Image fills it with a colour or a picture and a UI Text writes in it, on this object or on one under it.");
           changed |= Offer(item, "Add Image", ComponentType.Of<UIImage>());
           UIWidgets.SameLine();
           changed |= Offer(item, "Add Text", ComponentType.Of<UIText>());
@@ -67,18 +73,26 @@ namespace Other.Editor
 
       if (!item.HasComponent<UIRect>())
       {
-        UIWidgets.PushStyleColor(StyleColor.Text, alert);
-        UIWidgets.TextWrapped("Not drawn: it needs a UI Rectangle on this object to say where it is.");
-        UIWidgets.PopStyleColor();
-        if (UIWidgets.SmallButton("Add Rectangle###offer:rect"))
+        SceneObject? owner = UIObjects.RectangleOf(item);
+        if (owner != null)
+        {
+          UIWidgets.TextDisabled($"In the rectangle of '{owner.Name}'.");
+          UIWidgets.SameLine();
+        }
+        else
+        {
+          UIWidgets.PushStyleColor(StyleColor.Text, alert);
+          UIWidgets.TextWrapped("Not drawn: there is no UI Rectangle on this object or on one above it to say where it is.");
+          UIWidgets.PopStyleColor();
+        }
+        if (UIWidgets.SmallButton(owner != null ? "Give it its own###offer:rect" : "Add Rectangle###offer:rect"))
         {
           using (Edits.Begin($"Add UI Rectangle to {item.Name}"))
           {
-            UIObjects.Complete(item, component);
+            UIObjects.GiveRectangle(item, component);
           }
           changed = true;
         }
-        return changed;
       }
       if (component == "UI Text" && UIObjects.SameColourAsWhatIsUnder(item))
       {
@@ -86,9 +100,9 @@ namespace Other.Editor
         UIWidgets.TextWrapped("Not seen: it is the colour of the picture it is written on. Change its colour below.");
         UIWidgets.PopStyleColor();
       }
-      if (component == "UI Button" && !item.HasComponent<UIImage>())
+      if (component == "UI Button" && UIObjects.PictureUnder(item) == null)
       {
-        UIWidgets.TextWrapped("A button's colours are seen on the UI Image of its object, and this object has none.");
+        UIWidgets.TextWrapped("A button's colours are seen on a UI Image, its own or the one of the rectangle it uses, and there is none.");
         changed |= Offer(item, "Add Image", ComponentType.Of<UIImage>());
       }
       return changed;

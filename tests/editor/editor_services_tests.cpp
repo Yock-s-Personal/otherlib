@@ -349,7 +349,7 @@ namespace other {
 
   TEST_F(editor_services_tests, a_ui_component_added_to_an_object_is_given_what_it_needs_to_be_drawn) {
     edited_scene edited;
-    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Completed"), 1 | 2 | 4 | 8 | 16);
+    EXPECT_EQ(env->call_static_dotnet_method<int32_t>("UIEditProbe", "Completed"), 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128);
   }
 
   TEST_F(editor_services_tests, an_objects_place_among_its_siblings_is_moved_and_undone) {

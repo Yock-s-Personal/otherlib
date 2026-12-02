@@ -35,11 +35,12 @@ namespace other {
     bool operator==(const ui_function&) const = default;
   };
 
-  /// makes its object's rectangle, which it needs, something the pointer presses while
-  ///  the scene plays. a press and its release on the same button are a click, which
-  ///  runs each function it names, in order, with the object that was clicked. the tint
-  ///  for what the pointer is doing is put on the picture of the same object, if it has
-  ///  one, times the picture's own
+  /// makes its object's rectangle, or the one above it, something the pointer presses
+  ///  while the scene plays. a press and its release on the same button are a click,
+  ///  which runs each function it names, in order, with the object that was clicked. the
+  ///  tint for what the pointer is doing is put on the picture of the same object, times
+  ///  the picture's own; with no picture of its own, on the one drawn last in the
+  ///  rectangle it uses
   struct ui_button_component {
     /// false and it takes no press, lets the pointer through, and has its disabled tint
     bool interactable = true;

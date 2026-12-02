@@ -16,7 +16,9 @@ namespace other {
   ///  its top right; each offset is how far the rectangle's own corner is from its anchor,
   ///  in the canvas's units. both anchors at one point give a rectangle of a fixed size
   ///  that keeps its place; anchors apart make it stretch with its parent. as it stands
-  ///  it fills its parent
+  ///  it fills its parent. a picture, a text or a button on an object with none uses the
+  ///  nearest above it: it is drawn and pressed there as if the object with the
+  ///  rectangle had it. with none above it either, it is not drawn
   struct ui_rect_component {
     glm::vec2 anchor_min{ 0.f, 0.f };
     glm::vec2 anchor_max{ 1.f, 1.f };

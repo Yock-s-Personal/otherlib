@@ -1181,6 +1181,108 @@ namespace other {
     EXPECT_EQ(between({}, { .cancelled = true }), (ostd::vector<gui::button_change>{ { button_event::CANCELLED, 0 } }));
   }
 
+  TEST_F(game_ui_tests, a_picture_a_text_and_a_button_with_no_rectangle_of_their_own_use_the_one_above_them) {
+    scene s("Borrowed");
+    scene_object& canvas = make_canvas(s);
+    /// a place with nothing on it, and under it three objects with no rectangle: a
+    ///  picture, a button under the picture, and the button's words
+    scene_object& place = make_element(s, "Place", canvas, box(10.f, 20.f, 50.f, 40.f));
+    scene_object& picture = s.create_object("Picture", &place);
+    add_image(s, picture, { 0.f, 1.f, 0.f, 1.f });
+    scene_object& press = s.create_object("Press", &picture);
+    add_button(s, press);
+    scene_object& words = s.create_object("Words", &press);
+    add_text(s, words, "A");
+
+    gui::scene_canvases canvases;
+    const std::span<const canvas_draw> draws = canvases.update(s, kView, textures(), fonts());
+    ASSERT_EQ(draws.size(), 1u);
+    /// the picture is over the whole of the place, and the letter is in it
+    ASSERT_EQ(draws[0].vertices.size(), 12u);
+    EXPECT_EQ(draws[0].vertices[0].position, glm::vec2(10.f, 20.f));
+    EXPECT_EQ(draws[0].vertices[2].position, glm::vec2(50.f, 40.f));
+    EXPECT_GE(draws[0].vertices[6].position.x, 10.f);
+    EXPECT_LE(draws[0].vertices[8].position.x, 50.f);
+    EXPECT_EQ(canvases.counts().elements, 4u);
+
+    /// each is an element where the place is, and the button is pressed there
+    const gui::rect where{ { 10.f, 20.f }, { 50.f, 40.f } };
+    for (const scene_object* object : { &place, &picture, &press, &words }) {
+      const opt<gui::found_element> found = canvases.find_element(object->id);
+      ASSERT_TRUE(found.has_value()) << object->name;
+      EXPECT_EQ(found->element.area, where) << object->name;
+      EXPECT_EQ(found->element.button, object == &press) << object->name;
+    }
+    EXPECT_EQ(canvases.point(pointer_at(30.f, 30.f)).hovered, press.id);
+    EXPECT_EQ(canvases.point(pointer_at(60.f, 30.f)).hovered, 0u);
+    canvases.point(pointer_at(30.f, 30.f, true));
+    EXPECT_EQ(canvases.point(pointer_at(30.f, 30.f)).clicked, press.id);
+
+    /// the place moved, all of it goes with it
+    s.get_component<ui_rect_component>(&place)->offset_min = { 20.f, 20.f };
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(canvases.counts().made_again, 1u);
+    EXPECT_EQ(canvases.find_element(press.id)->element.area.min, glm::vec2(20.f, 20.f));
+
+    /// an object with none of the three and no rectangle is no element
+    scene_object& group = s.create_object("Group", &place);
+    canvases.update(s, kView, textures(), fonts());
+    EXPECT_FALSE(canvases.find_element(group.id).has_value());
+
+    /// with no rectangle on it or above it, nothing of an object is drawn or pressed:
+    ///  it is not put over the whole of its canvas, and neither is what is under it
+    const size_t drawn_before = canvases.update(s, kView, textures(), fonts())[0].vertices.size();
+    scene_object& loose = s.create_object("Loose", &canvas);
+    add_image(s, loose, glm::vec4(1.f));
+    add_button(s, loose);
+    scene_object& under_loose = s.create_object("Under Loose", &loose);
+    add_text(s, under_loose, "B");
+    const std::span<const canvas_draw> with_loose = canvases.update(s, kView, textures(), fonts());
+    EXPECT_EQ(with_loose[0].vertices.size(), drawn_before);
+    EXPECT_FALSE(canvases.find_element(loose.id).has_value());
+    EXPECT_FALSE(canvases.find_element(under_loose.id).has_value());
+    EXPECT_EQ(canvases.point(pointer_at(150.f, 80.f)).hovered, 0u);
+    EXPECT_EQ(canvases.counts().elements, 4u);
+
+    /// given a rectangle, it and what is under it are drawn in it
+    s.add_component<ui_rect_component>(&loose, box(100.f, 60.f, 180.f, 90.f));
+    canvases.update(s, kView, textures(), fonts());
+    ASSERT_TRUE(canvases.find_element(under_loose.id).has_value());
+    EXPECT_EQ(canvases.find_element(under_loose.id)->element.area, (gui::rect{ { 100.f, 60.f }, { 180.f, 90.f } }));
+    EXPECT_EQ(canvases.point(pointer_at(150.f, 80.f)).hovered, loose.id);
+  }
+
+  TEST_F(game_ui_tests, a_button_with_no_picture_of_its_own_is_seen_on_the_picture_of_the_rectangle_it_uses) {
+    scene s("Seen On");
+    scene_object& canvas = make_canvas(s);
+    scene_object& plate = make_element(s, "Plate", canvas, box(10.f, 20.f, 50.f, 40.f));
+    add_image(s, plate, { 1.f, 0.5f, 0.25f, 1.f });
+    scene_object& press = s.create_object("Press", &plate);
+    ui_button_component& button = add_button(s, press);
+    button.hovered = { 0.5f, 0.5f, 0.5f, 1.f };
+
+    gui::scene_canvases canvases;
+    std::span<const canvas_draw> draws = canvases.update(s, kView, textures());
+    ASSERT_EQ(draws[0].vertices.size(), 6u);
+    EXPECT_EQ(draws[0].vertices[0].color, glm::vec4(1.f, 0.5f, 0.25f, 1.f));
+
+    /// under the pointer, the plate has the button's hovered tint, as if the button
+    ///  were on the plate
+    canvases.point(pointer_at(30.f, 30.f));
+    draws = canvases.update(s, kView, textures());
+    EXPECT_EQ(canvases.counts().made_again, 1u);
+    ASSERT_EQ(draws[0].vertices.size(), 6u);
+    EXPECT_EQ(draws[0].vertices[0].color, glm::vec4(0.5f, 0.25f, 0.125f, 1.f));
+
+    /// with a picture of its own, that is what is tinted, and the plate is as it was
+    add_image(s, press, glm::vec4(1.f));
+    draws = canvases.update(s, kView, textures());
+    ASSERT_EQ(draws[0].vertices.size(), 12u);
+    EXPECT_EQ(draws[0].vertices[0].color, glm::vec4(1.f, 0.5f, 0.25f, 1.f));
+    EXPECT_EQ(draws[0].vertices[6].color, glm::vec4(0.5f, 0.5f, 0.5f, 1.f));
+    EXPECT_EQ(draws[0].vertices[6].position, glm::vec2(10.f, 20.f));
+  }
+
   TEST_F(game_ui_tests, a_canvas_in_the_world_is_sized_in_the_worlds_units_about_where_its_object_is) {
     ui_canvas_component canvas = {};
     canvas.space = canvas_space::WORLD;

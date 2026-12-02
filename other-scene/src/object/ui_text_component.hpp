@@ -16,7 +16,7 @@
 
 namespace other {
 
-  /// a string drawn in its object's rectangle, which it needs, left to right in lines.
+  /// a string drawn in its object's rectangle, or in the one above it, left to right in lines.
   ///  with no font it is in the engine's own; with a font that is not ready yet it is not
   ///  drawn until it is. what does not fit runs out of the rectangle and is not cut off
   struct ui_text_component {

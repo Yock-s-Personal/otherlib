@@ -37,9 +37,12 @@ namespace other {
     ///  is given must hold until the next update
     using font_lookup = std::function<const font*(natural_t font_asset_id)>;
 
-    /// an element as it was last laid out: for whoever asks what is at a point
+    /// an element as it was last laid out, for whoever asks what is at a point: an object
+    ///  with a rectangle, or one with a picture, a text or a button that uses the
+    ///  rectangle above it. with no rectangle on it or above it, it is none
     struct placed_element {
       natural_t object = 0;
+      /// its own rectangle, or the one it uses
       rect area = {};
       /// it has a button that can be used: what the pointer presses
       bool button = false;

@@ -190,6 +190,9 @@ namespace other {
       case asset::MATERIAL:
         return "materials";
 
+      case asset::FONT:
+        return "fonts";
+
       case asset::INPUT_MAP:
       case asset::RENDERING_PIPELINE:
       default:

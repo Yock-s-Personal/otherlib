@@ -61,6 +61,8 @@ namespace other {
 
       MATERIAL,
 
+      FONT,
+
       EMPTY,
       NUM_ASSET_TYPES,
     };
@@ -145,10 +147,12 @@ namespace other {
 
     asset_name{ "material", "Material" },
 
+    asset_name{ "font", "Font" },
+
     asset_name{ "empty", "Empty" },
   };
 
-  constexpr inline size_t kNumAssetExtensions = 26;
+  constexpr inline size_t kNumAssetExtensions = 29;
   constexpr inline std::array<std::string_view, kNumAssetExtensions> kFileExtensions = {
     ".jpg",  // TEXTURE
     ".png",  // TEXTURE
@@ -187,6 +191,10 @@ namespace other {
     ".orpl",  // RENDERING_PIPELINE
 
     ".omat",  // MATERIAL (toml parameter set)
+
+    ".ttf",    // FONT
+    ".otf",    // FONT
+    ".ofont",  // FONT (baked: the texture of its glyphs and their table)
 
     ".toml",
     /// a file of declarations of the command language; what it is, is what it declares
@@ -227,6 +235,10 @@ namespace other {
       { asset::RENDERING_PIPELINE, ".orpl" },
 
       { asset::MATERIAL, ".omat" },
+
+      { asset::FONT, ".ttf" },
+      { asset::FONT, ".otf" },
+      { asset::FONT, ".ofont" },
 
       { asset::ASSET_DECLARATION, ".toml" },
       { asset::ASSET_DECLARATION, ".oass" },

@@ -29,6 +29,7 @@
 #include "vm/project_program.hpp"
 
 #include "asset/asset_resolver.hpp"
+#include "text/font_source.hpp"
 
 namespace other {
   namespace {
@@ -36,7 +37,9 @@ namespace other {
     constexpr std::string_view kStagingFolder = ".staging";
     constexpr std::string_view kBootProgram = "boot.obin";
     /// what a project folder holds that a package must not: build output, logs, source control
-    constexpr std::array<std::string_view, 4> kSkippedProjectFolders = { "bin", "obj", "logs", ".git" };
+    /// .other is the editor's own working data for the project: where each graph's nodes
+    ///  are drawn, and the fonts kept from being made again
+    constexpr std::array<std::string_view, 5> kSkippedProjectFolders = { "bin", "obj", "logs", ".git", ".other" };
     constexpr std::array<std::string_view, 22> kReservedFileNames = {
       "CON",
       "PRN",
@@ -244,9 +247,16 @@ namespace other {
         case asset::ANIMATION:
         case asset::AUDIO:
         case asset::MATERIAL:
+        case asset::FONT:
         case asset::SCENE: return true;
         default: return false;
       }
+    }
+
+    /// a font as its maker left it, which a package carries baked instead
+    bool is_font_file(const filepath& file) {
+      const std::string extension = file.extension().string();
+      return asset::get_type_from_extension(extension) == asset::FONT && extension != kBakedFontExtension;
     }
 
     /// one spelling for a path inside the project, to look a file up by
@@ -369,6 +379,10 @@ namespace other {
       glob_set kept;
       /// [package] exclude: what never ships
       glob_set excluded;
+      /// the fonts the scenes draw their texts in, absolute. each goes as its baked copy
+      ostd::vector<filepath> fonts;
+      /// those of them that are the project's own, as file keys: their files stay behind
+      ostd::vector<std::string> font_keys;
 
       bool fail(std::string reason) {
         CORE_LOG_ERROR("[COMPILE] : {}", reason);
@@ -496,6 +510,7 @@ namespace other {
       bool copy_runtime();
       bool copy_engine();
       bool copy_project();
+      bool bake_fonts();
       bool write_scenes();
       bool copy_plugins();
       bool write_project_file();
@@ -828,10 +843,26 @@ namespace other {
       const std::string through_working_directory = std::format("{}{}", file_system::kCwd, file_system::kPathSeparator);
       ostd::vector<filepath> roots;
       std::error_code ec;
+      const serialization::component_codec* text_codec = serialization::find_component_codec("ui-text");
       for (const scene_entry& scene : scenes) {
         const std::string user = std::format("scene '{}'", scene.name);
         if (const filepath script = scene.document.script.empty() ? filepath{} : resolve_relative(scene.file, scene.document.script); std::filesystem::is_regular_file(script, ec)) {
           need(script, user);
+        }
+        /// a text that names no font is in the engine's own, which is then baked too. a
+        ///  game whose scenes have no such text and whose scripts make one has it made
+        ///  when it is first drawn, from the font's file, which every package carries
+        for (const serialization::object_record& object : scene.document.objects) {
+          for (const serialization::component_record& component : object.components) {
+            if (text_codec == nullptr || component.key_hash != text_codec->key_hash || text_codec->collect_asset_refs == nullptr) {
+              continue;
+            }
+            ostd::vector<serialization::component_asset_ref> named;
+            text_codec->collect_asset_refs(component.payload, named);
+            if (named.empty()) {
+              fonts.push_back((engine.root / kEngineGameFont.substr(kEngineGameFont.find("://") + 3)).lexically_normal());
+            }
+          }
         }
         for (const serialization::component_asset_ref& ref : serialization::collect_scene_asset_refs(scene.document)) {
           /// one that could not be repaired has been warned about already
@@ -845,6 +876,11 @@ namespace other {
           }
           /// the dependency graph only takes a file that is under a mount
           const filepath file = resolved.resolved.lexically_normal();
+          /// a font is not one of the files a package keeps: bake_fonts writes what it has
+          if (is_font_file(file)) {
+            fonts.push_back(file);
+            continue;
+          }
           if (inside(project_folder, file).has_value() || inside(engine.root, file).has_value()) {
             roots.push_back(file);
           } else {
@@ -855,6 +891,18 @@ namespace other {
       std::ranges::sort(roots);
       const auto repeated = std::ranges::unique(roots);
       roots.erase(repeated.begin(), repeated.end());
+
+      std::ranges::sort(fonts);
+      const auto repeated_fonts = std::ranges::unique(fonts);
+      fonts.erase(repeated_fonts.begin(), repeated_fonts.end());
+      for (const filepath& font : fonts) {
+        if (const opt<filepath> in_project = inside(project_folder, font); in_project.has_value()) {
+          font_keys.push_back(file_key(*in_project));
+        } else if (!inside(engine.root / "resources", font).has_value()) {
+          warn(std::format("a scene's text is in the font '{}', which is in neither the project nor the engine's resources; it is not in the package", font.string()));
+        }
+      }
+      std::ranges::sort(font_keys);
 
       asset_resolver resolver;
       const dependency_snapshot snapshot = resolver.resolve(roots);
@@ -1017,6 +1065,16 @@ namespace other {
           }
           continue;
         }
+        /// a font a scene's text is in goes baked, written by bake_fonts, and so do the
+        ///  settings it was made with. the font's own file comes along only when the
+        ///  project asks for it, for a script that names the font by that path
+        const bool is_font_settings = name.ends_with(kFontSettingsSuffix) && std::ranges::binary_search(font_keys, file_key(filepath{ name.substr(0, name.size() - kFontSettingsSuffix.size()) }));
+        if (std::ranges::binary_search(font_keys, key) || is_font_settings) {
+          if (is_kept && !copy(entry->path(), staged_project / relative)) {
+            return false;
+          }
+          continue;
+        }
         if (excluded.matches(name)) {
           if (is_used) {
             warn(std::format("'{}' is left out by [package] exclude, and something in the package uses it", name));
@@ -1040,6 +1098,56 @@ namespace other {
       }
       if (!report.left_out.empty() && !listing_only) {
         CORE_LOG_INFO("[COMPILE] : left out {} file(s) that nothing in the project uses, {} bytes in all", report.left_out.size(), report.left_out_bytes);
+      }
+      return true;
+    }
+
+    bool compile_run::bake_fonts() {
+      PROFILE_SECTION("compile_project--fonts");
+      /// the editor keeps each font it made in the project's own folder, so a font that
+      ///  was drawn there once is read here and not made; one made here is kept there too
+      const filepath kept_folder = project_folder / ".other" / "fonts";
+      size_t made = 0;
+      ostd::vector<filepath> baked;
+      for (const filepath& font : fonts) {
+        const opt<filepath> in_project = inside(project_folder, font);
+        const opt<filepath> in_engine = in_project.has_value() ? std::nullopt : inside(engine.root, font);
+        if (!in_project.has_value() && !in_engine.has_value()) {
+          continue;
+        }
+        const loaded_font loaded = load_font_file(font, kept_folder);
+        for (const std::string& warning : loaded.warnings) {
+          warn(std::format("font '{}': {}", font.filename().string(), warning));
+        }
+        if (loaded.from == loaded_font::source::NONE) {
+          warn(std::format("{}; a text in it is not drawn in the packaged game", loaded.problem));
+          continue;
+        }
+        made += loaded.from == loaded_font::source::MADE ? 1 : 0;
+
+        const filepath packaged = baked_font_beside(in_project.has_value() ? staged_project / *in_project : staging / "engine" / *in_engine);
+        if (!write_baked_font(loaded.data, packaged)) {
+          return fail(std::format("could not write the baked font '{}'", packaged.string()));
+        }
+        if (in_project.has_value()) {
+          baked.push_back(font);
+        }
+      }
+      if (!fonts.empty()) {
+        CORE_LOG_INFO("[COMPILE] : {} font(s) baked into the package, {} of them made now and the rest read from the fonts kept for the project", fonts.size(), made);
+      }
+
+      /// a scene names the baked copy, which is all the package has of a project's font.
+      ///  the engine's font keeps its name: its file is in every package, with its baked
+      ///  copy beside it
+      for (scene_entry& scene : scenes) {
+        serialization::rewrite_scene_asset_refs(scene.document, [&](const std::string& id) -> std::string {
+          const asset_path resolved = resolve_asset_path(id, scene.file);
+          if (!resolved.found() || std::ranges::find(baked, resolved.resolved.lexically_normal()) == baked.end()) {
+            return id;
+          }
+          return std::format("{}{}", id, kBakedFontExtension);
+        });
       }
       return true;
     }
@@ -1445,7 +1553,7 @@ namespace other {
       run.collect_scene_assets();
       /// past the start of the last stage a compile is not stopped: the package is whole by then
       built = run.enter(compile_stage::RUNTIME) && run.copy_runtime() && run.enter(compile_stage::ENGINE) && run.copy_engine() && run.enter(compile_stage::PROJECT) &&
-        run.copy_project() && run.enter(compile_stage::SCENES) && run.write_scenes() && run.enter(compile_stage::PLUGINS) && run.copy_plugins() &&
+        run.copy_project() && run.enter(compile_stage::SCENES) && run.bake_fonts() && run.write_scenes() && run.enter(compile_stage::PLUGINS) && run.copy_plugins() &&
         run.enter(compile_stage::FINISH) && run.write_project_file() && run.write_runtime_config() && run.swap_in();
     }
     if (!built) {

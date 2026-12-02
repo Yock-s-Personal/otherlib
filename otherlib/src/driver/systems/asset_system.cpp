@@ -103,6 +103,7 @@ namespace other {
     register_asset_events(asset::INPUT_MAP);
     register_asset_events(asset::RENDERING_PIPELINE);
     register_asset_events(asset::MATERIAL);
+    register_asset_events(asset::FONT);
   }
 
   void asset_system::tick(driver_kernel* kernel, double dt) {

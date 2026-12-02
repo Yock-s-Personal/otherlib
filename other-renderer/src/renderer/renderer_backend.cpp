@@ -311,6 +311,33 @@ namespace other {
     }
   }
 
+  void renderer_backend::add_font(natural_t handle, const std::string& name, const font_data& data) {
+    OTHER_ASSERT(data.valid(), "Font '{}' was not made.", name);
+    OTHER_ASSERT(font_assets.find(handle) == font_assets.end(), "Font with handle {} already exists.", handle);
+
+    const resource_handle made = upload_font_texture(name, data);
+    OTHER_ASSERT(made.id != 0, "Font '{}' has no texture.", name);
+    font_assets[handle] = font{ .table = data.table, .texture = made };
+    CORE_LOG_DEBUG("Added font with handle: {}", handle);
+  }
+
+  const font* renderer_backend::get_font(natural_t handle) const {
+    auto it = font_assets.find(handle);
+    return it != font_assets.end() ? &it->second : nullptr;
+  }
+
+  void renderer_backend::remove_font(natural_t handle) {
+    auto it = font_assets.find(handle);
+    if (it != font_assets.end()) {
+      texture::destroy_texture(it->second.texture);
+
+      font_assets.erase(it);
+      CORE_LOG_DEBUG("Removed font with handle: {}", handle);
+    } else {
+      CORE_LOG_ERROR("Font with handle {} not found.", handle);
+    }
+  }
+
   void renderer_backend::add_material(natural_t handle, material mat) {
     OTHER_ASSERT(material_assets.find(handle) == material_assets.end(), "Material with handle {} already exists.", handle);
 

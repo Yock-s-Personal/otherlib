@@ -21,6 +21,7 @@ namespace Other
     RenderPipeline,
     Declaration,
     Material,
+    Font,
     /// a folder, or a file of no kind the engine knows
     Other,
   }

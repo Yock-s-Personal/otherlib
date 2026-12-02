@@ -18,6 +18,7 @@
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
+#include "object/ui_text_component.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
@@ -742,6 +743,7 @@ namespace other {
     component_reg->register_component_type<ui_canvas_component>("UI Canvas");
     component_reg->register_component_type<ui_rect_component>("UI Rectangle");
     component_reg->register_component_type<ui_image_component>("UI Image");
+    component_reg->register_component_type<ui_text_component>("UI Text");
   }
 
   void scene_system::handle_scene_load_event(const value& data) {

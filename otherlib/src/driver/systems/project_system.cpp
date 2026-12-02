@@ -8,7 +8,9 @@
 #include <toml++/toml.hpp>
 
 #include "core/defines.hpp"
+#include "file/path_helpers.hpp"
 
+#include "renderer/renderer_backend.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "driver/driver.hpp"
@@ -419,6 +421,12 @@ namespace other {
 
     CORE_LOG_DEBUG("Begin project load: {}", project_file.string());
     failed_scene_assets.clear();
+    /// before anything of the project is loaded: a font made from its file is kept in
+    ///  the project's own folder, so that it is made once on a machine. a packaged game
+    ///  has its fonts baked, and writes nothing into its own folder
+    if (!subsystem<renderer_backend>::inert && !is_packaged_build()) {
+      subsystem<renderer_backend>::get()->set_kept_fonts_folder(project_file.parent_path() / ".other" / "fonts");
+    }
     loaded_project->set_load_every_scene(get_driver().loads_every_scene());
     loaded_project->load_from_file(kernel, project_file);
     last_loaded_project_file = project_file;
@@ -441,6 +449,9 @@ namespace other {
     /// first: the scenes and scripts it may reach are about to go
     close_project_lua();
     loaded_project->unload();
+    if (!subsystem<renderer_backend>::inert) {
+      subsystem<renderer_backend>::get()->set_kept_fonts_folder({});
+    }
     // have to do this here because need access to scene system
     if (kernel->has_core_system<scene_system>()) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in the kernel.");

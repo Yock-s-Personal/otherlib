@@ -3,8 +3,8 @@
  *
  * game UI with no GPU: where a canvas is in a view and what a unit is inside it, a
  * rectangle from its parent's, what is made of a canvas for the renderer and in what
- * order, that a canvas nothing changed in is not made again, and the three components
- * through a scene's two file forms
+ * order, that a canvas nothing changed in is not made again, a text laid out into its
+ * canvas in its font, and the components through a scene's two file forms
  **/
 #include <gtest/gtest.h>
 
@@ -13,8 +13,10 @@
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_rect_component.hpp"
+#include "object/ui_text_component.hpp"
 #include "scene/scene.hpp"
 
+#include "asset/asset.hpp"
 #include "gui/gui_layout.hpp"
 #include "gui/scene_canvases.hpp"
 #include "other_test.hpp"
@@ -57,6 +59,42 @@ namespace other {
         }
         return std::nullopt;
       };
+    }
+
+    /// a font nobody made: an 'A', a 'B' and a space, each half an em wide, the letters
+    ///  one em high from the baseline, with an A and a B a tenth of an em closer
+    static font plain_font(natural_t texture) {
+      font made;
+      made.texture = { texture, resource_type::TEXTURE };
+      made.table.glyph_size = 32;
+      made.table.distance_range = 4.f;
+      made.table.line_height = 1.2f;
+      made.table.ascender = 1.f;
+      made.table.descender = -0.2f;
+      made.table.glyphs.push_back({ .character = ' ', .advance = 0.5f });
+      made.table.glyphs.push_back({ .character = 'A', .advance = 0.5f, .plane = { 0.f, 0.f, 0.5f, 1.f }, .uv = { 0.1f, 0.2f, 0.3f, 0.4f } });
+      made.table.glyphs.push_back({ .character = 'B', .advance = 0.5f, .plane = { 0.f, 0.f, 0.5f, 1.f }, .uv = { 0.5f, 0.6f, 0.7f, 0.8f } });
+      made.table.pairs.push_back({ .first = 'A', .second = 'B', .advance = -0.1f });
+      return made;
+    }
+
+    /// font asset 5 has texture 605, and a text that names none is in the engine's, with
+    ///  texture 600. neither is there while the fonts are not ready
+    static gui::font_lookup fonts(bool ready = true) {
+      return [ready](natural_t id) -> const font* {
+        static const font engines = plain_font(600);
+        static const font projects = plain_font(605);
+        if (!ready) {
+          return nullptr;
+        }
+        return id == 0 ? &engines : id == 5 ? &projects :
+                                              nullptr;
+      };
+    }
+
+    static ui_text_component& add_text(scene& s, scene_object& object, const std::string& string, natural_t font_asset = 5) {
+      s.add_component<ui_text_component>(&object, ui_text_component{ .text = string, .font_asset_id = font_asset, .size = 10.f, .color = { 1.f, 0.f, 0.f, 1.f } });
+      return *s.get_component<ui_text_component>(&object);
     }
 
     static constexpr glm::vec2 kView{ 400.f, 200.f };
@@ -328,6 +366,182 @@ namespace other {
     /// a rectangle with no canvas above it is laid out by nothing
     EXPECT_TRUE(s.canvases().update(s, kView, textures()).empty());
     EXPECT_EQ(s.canvases().counts().elements, 0u);
+  }
+
+  TEST_F(game_ui_tests, a_text_is_laid_out_in_its_rectangle_as_one_run_of_its_fonts_glyphs) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    /// 100 units wide and 50 high, its bottom left at 10, 20
+    scene_object& label = make_element(s, "Label", canvas, box(10.f, 20.f, 110.f, 70.f));
+    add_text(s, label, "AB");
+
+    const std::span<const canvas_draw> drawn = s.canvases().update(s, kView, textures(), fonts());
+    ASSERT_EQ(drawn.size(), 1u);
+    const canvas_draw& made = drawn[0];
+    ASSERT_EQ(made.vertices.size(), 12u);
+    ASSERT_EQ(made.batches.size(), 1u);
+    EXPECT_EQ(made.batches[0].texture.id, 605u);
+    EXPECT_FLOAT_EQ(made.batches[0].distance_range, 4.f);
+    EXPECT_EQ(made.batches[0].vertex_count, 12u);
+
+    /// an em is 10 units: the line's top is the rectangle's, its baseline 10 under it.
+    ///  the A's bottom left, with the bottom left of its place in the font's texture
+    EXPECT_EQ(made.vertices[0].position, glm::vec2(10.f, 60.f));
+    EXPECT_EQ(made.vertices[0].uv, glm::vec2(0.1f, 0.4f));
+    /// its top right, with the top right
+    EXPECT_EQ(made.vertices[2].position, glm::vec2(15.f, 70.f));
+    EXPECT_EQ(made.vertices[2].uv, glm::vec2(0.3f, 0.2f));
+    EXPECT_EQ(made.vertices[0].color, glm::vec4(1.f, 0.f, 0.f, 1.f));
+    /// the B half an em on, less the tenth the two are closer by
+    EXPECT_EQ(made.vertices[6].position, glm::vec2(14.f, 60.f));
+    EXPECT_EQ(made.vertices[6].uv, glm::vec2(0.5f, 0.8f));
+
+    /// the rectangle is what is at a point, and not each glyph
+    ASSERT_EQ(s.canvases().elements_of(canvas.id).size(), 1u);
+    EXPECT_EQ(s.canvases().elements_of(canvas.id)[0].object, label.id);
+  }
+
+  TEST_F(game_ui_tests, a_text_is_drawn_over_the_picture_of_its_own_object_and_another_font_is_another_draw) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& plate = make_element(s, "Plate", canvas, box(0.f, 0.f, 100.f, 50.f));
+    add_image(s, plate, { 0.f, 0.f, 0.f, 1.f });
+    add_text(s, plate, "AB");
+    scene_object& other_text = make_element(s, "Other", canvas, box(0.f, 50.f, 100.f, 100.f));
+    add_text(s, other_text, "AAA");
+    /// in the engine's own font, which is another texture
+    scene_object& unnamed = make_element(s, "Unnamed", canvas, box(100.f, 0.f, 200.f, 50.f));
+    add_text(s, unnamed, "B", 0);
+
+    const canvas_draw& made = s.canvases().update(s, kView, textures(), fonts())[0];
+    ASSERT_EQ(made.batches.size(), 3u);
+    /// the plate, a flat colour and no field
+    EXPECT_EQ(made.batches[0].texture.id, 0u);
+    EXPECT_FLOAT_EQ(made.batches[0].distance_range, 0.f);
+    EXPECT_EQ(made.batches[0].vertex_count, 6u);
+    /// the two texts in one font are one run, though they are two objects
+    EXPECT_EQ(made.batches[1].texture.id, 605u);
+    EXPECT_EQ(made.batches[1].first_vertex, 6u);
+    EXPECT_EQ(made.batches[1].vertex_count, 30u);
+    EXPECT_EQ(made.batches[2].texture.id, 600u);
+    EXPECT_EQ(made.batches[2].vertex_count, 6u);
+  }
+
+  TEST_F(game_ui_tests, a_text_whose_font_is_not_ready_is_not_drawn_until_it_is) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& label = make_element(s, "Label", canvas, box(0.f, 0.f, 100.f, 50.f));
+    add_text(s, label, "AB");
+    gui::scene_canvases& canvases = s.canvases();
+
+    EXPECT_TRUE(canvases.update(s, kView, textures(), fonts(false))[0].vertices.empty());
+    /// and it is not laid out again while it waits
+    canvases.update(s, kView, textures(), fonts(false));
+    EXPECT_EQ(canvases.counts().made_again, 0u);
+
+    EXPECT_EQ(canvases.update(s, kView, textures(), fonts())[0].vertices.size(), 12u);
+    EXPECT_EQ(canvases.counts().made_again, 1u);
+
+    /// a text in a font that is no asset at all is never drawn, and nobody asked for
+    ///  fonts draws no text
+    s.get_component<ui_text_component>(&label)->font_asset_id = 77;
+    EXPECT_TRUE(canvases.update(s, kView, textures(), fonts())[0].vertices.empty());
+    s.get_component<ui_text_component>(&label)->font_asset_id = 5;
+    EXPECT_TRUE(canvases.update(s, kView, textures())[0].vertices.empty());
+  }
+
+  TEST_F(game_ui_tests, a_text_nothing_changed_in_is_not_laid_out_again_and_every_change_to_it_is_seen) {
+    scene s("Game UI Scene");
+    scene_object& canvas = make_canvas(s);
+    scene_object& label = make_element(s, "Label", canvas, box(0.f, 0.f, 100.f, 50.f));
+    ui_text_component& text = add_text(s, label, "AB");
+    gui::scene_canvases& canvases = s.canvases();
+
+    uint64_t before = canvases.update(s, kView, textures(), fonts())[0].revision;
+    for (int32_t i = 0; i < 3; ++i) {
+      EXPECT_EQ(canvases.update(s, kView, textures(), fonts())[0].revision, before);
+      EXPECT_EQ(canvases.counts().made_again, 0u);
+    }
+
+    const auto changed = [&](const std::string_view what) {
+      const uint64_t now = canvases.update(s, kView, textures(), fonts())[0].revision;
+      EXPECT_NE(now, before) << what;
+      EXPECT_EQ(canvases.counts().made_again, 1u) << what;
+      before = now;
+      EXPECT_EQ(canvases.update(s, kView, textures(), fonts())[0].revision, before) << what;
+    };
+    text.text = "BA";
+    changed("the string");
+    text.size = 12.f;
+    changed("the size");
+    text.color = { 0.f, 1.f, 0.f, 1.f };
+    changed("the colour");
+    text.align = text_align::RIGHT;
+    changed("the side it is put at");
+    text.vertical = text_vertical_align::BOTTOM;
+    changed("the end it is put at");
+    text.wrap = false;
+    changed("whether it wraps");
+    text.font_asset_id = 0;
+    changed("the font");
+    text.visible = false;
+    changed("whether it is shown");
+    EXPECT_TRUE(canvases.update(s, kView, textures(), fonts())[0].vertices.empty());
+  }
+
+  TEST_F(game_ui_tests, a_font_file_is_a_font_asset_by_its_ending_and_a_baked_font_is_one_too) {
+    EXPECT_EQ(asset::get_type_from_extension(".ttf"), asset::FONT);
+    EXPECT_EQ(asset::get_type_from_extension(".otf"), asset::FONT);
+    EXPECT_EQ(asset::get_type_from_extension(std::string{ kBakedFontExtension }), asset::FONT);
+    EXPECT_EQ(get_asset_type_tag_name(asset::FONT), "font");
+    EXPECT_EQ(kAssetTypeNames[static_cast<size_t>(asset::FONT)].display_name, "Font");
+    EXPECT_EQ(asset::get_filesystem_directory(asset::FONT), "fonts");
+    EXPECT_EQ(get_asset_event_name(asset::FONT, "asset-loaded"), "font.asset-loaded");
+  }
+
+  TEST_F(game_ui_tests, a_text_goes_through_both_forms_of_a_scene_file) {
+    using namespace serialization;
+    scene source("Game UI Source");
+    scene_object& canvas_object = make_canvas(source, "HUD");
+    scene_object& label = make_element(source, "Score", canvas_object, box(0.f, 0.f, 80.f, 20.f));
+    source.add_component<ui_text_component>(&label, ui_text_component{
+                                                      .text = "Score: 10\nLives \xC3\xA9",
+                                                      .size = 18.5f,
+                                                      .color = { 0.9f, 0.8f, 0.7f, 0.6f },
+                                                      .align = text_align::RIGHT,
+                                                      .vertical = text_vertical_align::MIDDLE,
+                                                      .wrap = false,
+                                                    });
+
+    const scene_document doc = capture_scene(source, default_codec_services());
+    const auto check = [](const scene_document& from, const std::string_view form) {
+      scene target("Game UI Target");
+      instantiate_scene(target, from, default_codec_services());
+      scene_object* placed = target.find_object("Score");
+      ASSERT_NE(placed, nullptr) << form;
+      const ui_text_component* read = target.get_component<ui_text_component>(placed);
+      ASSERT_NE(read, nullptr) << form;
+      EXPECT_EQ(read->text, "Score: 10\nLives \xC3\xA9") << form;
+      EXPECT_EQ(read->font_asset_id, 0u) << form;
+      EXPECT_FLOAT_EQ(read->size, 18.5f) << form;
+      EXPECT_EQ(read->color, glm::vec4(0.9f, 0.8f, 0.7f, 0.6f)) << form;
+      EXPECT_EQ(read->align, text_align::RIGHT) << form;
+      EXPECT_EQ(read->vertical, text_vertical_align::MIDDLE) << form;
+      EXPECT_FALSE(read->wrap) << form;
+      EXPECT_TRUE(read->visible) << form;
+    };
+
+    check(doc, "as captured");
+
+    const scene_parse_result from_bytes = parse_scene_binary(write_scene_binary(doc));
+    ASSERT_TRUE(from_bytes.document.has_value()) << from_bytes.error;
+    check(*from_bytes.document, "binary");
+
+    const std::string text = write_scene_toml(doc);
+    EXPECT_NE(text.find("ui-text"), std::string::npos);
+    const scene_parse_result from_text = parse_scene_toml(text);
+    ASSERT_TRUE(from_text.document.has_value()) << from_text.error;
+    check(*from_text.document, "text");
   }
 
   TEST_F(game_ui_tests, the_three_components_go_through_both_forms_of_a_scene_file) {

@@ -19,6 +19,8 @@
 
 namespace other {
 
+  class asset_handler;
+
   struct viewport_definition {
     natural_t id;
     std::string name;
@@ -95,6 +97,14 @@ namespace other {
     };
     game_ui_report ui_report = {};
     void report_game_ui(const gui::canvas_counts& counts);
+
+    /// `[rendering] game-ui-font`: what a text that names no font is drawn in
+    std::string game_ui_font = std::string{ kEngineGameFont };
+    natural_t engine_font_asset = 0;
+    bool engine_font_missing = false;
+    /// the asset of that font, asked to load the first time it is wanted. 0 when the
+    ///  file is not there
+    natural_t engine_font(asset_handler& assets);
     /// the size of the picture the game's UI is laid out for: the window's with no views,
     ///  else that of the first view shown that draws it. nothing when none does
     opt<glm::vec2> game_picture_size() const;

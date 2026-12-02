@@ -19,6 +19,8 @@
 #include "renderer/canvas_draw.hpp"
 
 #include "gui/gui_layout.hpp"
+#include "text/font.hpp"
+#include "text/text_layout.hpp"
 
 namespace other {
 
@@ -29,6 +31,11 @@ namespace other {
     /// the texture of a texture asset by its id. nothing while it is not loaded: what
     ///  names it is then not drawn, and is made again once it is
     using texture_lookup = std::function<opt<resource_handle>(natural_t texture_asset_id)>;
+
+    /// the font of a font asset by its id, and the engine's own for 0. nothing while it
+    ///  is not ready: a text in it is then not drawn, and is made again once it is. what
+    ///  is given must hold until the next update
+    using font_lookup = std::function<const font*(natural_t font_asset_id)>;
 
     /// an element as it was last laid out: for whoever asks what is at a point
     struct placed_element {
@@ -52,7 +59,7 @@ namespace other {
      public:
       /// once a frame, with the size of the picture the game's UI is drawn in. what it
       ///  gives is in the order the canvases are drawn and holds until the next update
-      std::span<const canvas_draw> update(scene& s, const glm::vec2& view_size, const texture_lookup& textures);
+      std::span<const canvas_draw> update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts = {});
 
       /// the elements of a canvas as last laid out, in the order they are drawn: a later
       ///  one is over an earlier. empty for an object that is no canvas, or not drawn
@@ -81,6 +88,8 @@ namespace other {
       ostd::unordered_map<natural_t, kept_canvas> kept = {};
       ostd::vector<drawn_canvas> drawn = {};
       ostd::vector<canvas_draw> frame = {};
+      /// a text's glyphs between being laid out and being written as triangles
+      ostd::vector<placed_glyph> glyphs = {};
       uint64_t updates = 0;
       uint64_t next_revision = 1;
       canvas_counts last_counts = {};

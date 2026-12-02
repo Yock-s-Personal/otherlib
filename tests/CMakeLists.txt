@@ -88,6 +88,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pipeline_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_declarations_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/text_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/glob_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/asset_resolver_tests.cpp

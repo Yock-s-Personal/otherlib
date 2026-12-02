@@ -168,6 +168,24 @@ namespace other {
     return std::nullopt;
   }
 
+  natural_t rendering_system::engine_font(asset_handler& assets) {
+    if (engine_font_asset != 0 && assets.asset_exists(engine_font_asset)) {
+      return engine_font_asset;
+    }
+    /// gone with whatever was unloaded since, or never asked for; and one that could not
+    ///  be found is not looked for again every frame
+    engine_font_asset = 0;
+    if (engine_font_missing) {
+      return 0;
+    }
+    engine_font_asset = assets.load_asset(std::string_view{ game_ui_font });
+    if (engine_font_asset == 0) {
+      engine_font_missing = true;
+      CORE_LOG_ERROR("the game UI's font '{}' is not there; a text that names no font is not drawn", game_ui_font);
+    }
+    return engine_font_asset;
+  }
+
   void rendering_system::report_game_ui(const gui::canvas_counts& counts) {
     const auto now = std::chrono::steady_clock::now();
     game_ui_report& report = ui_report;
@@ -223,13 +241,23 @@ namespace other {
 
       if (game_ui_enabled) {
         if (const opt<glm::vec2> picture = game_picture_size(); picture.has_value()) {
-          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, [&asset_mgr](natural_t texture_asset_id) -> opt<resource_handle> {
+          const gui::texture_lookup textures = [&asset_mgr](natural_t texture_asset_id) -> opt<resource_handle> {
             if (!asset_mgr->asset_exists(texture_asset_id) || !asset_mgr->asset_loaded(texture_asset_id)) {
               return std::nullopt;
             }
             const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(asset_mgr->get_asset_hash(texture_asset_id));
             return texture.id != 0 ? opt<resource_handle>{ texture } : std::nullopt;
-          });
+          };
+          const gui::font_lookup fonts = [this, &asset_mgr](natural_t font_asset_id) -> const font* {
+            /// a text that names none is in the engine's own, asked for when the first
+            ///  such text is seen and not before
+            const natural_t asset_id = font_asset_id != 0 ? font_asset_id : engine_font(*asset_mgr);
+            if (asset_id == 0 || !asset_mgr->asset_exists(asset_id) || !asset_mgr->asset_loaded(asset_id)) {
+              return nullptr;
+            }
+            return subsystem<renderer_backend>::get()->get_font(asset_mgr->get_asset_hash(asset_id));
+          };
+          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts);
           if (game_ui_report_seconds > 0.0) {
             report_game_ui(active_scene->canvases().counts());
           }
@@ -624,6 +652,7 @@ namespace other {
 
     game_ui_enabled = get_driver().get_config_value<bool>("rendering.game-ui", true);
     game_ui_report_seconds = get_driver().get_config_value<double>("rendering.game-ui-report-seconds", 0.0);
+    game_ui_font = get_driver().get_config_value<std::string>("rendering.game-ui-font", std::string{ kEngineGameFont });
 
     std::string pass_resolver = get_driver().get_config_value<std::string>("rendering.pass-resolver", "default");
     if (pass_resolver == "default" && kernel->has_core_system<scripting_system>()) {
@@ -1057,7 +1086,12 @@ namespace other {
           ctx.set_uniform("OE_canvas_to_clip", canvas.to_clip);
           for (const canvas_batch& batch : canvas.batches) {
             const bool textured = batch.texture.id != 0;
-            ctx.set_uniform("OE_canvas_textured", uint32_t{ textured ? 1u : 0u });
+            const bool glyphs = textured && batch.distance_range > 0.f;
+            ctx.set_uniform("OE_canvas_textured", uint32_t{ glyphs ? 2u : textured ? 1u :
+                                                                                     0u });
+            if (glyphs) {
+              ctx.set_uniform("OE_canvas_distance_range", batch.distance_range);
+            }
             if (textured) {
               api->bind_texture_resource(batch.texture, 0);
             }

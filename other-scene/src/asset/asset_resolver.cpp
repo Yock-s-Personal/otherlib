@@ -212,6 +212,7 @@ namespace other {
     &detail::empty_parser,             // rendering-pipeline
     &detail::empty_parser,             // asset-declaration
     &detail::parse_material_manifest,  // material
+    &detail::empty_parser,             // font
     &detail::empty_parser              // empty
   };
 
@@ -229,6 +230,7 @@ namespace other {
     nullptr,                                // rendering-pipeline
     nullptr,                                // asset-declaration
     nullptr,                                // material
+    nullptr,                                // font
     nullptr                                 // empty
   };
 
@@ -246,6 +248,7 @@ namespace other {
     nullptr,                                // rendering-pipeline
     nullptr,                                // asset-declaration
     nullptr,                                // material
+    nullptr,                                // font
     nullptr                                 // empty
   };
 

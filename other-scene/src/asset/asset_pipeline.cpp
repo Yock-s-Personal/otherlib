@@ -27,6 +27,7 @@
 #include "asset/pipelines/animation_pipeline.hpp"
 #include "asset/pipelines/asset_declaration_pipeline.hpp"
 #include "asset/pipelines/audio_pipeline.hpp"
+#include "asset/pipelines/font_pipeline.hpp"
 #include "asset/pipelines/material_pipeline.hpp"
 #include "asset/pipelines/model_source_pipeline.hpp"
 #include "asset/pipelines/rendering_pipeline_pipeline.hpp"
@@ -39,6 +40,7 @@
 #include "asset/pipelines/texture_pipeline.hpp"
 #include "audio/audio_environment.hpp"
 #include "audio/audio_import.hpp"
+#include "text/font_source.hpp"
 
 namespace other {
 
@@ -57,6 +59,7 @@ namespace other {
     task load_rendering_pipeline(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_asset_declaration(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_material(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
+    task load_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task empty_loader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
 
     task unload_texture(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
@@ -72,6 +75,7 @@ namespace other {
     task unload_rendering_pipeline(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task unload_asset_declaration(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task unload_material(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
+    task unload_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task empty_unloader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
 
   }  // namespace detail
@@ -90,6 +94,7 @@ namespace other {
     detail::load_rendering_pipeline,
     detail::load_asset_declaration,
     detail::load_material,
+    detail::load_font,
     detail::empty_loader,
   };
 
@@ -107,6 +112,7 @@ namespace other {
     detail::unload_rendering_pipeline,
     detail::unload_asset_declaration,
     detail::unload_material,
+    detail::unload_font,
     detail::empty_unloader,
   };
 
@@ -129,6 +135,7 @@ namespace other {
       case asset::RENDERING_PIPELINE: return make_scope<rendering_pipeline_pipeline>(events, handler);
       case asset::ASSET_DECLARATION: return make_scope<asset_declaration_pipeline>(events, handler);
       case asset::MATERIAL: return make_scope<material_pipeline>(events, handler);
+      case asset::FONT: return make_scope<font_pipeline>(events, handler);
       default:
         OTHER_ASSERT(false, "No asset pipeline for asset type {}", type);
     }
@@ -936,6 +943,81 @@ namespace other {
     task empty_loader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
       OTHER_ASSERT(false, "No loader implemented for asset type {} in empty_loader", asset_ptr->asset_type);
+      co_return;
+    }
+
+    task load_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
+      verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
+
+      const filepath source_path = asset_ptr->absolute_path;
+      if (!std::filesystem::exists(source_path)) {
+        call_pipeline_fn<font_pipeline>(pipeline, on_failure, std::format("Font file does not exist: {}", source_path.string()));
+        co_return;
+      }
+      CORE_LOG_DEBUG("Loading font from file: {}", source_path.string());
+
+      loaded_font loaded;
+      /// read here, on the thread that sets it, and handed to the job by value
+      const filepath kept_folder = subsystem<renderer_backend>::get()->kept_fonts_folder();
+      ref<job> make_job = handler->get_job_system().submit(
+        {
+          .name = std::format("Make Font Asset {}", asset_ptr->id),
+          .priority = job::priority::LOW,
+          /// read from a baked file in a millisecond, or made in a good part of a second
+          .thread_affinity = job::affinity::WORKER_THREAD,
+        },
+        [&loaded, source_path, kept_folder]() {
+          PROFILE_SECTION("load_font--make");
+          /// local to this coroutine; the register job depends on this one, so no concurrent access
+          loaded = load_font_file(source_path, kept_folder);
+        });
+
+      ref<job> register_job = handler->get_job_system().submit(
+        {
+          .name = std::format("Register Font Asset {}", asset_ptr->id),
+          .priority = job::priority::LOW,
+          /// the texture is made on the thread owning the gl context
+          .thread_affinity = job::affinity::MAIN_THREAD,
+        },
+        [asset_ptr, l = &loaded]() {
+          OTHER_ASSERT(asset_ptr != nullptr, "Asset pointer is null in register font job");
+          for (const std::string& warning : l->warnings) {
+            CORE_LOG_WARN("font '{}': {}", asset_ptr->load_path.string(), warning);
+          }
+          if (l->from == loaded_font::source::NONE) {
+            throw std::runtime_error(l->problem);
+          }
+
+          const std::string name = std::format("__font.{}", asset_ptr->load_path.filename().string());
+          subsystem<renderer_backend>::get()->add_font(asset_ptr->path_hash, name, l->data);
+          constexpr std::array<std::string_view, 4> kHow = { "", "read from its baked file", "read from the fonts kept for the project", "made from its file" };
+          CORE_LOG_INFO("Font loaded and registered: {}, {} glyph(s) in a texture of {} by {}, {}", asset_ptr->load_path.string(), l->data.table.glyphs.size(),
+                        l->data.width, l->data.height, kHow[static_cast<size_t>(l->from)]);
+        },
+        std::array{ make_job->id });
+
+      do {
+        co_await task::yield();
+      } while (!register_job->done());
+
+      if (register_job->get_status() == job::status::COMPLETED) {
+        call_pipeline_fn<font_pipeline>(pipeline, on_success);
+      } else if (!loaded.problem.empty()) {
+        call_pipeline_fn<font_pipeline>(pipeline, on_failure, loaded.problem);
+      } else {
+        call_pipeline_fn<font_pipeline>(pipeline, on_failure, std::format("Failed to load font asset: {}", source_path.string()));
+      }
+    }
+
+    task unload_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
+      verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
+      CORE_LOG_DEBUG("Unloading font (ID: {})", asset_ptr->id);
+
+      auto* renderer = subsystem<renderer_backend>::get();
+      OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in unload_font");
+
+      renderer->remove_font(asset_ptr->path_hash);
+      call_pipeline_fn<font_pipeline>(pipeline, on_success);
       co_return;
     }
 

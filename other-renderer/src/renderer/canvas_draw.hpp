@@ -31,6 +31,9 @@ namespace other {
     resource_handle texture = {};
     uint32_t first_vertex = 0;
     uint32_t vertex_count = 0;
+    /// above 0 the texture is a font's: its channels are distances to the edge of a
+    ///  glyph, over this many of its pixels from outside to inside, and not a picture
+    float distance_range = 0.f;
   };
 
   struct canvas_draw {

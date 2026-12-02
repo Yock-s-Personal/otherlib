@@ -51,6 +51,8 @@ namespace other {
     render_graph::pass_executor make_scene_grids(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_debug_grids(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl);
+    render_graph::pass_executor make_world_canvases(const pipeline_pass_definition& def, render_pipeline* pl);
+    bool draws_a_canvas(const render_data& data, bool things_of_the_world);
 
     void upload_camera_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
@@ -161,6 +163,14 @@ namespace other {
     }
     for (const viewport& view : viewports) {
       if (view.game_ui && view.visible && view.cam != nullptr) {
+        const glm::ivec2 size = view.size.x > 0 && view.size.y > 0 ? view.size : renderer_ptr->get_window_size();
+        return size.x > 0 && size.y > 0 ? opt<glm::vec2>{ glm::vec2(size) } : std::nullopt;
+      }
+    }
+    /// the game's own view is not shown, and another view shows the game's UI in the
+    ///  world: it is laid out for the game's picture as that was when last shown
+    for (const viewport& view : viewports) {
+      if (view.game_ui) {
         const glm::ivec2 size = view.size.x > 0 && view.size.y > 0 ? view.size : renderer_ptr->get_window_size();
         return size.x > 0 && size.y > 0 ? opt<glm::vec2>{ glm::vec2(size) } : std::nullopt;
       }
@@ -290,7 +300,21 @@ namespace other {
             }
             return subsystem<renderer_backend>::get()->get_font(asset_mgr->get_asset_hash(asset_id));
           };
-          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts);
+          /// where the game's picture is seen from: the scene's own camera, when it has
+          ///  one. it looks along its direction, as its view matrix has it, and not along
+          ///  its basis
+          opt<gui::eye> seen_from = std::nullopt;
+          if (const camera* game_camera = prepared_data.primary_camera; game_camera != nullptr) {
+            seen_from = gui::eye{
+              .position = game_camera->position,
+              .forward = glm::normalize(game_camera->direction),
+              .up = game_camera->up(),
+              .fov = game_camera->fov,
+              .near_plane = game_camera->clip.near_plane,
+              .far_plane = game_camera->clip.far_plane,
+            };
+          }
+          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
           if (game_ui_report_seconds > 0.0) {
             report_game_ui(active_scene->canvases().counts());
           }
@@ -659,10 +683,13 @@ namespace other {
     reg.register_executor("scene_grids", &detail::make_scene_grids);
     reg.register_executor("debug_grids", &detail::make_debug_grids);
     reg.register_executor("game_ui", &detail::make_game_ui);
-    /// a frame with no canvas, and a view that does not show the game's UI: the pass is
-    ///  not begun
+    reg.register_executor("world_canvases", &detail::make_world_canvases);
+    /// a frame with no canvas for it: the pass is not begun
     reg.register_idle_check("game_ui", [](const render_data& data) -> bool {
-      return !data.draw_canvases || data.canvases.empty();
+      return !detail::draws_a_canvas(data, false);
+    });
+    reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
+      return !detail::draws_a_canvas(data, true);
     });
   }
 
@@ -1092,13 +1119,26 @@ namespace other {
       return make_grids(def, false);
     }
 
-    /// the game's UI: each canvas from the mesh kept for it, a draw for each run of it
-    ///  that shares a texture. nothing is tested against depth and what is drawn later
-    ///  covers what was drawn before
-    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl) {
-      return [pass = def.name](pass_context& ctx) {
+    /// the canvases that are things of the world are drawn in the world's own pass, and
+    ///  every other over the finished picture
+    bool draws_a_canvas(const render_data& data, bool things_of_the_world) {
+      return std::ranges::any_of(data.canvases, [things_of_the_world](const canvas_draw& canvas) -> bool {
+        return (canvas.place == canvas_place::IN_WORLD) == things_of_the_world;
+      });
+    }
+
+    /// canvases: each from the mesh kept for it, a draw for each run of it that shares a
+    ///  texture. one of the screen is flat over the game's picture and behind nothing;
+    ///  what is in the world is drawn from the farthest to the nearest, and so is one of
+    ///  the screen in a view that is not the game's, which shows it in the world
+    render_graph::pass_executor make_canvases(const pipeline_pass_definition& def, bool things_of_the_world) {
+      struct ordered {
+        float distance = 0.f;
+        uint32_t index = 0;
+      };
+      return [pass = def.name, things_of_the_world, in_order = ostd::vector<ordered>{}](pass_context& ctx) mutable {
         const render_data& data = ctx.get_frame_data();
-        if (!data.draw_canvases || data.canvases.empty()) {
+        if (!draws_a_canvas(data, things_of_the_world)) {
           return;
         }
 
@@ -1106,17 +1146,58 @@ namespace other {
         uint32_t draws = 0;
         renderer& drawing = ctx.get_renderer();
         auto& api = drawing.rendering()->api();
+
+        glm::mat4 world_to_clip{ 1.f };
+        glm::vec3 seen_from{ 0.f };
+        if (data.primary_camera != nullptr) {
+          const gpu::camera_data view = data.primary_camera->to_gpu_data();
+          world_to_clip = view.projection_matrix * view.view_matrix;
+          seen_from = data.primary_camera->position;
+        }
+
+        in_order.clear();
+        for (uint32_t i = 0; i < data.canvases.size(); ++i) {
+          const canvas_draw& canvas = data.canvases[i];
+          if ((canvas.place == canvas_place::IN_WORLD) != things_of_the_world || canvas.vertices.empty() || canvas.batches.empty()) {
+            continue;
+          }
+          const bool flat = canvas.place == canvas_place::SCREEN && data.game_picture;
+          in_order.push_back({ .distance = flat ? -1.f : glm::distance(seen_from, canvas.at), .index = i });
+        }
+        std::ranges::sort(in_order, [](const ordered& a, const ordered& b) -> bool {
+          return a.distance != b.distance ? a.distance > b.distance : a.index < b.index;
+        });
+
+        /// a thing of the world is behind what is in front of it and in front of what
+        ///  is behind. the game's UI is behind nothing in the game's picture; another
+        ///  view shows it where it is in the world, and never in front of anything else
+        ///  that is drawn here
         api->set_blending(true);
-        api->set_depth_test(false);
+        api->set_depth_test(things_of_the_world || !data.game_picture);
         api->set_depth_mask(false);
         ctx.set_uniform("OE_canvas_texture", int32_t{ 0 });
 
-        for (const canvas_draw& canvas : data.canvases) {
-          if (canvas.vertices.empty() || canvas.batches.empty()) {
-            continue;
+        /// what is in the world is drawn twice: its colours with no depth written, since
+        ///  all that is laid out on a canvas is at one depth and what is drawn later is
+        ///  over what was drawn before; and then its depth alone, which puts it in front
+        ///  of what is behind it for whatever is drawn after. the game's UI in the
+        ///  game's own picture is in front of everything and has no depth to write
+        constexpr uint32_t kOwnColours = 0;
+        constexpr uint32_t kWorldsLight = 1;
+        constexpr uint32_t kDepthAlone = 2;
+        const uint32_t times = things_of_the_world || !data.game_picture ? 2 : 1;
+        for (uint32_t pass_of_two = 0; pass_of_two < in_order.size() * times; ++pass_of_two) {
+          const ordered& next = in_order[pass_of_two / times];
+          const bool depth_alone = pass_of_two % times == 1;
+          if (times == 2) {
+            api->set_depth_mask(depth_alone);
+            api->set_color_mask(!depth_alone);
           }
+          ctx.set_uniform("OE_canvas_in_world", things_of_the_world ? kWorldsLight : depth_alone ? kDepthAlone :
+                                                                                                   kOwnColours);
+          const canvas_draw& canvas = data.canvases[next.index];
           const resource_handle kept = drawing.canvas_mesh(canvas);
-          ctx.set_uniform("OE_canvas_to_clip", canvas.to_clip);
+          ctx.set_uniform("OE_canvas_to_clip", next.distance < 0.f ? canvas.to_clip : world_to_clip * canvas.to_world);
           for (const canvas_batch& batch : canvas.batches) {
             const bool textured = batch.texture.id != 0;
             const bool glyphs = textured && batch.distance_range > 0.f;
@@ -1133,11 +1214,20 @@ namespace other {
           }
         }
 
+        api->set_color_mask(true);
         api->set_depth_mask(true);
         api->set_depth_test(true);
         api->set_blending(false);
         drawing.note_canvas_pass(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(), draws);
       };
+    }
+
+    render_graph::pass_executor make_game_ui(const pipeline_pass_definition& def, render_pipeline* pl) {
+      return make_canvases(def, false);
+    }
+
+    render_graph::pass_executor make_world_canvases(const pipeline_pass_definition& def, render_pipeline* pl) {
+      return make_canvases(def, true);
     }
 
     /// the grids submitted for the debug overlay, in the overlay's own pass: behind

@@ -1,7 +1,7 @@
 /**
  * \file renderer/canvas_draw.hpp
  * what a canvas of game UI hands the renderer: flat triangles in the canvas's own units,
- * in runs that share a texture, and the matrix that puts the canvas where it is drawn.
+ * in runs that share a texture, and the matrices that put the canvas where it is drawn.
  * whoever makes one says when it has changed, and the renderer keeps what it was given
  * until then
  **/
@@ -36,15 +36,32 @@ namespace other {
     float distance_range = 0.f;
   };
 
+  /// what a canvas is to the picture it is drawn in
+  enum class canvas_place : uint8_t {
+    /// flat over the game's picture. a view that is not the game's shows it in the world,
+    ///  where the game's camera would see it fill the picture
+    SCREEN = 0,
+    /// in the world, over the finished picture and behind nothing
+    WORLD_UI,
+    /// in the world as a thing of it: behind what is in front, in the world's light
+    IN_WORLD,
+  };
+
   struct canvas_draw {
     /// the object the canvas is on: what its kept mesh is known by
     natural_t id = 0;
     /// another number whenever the vertices are made again. while it is the same the
     ///  renderer draws what it kept and reads none of the vertices
     uint64_t revision = 0;
-    /// from the canvas's units to where it is drawn. on the screen that is its place in
-    ///  the picture; a canvas in the world would give its place there
+    canvas_place place = canvas_place::SCREEN;
+    /// for one on the screen: from the canvas's units to its place in the game's picture
     glm::mat4 to_clip{ 1.f };
+    /// from the canvas's units to the world. neither changes the vertices: a canvas that
+    ///  only moves is not made again
+    glm::mat4 to_world{ 1.f };
+    /// the point of the world it is taken to be at when what is farther is drawn first.
+    ///  the canvases of the screen all have one, and so keep their own order
+    glm::vec3 at{ 0.f };
     std::span<const canvas_vertex> vertices = {};
     std::span<const canvas_batch> batches = {};
   };

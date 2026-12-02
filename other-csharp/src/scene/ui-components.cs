@@ -9,6 +9,19 @@ namespace Other
   {
     /// over the game's picture
     Screen = 0,
+    /// in the world, where its object is
+    World = 1,
+  }
+
+  /// what a canvas in the world is to the world. one on the screen is always the game's UI
+  public enum CanvasLayer : uint
+  {
+    /// the game's UI at a place in the world, a marker or a name over a head: drawn over
+    ///  the finished picture in its own colours, with nothing of the world in front of it
+    GameUI = 0,
+    /// a thing of the world, a sign or an effect: hidden by what is in front of it and
+    ///  tinted by glass
+    InWorld = 1,
   }
 
   public enum TextAlign : uint
@@ -33,8 +46,10 @@ namespace Other
     Ocmd = 2,
   }
 
-  /// what the objects under its object are laid out in and drawn on. its size and where
-  ///  its bottom left corner is are shares of the game's picture
+  /// what the objects under its object are laid out in and drawn on. on the screen its
+  ///  size and where its bottom left corner is are shares of the game's picture. in the
+  ///  world its size is in the world's units, its middle is where its object is, and it
+  ///  is read from the side its z points to
   [NativeComponent("ui_canvas_component")]
   public class UICanvas : Component
   {
@@ -49,9 +64,20 @@ namespace Other
     public Vec2 Size { get => GetVec2(); set => SetVec2(value); }
     [NativeField("position")]
     public Vec2 Position { get => GetVec2(); set => SetVec2(value); }
-    /// how many of the canvas's units the picture's height is; 0 for a unit a pixel
+    /// how many of the canvas's units the picture's height is; 0 for a unit a pixel. in
+    ///  the world, how many its own height is; 0 for a unit of the world
     [NativeField("reference_height")]
     public float ReferenceHeight { get => GetF32(); set => SetF32(value); }
+    [NativeField("layer")]
+    public CanvasLayer Layer { get => (CanvasLayer)GetU32(); set => SetU32((uint)value); }
+    /// in the world, on top of its object's transform: moved, turned by these degrees
+    ///  and sized
+    [NativeField("local_position")]
+    public Vec3 LocalPosition { get => GetVec3(); set => SetVec3(value); }
+    [NativeField("local_rotation")]
+    public Vec3 LocalRotation { get => GetVec3(); set => SetVec3(value); }
+    [NativeField("local_scale")]
+    public Vec3 LocalScale { get => GetVec3(); set => SetVec3(value); }
     /// a canvas of a higher number is drawn over one of a lower
     [NativeField("order")]
     public int Order { get => GetI32(); set => SetI32(value); }

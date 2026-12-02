@@ -54,13 +54,6 @@ namespace other {
         editor_ctx.view.hovered = false;
         editor_ctx.view.clicked = false;
       }
-      /// the view the game's UI is drawn in is the one it is edited in
-      const bool game_view = !scene_view && vp.game_ui;
-      if (game_view) {
-        editor_ctx.game_view.shown = false;
-        editor_ctx.game_view.hovered = false;
-        editor_ctx.game_view.clicked = false;
-      }
       if (!begin) {
         ImGui::End();
         return;
@@ -100,8 +93,6 @@ namespace other {
           /// the item a drop is asked of is the button over the picture
           take_dropped_model();
           draw_scene_view(vp, position, size);
-        } else if (game_view) {
-          draw_game_view(vp, position, size);
         }
       }
 
@@ -160,42 +151,6 @@ namespace other {
         tools_stopped = true;
         tools_stopped_reason = errors.describe();
         CORE_LOG_ERROR("The Scene View's tools are stopped until they are asked to run again. {}", tools_stopped_reason);
-      }
-    }
-
-    void viewport::draw_game_view(const other::viewport& vp, const ImVec2& position, const ImVec2& size) {
-      PROFILE_SECTION("viewport::draw_game_view");
-      const ImGuiIO& io = ImGui::GetIO();
-      editor_services::game_view_state& view = editor_ctx.game_view;
-      view.shown = true;
-      view.position = { position.x, position.y };
-      view.size = { size.x, size.y };
-      view.hovered = vp.hovered;
-      /// the item asked about is the button over the picture
-      const bool dragged = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= io.MouseDragThreshold * io.MouseDragThreshold;
-      view.clicked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && vp.hovered && !dragged;
-
-      if (game_tools_stopped) {
-        ImGui::SetCursorScreenPos(ImVec2{ position.x + 8.f, position.y + 8.f });
-        ImGui::PushStyleColor(ImGuiCol_Text, colors::rgba_to_imvec4(colors::kFriendlyErrorRed));
-        ImGui::TextWrapped("The tools of this view were stopped after an error while they drew: %s", game_tools_stopped_reason.c_str());
-        ImGui::PopStyleColor();
-        ImGui::SetCursorScreenPos(ImVec2{ position.x + 8.f, ImGui::GetCursorScreenPos().y });
-        if (ImGui::Button("Run them again")) {
-          game_tools_stopped = false;
-          game_tools_stopped_reason.clear();
-        }
-        return;
-      }
-
-      /// what a tool draws is over the picture and not past its edges
-      ImGui::PushClipRect(position, ImVec2{ position.x + size.x, position.y + size.y }, true);
-      const script_draw_errors errors = guard_script_draw([]() { bindings::run_game_view_function(); });
-      ImGui::PopClipRect();
-      if (errors.count > 0) {
-        game_tools_stopped = true;
-        game_tools_stopped_reason = errors.describe();
-        CORE_LOG_ERROR("The Game View's tools are stopped until they are asked to run again. {}", game_tools_stopped_reason);
       }
     }
 

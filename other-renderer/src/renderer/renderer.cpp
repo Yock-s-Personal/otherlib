@@ -855,7 +855,7 @@ namespace other {
 
         restore_cam = scene_data->primary_camera;
         scene_data->primary_camera = vp.cam;
-        scene_data->draw_canvases = vp.game_ui;
+        scene_data->game_picture = vp.game_ui;
       }
 
       render_current_scene(scene_data, vp.pipeline->get_name());
@@ -881,7 +881,7 @@ namespace other {
 
       if (restore_cam != nullptr) {
         scene_data->primary_camera = restore_cam;
-        scene_data->draw_canvases = true;
+        scene_data->game_picture = true;
       }
       rendering()->api()->debug_group_end();
     }

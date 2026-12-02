@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <format>
+#include <limits>
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
@@ -318,9 +319,31 @@ namespace other {
       return {};
     }
 
+    /// a canvas, and what is laid out in one, is where the view shows its rectangle,
+    ///  which is not where its object is
+    const gui::scene_canvases& canvases = current_selection.scene_ptr->canvases();
     bounding_box result = bounding_box::empty;
     for (natural_t obj_id : current_selection.objects) {
-      result = bounding_box::expand_to_include(result, current_selection.scene_ptr->get_bounding_box(obj_id));
+      natural_t canvas = obj_id;
+      opt<gui::rect> area = canvases.area_of(obj_id);
+      if (const opt<gui::found_element> element = !area.has_value() ? canvases.find_element(obj_id) : std::nullopt; element.has_value()) {
+        canvas = element->canvas;
+        area = element->element.area;
+      }
+      const opt<glm::mat4> placed = area.has_value() ? canvases.to_world(canvas) : std::nullopt;
+      if (!placed.has_value()) {
+        result = bounding_box::expand_to_include(result, current_selection.scene_ptr->get_bounding_box(obj_id));
+        continue;
+      }
+      const glm::vec2 corners[4] = { area->min, { area->max.x, area->min.y }, area->max, { area->min.x, area->max.y } };
+      glm::vec3 low{ std::numeric_limits<float>::max() };
+      glm::vec3 high{ std::numeric_limits<float>::lowest() };
+      for (const glm::vec2& corner : corners) {
+        const glm::vec3 at{ *placed * glm::vec4{ corner, 0.f, 1.f } };
+        low = glm::min(low, at);
+        high = glm::max(high, at);
+      }
+      result = bounding_box::expand_to_include(result, bounding_box(low, high));
     }
 
     if (result == bounding_box::empty) {
@@ -493,7 +516,14 @@ namespace other {
     if (on_icon != 0) {
       return on_icon;
     }
-    const opt<pick_hit> hit = pick_object(*s, view_ray(*view_camera, view.size, screen_place - view.position));
+    /// the game's UI is in the world here, and is picked as what it is drawn as: the
+    ///  nearer of an element of it and a model
+    const pick_ray r = view_ray(*view_camera, view.size, screen_place - view.position);
+    const opt<pick_hit> hit = pick_object(*s, r);
+    const opt<gui::met_element> on_ui = s->canvases().element_on(ray{ r.origin, r.direction });
+    if (on_ui.has_value() && (!hit.has_value() || on_ui->distance <= hit->distance)) {
+      return on_ui->found.element.object;
+    }
     return hit.has_value() ? hit->object : 0;
   }
 

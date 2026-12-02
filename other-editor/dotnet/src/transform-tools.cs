@@ -43,7 +43,9 @@ namespace Other.Editor
     protected bool Pivot(bool own_axes, out Vec3 at, out Quaternion frame)
     {
       SceneObject? active = Selection.Active;
-      if (active == null || !active.IsAlive)
+      /// an element of the game's UI is placed by its rectangle, and a canvas of the
+      ///  screen by its share of the picture: neither is where its transform says
+      if (active == null || !active.IsAlive || UIObjects.PlacedByLayout(active))
       {
         at = Vec3.Zero;
         frame = Quaternion.Identity;

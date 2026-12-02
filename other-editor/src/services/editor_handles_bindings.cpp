@@ -113,6 +113,24 @@ namespace other {
       return flags;
     }
 
+    uint32_t native_editor_handles_rect(uint64_t id, float* origin, float* u, float* v, float* low_high, float smallest, int32_t* part) {
+      editor_services* editor = asking();
+      if (editor == nullptr || origin == nullptr || u == nullptr || v == nullptr || low_high == nullptr || part == nullptr) {
+        return 0;
+      }
+      glm::vec2 low{ low_high[0], low_high[1] };
+      glm::vec2 high{ low_high[2], low_high[3] };
+      glm::ivec2 on{ 0, 0 };
+      const uint32_t flags = editor->handles.rect(id, vec(origin), vec(u), vec(v), low, high, smallest, on);
+      low_high[0] = low.x;
+      low_high[1] = low.y;
+      low_high[2] = high.x;
+      low_high[3] = high.y;
+      part[0] = on.x;
+      part[1] = on.y;
+      return flags;
+    }
+
     uint32_t native_editor_handles_turn(uint64_t id, float* centre, float* axis, float radius, float* angle, float snap, uint32_t near_half_only) {
       editor_services* editor = asking();
       if (editor == nullptr || centre == nullptr || axis == nullptr || angle == nullptr) {

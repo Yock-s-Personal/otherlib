@@ -76,8 +76,9 @@ namespace other {
     /// the game's UI, in the order it is drawn. whoever fills this keeps what it points at
     ///  for the frame
     std::span<const canvas_draw> canvases = {};
-    /// false while a view is drawn that does not show the game's UI
-    bool draw_canvases = true;
+    /// the view that is drawn is the game's picture: the canvases of the screen are flat
+    ///  over it. another view shows them where they are in the world
+    bool game_picture = true;
   };
 
   struct viewport {
@@ -93,8 +94,8 @@ namespace other {
     glm::vec2 pointer = { 0.f, 0.f };
 
     bool hovered = false;
-    /// whether the game's UI is drawn in it: in the game's own picture, and not in a view
-    ///  of the scene from some other camera
+    /// whether it is the game's own picture, with the game's UI flat over it. a view of the
+    ///  scene from some other camera shows the game's UI where it is in the world
     bool game_ui = true;
     /// false while nothing shows it (its window is shut, folded, or a tab behind another):
     ///  the scene is then not drawn for it. whoever shows it says so each frame

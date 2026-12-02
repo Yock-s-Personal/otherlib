@@ -17,8 +17,22 @@ namespace other {
   enum class canvas_space : uint32_t {
     /// over the game's picture
     SCREEN = 0,
+    /// in the world, where its object is
+    WORLD,
 
     NUM_CANVAS_SPACES,
+  };
+
+  /// what a canvas in the world is to the world. one on the screen is always the game's UI
+  enum class canvas_layer : uint32_t {
+    /// the game's UI at a place in the world, a marker or a name over a head: drawn over
+    ///  the finished picture in its own colours, with nothing of the world in front of it
+    GAME_UI = 0,
+    /// a thing of the world, a sign or an effect: hidden by what is in front of it, tinted
+    ///  by glass, and its colours are light the camera sees as it sees the rest
+    IN_WORLD,
+
+    NUM_CANVAS_LAYERS,
   };
 
   /// the root of a piece of game UI: every object under it with a ui_rect_component is
@@ -28,13 +42,23 @@ namespace other {
 
     /// on the screen, as fractions of the view so that they hold in a window of any size
     ///  and shape: how much of it the canvas takes, and where its bottom left corner is,
-    ///  from the view's bottom left
+    ///  from the view's bottom left. in the world the size is its width and height in the
+    ///  world's units, its middle is where its object is, and the position is not read
     glm::vec2 size{ 1.f, 1.f };
     glm::vec2 position{ 0.f, 0.f };
 
     /// what one unit is inside the canvas: the view's height divided by this, so the same
-    ///  on every canvas and in every window. 0 is pixels
+    ///  on every canvas and in every window. 0 is pixels. in the world it is the canvas's
+    ///  height divided by this, and 0 is the world's units
     float reference_height = 1080.f;
+
+    canvas_layer layer = canvas_layer::GAME_UI;
+
+    /// in the world, on top of its object's transform: moved, turned by these degrees and
+    ///  sized. it faces along its own z, and is read from the side that points to
+    glm::vec3 local_position{ 0.f, 0.f, 0.f };
+    glm::vec3 local_rotation{ 0.f, 0.f, 0.f };
+    glm::vec3 local_scale{ 1.f, 1.f, 1.f };
 
     /// canvases are drawn in the order of this number, a higher one over a lower, and
     ///  those with the same number in the order the scene has them
@@ -48,9 +72,13 @@ namespace other {
 OTHER_REFLECT(
   other::ui_canvas_component,
   field(space, other::attr::serializable("Space")),
-  field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.f, 1.f)),
+  field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.f, 16384.f)),
   field(position, other::attr::serializable("Position")),
   field(reference_height, other::attr::serializable("Reference Height"), other::attr::clamp<float>(0.f, 16384.f)),
+  field(layer, other::attr::serializable("Layer")),
+  field(local_position, other::attr::serializable("Local Position")),
+  field(local_rotation, other::attr::serializable("Local Rotation")),
+  field(local_scale, other::attr::serializable("Local Scale")),
   field(order, other::attr::serializable("Order")),
   field(visible, other::attr::serializable("Visible")))
 

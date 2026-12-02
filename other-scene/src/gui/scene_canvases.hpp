@@ -59,6 +59,12 @@ namespace other {
       placed_element element = {};
     };
 
+    /// an element a ray meets, and how far along the ray
+    struct met_element {
+      found_element found = {};
+      float distance = 0.f;
+    };
+
     /// what the pointer, the keys and a gamepad are doing to the buttons, each by its
     ///  object and 0 for none
     struct pointed {
@@ -155,9 +161,11 @@ namespace other {
 
     class scene_canvases {
      public:
-      /// once a frame, with the size of the picture the game's UI is drawn in. what it
-      ///  gives is in the order the canvases are drawn and holds until the next update
-      std::span<const canvas_draw> update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts = {});
+      /// once a frame, with the size of the picture the game's UI is drawn in and where
+      ///  that picture is seen from, if from anywhere. what it gives holds until the next
+      ///  update: the canvases in the world first, and then those of the screen in the
+      ///  order they are drawn
+      std::span<const canvas_draw> update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts = {}, const opt<eye>& seen_from = {});
 
       /// once a frame, before update, with the pointer where it is over the picture and
       ///  nothing where it is not over it, or the scene is not playing: no button is then
@@ -181,17 +189,24 @@ namespace other {
       ///  one is over an earlier. empty for an object that is no canvas, or not drawn
       std::span<const placed_element> elements_of(natural_t canvas_object) const;
 
-      /// for whoever edits: the topmost element of any kind at a point of the picture,
-      ///  which is in the picture's pixels from its top left, and an element by its
-      ///  object. nothing where there is none, or it is not drawn
+      /// the topmost element of any kind at a point of the game's picture, which is in
+      ///  the picture's pixels from its top left, and an element by its object. nothing
+      ///  where there is none, or it is not drawn
       opt<found_element> element_at(const glm::vec2& picture_point) const;
       opt<found_element> find_element(natural_t object) const;
-      /// a point of the picture as a point of a canvas, in the canvas's units from its
-      ///  bottom left, and back. the two places the screen comes into a canvas: a canvas
-      ///  in the world answers these another way and nothing that asks them changes.
-      ///  nothing for an object that is no canvas, or one not drawn
+      /// a point of the game's picture as a point of a canvas, in the canvas's units from
+      ///  its bottom left, and back. a canvas in the world is asked along the ray from
+      ///  where the picture is seen from. nothing for an object that is no canvas, one
+      ///  not drawn, or a canvas in the world that the point does not reach
       opt<glm::vec2> to_canvas(natural_t canvas, const glm::vec2& picture_point) const;
       opt<glm::vec2> to_picture(natural_t canvas, const glm::vec2& canvas_point) const;
+
+      /// for whoever edits in a view that is not the game's, where every canvas is in the
+      ///  world: the nearest element a ray meets, a canvas's units as a place in the
+      ///  world, and a canvas's own rectangle. nothing for a canvas that is not drawn
+      opt<met_element> element_on(const ray& r) const;
+      opt<glm::mat4> to_world(natural_t canvas) const;
+      opt<rect> area_of(natural_t canvas) const;
 
       const canvas_counts& counts() const { return last_counts; }
       void clear();
@@ -206,9 +221,12 @@ namespace other {
         ostd::vector<canvas_vertex> vertices = {};
         ostd::vector<canvas_batch> batches = {};
         ostd::vector<placed_element> elements = {};
-        /// where it was in the picture when it was last walked: what a point of the
-        ///  picture is turned into a point of the canvas by
+        /// where it was when it was last walked: what a point of the picture, or of a
+        ///  ray, is turned into a point of the canvas by
         ui_canvas_component placed = {};
+        canvas_place place = canvas_place::SCREEN;
+        glm::mat4 to_world{ 1.f };
+        rect whole = {};
       };
 
       struct drawn_canvas {
@@ -216,14 +234,22 @@ namespace other {
         canvas_draw draw = {};
       };
 
+      /// a point of the game's picture as a point of a canvas, and how far from where
+      ///  the picture is seen from: nothing for a canvas of the screen
+      opt<canvas_hit> in_canvas(const kept_canvas& canvas, const glm::vec2& picture_point) const;
+      /// the topmost element at a point of the game's picture, of any kind or a button
+      opt<found_element> under(const glm::vec2& picture_point, bool buttons_only) const;
+
       ostd::unordered_map<natural_t, kept_canvas> kept = {};
       ostd::vector<drawn_canvas> drawn = {};
       ostd::vector<canvas_draw> frame = {};
       /// a text's glyphs between being laid out and being written as triangles
       ostd::vector<placed_glyph> glyphs = {};
-      /// the canvases as last drawn, the one on top last, and the picture's size then
+      /// the canvases as last drawn, the one on top last, and the picture's size and
+      ///  where it was seen from then
       ostd::vector<natural_t> order = {};
       glm::vec2 last_view_size{ 0.f };
+      opt<eye> last_eye = {};
       pointed pointer_now = {};
       bool pointer_was_down = false;
       bool submit_was_down = false;

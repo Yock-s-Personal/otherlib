@@ -6,6 +6,10 @@ uniform sampler2D OE_canvas_texture;
 uniform uint OE_canvas_textured;
 /// for glyphs: over how many pixels of their texture a field runs from outside to inside
 uniform float OE_canvas_distance_range;
+/// 0 for the game's UI in its own colours. 1 for a canvas that is a thing of the world:
+///  its colours are light, written before the picture is toned. 2 when only its depth is
+///  kept. for 1 and 2, where nothing of it is drawn it is in front of nothing
+uniform uint OE_canvas_in_world;
 
 out vec4 frag_color;
 
@@ -26,6 +30,12 @@ void main() {
     float range_on_screen = max(0.5 * dot(range_in_texture, vec2(1.0) / fwidth(OE_vert_uv)), 1.0);
     float inside = range_on_screen * (median(texture(OE_canvas_texture, OE_vert_uv).rgb) - 0.5);
     color.a *= clamp(inside + 0.5, 0.0, 1.0);
+  }
+  if (OE_canvas_in_world != 0u && color.a < 1.0 / 255.0) {
+    discard;
+  }
+  if (OE_canvas_in_world == 1u) {
+    color.rgb = pow(color.rgb, vec3(2.2));
   }
   frag_color = color;
 }

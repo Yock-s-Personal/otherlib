@@ -6,6 +6,9 @@
  * order, that a canvas nothing changed in is not made again, a text laid out into its
  * canvas in its font, and the components through a scene's two file forms
  **/
+#include <cmath>
+
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
 #include "serialization/scene_serializer.hpp"
@@ -119,6 +122,41 @@ namespace other {
 
     static gui::navigation step(gui::nav_direction way) {
       return { .move = way };
+    }
+
+    /// a canvas in the world of 4 by 2 of the world's units, 100 of its own units high:
+    ///  a unit of it is a fiftieth of a unit of the world, and it is 200 by 100
+    static scene_object& make_world_canvas(scene& s, const std::string& name, const glm::vec3& at, canvas_layer layer = canvas_layer::GAME_UI) {
+      scene_object& object = s.create_object(name);
+      ui_canvas_component canvas = {};
+      canvas.space = canvas_space::WORLD;
+      canvas.size = { 4.f, 2.f };
+      canvas.reference_height = 100.f;
+      canvas.layer = layer;
+      s.add_component<ui_canvas_component>(&object, std::move(canvas));
+      s.set_transform(&object, transform{ at });
+      return object;
+    }
+
+    /// ten in front of the world's origin, looking at it: x is to the right and y is up
+    static gui::eye eye_at_ten() {
+      return { .position = { 0.f, 0.f, 10.f }, .forward = { 0.f, 0.f, -1.f }, .up = { 0.f, 1.f, 0.f }, .fov = 60.f, .near_plane = 0.1f, .far_plane = 100.f };
+    }
+
+    /// where the eye's picture has a point of the world, in its pixels from its top left
+    static glm::vec2 picture_of(const gui::eye& from, const glm::vec3& point) {
+      const glm::vec4 clip = gui::eye_to_clip(from, kView) * glm::vec4{ point, 1.f };
+      return { (clip.x / clip.w * 0.5f + 0.5f) * kView.x, (0.5f - clip.y / clip.w * 0.5f) * kView.y };
+    }
+
+    static glm::vec3 placed_by(const glm::mat4& to_world, float x, float y) {
+      return glm::vec3{ to_world * glm::vec4{ x, y, 0.f, 1.f } };
+    }
+
+    static void expect_near(const glm::vec3& found, const glm::vec3& wanted, const std::string_view what, float within = 1e-3f) {
+      EXPECT_NEAR(found.x, wanted.x, within) << what;
+      EXPECT_NEAR(found.y, wanted.y, within) << what;
+      EXPECT_NEAR(found.z, wanted.z, within) << what;
     }
 
     static constexpr glm::vec2 kView{ 400.f, 200.f };
@@ -1141,6 +1179,258 @@ namespace other {
     /// cancel, with the button in focus or with none
     EXPECT_EQ(between({ .focused = 7 }, { .focused = 7, .cancelled = true }), (ostd::vector<gui::button_change>{ { button_event::CANCELLED, 7 } }));
     EXPECT_EQ(between({}, { .cancelled = true }), (ostd::vector<gui::button_change>{ { button_event::CANCELLED, 0 } }));
+  }
+
+  TEST_F(game_ui_tests, a_canvas_in_the_world_is_sized_in_the_worlds_units_about_where_its_object_is) {
+    ui_canvas_component canvas = {};
+    canvas.space = canvas_space::WORLD;
+    canvas.size = { 4.f, 2.f };
+    canvas.reference_height = 100.f;
+    EXPECT_FLOAT_EQ(gui::unit_in_world(canvas), 0.02f);
+    /// the view is not asked about
+    EXPECT_EQ(gui::canvas_rect(canvas, { 400.f, 200.f }).max, glm::vec2(200.f, 100.f));
+    EXPECT_EQ(gui::canvas_rect(canvas, { 1.f, 9000.f }).max, glm::vec2(200.f, 100.f));
+
+    const glm::mat4 object = glm::translate(glm::mat4{ 1.f }, glm::vec3{ 10.f, 0.f, 0.f });
+    glm::mat4 to_world = gui::world_canvas_to_world(canvas, object);
+    expect_near(placed_by(to_world, 100.f, 50.f), { 10.f, 0.f, 0.f }, "its middle");
+    expect_near(placed_by(to_world, 0.f, 0.f), { 8.f, -1.f, 0.f }, "its bottom left");
+    expect_near(placed_by(to_world, 200.f, 100.f), { 12.f, 1.f, 0.f }, "its top right");
+
+    /// its own move, turn and size are on top of its object's: a quarter turn round up
+    ///  puts its right edge two along z, and twice the size makes that four
+    canvas.local_position = { 0.f, 3.f, 0.f };
+    canvas.local_rotation = { 0.f, 90.f, 0.f };
+    canvas.local_scale = { 2.f, 2.f, 2.f };
+    to_world = gui::world_canvas_to_world(canvas, object);
+    expect_near(placed_by(to_world, 100.f, 50.f), { 10.f, 3.f, 0.f }, "its middle, moved");
+    const glm::vec3 right_edge = placed_by(to_world, 200.f, 50.f);
+    EXPECT_NEAR(right_edge.x, 10.f, 1e-3f);
+    EXPECT_NEAR(right_edge.y, 3.f, 1e-3f);
+    EXPECT_NEAR(std::abs(right_edge.z), 4.f, 1e-3f);
+
+    /// with no height to count its units by, a unit is a unit of the world
+    canvas.reference_height = 0.f;
+    EXPECT_FLOAT_EQ(gui::unit_in_world(canvas), 1.f);
+    EXPECT_EQ(gui::canvas_rect(canvas, { 400.f, 200.f }).max, glm::vec2(4.f, 2.f));
+  }
+
+  TEST_F(game_ui_tests, a_canvas_of_the_screen_is_shown_in_the_world_where_the_eye_sees_it_as_the_picture_has_it) {
+    ui_canvas_component canvas = {};
+    canvas.reference_height = 100.f;
+    canvas.size = { 0.5f, 0.5f };
+    canvas.position = { 0.5f, 0.25f };
+    const gui::eye from = eye_at_ten();
+
+    const glm::mat4 to_world = gui::screen_canvas_to_world(canvas, kView, from);
+    const gui::rect whole = gui::canvas_rect(canvas, kView);
+    /// its corners are in the eye's picture where the game's picture has them
+    const glm::vec2 low = picture_of(from, placed_by(to_world, 0.f, 0.f));
+    const glm::vec2 high = picture_of(from, placed_by(to_world, whole.max.x, whole.max.y));
+    EXPECT_NEAR(low.x, 200.f, 0.01f);
+    EXPECT_NEAR(low.y, 150.f, 0.01f);
+    EXPECT_NEAR(high.x, 400.f, 0.01f);
+    EXPECT_NEAR(high.y, 50.f, 0.01f);
+    /// and in front of it, clear of its near plane
+    EXPECT_NEAR(placed_by(to_world, 0.f, 0.f).z, 10.f - gui::shown_distance(from), 1e-3f);
+    EXPECT_GT(gui::shown_distance(from), from.near_plane);
+
+    /// with no eye it lies at the world's origin, a unit of it a unit of the world
+    const glm::mat4 flat = gui::screen_canvas_to_world(canvas, kView, std::nullopt);
+    expect_near(placed_by(flat, 0.f, 0.f), { 100.f, 25.f, 0.f }, "its bottom left");
+    expect_near(placed_by(flat, 100.f, 50.f), { 200.f, 75.f, 0.f }, "its top right");
+  }
+
+  TEST_F(game_ui_tests, a_ray_meets_a_canvas_at_a_point_of_it_and_not_from_behind_where_it_starts) {
+    ui_canvas_component canvas = {};
+    canvas.space = canvas_space::WORLD;
+    canvas.size = { 4.f, 2.f };
+    canvas.reference_height = 100.f;
+    const glm::mat4 to_world = gui::world_canvas_to_world(canvas, glm::translate(glm::mat4{ 1.f }, glm::vec3{ 10.f, 0.f, 0.f }));
+
+    const opt<gui::canvas_hit> hit = gui::ray_to_canvas(to_world, ray{ { 10.f, 0.5f, 5.f }, { 0.f, 0.f, -1.f } });
+    ASSERT_TRUE(hit.has_value());
+    EXPECT_NEAR(hit->point.x, 100.f, 1e-2f);
+    EXPECT_NEAR(hit->point.y, 75.f, 1e-2f);
+    EXPECT_NEAR(hit->distance, 5.f, 1e-4f);
+
+    /// from its other side it is met as well: a point of it is a point of it
+    EXPECT_TRUE(gui::ray_to_canvas(to_world, ray{ { 10.f, 0.5f, -5.f }, { 0.f, 0.f, 1.f } }).has_value());
+    EXPECT_FALSE(gui::ray_to_canvas(to_world, ray{ { 10.f, 0.5f, 5.f }, { 0.f, 0.f, 1.f } }).has_value()) << "it is behind";
+    EXPECT_FALSE(gui::ray_to_canvas(to_world, ray{ { 10.f, 0.5f, 5.f }, { 1.f, 0.f, 0.f } }).has_value()) << "the ray runs along it";
+
+    /// the eye's ray through the middle of its picture is where it looks
+    const ray middle = gui::eye_ray(eye_at_ten(), kView, kView * 0.5f);
+    expect_near(middle.direction, { 0.f, 0.f, -1.f }, "the middle");
+    const ray corner = gui::eye_ray(eye_at_ten(), kView, picture_of(eye_at_ten(), { 3.f, -2.f, 0.f }));
+    expect_near(corner.at(glm::length(glm::vec3{ 3.f, -2.f, -10.f })), { 3.f, -2.f, 0.f }, "a point of the world");
+  }
+
+  TEST_F(game_ui_tests, a_canvas_in_the_world_is_laid_out_once_and_only_placed_again_when_its_object_moves) {
+    scene s("World UI");
+    scene_object& sign = make_world_canvas(s, "Sign", { 10.f, 0.f, 0.f }, canvas_layer::IN_WORLD);
+    add_image(s, make_element(s, "Plate", sign, box(0.f, 0.f, 200.f, 100.f)), glm::vec4(1.f));
+
+    gui::scene_canvases canvases;
+    std::span<const canvas_draw> draws = canvases.update(s, kView, textures());
+    ASSERT_EQ(draws.size(), 1u);
+    EXPECT_EQ(draws[0].place, canvas_place::IN_WORLD);
+    ASSERT_EQ(draws[0].vertices.size(), 6u);
+    /// the plate is the whole of the canvas, in the canvas's units
+    EXPECT_EQ(draws[0].vertices[2].position, glm::vec2(200.f, 100.f));
+    expect_near(placed_by(draws[0].to_world, 100.f, 50.f), { 10.f, 0.f, 0.f }, "its middle");
+    expect_near(draws[0].at, { 10.f, 0.f, 0.f }, "where it is taken to be");
+    const uint64_t revision = draws[0].revision;
+
+    /// in a view of another size nothing of it changes
+    draws = canvases.update(s, { 1000.f, 300.f }, textures());
+    EXPECT_EQ(canvases.counts().made_again, 0u);
+
+    s.set_transform(&sign, transform{ { -3.f, 2.f, 1.f } });
+    draws = canvases.update(s, kView, textures());
+    ASSERT_EQ(draws.size(), 1u);
+    EXPECT_EQ(canvases.counts().made_again, 0u);
+    EXPECT_EQ(draws[0].revision, revision);
+    expect_near(placed_by(draws[0].to_world, 100.f, 50.f), { -3.f, 2.f, 1.f }, "its middle, moved");
+
+    /// its size is what it is laid out in
+    s.get_component<ui_canvas_component>(&sign)->size = { 2.f, 2.f };
+    draws = canvases.update(s, kView, textures());
+    EXPECT_EQ(canvases.counts().made_again, 1u);
+    EXPECT_NE(draws[0].revision, revision);
+  }
+
+  TEST_F(game_ui_tests, the_things_of_the_world_are_given_first_then_its_ui_and_the_screen_last) {
+    scene s("Places");
+    scene_object& hud = make_canvas(s, "HUD");
+    add_image(s, make_element(s, "Bar", hud, box(0.f, 0.f, 10.f, 10.f)), glm::vec4(1.f));
+    scene_object& marker = make_world_canvas(s, "Marker", { 0.f, 0.f, 0.f });
+    add_image(s, make_element(s, "Dot", marker, box(0.f, 0.f, 10.f, 10.f)), glm::vec4(1.f));
+    scene_object& sign = make_world_canvas(s, "Sign", { 5.f, 0.f, 0.f }, canvas_layer::IN_WORLD);
+    add_image(s, make_element(s, "Plate", sign, box(0.f, 0.f, 10.f, 10.f)), glm::vec4(1.f));
+
+    gui::scene_canvases canvases;
+    const std::span<const canvas_draw> draws = canvases.update(s, kView, textures(), {}, eye_at_ten());
+    ASSERT_EQ(draws.size(), 3u);
+    EXPECT_EQ(draws[0].id, sign.id);
+    EXPECT_EQ(draws[0].place, canvas_place::IN_WORLD);
+    EXPECT_EQ(draws[1].id, marker.id);
+    EXPECT_EQ(draws[1].place, canvas_place::WORLD_UI);
+    EXPECT_EQ(draws[2].id, hud.id);
+    EXPECT_EQ(draws[2].place, canvas_place::SCREEN);
+
+    /// the one of the screen is in the world too, for a view that is not the game's:
+    ///  in front of the eye, where every canvas of the screen is taken to be
+    const float in_front = gui::shown_distance(eye_at_ten());
+    expect_near(draws[2].at, { 0.f, 0.f, 10.f - in_front }, "the screen's canvases");
+    EXPECT_NEAR(placed_by(draws[2].to_world, 0.f, 0.f).z, 10.f - in_front, 1e-3f);
+    ASSERT_TRUE(canvases.to_world(hud.id).has_value());
+    EXPECT_EQ(*canvases.to_world(hud.id), draws[2].to_world);
+    ASSERT_TRUE(canvases.area_of(marker.id).has_value());
+    EXPECT_EQ(canvases.area_of(marker.id)->max, glm::vec2(200.f, 100.f));
+    EXPECT_FALSE(canvases.to_world(999999).has_value());
+  }
+
+  TEST_F(game_ui_tests, the_pointer_reaches_a_button_in_the_world_along_the_eyes_ray) {
+    scene s("World Buttons");
+    scene_object& far_canvas = make_world_canvas(s, "Far", { 0.f, 0.f, 0.f });
+    scene_object& far_button = make_button(s, "Far Button", far_canvas, 90.f, 45.f);
+    const gui::eye from = eye_at_ten();
+
+    gui::scene_canvases canvases;
+    canvases.update(s, kView, textures(), {}, from);
+    /// the button is about the middle of its canvas, which is at the world's origin
+    const glm::vec2 on_it = picture_of(from, { 0.f, 0.f, 0.f });
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = on_it }).hovered, far_button.id);
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = picture_of(from, { 1.5f, 0.f, 0.f }) }).hovered, 0u);
+    ASSERT_TRUE(canvases.to_canvas(far_canvas.id, on_it).has_value());
+    EXPECT_NEAR(canvases.to_canvas(far_canvas.id, on_it)->x, 100.f, 0.05f);
+    ASSERT_TRUE(canvases.to_picture(far_canvas.id, { 100.f, 50.f }).has_value());
+    EXPECT_NEAR(canvases.to_picture(far_canvas.id, { 100.f, 50.f })->x, on_it.x, 0.01f);
+
+    /// a click is a press and a release on it, as on the screen
+    canvases.point(gui::pointer{ .position = on_it, .down = true });
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = on_it }).clicked, far_button.id);
+
+    /// a nearer canvas with a button there is in front of it
+    scene_object& near_canvas = make_world_canvas(s, "Near", { 0.f, 0.f, 4.f });
+    scene_object& near_button = make_button(s, "Near Button", near_canvas, 90.f, 45.f);
+    canvases.update(s, kView, textures(), {}, from);
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = on_it }).hovered, near_button.id);
+
+    /// and a button of the screen is over both
+    scene_object& hud = make_canvas(s, "HUD");
+    scene_object& hud_button = make_button(s, "HUD Button", hud, 90.f, 45.f);
+    canvases.update(s, kView, textures(), {}, from);
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = kView * 0.5f }).hovered, hud_button.id);
+
+    /// with nowhere to see the picture from, nothing in the world is reached
+    s.destroy_object(hud.id);
+    canvases.update(s, kView, textures());
+    EXPECT_EQ(canvases.point(gui::pointer{ .position = on_it }).hovered, 0u);
+    EXPECT_FALSE(canvases.to_picture(near_canvas.id, { 100.f, 50.f }).has_value());
+  }
+
+  TEST_F(game_ui_tests, a_ray_meets_the_nearest_element_of_any_canvas_where_the_world_has_it) {
+    scene s("Picked");
+    scene_object& hud = make_canvas(s, "HUD");
+    scene_object& panel = make_element(s, "Panel", hud, box(0.f, 0.f, 200.f, 100.f));
+    scene_object& label = make_element(s, "Label", panel, box(90.f, 40.f, 110.f, 60.f));
+    scene_object& sign = make_world_canvas(s, "Sign", { 0.f, 0.f, 0.f }, canvas_layer::IN_WORLD);
+    scene_object& plate = make_element(s, "Plate", sign, box(0.f, 0.f, 200.f, 100.f));
+    const gui::eye from = eye_at_ten();
+
+    gui::scene_canvases canvases;
+    canvases.update(s, kView, textures(), {}, from);
+
+    /// from behind the eye, through the middle of its picture: the screen's canvas is
+    ///  nearer than the sign, and on it the element drawn last is on top
+    opt<gui::met_element> met = canvases.element_on(ray{ { 0.f, 0.f, 20.f }, { 0.f, 0.f, -1.f } });
+    ASSERT_TRUE(met.has_value());
+    EXPECT_EQ(met->found.element.object, label.id);
+    EXPECT_EQ(met->found.canvas, hud.id);
+    EXPECT_NEAR(met->distance, 10.f + gui::shown_distance(from), 1e-3f);
+
+    /// from between the two, only the sign is in front
+    met = canvases.element_on(ray{ { 0.f, 0.f, 5.f }, { 0.f, 0.f, -1.f } });
+    ASSERT_TRUE(met.has_value());
+    EXPECT_EQ(met->found.element.object, plate.id);
+    EXPECT_NEAR(met->distance, 5.f, 1e-3f);
+
+    EXPECT_FALSE(canvases.element_on(ray{ { 50.f, 50.f, 5.f }, { 0.f, 0.f, -1.f } }).has_value());
+  }
+
+  TEST_F(game_ui_tests, a_canvas_in_the_world_goes_through_both_forms_of_a_scene_file) {
+    using namespace serialization;
+    scene source("World UI Source");
+    scene_object& sign = make_world_canvas(source, "Sign", { 1.f, 2.f, 3.f }, canvas_layer::IN_WORLD);
+    ui_canvas_component* made = source.get_component<ui_canvas_component>(&sign);
+    made->local_position = { 0.f, 0.5f, 0.f };
+    made->local_rotation = { 0.f, 45.f, 0.f };
+    made->local_scale = { 2.f, 2.f, 1.f };
+
+    const scene_document doc = capture_scene(source, default_codec_services());
+    const auto check = [](const scene_document& from, const std::string_view form) {
+      scene target("World UI Target");
+      instantiate_scene(target, from, default_codec_services());
+      scene_object* read_object = target.find_object("Sign");
+      ASSERT_NE(read_object, nullptr) << form;
+      const ui_canvas_component* read = target.get_component<ui_canvas_component>(read_object);
+      ASSERT_NE(read, nullptr) << form;
+      EXPECT_EQ(read->space, canvas_space::WORLD) << form;
+      EXPECT_EQ(read->layer, canvas_layer::IN_WORLD) << form;
+      EXPECT_EQ(read->size, glm::vec2(4.f, 2.f)) << form;
+      EXPECT_EQ(read->local_position, glm::vec3(0.f, 0.5f, 0.f)) << form;
+      EXPECT_EQ(read->local_rotation, glm::vec3(0.f, 45.f, 0.f)) << form;
+      EXPECT_EQ(read->local_scale, glm::vec3(2.f, 2.f, 1.f)) << form;
+    };
+    check(doc, "as captured");
+    const scene_parse_result from_bytes = parse_scene_binary(write_scene_binary(doc));
+    ASSERT_TRUE(from_bytes.document.has_value()) << from_bytes.error;
+    check(*from_bytes.document, "binary");
+    const scene_parse_result from_text = parse_scene_toml(write_scene_toml(doc));
+    ASSERT_TRUE(from_text.document.has_value()) << from_text.error;
+    check(*from_text.document, "text");
   }
 
   TEST_F(game_ui_tests, the_three_components_go_through_both_forms_of_a_scene_file) {

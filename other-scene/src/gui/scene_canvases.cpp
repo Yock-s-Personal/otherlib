@@ -213,10 +213,14 @@ namespace other {
 
     }  // namespace
 
-    std::span<const canvas_draw> scene_canvases::update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts) {
+    std::span<const canvas_draw> scene_canvases::update(scene& s, const glm::vec2& view_size, const texture_lookup& textures, const font_lookup& fonts, const opt<eye>& seen_from) {
       PROFILE_SECTION("scene_canvases::update");
       const sources from{ .textures = textures, .fonts = fonts, .pointer = pointer_now };
       last_view_size = view_size;
+      last_eye = seen_from;
+      /// what the canvases of the screen are all taken to be at, in a view that shows
+      ///  them in the world
+      const glm::vec3 screen_at = seen_from.has_value() ? seen_from->position + seen_from->forward * shown_distance(*seen_from) : glm::vec3{ 0.f };
       const auto began = std::chrono::steady_clock::now();
       ++updates;
       last_counts.canvases = 0;
@@ -228,9 +232,10 @@ namespace other {
 
       s.each_component<ui_canvas_component>([&](const auto& handle, const ui_canvas_component& canvas) {
         const scene_object* object = handle.object;
-        if (object == nullptr || !object->visible || !canvas.visible || canvas.space != canvas_space::SCREEN) {
+        if (object == nullptr || !object->visible || !canvas.visible || canvas.space >= canvas_space::NUM_CANVAS_SPACES) {
           return;
         }
+        const bool in_world = canvas.space == canvas_space::WORLD;
         const scene_tree::node* node = s.node_of(object);
         if (node == nullptr) {
           return;
@@ -242,9 +247,15 @@ namespace other {
         size_t elements = 0;
         fold(s, node, from, hash, elements);
 
+        /// where it is makes none of its triangles: a canvas that only moves is not
+        ///  made again
         kept_canvas& canvas_kept = kept[object->id];
         canvas_kept.seen = updates;
         canvas_kept.placed = canvas;
+        canvas_kept.whole = whole;
+        canvas_kept.place = !in_world ? canvas_place::SCREEN : canvas.layer == canvas_layer::IN_WORLD ? canvas_place::IN_WORLD :
+                                                                                                        canvas_place::WORLD_UI;
+        canvas_kept.to_world = in_world ? world_canvas_to_world(canvas, s.get_world_transform(object->id)) : screen_canvas_to_world(canvas, view_size, seen_from);
         ++last_counts.canvases;
         last_counts.elements += elements;
 
@@ -270,7 +281,10 @@ namespace other {
           .draw = {
             .id = object->id,
             .revision = canvas_kept.revision,
-            .to_clip = canvas_to_clip(canvas, view_size),
+            .place = canvas_kept.place,
+            .to_clip = in_world ? glm::mat4{ 1.f } : canvas_to_clip(canvas, view_size),
+            .to_world = canvas_kept.to_world,
+            .at = in_world ? glm::vec3{ canvas_kept.to_world * glm::vec4{ whole.max * 0.5f, 0.f, 1.f } } : screen_at,
             .vertices = canvas_kept.vertices,
             .batches = canvas_kept.batches,
           },
@@ -282,9 +296,13 @@ namespace other {
         std::erase_if(kept, [this](const auto& entry) -> bool { return entry.second.seen != updates; });
       }
 
-      /// by their number, and by their object for the same number: an object made later
-      ///  is over one made earlier
+      /// those of the world first, the things of it before its UI, and those of the
+      ///  screen over them all. then by their number, and by their object for the same
+      ///  number: an object made later is over one made earlier
       std::ranges::sort(drawn, [](const drawn_canvas& a, const drawn_canvas& b) -> bool {
+        if (a.draw.place != b.draw.place) {
+          return a.draw.place > b.draw.place;
+        }
         return a.order != b.order ? a.order < b.order : a.draw.id < b.draw.id;
       });
       order.clear();
@@ -314,39 +332,25 @@ namespace other {
         return pointer_now;
       }
 
-      /// the canvas drawn last is on top, and in it the element drawn last
-      natural_t under = 0;
-      const glm::vec2 from_bottom_left{ at->position.x, last_view_size.y - at->position.y };
-      for (auto canvas = order.rbegin(); canvas != order.rend() && under == 0; ++canvas) {
-        const auto itr = kept.find(*canvas);
-        if (itr == kept.end()) {
-          continue;
-        }
-        const glm::vec2 in_canvas = view_to_canvas(itr->second.placed, last_view_size, from_bottom_left);
-        for (auto element = itr->second.elements.rbegin(); element != itr->second.elements.rend(); ++element) {
-          if (element->button && element->area.contains(in_canvas)) {
-            under = element->object;
-            break;
-          }
-        }
-      }
+      const opt<found_element> button = under(at->position, true);
+      const natural_t on = button.has_value() ? button->element.object : 0;
 
-      pointer_now.hovered = under;
+      pointer_now.hovered = on;
       /// coming over a button gives it the focus, and the pointer is then what is in use
-      if (under != 0 && under != hovered_before) {
-        pointer_now.focused = under;
+      if (on != 0 && on != hovered_before) {
+        pointer_now.focused = on;
         pointer_now.focus_shown = false;
       }
-      hovered_before = under;
+      hovered_before = on;
 
       if (pointer_now.held_by_key) {
         /// the submit key holds a button: the pointer's own button waits its turn
       } else if (at->down && !pointer_was_down) {
-        pointer_now.pressed = under;
-        pointer_now.focused = under;
+        pointer_now.pressed = on;
+        pointer_now.focused = on;
         pointer_now.focus_shown = false;
       } else if (!at->down && pointer_was_down) {
-        pointer_now.clicked = pointer_now.pressed != 0 && pointer_now.pressed == under ? under : 0;
+        pointer_now.clicked = pointer_now.pressed != 0 && pointer_now.pressed == on ? on : 0;
         pointer_now.pressed = 0;
       } else if (!at->down) {
         pointer_now.pressed = 0;
@@ -356,21 +360,97 @@ namespace other {
       return pointer_now;
     }
 
-    opt<found_element> scene_canvases::element_at(const glm::vec2& picture_point) const {
-      const glm::vec2 from_bottom_left{ picture_point.x, last_view_size.y - picture_point.y };
+    namespace {
+
+      /// the element drawn last at a point of a canvas: the one on top there
+      const placed_element* top_element(const ostd::vector<placed_element>& elements, const glm::vec2& point, bool buttons_only) {
+        for (auto element = elements.rbegin(); element != elements.rend(); ++element) {
+          if ((element->button || !buttons_only) && element->area.contains(point)) {
+            return &*element;
+          }
+        }
+        return nullptr;
+      }
+
+    }  // namespace
+
+    opt<canvas_hit> scene_canvases::in_canvas(const kept_canvas& canvas, const glm::vec2& picture_point) const {
+      if (canvas.place == canvas_place::SCREEN) {
+        return canvas_hit{ .point = view_to_canvas(canvas.placed, last_view_size, { picture_point.x, last_view_size.y - picture_point.y }), .distance = 0.f };
+      }
+      if (!last_eye.has_value()) {
+        return std::nullopt;
+      }
+      return ray_to_canvas(canvas.to_world, eye_ray(*last_eye, last_view_size, picture_point));
+    }
+
+    opt<found_element> scene_canvases::under(const glm::vec2& picture_point, bool buttons_only) const {
+      /// from the top: the canvases of the screen, the one drawn last first; then the UI
+      ///  in the world and then the things of it, of each the nearest. what has nothing
+      ///  at the point lets it through to what is under
+      opt<found_element> found = std::nullopt;
+      canvas_place found_place = canvas_place::SCREEN;
+      float found_distance = 0.f;
       for (auto canvas = order.rbegin(); canvas != order.rend(); ++canvas) {
         const auto itr = kept.find(*canvas);
         if (itr == kept.end()) {
           continue;
         }
-        const glm::vec2 in_canvas = view_to_canvas(itr->second.placed, last_view_size, from_bottom_left);
-        for (auto element = itr->second.elements.rbegin(); element != itr->second.elements.rend(); ++element) {
-          if (element->area.contains(in_canvas)) {
-            return found_element{ .canvas = *canvas, .element = *element };
-          }
+        const kept_canvas& here = itr->second;
+        if (found.has_value() && (found_place == canvas_place::SCREEN || here.place != found_place)) {
+          break;
+        }
+        const opt<canvas_hit> hit = in_canvas(here, picture_point);
+        if (!hit.has_value() || (found.has_value() && hit->distance >= found_distance)) {
+          continue;
+        }
+        if (const placed_element* element = top_element(here.elements, hit->point, buttons_only); element != nullptr) {
+          found = found_element{ .canvas = *canvas, .element = *element };
+          found_place = here.place;
+          found_distance = hit->distance;
         }
       }
-      return std::nullopt;
+      return found;
+    }
+
+    opt<found_element> scene_canvases::element_at(const glm::vec2& picture_point) const {
+      return under(picture_point, false);
+    }
+
+    opt<met_element> scene_canvases::element_on(const ray& r) const {
+      /// the canvases of the screen lie in one plane here: the one drawn last is asked
+      ///  first, and one no nearer than it does not take its place
+      opt<met_element> met = std::nullopt;
+      for (auto canvas = order.rbegin(); canvas != order.rend(); ++canvas) {
+        const auto itr = kept.find(*canvas);
+        if (itr == kept.end()) {
+          continue;
+        }
+        const opt<canvas_hit> hit = ray_to_canvas(itr->second.to_world, r);
+        if (!hit.has_value() || (met.has_value() && hit->distance >= met->distance * 0.9999f)) {
+          continue;
+        }
+        if (const placed_element* element = top_element(itr->second.elements, hit->point, false); element != nullptr) {
+          met = met_element{ .found = { .canvas = *canvas, .element = *element }, .distance = hit->distance };
+        }
+      }
+      return met;
+    }
+
+    opt<glm::mat4> scene_canvases::to_world(natural_t canvas) const {
+      const auto itr = kept.find(canvas);
+      if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
+        return std::nullopt;
+      }
+      return itr->second.to_world;
+    }
+
+    opt<rect> scene_canvases::area_of(natural_t canvas) const {
+      const auto itr = kept.find(canvas);
+      if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
+        return std::nullopt;
+      }
+      return itr->second.whole;
     }
 
     opt<found_element> scene_canvases::find_element(natural_t object) const {
@@ -392,13 +472,25 @@ namespace other {
       if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
         return std::nullopt;
       }
-      return view_to_canvas(itr->second.placed, last_view_size, { picture_point.x, last_view_size.y - picture_point.y });
+      const opt<canvas_hit> hit = in_canvas(itr->second, picture_point);
+      return hit.has_value() ? opt<glm::vec2>{ hit->point } : std::nullopt;
     }
 
     opt<glm::vec2> scene_canvases::to_picture(natural_t canvas, const glm::vec2& canvas_point) const {
       const auto itr = kept.find(canvas);
       if (itr == kept.end() || !std::ranges::contains(order, canvas)) {
         return std::nullopt;
+      }
+      if (itr->second.place != canvas_place::SCREEN) {
+        if (!last_eye.has_value()) {
+          return std::nullopt;
+        }
+        /// behind where the picture is seen from it is nowhere in the picture
+        const glm::vec4 clip = eye_to_clip(*last_eye, last_view_size) * itr->second.to_world * glm::vec4{ canvas_point, 0.f, 1.f };
+        if (clip.w <= 0.f) {
+          return std::nullopt;
+        }
+        return glm::vec2{ (clip.x / clip.w * 0.5f + 0.5f) * last_view_size.x, (0.5f - clip.y / clip.w * 0.5f) * last_view_size.y };
       }
       const glm::vec2 from_bottom_left = canvas_point * unit_in_pixels(itr->second.placed, last_view_size) + itr->second.placed.position * last_view_size;
       return glm::vec2{ from_bottom_left.x, last_view_size.y - from_bottom_left.y };

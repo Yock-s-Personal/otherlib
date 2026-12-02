@@ -24,7 +24,6 @@ namespace other {
       /// code of OtherEditor.dll: set by it, and taken back by it before it is unloaded
       void (*frame_function)() = nullptr;
       void (*scene_view_function)() = nullptr;
-      void (*game_view_function)() = nullptr;
       /// kept here as well as in the services: the list can be there before the services are
       outside_commands::add_function command_add = nullptr;
       outside_commands::remove_function command_remove = nullptr;
@@ -57,7 +56,6 @@ namespace other {
       /// an assembly that was just loaded has given no function yet
       frame_function = nullptr;
       scene_view_function = nullptr;
-      game_view_function = nullptr;
       native_editor_set_command_functions(nullptr, nullptr, nullptr, nullptr);
 
       size_t refused = 0;
@@ -91,11 +89,8 @@ namespace other {
       bind<native_editor_view_look_along>(host, "EditorViewLookAlong", refused);
       bind<native_editor_view_state>(host, "EditorViewState", refused);
       /// GameView. and CanvasView.
-      bind<native_editor_game_view_state>(host, "EditorGameViewState", refused);
-      bind<native_editor_ui_element_at>(host, "EditorUIElementAt", refused);
       bind<native_editor_ui_element_rect>(host, "EditorUIElementRect", refused);
-      bind<native_editor_ui_to_canvas>(host, "EditorUIToCanvas", refused);
-      bind<native_editor_ui_to_picture>(host, "EditorUIToPicture", refused);
+      bind<native_editor_ui_canvas_frame>(host, "EditorUICanvasFrame", refused);
       bind<native_editor_view_ray>(host, "EditorViewRay", refused);
       bind<native_editor_view_place>(host, "EditorViewPlace", refused);
       bind<native_editor_view_pixel_size>(host, "EditorViewPixelSize", refused);
@@ -107,6 +102,7 @@ namespace other {
       bind<native_editor_handles_snaps>(host, "EditorHandlesSnaps", refused);
       bind<native_editor_handles_slide_axis>(host, "EditorHandlesSlideAxis", refused);
       bind<native_editor_handles_slide_plane>(host, "EditorHandlesSlidePlane", refused);
+      bind<native_editor_handles_rect>(host, "EditorHandlesRect", refused);
       bind<native_editor_handles_turn>(host, "EditorHandlesTurn", refused);
       bind<native_editor_handles_grab_direction>(host, "EditorHandlesGrabDirection", refused);
       bind<native_editor_handles_stretch_axis>(host, "EditorHandlesStretchAxis", refused);
@@ -121,7 +117,6 @@ namespace other {
       bind<native_editor_handles_label>(host, "EditorHandlesLabel", refused);
       /// SceneTools.
       bind<native_editor_set_scene_view_function>(host, "EditorSetSceneViewFunction", refused);
-      bind<native_editor_set_game_view_function>(host, "EditorSetGameViewFunction", refused);
       /// ProjectScenes.
       bind<native_editor_scenes_read>(host, "EditorScenesRead", refused);
       bind<native_editor_scenes_at>(host, "EditorScenesAt", refused);
@@ -445,18 +440,6 @@ namespace other {
         return false;
       }
       scene_view_function();
-      return true;
-    }
-
-    void native_editor_set_game_view_function(void* fn) {
-      game_view_function = reinterpret_cast<void (*)()>(fn);
-    }
-
-    bool run_game_view_function() {
-      if (game_view_function == nullptr) {
-        return false;
-      }
-      game_view_function();
       return true;
     }
 

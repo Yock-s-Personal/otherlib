@@ -39,6 +39,8 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<ulong, float*, float*, float, float, uint> NativeSlideAxis;
     [NativeFunction("EditorHandlesSlidePlane")]
     internal static delegate* unmanaged[Cdecl]<ulong, float*, float*, float*, float, float, float, uint> NativeSlidePlane;
+    [NativeFunction("EditorHandlesRect")]
+    internal static delegate* unmanaged[Cdecl]<ulong, float*, float*, float*, float*, float, int*, uint> NativeRect;
     [NativeFunction("EditorHandlesTurn")]
     internal static delegate* unmanaged[Cdecl]<ulong, float*, float*, float, float*, float, uint, uint> NativeTurn;
     [NativeFunction("EditorHandlesGrabDirection")]
@@ -127,6 +129,25 @@ namespace Other.Editor
       Vec3 moved = position;
       HandleState state = (HandleState)NativeSlidePlane(id, (float*)&moved, (float*)&u, (float*)&v, near, far, snap);
       position = moved;
+      return state;
+    }
+
+    /// a rectangle in the plane of u and v, which are what one of its units is in the
+    ///  world along each and square to each other: its corners are at origin + u * x +
+    ///  v * y, from min to max. taken hold of at a corner or an edge, that corner or
+    ///  edge goes with the pointer and stops `smallest` short of the one across from
+    ///  it; taken hold of inside, the whole of it goes. part is what the pointer is on,
+    ///  or has hold of: along each of x and y, -1 the low edge, 1 the high edge and 0
+    ///  neither, so (0, 0) on a rectangle that is hot or dragged is the whole of it
+    public static HandleState Rect(ulong id, Vec3 origin, Vec3 u, Vec3 v, ref Vec2 min, ref Vec2 max, out int part_x, out int part_y, float smallest = 0f)
+    {
+      float* low_high = stackalloc float[4] { min.X, min.Y, max.X, max.Y };
+      int* part = stackalloc int[2] { 0, 0 };
+      HandleState state = (HandleState)NativeRect(id, (float*)&origin, (float*)&u, (float*)&v, low_high, smallest, part);
+      min = new Vec2(low_high[0], low_high[1]);
+      max = new Vec2(low_high[2], low_high[3]);
+      part_x = part[0];
+      part_y = part[1];
       return state;
     }
 

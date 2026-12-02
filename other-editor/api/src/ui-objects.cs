@@ -35,6 +35,21 @@ namespace Other.Editor
       return item != null && item.IsAlive && (item.HasComponent<UICanvas>() || item.HasComponent<UIRect>());
     }
 
+    /// where it is drawn is not its transform's to say: an element, which its rectangle
+    ///  places, and a canvas of the screen. a canvas in the world is where its object is
+    public static bool PlacedByLayout(SceneObject? item)
+    {
+      if (item == null || !item.IsAlive)
+      {
+        return false;
+      }
+      if (item.HasComponent<UICanvas>())
+      {
+        return item.GetComponent<UICanvas>().Space == CanvasSpace.Screen;
+      }
+      return item.HasComponent<UIRect>();
+    }
+
     /// makes one under an object, or at the top of the scene for none. an image, a text
     ///  or a button that is not put under a canvas is given a canvas of its own first.
     ///  the caller wraps it in the edit it is to be one undo step of
@@ -92,7 +107,7 @@ namespace Other.Editor
 
     /// both anchors to one point of the parent's rectangle, the offsets changed so that
     ///  the rectangle is where it was. without a layout to read the parent's rectangle
-    ///  from, as when the Game View is shut, the offsets are left and the rectangle moves
+    ///  from, as for an element that is hidden, the offsets are left and the rectangle moves
     public static void AnchorTo(SceneObject item, Vec2 anchor)
     {
       UIRect area = item.GetComponent<UIRect>();
@@ -116,14 +131,7 @@ namespace Other.Editor
       {
         if (above.ObjectID == canvas)
         {
-          UICanvas placed = above.GetComponent<UICanvas>();
-          Vec2 view = GameView.Size;
-          Vec2 size = placed.Size;
-          Vec2 position = placed.Position;
-          min = new Vec2(0f, 0f);
-          /// the canvas's top right corner as a point of the picture, turned into the
-          ///  canvas's own units, is how big the canvas is
-          return CanvasView.ToCanvas(canvas, new Vec2((position.X + size.X) * view.X, view.Y - (position.Y + size.Y) * view.Y), out max);
+          return CanvasView.Area(canvas, out min, out max);
         }
         if (above.HasComponent<UIRect>() && CanvasView.ElementRect(above, out _, out min, out max))
         {

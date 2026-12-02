@@ -79,29 +79,6 @@ namespace other {
       return (view.shown ? kViewShown : 0u) | (view.hovered ? kViewHovered : 0u) | (view.clicked ? kViewClicked : 0u);
     }
 
-    uint32_t native_editor_game_view_state(float* rectangle) {
-      const editor_services* editor = get_editor_services();
-      if (editor == nullptr || rectangle == nullptr) {
-        return 0;
-      }
-      const editor_services::game_view_state& view = editor->game_view;
-      rectangle[0] = view.position.x;
-      rectangle[1] = view.position.y;
-      rectangle[2] = view.size.x;
-      rectangle[3] = view.size.y;
-      return (view.shown ? kViewShown : 0u) | (view.hovered ? kViewHovered : 0u) | (view.clicked ? kViewClicked : 0u);
-    }
-
-    natural_t native_editor_ui_element_at(float x, float y, natural_t* canvas) {
-      const editor_services* editor = get_editor_services();
-      scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
-      const opt<gui::found_element> found = edited != nullptr ? edited->canvases().element_at({ x, y }) : std::nullopt;
-      if (canvas != nullptr) {
-        *canvas = found.has_value() ? found->canvas : 0;
-      }
-      return found.has_value() ? found->element.object : 0;
-    }
-
     nbool32 native_editor_ui_element_rect(natural_t object, natural_t* canvas, float* rectangle) {
       const editor_services* editor = get_editor_services();
       scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
@@ -117,27 +94,25 @@ namespace other {
       return true;
     }
 
-    nbool32 native_editor_ui_to_canvas(natural_t canvas, float x, float y, float* point) {
+    nbool32 native_editor_ui_canvas_frame(natural_t canvas, float* frame, float* rectangle) {
       const editor_services* editor = get_editor_services();
       scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
-      const opt<glm::vec2> there = edited != nullptr ? edited->canvases().to_canvas(canvas, { x, y }) : std::nullopt;
-      if (!there.has_value() || point == nullptr) {
+      const opt<glm::mat4> placed = edited != nullptr ? edited->canvases().to_world(canvas) : std::nullopt;
+      const opt<gui::rect> whole = edited != nullptr ? edited->canvases().area_of(canvas) : std::nullopt;
+      if (!placed.has_value() || !whole.has_value() || frame == nullptr || rectangle == nullptr) {
         return false;
       }
-      point[0] = there->x;
-      point[1] = there->y;
-      return true;
-    }
-
-    nbool32 native_editor_ui_to_picture(natural_t canvas, float x, float y, float* point) {
-      const editor_services* editor = get_editor_services();
-      scene* edited = editor != nullptr ? editor->current_selection.scene_ptr : nullptr;
-      const opt<glm::vec2> there = edited != nullptr ? edited->canvases().to_picture(canvas, { x, y }) : std::nullopt;
-      if (!there.has_value() || point == nullptr) {
-        return false;
+      /// the corner, then a unit along x, then a unit along y
+      const int32_t columns[3] = { 3, 0, 1 };
+      for (int32_t i = 0; i < 3; ++i) {
+        frame[i * 3 + 0] = (*placed)[columns[i]].x;
+        frame[i * 3 + 1] = (*placed)[columns[i]].y;
+        frame[i * 3 + 2] = (*placed)[columns[i]].z;
       }
-      point[0] = there->x;
-      point[1] = there->y;
+      rectangle[0] = whole->min.x;
+      rectangle[1] = whole->min.y;
+      rectangle[2] = whole->max.x;
+      rectangle[3] = whole->max.y;
       return true;
     }
 

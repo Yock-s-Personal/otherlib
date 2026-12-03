@@ -75,10 +75,13 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/frame-stats.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/widgets-inspector.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/widgets-behaviors.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/widgets-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/transform.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/render-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/material.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/grid-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/character-controller.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/object-tags.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs

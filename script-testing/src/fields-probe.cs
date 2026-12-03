@@ -64,7 +64,14 @@ class FieldsBehavior : SceneBehavior
   public readonly int fixed_value = 5;
   public int Property { get; set; } = 11;
   private int never = 13;
-  public List<int> list = new();
+  public Dictionary<int, int> map = new();
+
+  /// lists, of each sort one can be of. the last is never made
+  public List<int> numbers = new();
+  public ProbeInner[] parts = Array.Empty<ProbeInner>();
+  public List<AssetRef> icons = new();
+  public List<SceneObject> targets = new();
+  public List<ProbeGait> gaits;
 
   public FieldsBehavior()
   {
@@ -168,6 +175,51 @@ public static class FieldsProbe
     if (b.target != null || b.friend != null) { return 10; }
     if (b.Hidden != 7) { return 11; }
     return 0;
+  }
+
+  public static int SetLists()
+  {
+    FieldsBehavior b = FieldsBehavior.last;
+    b.numbers = new List<int> { 3, -1, 4 };
+    b.parts = new[]
+    {
+      new ProbeInner { Count = 1, Span = new Vec2(1f, 2f), Skin = new AssetRef("textures/a.png") },
+      new ProbeInner { Count = 2 },
+    };
+    b.icons = new List<AssetRef> { new AssetRef("textures/floor.png"), new AssetRef("textures/wall.png") };
+    b.gaits = new List<ProbeGait> { ProbeGait.Run, ProbeGait.Sprint };
+    return 0;
+  }
+
+  public static int CheckLists()
+  {
+    FieldsBehavior b = FieldsBehavior.last;
+    if (b.numbers == null || b.numbers.Count != 3 || b.numbers[0] != 3 || b.numbers[1] != -1 || b.numbers[2] != 4) { return 1; }
+    if (b.parts == null || b.parts.Length != 2) { return 2; }
+    if (b.parts[0].Count != 1 || b.parts[0].Span.X != 1f || b.parts[0].Span.Y != 2f || b.parts[0].Skin.Path != "textures/a.png") { return 3; }
+    if (b.parts[1].Count != 2 || !b.parts[1].Skin.IsEmpty) { return 4; }
+    if (b.icons == null || b.icons.Count != 2 || b.icons[0].Path != "textures/floor.png" || b.icons[1].Path != "textures/wall.png") { return 5; }
+    if (b.gaits == null || b.gaits.Count != 2 || b.gaits[0] != ProbeGait.Run || b.gaits[1] != ProbeGait.Sprint) { return 6; }
+    return 0;
+  }
+
+  /// as the class makes them, where a list that was never made has come back as one of nothing
+  public static int CheckListsEmpty()
+  {
+    FieldsBehavior b = FieldsBehavior.last;
+    bool empty = b.numbers != null && b.numbers.Count == 0 && b.parts != null && b.parts.Length == 0 && b.icons != null && b.icons.Count == 0 && b.targets != null && b.targets.Count == 0;
+    return empty && (b.gaits == null || b.gaits.Count == 0) ? 0 : 1;
+  }
+
+  public static int TargetsCount() { return FieldsBehavior.last.targets == null ? -1 : FieldsBehavior.last.targets.Count; }
+  /// the low bits of the id of the object the list holds there; -1 where it holds none
+  public static int FirstTargetId() { return TargetIdAt(0); }
+  public static int SecondTargetId() { return TargetIdAt(1); }
+
+  private static int TargetIdAt(int index)
+  {
+    List<SceneObject> targets = FieldsBehavior.last.targets;
+    return targets == null || index >= targets.Count || targets[index] == null ? -1 : (int)(targets[index].ObjectID & 0x7fffffff);
   }
 
   /// what is not saved is given values a save must not carry

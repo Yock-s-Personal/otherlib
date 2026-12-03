@@ -285,6 +285,25 @@ namespace Other.Editor
       }
     }
 
+    /// a prefab of an object of the scene, in the folder that is shown. the object is an
+    ///  instance of it from then on
+    private void MakePrefab(SceneObject item)
+    {
+      if (root < 0 || root >= roots.Count || !roots[root].Writable)
+      {
+        Say("A prefab cannot be written here: this folder is not the project's to write.");
+        return;
+      }
+      if (!Say(Prefabs.Make(item, System.IO.Path.Combine(roots[root].Folder, folder), out string file)))
+      {
+        return;
+      }
+      /// the database has it before the folder is next drawn
+      Assets.Refresh();
+      string name = System.IO.Path.GetFileName(file);
+      select_path = folder.Length == 0 ? name : folder + "/" + name;
+    }
+
     /// the one question that is open, over the window until it is answered
     private void DrawDialogs()
     {

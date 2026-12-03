@@ -8,6 +8,7 @@
 #include <imgui/imgui_internal.h>
 
 #include "theme/colors.hpp"
+#include "ui/item_probe.hpp"
 #include "ui/ui_helpers.hpp"
 #include "ui/unicode.hpp"
 
@@ -165,6 +166,10 @@ namespace other {
           if (ImGui::SmallButton("x")) {
             *out_remove_requested = true;
           }
+          /// for a tool that points at it from outside
+          if (noting_items()) {
+            note_item(std::format("remove:{}", component_name));
+          }
           ImGui::PopStyleColor(3);
         }
 
@@ -220,8 +225,21 @@ namespace other {
         ImGui::PopID();
       }
 
+      namespace {
+
+        /// the row being drawn, kept only while items are noted: where its field is, is
+        ///  then noted under "row:" and its label when the row ends
+        std::string s_noted_row;
+        /// what the labels of rows are written in while rows are marked
+        opt<glm::vec4> s_label_color = std::nullopt;
+
+      }  // namespace
+
       void begin_property_row(const std::string_view label, float label_width) {
         ImGui::PushID(label.data());
+        if (noting_items()) {
+          s_noted_row = std::format("row:{}", label);
+        }
 
         /// property row is a horizontal group: label on left, fields on right
         const float avail_w = ImGui::GetContentRegionAvail().x;
@@ -243,7 +261,8 @@ namespace other {
 
         /// label - clipped to the label column so long names don't bleed into fields
         {
-          scoped_color text_col(ImGuiCol_Text, colors::rgba_to_imvec4(colors::inspector::kPropertyLabel));
+          scoped_color text_col(ImGuiCol_Text,
+                                s_label_color.has_value() ? ImVec4{ s_label_color->r, s_label_color->g, s_label_color->b, s_label_color->a } : colors::rgba_to_imvec4(colors::inspector::kPropertyLabel));
           ImGui::AlignTextToFramePadding();
 
           const ImVec2 cursor = ImGui::GetCursorScreenPos();
@@ -258,7 +277,14 @@ namespace other {
         ImGui::PushItemWidth(field_region_w);
       }
 
+      void set_property_label_color(const glm::vec4* color) {
+        s_label_color = color != nullptr ? opt<glm::vec4>{ *color } : std::nullopt;
+      }
+
       void end_property_row() {
+        if (noting_items()) {
+          note_item(s_noted_row);
+        }
         ImGui::PopItemWidth();
         ImGui::PopID();
       }

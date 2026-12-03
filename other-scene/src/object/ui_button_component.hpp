@@ -58,16 +58,16 @@ namespace other {
 OTHER_REFLECT(
   other::ui_function,
   field(written_in, other::attr::serializable("Language")),
-  field(name, other::attr::serializable("Function")))
+  field(name, other::attr::serializable("Function"), other::attr::tooltip("C#: a static method's callback binding, or its name. Lua and OCMD: a function's name.")))
 
 OTHER_REFLECT(
   other::ui_button_component,
-  field(interactable, other::attr::serializable("Interactable")),
-  field(normal, other::attr::serializable("Normal"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
-  field(hovered, other::attr::serializable("Hovered"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
-  field(pressed, other::attr::serializable("Pressed"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
-  field(focused, other::attr::serializable("Focused"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
-  field(disabled, other::attr::serializable("Disabled"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
-  field(on_click, other::attr::serializable("On Click")))
+  field(interactable, other::attr::serializable("Interactable"), other::attr::tooltip("Off: it takes no press, lets the pointer through to what is under it, and has its Disabled colour.")),
+  field(normal, other::attr::serializable("Normal"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("Multiplies its picture's colour when nothing is being done to it.")),
+  field(hovered, other::attr::serializable("Hovered"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("When the pointer is over it.")),
+  field(pressed, other::attr::serializable("Pressed"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("While it is held down.")),
+  field(focused, other::attr::serializable("Focused"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("When the keys or a gamepad have it and the pointer is not on it.")),
+  field(disabled, other::attr::serializable("Disabled"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("When Interactable is off.")),
+  field(on_click, other::attr::serializable("On Click"), other::attr::tooltip("The functions a click runs, in this order.")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_BUTTON_COMPONENT_HPP

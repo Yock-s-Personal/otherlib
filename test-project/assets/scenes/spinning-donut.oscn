@@ -1,11 +1,11 @@
 # other environment scene document
 [scene]
-schema-version = 2
+schema-version = 4
 name = "spinning-donut"
 clear-color = [ 0.2, 0.22, 0.233, 1.0 ]
 
 [[objects]]
-id = 16
+id = 91
 name = "Floor"
 [objects.components.transform]
 local_position = [ 0.0, -5.0, 0.0 ]
@@ -22,7 +22,7 @@ visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
 [objects.components.physics]
 [objects.components.physics.settings]
-body_type = 0
+body_type = "STATIC"
 mass = 1.0
 friction = 0.5
 restitution = 0.0
@@ -32,14 +32,84 @@ gravity_factor = 1.0
 is_trigger = false
 continuous_cd = false
 [objects.components.physics.settings.shape]
-shape_kind = 1
+shape_kind = "PHYSICS_SHAPE_BOX"
 half_extents = [ 0.5, 0.5, 0.5 ]
 radius = 0.5
 half_height = 0.5
 fit_render_bounds = true
 
 [[objects]]
-id = 17
+id = 92
+parent = 91
+name = "GoldDonut 3"
+[objects.components.transform]
+local_position = [ 1.6854295, 6.534817, -1.6516207 ]
+local_scale = [ 0.5, 2.0, 0.5 ]
+local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/spinning-torus.fbx"
+material_asset_id = "test-project://assets/materials/gold.omat"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "DYNAMIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_CONVEX_HULL"
+half_extents = [ 0.5, 0.5, 0.5 ]
+radius = 0.5
+half_height = 0.5
+fit_render_bounds = false
+
+[[objects]]
+id = 93
+parent = 92
+name = "GlassDonut"
+[objects.components.transform]
+local_position = [ 1.9276224, 0.1500361, 1.2793444 ]
+local_scale = [ 0.55, 0.55, 0.55 ]
+local_rotation_quat = [ 0.70710003, -0.0030853604, -0.004319476, 0.7070936 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/spinning-torus.fbx"
+material_asset_id = "test-project://assets/materials/glass.omat"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "DYNAMIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_CONVEX_HULL"
+half_extents = [ 0.5, 0.5, 0.5 ]
+radius = 0.5
+half_height = 0.5
+fit_render_bounds = false
+
+[[objects]]
+id = 94
 name = "Donut"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -66,75 +136,13 @@ speed = 1.0
 time = 0.0
 
 [[objects]]
-id = 18
-name = "GlassDonut"
-[objects.components.transform]
-local_position = [ 1.7, 0.15, 1.7 ]
-local_scale = [ 0.55, 0.55, 0.55 ]
-local_rotation_quat = [ 0.70710003, -0.0030853604, -0.004319476, 0.7070936 ]
-[objects.components.transform.local_basis]
-i = [ 0.0, 0.0, 1.0 ]
-j = [ 0.0, 1.0, 0.0 ]
-k = [ -1.0, 0.0, 0.0 ]
-[objects.components.render]
-model_asset_id = "engine://resources/models/spinning-torus.fbx"
-material_asset_id = "test-project://assets/materials/glass.omat"
-visible = true
-tint = [ 1.0, 1.0, 1.0, 1.0 ]
-[objects.components.physics]
-[objects.components.physics.settings]
-body_type = 2
-mass = 1.0
-friction = 0.5
-restitution = 0.0
-linear_damping = 0.05
-angular_damping = 0.05
-gravity_factor = 1.0
-is_trigger = false
-continuous_cd = false
-[objects.components.physics.settings.shape]
-shape_kind = 4
-half_extents = [ 0.5, 0.5, 0.5 ]
-radius = 0.5
-half_height = 0.5
-fit_render_bounds = false
-
-[[objects]]
-id = 19
+id = 95
 name = "GoldDonut"
-[objects.components.transform]
-local_position = [ -2.2, 0.0, 0.4 ]
-local_scale = [ 1.0, 1.0, 1.0 ]
-local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
-[objects.components.transform.local_basis]
-i = [ 0.0, 0.0, 1.0 ]
-j = [ 0.0, 1.0, 0.0 ]
-k = [ -1.0, 0.0, 0.0 ]
-[objects.components.render]
-model_asset_id = "engine://resources/models/spinning-torus.fbx"
-material_asset_id = "test-project://assets/materials/gold.omat"
-visible = true
-tint = [ 1.0, 1.0, 1.0, 1.0 ]
-[objects.components.physics]
-[objects.components.physics.settings]
-body_type = 2
-mass = 1.0
-friction = 0.5
-restitution = 0.0
-linear_damping = 0.05
-angular_damping = 0.05
-gravity_factor = 1.0
-is_trigger = false
-continuous_cd = false
-[objects.components.physics.settings.shape]
-shape_kind = 4
-half_extents = [ 0.5, 0.5, 0.5 ]
-radius = 0.5
-half_height = 0.5
-fit_render_bounds = false
+prefab = "test-project://assets/scripts/GoldDonut.oprefab"
+prefab-objects = [ 2, 96 ]
 
 [[objects]]
-id = 20
+id = 97
 name = "Light"
 [objects.components.transform]
 local_position = [ 0.0, 2.0, 0.0 ]
@@ -154,14 +162,14 @@ playing = true
 looping = true
 volume = 1.0
 pitch = 1.0
-bus = 2
+bus = "SFX"
 spatial = true
 min_distance = 1.0
 max_distance = 50.0
 doppler_factor = 1.0
 
 [[objects]]
-id = 21
+id = 98
 name = "Camera"
 tags = [ "main-camera" ]
 [objects.components.transform]
@@ -195,7 +203,7 @@ j = [ 0.0, 1.0, 0.0 ]
 k = [ 0.0, 0.0, -1.0 ]
 
 [[objects]]
-id = 22
+id = 99
 name = "Canvas"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -206,11 +214,11 @@ i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.ui-canvas]
-space = 0
+space = "SCREEN"
 size = [ 1.0, 1.0 ]
 position = [ 0.0, 0.0 ]
 reference_height = 1080.0
-layer = 0
+layer = "GAME_UI"
 local_position = [ 0.0, 0.0, 0.0 ]
 local_rotation = [ 0.0, 0.0, 0.0 ]
 local_scale = [ 1.0, 1.0, 1.0 ]
@@ -218,8 +226,8 @@ order = 0
 visible = true
 
 [[objects]]
-id = 23
-parent = 22
+id = 100
+parent = 99
 name = "Test UI"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -236,8 +244,8 @@ offset_min = [ -582.9757, 89.69446 ]
 offset_max = [ -269.07483, 459.6532 ]
 
 [[objects]]
-id = 24
-parent = 23
+id = 101
+parent = 100
 name = "Image 1"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -257,8 +265,8 @@ tint = [ 0.0, 0.018957376, 1.0, 1.0 ]
 visible = true
 
 [[objects]]
-id = 25
-parent = 23
+id = 102
+parent = 100
 name = "Image 2"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -278,8 +286,8 @@ tint = [ 1.0, 0.0, 0.0, 1.0 ]
 visible = true
 
 [[objects]]
-id = 26
-parent = 22
+id = 103
+parent = 99
 name = "Test UI 2"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -299,8 +307,8 @@ tint = [ 0.0, 0.0, 0.0, 1.0 ]
 visible = true
 
 [[objects]]
-id = 27
-parent = 26
+id = 104
+parent = 103
 name = "Test Button"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -318,12 +326,12 @@ pressed = [ 0.7, 0.7, 0.7, 1.0 ]
 focused = [ 0.78, 0.88, 1.0, 1.0 ]
 disabled = [ 0.5, 0.5, 0.5, 0.5 ]
 on_click = [
-  { written_in = 0, name = "Test.Callback.3" },
+  { written_in = "DOTNET", name = "Test.Callback.3" },
 ]
 
 [[objects]]
-id = 28
-parent = 27
+id = 105
+parent = 104
 name = "ButtonText"
 [objects.components.transform]
 local_position = [ 0.0, 0.0, 0.0 ]
@@ -337,7 +345,16 @@ k = [ -1.0, 0.0, 0.0 ]
 text = "Hooplah"
 size = 32.0
 color = [ 1.0, 1.0, 1.0, 1.0 ]
-align = 1
-vertical = 1
+align = "CENTER"
+vertical = "MIDDLE"
 wrap = true
 visible = true
+
+[[objects]]
+id = 106
+name = "GoldDonut 2"
+prefab = "test-project://assets/scripts/GoldDonut.oprefab"
+prefab-objects = [ 2, 107 ]
+[objects.components.transform]
+local_position = [ -3.3561168, 0.23666668, 3.6703405 ]
+local_rotation_quat = [ 0.9889727, 0.0, 0.0, -0.14809795 ]

@@ -12,6 +12,7 @@
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/camera_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/render_component.hpp"
@@ -397,6 +398,41 @@ namespace other {
       if (physics_body* body = physics_body_for(object_id, &world); body != nullptr) {
         world->set_angular_velocity(body, { x, y, z });
       }
+    }
+
+    namespace {
+
+      character_controller_component* character_of(natural_t object_id) {
+        scene* active = detail::get_active_scene();
+        return active != nullptr && active->has_object(object_id) ? active->try_get_component<character_controller_component>(object_id) : nullptr;
+      }
+
+    }  // namespace
+
+    void native_character_move(natural_t object_id, float x, float y, float z) {
+      ASSERT_MAIN_THREAD();
+      if (character_controller_component* walker = character_of(object_id); walker != nullptr) {
+        walker->move({ x, y, z });
+      }
+    }
+
+    void native_character_launch(natural_t object_id, float x, float y, float z) {
+      ASSERT_MAIN_THREAD();
+      if (character_controller_component* walker = character_of(object_id); walker != nullptr) {
+        walker->launch({ x, y, z });
+      }
+    }
+
+    nbool32 native_character_state(natural_t object_id, float* out_velocity, float* out_ground_normal, natural_t* out_ground_object) {
+      ASSERT_MAIN_THREAD();
+      const character_controller_component* walker = character_of(object_id);
+      if (walker == nullptr || out_velocity == nullptr || out_ground_normal == nullptr || out_ground_object == nullptr) {
+        return false;
+      }
+      std::memcpy(out_velocity, &walker->velocity, sizeof(glm::vec3));
+      std::memcpy(out_ground_normal, &walker->ground_normal, sizeof(glm::vec3));
+      *out_ground_object = walker->ground_object_id;
+      return walker->grounded;
     }
 
     void native_physics_component_add_force(natural_t object_id, float x, float y, float z) {

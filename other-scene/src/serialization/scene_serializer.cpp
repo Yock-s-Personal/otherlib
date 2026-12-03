@@ -7,6 +7,7 @@
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "serialization/prefab_link.hpp"
 #include "serialization/scene_field_codec.hpp"
 
 #include "script/scripting_environment.hpp"
@@ -18,7 +19,9 @@ namespace other {
     namespace {
 
       constexpr std::array<uint8_t, 4> kSceneBinaryMagic = { 'O', 'S', 'C', 'N' };
-      constexpr uint16_t kSceneBinaryFormatVersion = 1;
+      /// 2: an object says which prefab it is the top of, and which object of a prefab it was made from
+      constexpr uint16_t kSceneBinaryFormatVersion = 2;
+      constexpr uint16_t kOldestSceneBinaryFormatVersion = 1;
 
       void capture_object_recursive(scene& s, natural_t object_id, natural_t parent_file_id, const codec_services& services, scene_document& doc) {
         scene_object* object = s.find_object(object_id);
@@ -31,6 +34,8 @@ namespace other {
           .visible = object->visible,
           .tags = s.get_object_tags(object->id),
           .components = {},
+          .prefab = object->prefab,
+          .prefab_object = object->prefab_object,
         };
 
         for (const component_codec& codec : component_codecs()) {
@@ -97,8 +102,11 @@ namespace other {
           scene_object& object = s.create_object(record.name, parent);
           id_remap[record.file_id] = object.id;
           object.visible = record.visible;
+          object.prefab = record.prefab;
+          object.prefab_object = record.prefab_object;
+          /// as the scene was saved: its components come after, so no rule can be asked yet
           for (const std::string& tag : record.tags) {
-            s.add_object_tag(object.id, tag);
+            s.restore_object_tag(object.id, tag);
           }
 
           for (const component_record& component : record.components) {
@@ -139,7 +147,16 @@ namespace other {
       s.get_storage().clear_color = doc.clear_color;
 
       ostd::map<natural_t, natural_t> id_remap = {};
-      instantiate_records(s, doc, nullptr, services, id_remap);
+      if (has_linked_instances(doc)) {
+        ostd::vector<std::string> warnings = {};
+        const scene_document whole = expand_instances(doc, services.prefab_of, &warnings);
+        for (const std::string& warning : warnings) {
+          CORE_LOG_ERROR("scene '{}': {}", doc.name, warning);
+        }
+        instantiate_records(s, whole, nullptr, services, id_remap);
+      } else {
+        instantiate_records(s, doc, nullptr, services, id_remap);
+      }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
       }
@@ -163,7 +180,16 @@ namespace other {
                              ostd::map<natural_t, natural_t>* out_id_remap) {
       PROFILE_SECTION("instantiate_subtree");
       ostd::map<natural_t, natural_t> id_remap = {};
-      instantiate_records(s, doc, parent, services, id_remap);
+      if (has_linked_instances(doc)) {
+        ostd::vector<std::string> warnings = {};
+        const scene_document whole = expand_instances(doc, services.prefab_of, &warnings);
+        for (const std::string& warning : warnings) {
+          CORE_LOG_ERROR("'{}': {}", doc.name, warning);
+        }
+        instantiate_records(s, whole, parent, services, id_remap);
+      } else {
+        instantiate_records(s, doc, parent, services, id_remap);
+      }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
       }
@@ -189,10 +215,13 @@ namespace other {
       {
         PROFILE_SECTION("write_scene_binary--objects");
         for (const object_record& record : doc.objects) {
+          OTHER_ASSERT(!record.linked, "'{}' is written as what differs from its prefab: a scene's bytes hold every object whole (expand_instances first).", record.name);
           write_raw<natural_t>(record.file_id, out);
           write_raw<natural_t>(record.parent_file_id, out);
           write_sized_string(record.name, out);
           write_raw<uint8_t>(record.visible ? 1 : 0, out);
+          write_sized_string(record.prefab, out);
+          write_raw<natural_t>(record.prefab_object, out);
 
           OTHER_ASSERT(record.tags.size() <= std::numeric_limits<uint16_t>::max(), "too many tags on object '{}'", record.name);
           write_raw<uint16_t>(static_cast<uint16_t>(record.tags.size()), out);
@@ -234,8 +263,8 @@ namespace other {
       if (!read_raw(bytes, offset, format_version) || !read_raw(bytes, offset, flags) || !read_raw(bytes, offset, doc.schema_version)) {
         return scene_parse_result::fail("truncated scene binary (header)");
       }
-      if (format_version != kSceneBinaryFormatVersion) {
-        return scene_parse_result::fail(std::format("unsupported scene binary format version {} (expected {})", format_version, kSceneBinaryFormatVersion));
+      if (format_version < kOldestSceneBinaryFormatVersion || format_version > kSceneBinaryFormatVersion) {
+        return scene_parse_result::fail(std::format("unsupported scene binary format version {} (expected {} to {})", format_version, kOldestSceneBinaryFormatVersion, kSceneBinaryFormatVersion));
       }
 
       if (!read_sized_string(bytes, offset, doc.name) || !read_sized_string(bytes, offset, doc.script) || !read_raw(bytes, offset, doc.clear_color)) {
@@ -259,6 +288,10 @@ namespace other {
             return scene_parse_result::fail(std::format("truncated scene binary (object {})", i));
           }
           record.visible = visible != 0;
+          /// before version 2 no object was of a prefab
+          if (format_version >= 2 && (!read_sized_string(bytes, offset, record.prefab) || !read_raw(bytes, offset, record.prefab_object))) {
+            return scene_parse_result::fail(std::format("truncated scene binary (object '{}' prefab)", record.name));
+          }
 
           if (record.file_id == 0 || !seen_ids.insert(record.file_id).second) {
             return scene_parse_result::fail(std::format("scene binary object {} has invalid or duplicate id {:#x}", i, record.file_id));
@@ -306,6 +339,47 @@ namespace other {
 
     /// -- toml --------------------------------------------------------------
 
+    namespace {
+
+      constexpr std::string_view kPrefabKey = "prefab";
+      constexpr std::string_view kPrefabObjectKey = "prefab-object";
+      constexpr std::string_view kPrefabObjectsKey = "prefab-objects";
+      constexpr std::string_view kDiffersKey = "differs";
+
+      void write_components(const ostd::vector<component_record>& components, toml_writer& w, const std::string_view under) {
+        for (const component_record& component : components) {
+          const component_codec* codec = find_component_codec(component.key_hash);
+          if (codec == nullptr) {
+            w.comment(std::format("unknown component {:#018x} omitted", component.key_hash));
+            continue;
+          }
+          const std::string table_path = std::format("{}.{}", under, codec->key);
+          w.table(table_path);
+          codec->payload_to_toml(component.payload, w, table_path);
+        }
+      }
+
+      /// iterates codecs in registration order for stable payload order, then flags unknowns
+      void read_components(const toml::table& components, const std::string& of, ostd::vector<component_record>& out, ostd::vector<std::string>& warnings) {
+        for (const component_codec& codec : component_codecs()) {
+          const toml::table* component_table = components.get_as<toml::table>(codec.key);
+          if (component_table == nullptr) {
+            continue;
+          }
+          out.push_back(component_record{
+            .key_hash = codec.key_hash,
+            .payload = codec.payload_from_toml(*component_table, warnings),
+          });
+        }
+        for (const auto& [key, node] : components) {
+          if (find_component_codec(std::string_view{ key.str() }) == nullptr) {
+            warnings.push_back(std::format("object '{}' has unknown component table '{}'; ignored", of, std::string{ key.str() }));
+          }
+        }
+      }
+
+    }  // namespace
+
     std::string write_scene_toml(const scene_document& doc) {
       PROFILE_SECTION("write_scene_toml");
       toml_writer w;
@@ -335,16 +409,44 @@ namespace other {
           if (!record.tags.empty()) {
             w.key_array("tags", record.tags);
           }
-
-          for (const component_record& component : record.components) {
-            const component_codec* codec = find_component_codec(component.key_hash);
-            if (codec == nullptr) {
-              w.comment(std::format("unknown component {:#018x} omitted", component.key_hash));
-              continue;
+          if (!record.prefab.empty()) {
+            w.key(kPrefabKey, record.prefab);
+          }
+          if (record.linked) {
+            /// what is under the top is not records: each object of the prefab, and the
+            ///  id the one made from it has in this scene, two numbers at a time
+            ostd::vector<natural_t> made_as = {};
+            for (const object_difference& differs : record.differs) {
+              made_as.push_back(differs.prefab_object);
+              made_as.push_back(differs.file_id);
             }
-            const std::string table_path = std::format("objects.components.{}", codec->key);
-            w.table(table_path);
-            codec->payload_to_toml(component.payload, w, table_path);
+            if (!made_as.empty()) {
+              w.key_array(kPrefabObjectsKey, made_as);
+            }
+          } else if (record.prefab_object != 0) {
+            w.key(kPrefabObjectKey, record.prefab_object);
+          }
+
+          write_components(record.components, w, "objects.components");
+
+          if (record.linked) {
+            for (const object_difference& differs : record.differs) {
+              if (!differs.name.has_value() && !differs.visible.has_value() && !differs.tags.has_value() && differs.components.empty()) {
+                continue;
+              }
+              w.table_array("objects.differs");
+              w.key("object", differs.prefab_object);
+              if (differs.name.has_value()) {
+                w.key("name", *differs.name);
+              }
+              if (differs.visible.has_value()) {
+                w.key("visible", *differs.visible);
+              }
+              if (differs.tags.has_value()) {
+                w.key_array("tags", *differs.tags);
+              }
+              write_components(differs.components, w, "objects.differs.components");
+            }
           }
         }
       }
@@ -431,20 +533,56 @@ namespace other {
           }
 
           if (const toml::table* components = object_table->get_as<toml::table>("components"); components != nullptr) {
-            /// iterate codecs in registration order for stable payload order, then flag unknowns
-            for (const component_codec& codec : component_codecs()) {
-              const toml::table* component_table = components->get_as<toml::table>(codec.key);
-              if (component_table == nullptr) {
-                continue;
+            read_components(*components, record.name, record.components, warnings);
+          }
+
+          /// of a prefab: whole, where it says which object of the prefab it was made from,
+          ///  and otherwise the top of an instance written as what differs
+          record.prefab = object_table->get(kPrefabKey) != nullptr ? object_table->get(kPrefabKey)->value_or<std::string>("") : "";
+          record.prefab_object = static_cast<natural_t>(object_table->get(kPrefabObjectKey) != nullptr ? object_table->get(kPrefabObjectKey)->value_or<int64_t>(0) : 0);
+          record.linked = !record.prefab.empty() && record.prefab_object == 0;
+          if (record.linked) {
+            if (const toml::array* made_as = object_table->get_as<toml::array>(kPrefabObjectsKey); made_as != nullptr) {
+              for (size_t pair = 0; pair + 1 < made_as->size(); pair += 2) {
+                object_difference differs = {
+                  .prefab_object = static_cast<natural_t>(made_as->get(pair)->value_or<int64_t>(0)),
+                  .file_id = static_cast<natural_t>(made_as->get(pair + 1)->value_or<int64_t>(0)),
+                };
+                if (differs.prefab_object == 0 || differs.file_id == 0 || !seen_ids.insert(differs.file_id).second) {
+                  return scene_parse_result::fail(std::format("[[objects]] entry '{}' has an object of its prefab with no id, or with one that is taken ({})", record.name, differs.file_id));
+                }
+                record.differs.push_back(std::move(differs));
               }
-              record.components.push_back(component_record{
-                .key_hash = codec.key_hash,
-                .payload = codec.payload_from_toml(*component_table, warnings),
-              });
             }
-            for (const auto& [key, node] : *components) {
-              if (find_component_codec(std::string_view{ key.str() }) == nullptr) {
-                warnings.push_back(std::format("object '{}' has unknown component table '{}'; ignored", record.name, std::string{ key.str() }));
+            if (const toml::array* said = object_table->get_as<toml::array>(kDiffersKey); said != nullptr) {
+              for (size_t d = 0; d < said->size(); ++d) {
+                const toml::table* differs_table = said->get(d)->as_table();
+                if (differs_table == nullptr) {
+                  continue;
+                }
+                const natural_t of_prefab = static_cast<natural_t>(differs_table->get("object") != nullptr ? differs_table->get("object")->value_or<int64_t>(0) : 0);
+                auto differs = std::ranges::find(record.differs, of_prefab, &object_difference::prefab_object);
+                if (differs == record.differs.end()) {
+                  warnings.push_back(std::format("object '{}' says what differs for object {} of its prefab, which it does not name in '{}'; ignored", record.name, of_prefab, kPrefabObjectsKey));
+                  continue;
+                }
+                if (const auto name = differs_table->get("name") != nullptr ? differs_table->get("name")->value<std::string>() : std::nullopt; name.has_value()) {
+                  differs->name = *name;
+                }
+                if (const auto visible = differs_table->get("visible") != nullptr ? differs_table->get("visible")->value<bool>() : std::nullopt; visible.has_value()) {
+                  differs->visible = *visible;
+                }
+                if (const toml::array* tags = differs_table->get_as<toml::array>("tags"); tags != nullptr) {
+                  differs->tags = ostd::vector<std::string>{};
+                  for (size_t t = 0; t < tags->size(); ++t) {
+                    if (const auto tag = tags->get(t)->value<std::string>(); tag.has_value()) {
+                      differs->tags->push_back(*tag);
+                    }
+                  }
+                }
+                if (const toml::table* components = differs_table->get_as<toml::table>("components"); components != nullptr) {
+                  read_components(*components, record.name, differs->components, warnings);
+                }
               }
             }
           }
@@ -467,10 +605,10 @@ namespace other {
       ostd::vector<char> contents{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
 
       const std::string extension = path.extension().string();
-      if (extension == kSceneTomlExtension) {
+      if (extension == kSceneTomlExtension || extension == kPrefabTomlExtension) {
         return parse_scene_toml(std::string_view{ contents.data(), contents.size() });
       }
-      if (extension == kSceneBinaryExtension) {
+      if (extension == kSceneBinaryExtension || extension == kPrefabBinaryExtension) {
         return parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
       }
       return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
@@ -485,12 +623,12 @@ namespace other {
         return false;
       }
 
-      if (extension == kSceneTomlExtension) {
+      if (extension == kSceneTomlExtension || extension == kPrefabTomlExtension) {
         const std::string text = write_scene_toml(doc);
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
         return out.good();
       }
-      if (extension == kSceneBinaryExtension) {
+      if (extension == kSceneBinaryExtension || extension == kPrefabBinaryExtension) {
         const ostd::vector<uint8_t> bytes = write_scene_binary(doc);
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return out.good();
@@ -503,12 +641,22 @@ namespace other {
     ostd::vector<component_asset_ref> collect_scene_asset_refs(const scene_document& doc) {
       PROFILE_SECTION("collect_scene_asset_refs");
       ostd::vector<component_asset_ref> refs = {};
-      for (const object_record& object : doc.objects) {
-        for (const component_record& component : object.components) {
+      const auto collect = [&refs](const ostd::vector<component_record>& components) {
+        for (const component_record& component : components) {
           const component_codec* codec = find_component_codec(component.key_hash);
           if (codec != nullptr && codec->collect_asset_refs != nullptr) {
             codec->collect_asset_refs(component.payload, refs);
           }
+        }
+      };
+      for (const object_record& object : doc.objects) {
+        /// the prefab an instance is of is reached too, and through it what the prefab reaches
+        if (!object.prefab.empty()) {
+          refs.push_back({ .path = object.prefab, .type = asset::PREFAB });
+        }
+        collect(object.components);
+        for (const object_difference& differs : object.differs) {
+          collect(differs.components);
         }
       }
       return refs;
@@ -523,12 +671,21 @@ namespace other {
         changed += replacement != path ? 1 : 0;
         return replacement;
       };
-      for (object_record& object : doc.objects) {
-        for (component_record& component : object.components) {
+      const auto rewrite_in = [&counted](ostd::vector<component_record>& components) {
+        for (component_record& component : components) {
           const component_codec* codec = find_component_codec(component.key_hash);
           if (codec != nullptr && codec->rewrite_asset_refs != nullptr) {
             component.payload = codec->rewrite_asset_refs(component.payload, counted);
           }
+        }
+      };
+      for (object_record& object : doc.objects) {
+        if (!object.prefab.empty()) {
+          object.prefab = counted(object.prefab);
+        }
+        rewrite_in(object.components);
+        for (object_difference& differs : object.differs) {
+          rewrite_in(differs.components);
         }
       }
       return changed;

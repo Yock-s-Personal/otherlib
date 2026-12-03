@@ -38,12 +38,13 @@ OTHER_REFLECT(
   other::ui_text_component,
   field(text, other::attr::serializable("Text")),
   field(font_asset_id, other::attr::serializable("Font"),
-        other::attr::asset_identifier_field(other::asset::FONT)),
-  field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.f, 4096.f)),
+        other::attr::asset_identifier_field(other::asset::FONT),
+        other::attr::tooltip("With none, the engine's own font.")),
+  field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.f, 4096.f), other::attr::tooltip("The height of a line's letters, in the canvas's units.")),
   field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
   field(align, other::attr::serializable("Align")),
   field(vertical, other::attr::serializable("Vertical Align")),
-  field(wrap, other::attr::serializable("Wrap")),
+  field(wrap, other::attr::serializable("Wrap"), other::attr::tooltip("On: a line too long for the rectangle is broken at its last space.")),
   field(visible, other::attr::serializable("Visible")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_TEXT_COMPONENT_HPP

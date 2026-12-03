@@ -10,6 +10,7 @@
 #include "object/animation_component.hpp"
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/network_component.hpp"
@@ -53,7 +54,6 @@
 #include "scripting/scene_interface.hpp"
 #include "theme/colors.hpp"
 #include "tools/environment_console.hpp"
-#include "ui/component_drawer.hpp"
 
 namespace other {
   namespace detail {
@@ -443,9 +443,12 @@ namespace other {
       .bind<bindings::native_ui_object_header>("UIObjectHeader")
       .bind<bindings::native_ui_begin_component_section>("UIBeginComponentSection")
       .bind<bindings::native_ui_end_component_section>("UIEndComponentSection")
-      .bind<bindings::native_ui_component_fields>("UIComponentFields")
+      .bind<bindings::native_component_describe>("ComponentDescribe")
+      .bind<bindings::native_component_capture>("ComponentCapture")
+      .bind<bindings::native_component_apply>("ComponentApply")
       .bind<bindings::native_ui_add_component_button>("UIAddComponentButton")
       .bind<bindings::native_ui_property_bool>("UIPropertyBool")
+      .bind<bindings::native_ui_property_label_color>("UIPropertyLabelColor")
       .bind<bindings::native_ui_property_float>("UIPropertyFloat")
       .bind<bindings::native_ui_property_int32>("UIPropertyInt32")
       .bind<bindings::native_ui_property_uint32>("UIPropertyUInt32")
@@ -455,6 +458,7 @@ namespace other {
       .bind<bindings::native_ui_property_vec3>("UIPropertyVec3")
       .bind<bindings::native_ui_property_vec4>("UIPropertyVec4")
       .bind<bindings::native_ui_property_text>("UIPropertyText")
+      .bind<bindings::native_ui_property_asset>("UIPropertyAsset")
       .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget")
       .bind<bindings::native_ui_asset_drop_target_of>("UIAssetDropTargetOf")
       .bind<bindings::native_ui_asset_drag_source>("UIAssetDragSource");
@@ -463,6 +467,9 @@ namespace other {
       /// Scene
       .bind<bindings::native_scene_create_object>("SceneCreateObject")
       .bind<bindings::native_scene_destroy_object>("SceneDestroyObject")
+      .bind<bindings::native_scene_instantiate_prefab>("SceneInstantiatePrefab")
+      .bind<bindings::native_scene_duplicate_object>("SceneDuplicateObject")
+      .bind<bindings::native_scene_object_prefab>("SceneObjectPrefab")
       .bind<bindings::native_scene_has_object>("SceneHasObject")
       .bind<bindings::native_scene_change>("SceneChange")
       .bind<bindings::native_scene_load>("SceneLoad")
@@ -483,6 +490,9 @@ namespace other {
       /// Object Tags.
       .bind<bindings::native_scene_object_has_tag>("SceneObjectHasTag")
       .bind<bindings::native_scene_add_object_tag>("SceneAddObjectTag")
+      .bind<bindings::native_scene_object_tags>("SceneObjectTags")
+      .bind<bindings::native_scene_can_tag_object>("SceneCanTagObject")
+      .bind<bindings::native_scene_known_tags>("SceneKnownTags")
       .bind<bindings::native_scene_remove_object_tag>("SceneRemoveObjectTag")
       /// Object Visibility.
       .bind<bindings::native_scene_revision>("SceneRevision")
@@ -646,6 +656,9 @@ namespace other {
       .bind<bindings::native_physics_component_add_force>("PhysicsAddForce")
       .bind<bindings::native_physics_component_add_impulse>("PhysicsAddImpulse")
       .bind<bindings::native_physics_component_add_torque>("PhysicsAddTorque")
+      .bind<bindings::native_character_move>("CharacterMove")
+      .bind<bindings::native_character_launch>("CharacterLaunch")
+      .bind<bindings::native_character_state>("CharacterState")
       .bind<bindings::native_physics_raycast>("PhysicsRaycast")
       .bind<bindings::native_camera_component_get_position>("CameraGetPosition")
       .bind<bindings::native_camera_component_look_from>("CameraLookFrom")
@@ -799,10 +812,14 @@ namespace other {
       desc.display_name = display_name;
       desc.removable = removable;
       desc.color = &color;
-      /// an object's scripts are drawn by whoever draws the inspector, from what each
-      ///  behaviour says its fields are
-      if constexpr (!std::is_same_v<T, script_component>) {
-        desc.draw_fn = &ui::draw_component_fields<T>;
+      /// what it says it needs, by the ids those are registered under
+      [&]<typename... Ns>(needs<Ns...>) -> void {
+        (desc.needs.push_back(FNV(get_native_type_name<Ns>())), ...);
+      }(typename component_needs<T>::needed{});
+      if constexpr (requires(scene& in, natural_t object) { component_needs<T>::set_up(in, object); }) {
+        desc.set_up_fn = +[](void* in, uint64_t object) -> void {
+          component_needs<T>::set_up(*static_cast<scene*>(in), object);
+        };
       }
       set_ecs_lifecycle<T>(desc);
       abi::oe_get_registry().register_component(std::move(desc));
@@ -883,6 +900,7 @@ namespace other {
       bind_dotnet_component<render_component>(dn_host, obj, "Graphics Object", tint::kComponentRenderer);
       bind_dotnet_component<physics_component>(dn_host, obj, "Physics Object", tint::kComponentPhysics);
       bind_dotnet_component<physics_joint_component>(dn_host, obj, "Physics Joint", tint::kComponentPhysics);
+      bind_dotnet_component<character_controller_component>(dn_host, obj, "Character Controller", tint::kComponentPhysics);
       bind_dotnet_component<camera_component>(dn_host, obj, "Camera", tint::kComponentCamera);
       bind_dotnet_component<grid_component>(dn_host, obj, "Grid", tint::kComponentGrid);
       bind_dotnet_component<point_light_component>(dn_host, obj, "Point Light", tint::kComponentPointLight);

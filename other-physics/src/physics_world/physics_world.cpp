@@ -132,6 +132,12 @@ namespace other {
     physics_api()->add_torque(world_id, this, body, torque);
   }
 
+  character_walk physics_world::walk_character(physics_body* body, const character_shape& shape, const glm::vec3& from, const glm::vec3& velocity, double step) {
+    OTHER_ASSERT(body != nullptr, "Cannot walk a null physics body.");
+    OTHER_ASSERT(step > 0.0, "A walk is over a step that takes time.");
+    return physics_api()->walk_character(world_id, this, body, shape, from, velocity, step);
+  }
+
   void physics_world::teleport_body(physics_body* body, const glm::mat4& world_transform) {
     OTHER_ASSERT(body != nullptr, "Cannot teleport a null physics body.");
     physics_api()->teleport_body(world_id, this, body, world_transform);

@@ -1,0 +1,74 @@
+# other environment scene document
+[scene]
+schema-version = 4
+name = "GoldDonut"
+clear-color = [ 0.2, 0.22, 0.233, 1.0 ]
+
+[[objects]]
+id = 1
+name = "GoldDonut"
+[objects.components.transform]
+local_position = [ -2.2, 0.0, 0.4 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/spinning-torus.fbx"
+material_asset_id = "test-project://assets/materials/gold.omat"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "DYNAMIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_CONVEX_HULL"
+half_extents = [ 0.5, 0.5, 0.5 ]
+radius = 0.5
+half_height = 0.5
+fit_render_bounds = false
+
+[[objects]]
+id = 2
+parent = 1
+name = "GlassDonut"
+[objects.components.transform]
+local_position = [ 3.9, 0.15, 1.3000001 ]
+local_scale = [ 0.55, 0.55, 0.55 ]
+local_rotation_quat = [ 0.70710003, -0.0030853604, -0.004319476, 0.7070936 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/spinning-torus.fbx"
+material_asset_id = "test-project://assets/materials/glass.omat"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "DYNAMIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_CONVEX_HULL"
+half_extents = [ 0.5, 0.5, 0.5 ]
+radius = 0.5
+half_height = 0.5
+fit_render_bounds = false

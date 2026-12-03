@@ -10,21 +10,93 @@
 #include <imgui/imgui.h>
 
 #include "core/profiler.hpp"
+#include "serialization/component_codec.hpp"
 
 #include "object/scene_object.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
+#include "scripting/component_fields.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/other_abi.hpp"
 #include "theme/colors.hpp"
 #include "ui/asset_picker.hpp"
 #include "ui/inspector_widgets.hpp"
+#include "ui/item_probe.hpp"
 
 namespace other {
   namespace bindings {
+
+    namespace {
+
+      /// an asset as its path and back, as a scene's text has it. a path is asked of the
+      ///  driver itself and not of the scene's codec: one who draws asks every frame, and
+      ///  an id there is no asset of is no warning here
+      component_fields::asset_paths asset_paths_of(driver* drvr) {
+        component_fields::asset_paths paths = {};
+        if (drvr != nullptr && drvr->get_kernel().has_core_system<asset_system>()) {
+          paths.path_of = [drvr](natural_t asset_id) -> std::string {
+            return drvr->get_kernel().get_core_system<asset_system>().saved_path_of(asset_id);
+          };
+        }
+        paths.id_of = [](const std::string& path) -> natural_t {
+          const auto& resolve = serialization::default_codec_services().resolve_asset;
+          return resolve != nullptr ? resolve(path, filepath{}) : 0;
+        };
+        return paths;
+      }
+
+      int32_t give(std::span<const uint8_t> stream, uint8_t* out_bytes, int32_t capacity) {
+        const int32_t size = static_cast<int32_t>(stream.size());
+        if (size > 0 && size <= capacity && out_bytes != nullptr) {
+          std::memcpy(out_bytes, stream.data(), stream.size());
+        }
+        return size;
+      }
+
+      /// the object's component of that kind, and what it is. null when it has none
+      void* component_of(natural_t object_id, natural_t component_id, const component_binding_descriptor*& described) {
+        scene* active = detail::get_active_scene();
+        described = abi::oe_get_registry().find_component(component_id);
+        if (active == nullptr || described == nullptr || described->try_get_fn == nullptr || !active->has_object(object_id)) {
+          return nullptr;
+        }
+        return described->try_get_fn(active, object_id);
+      }
+
+    }  // namespace
+
+    int32_t native_component_describe(natural_t component_id, uint8_t* out_bytes, int32_t capacity) {
+      PROFILE_SECTION("bindings::native_component_describe");
+      const component_binding_descriptor* described = abi::oe_get_registry().find_component(component_id);
+      if (described == nullptr) {
+        return 0;
+      }
+      return give(component_fields::describe(described->fields), out_bytes, capacity);
+    }
+
+    int32_t native_component_capture(natural_t object_id, natural_t component_id, uint8_t* out_bytes, int32_t capacity) {
+      PROFILE_SECTION_VERBOSE("bindings::native_component_capture");
+      const component_binding_descriptor* described = nullptr;
+      const void* component = component_of(object_id, component_id, described);
+      if (component == nullptr) {
+        return 0;
+      }
+      return give(component_fields::capture(described->fields, component, asset_paths_of(detail::get_dotnet_native_driver_unchecked())), out_bytes, capacity);
+    }
+
+    nbool32 native_component_apply(natural_t object_id, natural_t component_id, const uint8_t* bytes, int32_t size) {
+      PROFILE_SECTION("bindings::native_component_apply");
+      const component_binding_descriptor* described = nullptr;
+      void* component = component_of(object_id, component_id, described);
+      if (component == nullptr || bytes == nullptr || size <= 0) {
+        return false;
+      }
+      return component_fields::apply(described->fields, component, std::span<const uint8_t>{ bytes, static_cast<size_t>(size) },
+                                     asset_paths_of(detail::get_dotnet_native_driver_unchecked()));
+    }
 
     nbool32 native_ui_object_header(char* name_buffer, int32_t buffer_size, natural_t object_id) {
       if (name_buffer == nullptr || buffer_size <= 0) {
@@ -44,21 +116,16 @@ namespace other {
       ui::inspector::end_component_section();
     }
 
-    nbool32 native_ui_component_fields(natural_t object_id, natural_t component_id) {
-      PROFILE_SECTION("bindings::native_ui_component_fields");
-      /// the rows read the driver: its assets, and the editor each kind of field has
-      driver* drvr = detail::get_dotnet_native_driver_unchecked();
-      scene* active = detail::get_active_scene();
-      const component_binding_descriptor* described = abi::oe_get_registry().find_component(component_id);
-      scene_object* object = active != nullptr ? active->find_object(object_id) : nullptr;
-      if (drvr == nullptr || object == nullptr || described == nullptr || described->draw_fn == nullptr) {
-        return false;
-      }
-      return described->draw_fn(active, object, drvr);
+    nbool32 native_ui_add_component_button(const char* label) {
+      const bool clicked = ui::inspector::draw_add_component_button(label);
+      /// for a tool that points at it from outside
+      ui::note_item(label);
+      return clicked;
     }
 
-    nbool32 native_ui_add_component_button(const char* label) {
-      return ui::inspector::draw_add_component_button(label);
+    void native_ui_property_label_color(nbool32 on, float r, float g, float b, float a) {
+      const glm::vec4 color{ r, g, b, a };
+      ui::inspector::set_property_label_color(on != 0 ? &color : nullptr);
     }
 
     nbool32 native_ui_property_bool(const char* label, nbool32* value) {
@@ -114,6 +181,19 @@ namespace other {
         return false;
       }
       return ui::inspector::property_text(label, buffer, static_cast<uint32_t>(buffer_size));
+    }
+
+    nbool32 native_ui_property_asset(const char* label, int32_t kind, const char* path, char* out_path, int32_t capacity) {
+      driver* drvr = detail::get_dotnet_native_driver_unchecked();
+      if (drvr == nullptr || label == nullptr || out_path == nullptr || capacity <= 0 || kind < 0 || kind > static_cast<int32_t>(asset::EMPTY)) {
+        return false;
+      }
+      std::string held = path != nullptr ? path : "";
+      if (!ui::inspector::property_asset_path(label, held, static_cast<asset::type>(kind), drvr) || held.size() >= static_cast<size_t>(capacity)) {
+        return false;
+      }
+      std::memcpy(out_path, held.c_str(), held.size() + 1);
+      return true;
     }
 
     nbool32 native_ui_asset_drop_target(char* out_path, int32_t capacity) {

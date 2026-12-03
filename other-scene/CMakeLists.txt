@@ -14,10 +14,14 @@ target_sources(other_scene
       src/object/grid_component.cpp
       src/object/script_component.cpp
       src/object/physics_component.cpp
+      src/object/character_controller_component.cpp
       src/object/component_registry.cpp
       
       src/scene/scene_network_context.cpp
       src/scene/scene_tree.cpp
+      src/scene/object_tags.cpp
+      src/serialization/prefab_link.cpp
+      src/serialization/prefab_library.cpp
       src/scene/scene_storage.cpp
       src/scene/scene.cpp
       src/gui/gui_layout.cpp

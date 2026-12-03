@@ -575,6 +575,7 @@ namespace other {
     context.thumbnails.tick();
     context.tick_selection();
     context.tick_edit_tracker();
+    prefab_edits::tick(context);
     /// the graph is the file's: read again when the project's file changed, and another
     ///  graph when another project is open
     auto& projects = kernel.get_core_system<project_system>();
@@ -669,7 +670,8 @@ namespace other {
       context.tick_edit_tracker();
     }
 
-    const serialization::scene_document doc = serialization::capture_scene(*s, serialization::default_codec_services());
+    /// an instance of a prefab is written as what it has that the prefab does not
+    const serialization::scene_document doc = prefab_edits::document_to_save(context, *s);
     if (!serialization::save_scene_document(doc, *s->source_path)) {
       CORE_LOG_ERROR("Failed to save scene '{}' to '{}'.", s->name, s->source_path->string());
       return false;

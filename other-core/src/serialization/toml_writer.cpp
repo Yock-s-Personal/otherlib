@@ -346,6 +346,25 @@ namespace other {
     return *this;
   }
 
+  toml_writer::inline_table& toml_writer::inline_table::key_table(std::string_view key_name, inline_table&& nested) {
+    append_raw(key_name, nested.str(true));
+    mirror.insert(key_name, nested.take_mirror());
+    return *this;
+  }
+  toml_writer::inline_table& toml_writer::inline_table::key_table_array(std::string_view key_name, std::span<inline_table> nested) {
+    toml::array mirror_array;
+    std::string text = "[";
+    for (inline_table& one : nested) {
+      text += mirror_array.empty() ? " " : ", ";
+      text += one.str(true);
+      mirror_array.push_back(one.take_mirror());
+    }
+    text += mirror_array.empty() ? "]" : " ]";
+    append_raw(key_name, text);
+    mirror.insert(key_name, std::move(mirror_array));
+    return *this;
+  }
+
   void toml_writer::inline_table::append_raw(std::string_view key_name, std::string_view value_text) {
     for (const auto& [existing, _] : entries) {
       OTHER_ASSERT(existing != key_name, "duplicate toml key '{}' in inline table", key_name);

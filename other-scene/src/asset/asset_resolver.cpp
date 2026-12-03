@@ -213,6 +213,7 @@ namespace other {
     &detail::empty_parser,             // asset-declaration
     &detail::parse_material_manifest,  // material
     &detail::empty_parser,             // font
+    &detail::parse_scene_manifest,     // prefab: a scene's document, and reaches what one reaches
     &detail::empty_parser              // empty
   };
 
@@ -231,6 +232,7 @@ namespace other {
     nullptr,                                // asset-declaration
     nullptr,                                // material
     nullptr,                                // font
+    nullptr,                                // prefab
     nullptr                                 // empty
   };
 
@@ -249,6 +251,7 @@ namespace other {
     nullptr,                                // asset-declaration
     nullptr,                                // material
     nullptr,                                // font
+    nullptr,                                // prefab
     nullptr                                 // empty
   };
 

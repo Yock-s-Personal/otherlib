@@ -23,11 +23,16 @@
 namespace other {
   namespace serialization {
 
+    struct scene_document;
+
     struct codec_services {
       /// runtime asset id -> portable path (virtual path when the asset has one)
       std::function<std::string(natural_t asset_id)> asset_path_of = nullptr;
       /// portable path -> runtime asset id, queueing the load (0 = unresolved)
       std::function<natural_t(const std::string& path, const filepath& document)> resolve_asset = nullptr;
+      /// a prefab's document, for the path an object names it by (null where there is
+      ///  none): what a scene's instances are made whole from, and saved against
+      std::function<const scene_document*(const std::string& path)> prefab_of = nullptr;
     };
 
     /// a portable asset reference decoded out of a component payload, as stored -
@@ -67,7 +72,40 @@ namespace other {
       /// document-level, engine-free: the payload again, with every non-empty asset path it
       /// carries replaced by what rewrite returns for it; null as collect_asset_refs is
       std::function<ostd::vector<uint8_t>(std::span<const uint8_t>, const asset_path_rewrite_fn&)> rewrite_asset_refs = nullptr;
+
+      /// -- for an instance of a prefab, which is saved as what it has that its prefab
+      ///  does not. document-level, engine-free. null where a payload is compared and
+      ///  taken whole (payload_differs and payload_merge below do that)
+
+      /// what of a payload is not as a base payload has it, as a payload of those fields
+      ///  alone; empty when nothing is. a struct inside is gone into, so one number changed
+      ///  in it is that number and not the struct. ids, where given, says for an object
+      ///  mine names the object base would name for the same thing: for the comparing
+      ///  alone, what comes back names what mine names
+      std::function<ostd::vector<uint8_t>(std::span<const uint8_t> base, std::span<const uint8_t> mine, const ostd::map<natural_t, natural_t>* ids)> differs = nullptr;
+      /// a base payload with the fields a partial one has in the place of its own
+      std::function<ostd::vector<uint8_t>(std::span<const uint8_t> base, std::span<const uint8_t> partial)> merge = nullptr;
+      /// the payload with every object it names passed through ids. one ids does not have
+      ///  is left as it is (keep_others) or made none. null for a codec that names no object
+      std::function<ostd::vector<uint8_t>(std::span<const uint8_t>, const ostd::map<natural_t, natural_t>& ids, bool keep_others)> remap_objects = nullptr;
+      /// the fields a payload has, by name: a field of a struct inside as "settings.mass".
+      ///  what differs gives is named with it, for whoever shows which fields differ
+      std::function<void(std::span<const uint8_t>, ostd::vector<std::string>& out)> name_fields = nullptr;
+      /// of a payload, the one field a name of that kind leads to, as a payload of it
+      ///  alone. empty when the payload has no such field
+      std::function<ostd::vector<uint8_t>(std::span<const uint8_t>, const std::string_view field)> only_field = nullptr;
     };
+
+    /// what of mine is not as base has it (component_codec::differs), for any codec: one
+    ///  that does not say how is compared whole, and differs as the whole of mine
+    ostd::vector<uint8_t> payload_differs(const component_codec& codec, std::span<const uint8_t> base, std::span<const uint8_t> mine, const ostd::map<natural_t, natural_t>* ids = nullptr);
+    /// base with what partial has (component_codec::merge), for any codec: one that does
+    ///  not say how is the whole of partial
+    ostd::vector<uint8_t> payload_merge(const component_codec& codec, std::span<const uint8_t> base, std::span<const uint8_t> partial);
+    /// of a field stream, the one field a path of field ids leads to and what is around it:
+    ///  the stream a codec's differs would give had that field alone differed. empty when
+    ///  the path leads nowhere
+    ostd::vector<uint8_t> payload_only(std::span<const uint8_t> stream, std::span<const natural_t> path);
 
     /// registration order = document emission order; self-populates with the builtin
     /// component codecs on first use, so no engine boot is required
@@ -87,6 +125,50 @@ namespace other {
         return refl::descriptor::has_attribute<attr::asset_identifier_field>(member_descriptor_t{});
       }
 
+      /// -- an enum in text ------------------------------------------------
+      ///  written as the name the code has for the value, so that a file says what it
+      ///  means and still means it when a value is put in before it. read as the name or
+      ///  as the number, which is what every file written before this has. a value with
+      ///  no name is written as its number
+
+      template <typename W, typename E>
+        requires std::is_enum_v<E>
+      void emit_toml_enum(W& w, std::string_view key, E value) {
+        if (const std::string_view name = magic_enum::enum_name(value); !name.empty()) {
+          w.key(key, name);
+        } else {
+          w.key(key, static_cast<std::underlying_type_t<E>>(value));
+        }
+      }
+
+      template <typename E>
+        requires std::is_enum_v<E>
+      bool read_toml_enum(const toml::node& node, E& out) {
+        if (const auto name = node.value<std::string>(); name.has_value()) {
+          const auto named = magic_enum::enum_cast<E>(*name);
+          if (!named.has_value()) {
+            return false;
+          }
+          out = *named;
+          return true;
+        }
+        const auto number = node.value<int64_t>();
+        if (!number.has_value()) {
+          return false;
+        }
+        out = static_cast<E>(*number);
+        return true;
+      }
+
+      /// a member that is a number said to be one of an enum's values (attr::enum_of)
+      template <typename MemberDescriptor>
+      consteval bool is_enum_number_member() {
+        return refl::descriptor::has_attribute<attr::enum_of>(MemberDescriptor{});
+      }
+
+      template <typename MemberDescriptor>
+      using enum_of_member_t = typename std::remove_cvref_t<decltype(refl::descriptor::get_attribute<attr::enum_of>(MemberDescriptor{}))>::enum_type;
+
       /// -- toml emission per member value ---------------------------------
 
       template <typename T>
@@ -95,7 +177,7 @@ namespace other {
         if constexpr (std::is_same_v<no_cvref_t, bool>) {
           w.key(key, value);
         } else if constexpr (std::is_enum_v<no_cvref_t>) {
-          w.key(key, static_cast<std::underlying_type_t<no_cvref_t>>(value));
+          emit_toml_enum(w, key, value);
         } else if constexpr (std::is_arithmetic_v<no_cvref_t>) {
           w.key(key, value);
         } else if constexpr (is_stringlike_type<no_cvref_t>) {
@@ -120,7 +202,7 @@ namespace other {
                   if constexpr (field_codec::scene_container_value<member_t>) {
                     element.key_array(std::string{ member.name }, member(element_value));
                   } else if constexpr (std::is_enum_v<member_t>) {
-                    element.key(std::string{ member.name }, static_cast<std::underlying_type_t<member_t>>(member(element_value)));
+                    emit_toml_enum(element, std::string{ member.name }, member(element_value));
                   } else {
                     element.key(std::string{ member.name }, member(element_value));
                   }
@@ -152,7 +234,9 @@ namespace other {
           using member_descriptor_t = std::decay_t<decltype(member)>;
           if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && !is_asset_reference_member<member_descriptor_t>()) {
             using member_t = std::remove_cvref_t<decltype(member(value))>;
-            if constexpr (!is_nested_table_member<member_t>) {
+            if constexpr (is_enum_number_member<member_descriptor_t>()) {
+              emit_toml_enum(w, std::string{ member.name }, static_cast<enum_of_member_t<member_descriptor_t>>(member(value)));
+            } else if constexpr (!is_nested_table_member<member_t>) {
               emit_toml_value(w, std::string{ member.name }, member(value));
             }
           }
@@ -175,6 +259,22 @@ namespace other {
       template <typename T>
       bool read_toml_value(const toml::node& node, T& out, ostd::vector<std::string>& warnings);
 
+      /// a member's value from its node, by what the member is said to be as well as by
+      ///  its type
+      template <typename MemberDescriptor, typename T>
+      bool read_toml_member_value(const toml::node& node, T& out, ostd::vector<std::string>& warnings) {
+        if constexpr (is_enum_number_member<MemberDescriptor>()) {
+          enum_of_member_t<MemberDescriptor> named = {};
+          if (!read_toml_enum(node, named)) {
+            return false;
+          }
+          out = static_cast<std::remove_cvref_t<T>>(named);
+          return true;
+        } else {
+          return read_toml_value(node, out, warnings);
+        }
+      }
+
       template <typename T>
       bool read_toml_members(const toml::table& table, T& out, ostd::vector<std::string>& warnings) {
         refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
@@ -185,7 +285,7 @@ namespace other {
             if (node == nullptr) {
               return;  /// missing member keeps its default
             }
-            if (!read_toml_value(*node, member(out), warnings)) {
+            if (!read_toml_member_value<member_descriptor_t>(*node, member(out), warnings)) {
               warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
             }
           }
@@ -204,12 +304,7 @@ namespace other {
           out = *v;
           return true;
         } else if constexpr (std::is_enum_v<no_cvref_t>) {
-          const auto v = node.value<int64_t>();
-          if (!v.has_value()) {
-            return false;
-          }
-          out = static_cast<no_cvref_t>(*v);
-          return true;
+          return read_toml_enum(node, out);
         } else if constexpr (std::is_integral_v<no_cvref_t>) {
           const auto v = node.value<int64_t>();
           if (!v.has_value()) {
@@ -318,6 +413,202 @@ namespace other {
         return true;
       }
 
+      inline void write_field(natural_t field_id, uint8_t tag, std::span<const uint8_t> body, ostd::vector<uint8_t>& out) {
+        field_codec::write_raw<natural_t>(field_id, out);
+        field_codec::write_raw<uint8_t>(tag, out);
+        field_codec::write_raw<uint32_t>(static_cast<uint32_t>(body.size()), out);
+        out.insert(out.end(), body.begin(), body.end());
+      }
+
+      template <typename T, typename Member>
+      using member_value_t = std::remove_cvref_t<decltype(std::declval<Member>()(std::declval<const T&>()))>;
+
+      /// the fields of mine that are not as base has them, appended to out. a member that
+      ///  is a struct is gone into where both have it. false for a stream cut short
+      template <typename T>
+      bool diff_members(std::span<const uint8_t> base, std::span<const uint8_t> mine, ostd::vector<uint8_t>& out) {
+        ostd::map<natural_t, payload_field> was = {};
+        ostd::map<natural_t, payload_field> is = {};
+        if (!index_payload(base, was) || !index_payload(mine, is)) {
+          return false;
+        }
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
+            const natural_t id = FNV(std::string{ member.name });
+            const auto has = is.find(id);
+            if (has == is.end()) {
+              return;
+            }
+            const auto had = was.find(id);
+            if (had != was.end() && had->second.tag == has->second.tag && std::ranges::equal(had->second.body, has->second.body)) {
+              return;
+            }
+            using member_t = member_value_t<T, member_descriptor_t>;
+            if constexpr (is_nested_table_member<member_t> && !is_asset_reference_member<member_descriptor_t>()) {
+              if (had != was.end()) {
+                ostd::vector<uint8_t> inside = {};
+                if (diff_members<member_t>(had->second.body, has->second.body, inside) && !inside.empty()) {
+                  write_field(id, has->second.tag, inside, out);
+                }
+                return;
+              }
+            }
+            write_field(id, has->second.tag, has->second.body, out);
+          }
+        });
+        return true;
+      }
+
+      /// base's fields with partial's in the place of its own, appended to out: a member
+      ///  that is a struct is merged field by field. what base has that T does not know
+      ///  is kept. false for a stream cut short
+      template <typename T>
+      bool merge_members(std::span<const uint8_t> base, std::span<const uint8_t> partial, ostd::vector<uint8_t>& out) {
+        ostd::map<natural_t, payload_field> was = {};
+        ostd::map<natural_t, payload_field> given = {};
+        if (!index_payload(base, was) || !index_payload(partial, given)) {
+          return false;
+        }
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
+            const natural_t id = FNV(std::string{ member.name });
+            const auto had = was.find(id);
+            const auto has = given.find(id);
+            if (has == given.end()) {
+              if (had != was.end()) {
+                write_field(id, had->second.tag, had->second.body, out);
+              }
+              was.erase(id);
+              return;
+            }
+            using member_t = member_value_t<T, member_descriptor_t>;
+            if constexpr (is_nested_table_member<member_t> && !is_asset_reference_member<member_descriptor_t>()) {
+              if (had != was.end()) {
+                ostd::vector<uint8_t> inside = {};
+                if (merge_members<member_t>(had->second.body, has->second.body, inside)) {
+                  write_field(id, has->second.tag, inside, out);
+                  was.erase(id);
+                  return;
+                }
+              }
+            }
+            write_field(id, has->second.tag, has->second.body, out);
+            was.erase(id);
+          }
+        });
+        for (const auto& [id, field] : was) {
+          write_field(id, field.tag, field.body, out);
+        }
+        return true;
+      }
+
+      /// the names of the members a stream has, a member of a struct inside with the
+      ///  struct's name and a dot before it
+      template <typename T>
+      void name_members(std::span<const uint8_t> stream, const std::string& inside, ostd::vector<std::string>& out) {
+        ostd::map<natural_t, payload_field> fields = {};
+        if (!index_payload(stream, fields)) {
+          return;
+        }
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
+            const auto field = fields.find(FNV(std::string{ member.name }));
+            if (field == fields.end()) {
+              return;
+            }
+            using member_t = member_value_t<T, member_descriptor_t>;
+            if constexpr (is_nested_table_member<member_t> && !is_asset_reference_member<member_descriptor_t>()) {
+              name_members<member_t>(field->second.body, inside + std::string{ member.name } + ".", out);
+            } else {
+              out.push_back(inside + std::string{ member.name });
+            }
+          }
+        });
+      }
+
+      /// the members a stream has, into the writer's current table: as emit_toml_members,
+      ///  but a member the stream says nothing of is not written. so what a payload does
+      ///  not hold stays unsaid, which is what an instance of a prefab is saved as. value
+      ///  is the stream read onto a T as it is made
+      template <typename T>
+      void emit_present_members(toml_writer& w, const std::string& table_path, const T& value, std::span<const uint8_t> stream) {
+        ostd::map<natural_t, payload_field> fields = {};
+        if (!index_payload(stream, fields)) {
+          return;
+        }
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && !is_asset_reference_member<member_descriptor_t>()) {
+            using member_t = std::remove_cvref_t<decltype(member(value))>;
+            if (!fields.contains(FNV(std::string{ member.name }))) {
+              return;
+            }
+            if constexpr (is_enum_number_member<member_descriptor_t>()) {
+              emit_toml_enum(w, std::string{ member.name }, static_cast<enum_of_member_t<member_descriptor_t>>(member(value)));
+            } else if constexpr (!is_nested_table_member<member_t>) {
+              emit_toml_value(w, std::string{ member.name }, member(value));
+            }
+          }
+        });
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && !is_asset_reference_member<member_descriptor_t>()) {
+            using member_t = std::remove_cvref_t<decltype(member(value))>;
+            if constexpr (is_nested_table_member<member_t>) {
+              const auto field = fields.find(FNV(std::string{ member.name }));
+              if (field == fields.end()) {
+                return;
+              }
+              const std::string nested_path = table_path + "." + std::string{ member.name };
+              w.table(nested_path);
+              emit_present_members(w, nested_path, member(value), field->second.body);
+            }
+          }
+        });
+      }
+
+      /// a table's keys as a field stream of the members it names, and of no other: a
+      ///  member the table says nothing of is not in the stream, so that what reads the
+      ///  stream leaves it as it is. a struct inside is read the same way
+      template <typename T>
+      void members_from_toml(const toml::table& table, ostd::vector<std::string>& warnings, ostd::vector<uint8_t>& out) {
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
+            const std::string key{ member.name };
+            const toml::node* node = table.get(key);
+            if (node == nullptr) {
+              return;
+            }
+            using member_t = member_value_t<T, member_descriptor_t>;
+            if constexpr (is_asset_reference_member<member_descriptor_t>()) {
+              field_codec::write_raw<natural_t>(FNV(key), out);
+              field_codec::encode_value(node->value<std::string>().value_or(std::string{}), out);
+            } else if constexpr (is_nested_table_member<member_t>) {
+              const toml::table* inside_table = node->as_table();
+              if (inside_table == nullptr) {
+                warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
+                return;
+              }
+              ostd::vector<uint8_t> inside = {};
+              members_from_toml<member_t>(*inside_table, warnings, inside);
+              write_field(FNV(key), static_cast<uint8_t>(field_codec::tag_of<member_t>()), inside, out);
+            } else {
+              member_t member_value{};
+              if (!read_toml_member_value<member_descriptor_t>(*node, member_value, warnings)) {
+                warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
+                return;
+              }
+              field_codec::write_raw<natural_t>(FNV(key), out);
+              field_codec::encode_value(member_value, out);
+            }
+          }
+        });
+      }
+
     }  // namespace detail
 
     /// generic reflection-driven codec for a component type T
@@ -374,9 +665,15 @@ namespace other {
                 return;
               }
               if constexpr (detail::is_asset_reference_member<member_descriptor_t>()) {
+                /// a path that is empty is no asset: an instance of a prefab says so to
+                ///  have none where its prefab has one
                 std::string path = "";
-                if (field_codec::decode_body(it->second.tag, it->second.body, path) && !path.empty() && services.resolve_asset != nullptr) {
-                  member(target) = services.resolve_asset(path, s.source_path.value_or(filepath{}));
+                if (field_codec::decode_body(it->second.tag, it->second.body, path)) {
+                  if (path.empty()) {
+                    member(target) = 0;
+                  } else if (services.resolve_asset != nullptr) {
+                    member(target) = services.resolve_asset(path, s.source_path.value_or(filepath{}));
+                  }
                 }
               } else {
                 if (!field_codec::decode_body(it->second.tag, it->second.body, member(target))) {
@@ -405,6 +702,13 @@ namespace other {
         /// the reflected member walk; asset members carry strings and emit directly
         T value{};
         ostd::vector<std::string> ignored = {};
+        ostd::vector<natural_t> member_ids = {};
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
+            member_ids.push_back(FNV(std::string{ member.name }));
+          }
+        });
         refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
           using member_descriptor_t = std::decay_t<decltype(member)>;
           if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && !detail::is_asset_reference_member<member_descriptor_t>()) {
@@ -415,7 +719,9 @@ namespace other {
           }
         });
 
-        /// pass 1a: asset path strings
+        /// pass 1a: asset path strings. one that is empty is written only where the
+        ///  payload is not the whole component: there it says "none", against a prefab
+        const bool whole = std::ranges::all_of(member_ids, [&fields](natural_t id) -> bool { return fields.contains(id); });
         refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
           using member_descriptor_t = std::decay_t<decltype(member)>;
           if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && detail::is_asset_reference_member<member_descriptor_t>()) {
@@ -424,13 +730,45 @@ namespace other {
             if (it != fields.end()) {
               (void)field_codec::decode_body(it->second.tag, it->second.body, path);
             }
-            if (!path.empty()) {
+            if (!path.empty() || (it != fields.end() && !whole)) {
               w.key(std::string{ member.name }, path);
             }
           }
         });
-        /// pass 1b scalars + pass 2 nested tables (asset members excluded above)
-        detail::emit_toml_members<T>(w, table_path, value);
+        /// pass 1b scalars + pass 2 nested tables (asset members excluded above): the
+        ///  members the payload has, which for a whole component is all of them
+        detail::emit_present_members<T>(w, table_path, value, payload);
+      };
+
+      codec.differs = [](std::span<const uint8_t> base, std::span<const uint8_t> mine, const ostd::map<natural_t, natural_t>*) -> ostd::vector<uint8_t> {
+        ostd::vector<uint8_t> out = {};
+        if (!detail::diff_members<T>(base, mine, out)) {
+          return ostd::vector<uint8_t>{ mine.begin(), mine.end() };
+        }
+        return out;
+      };
+
+      codec.merge = [](std::span<const uint8_t> base, std::span<const uint8_t> partial) -> ostd::vector<uint8_t> {
+        ostd::vector<uint8_t> out = {};
+        if (!detail::merge_members<T>(base, partial, out)) {
+          return ostd::vector<uint8_t>{ partial.begin(), partial.end() };
+        }
+        return out;
+      };
+
+      codec.name_fields = [](std::span<const uint8_t> payload, ostd::vector<std::string>& out) {
+        detail::name_members<T>(payload, "", out);
+      };
+
+      codec.only_field = [](std::span<const uint8_t> payload, const std::string_view field) -> ostd::vector<uint8_t> {
+        ostd::vector<natural_t> path = {};
+        std::string_view rest = field;
+        while (!rest.empty()) {
+          const size_t dot = rest.find('.');
+          path.push_back(FNV(std::string{ rest.substr(0, dot) }));
+          rest = dot == std::string_view::npos ? std::string_view{} : rest.substr(dot + 1);
+        }
+        return payload_only(payload, path);
       };
 
       codec.collect_asset_refs = [](std::span<const uint8_t> payload, ostd::vector<component_asset_ref>& out) {
@@ -489,34 +827,11 @@ namespace other {
         return out;
       };
 
+      /// what the table names, and no more: a member it says nothing of is left to be what
+      ///  the component is made with, or, read over a prefab's, what the prefab has
       codec.payload_from_toml = [](const toml::table& table, ostd::vector<std::string>& warnings) -> ostd::vector<uint8_t> {
         ostd::vector<uint8_t> payload = {};
-        T defaults{};
-        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
-          using member_descriptor_t = std::decay_t<decltype(member)>;
-          if constexpr (other::detail::should_serialize_member<member_descriptor_t>()) {
-            const std::string key{ member.name };
-            if constexpr (detail::is_asset_reference_member<member_descriptor_t>()) {
-              std::string path = "";
-              if (const toml::node* node = table.get(key); node != nullptr) {
-                if (const auto v = node->value<std::string>(); v.has_value()) {
-                  path = *v;
-                }
-              }
-              field_codec::write_raw<natural_t>(FNV(key), payload);
-              field_codec::encode_value(path, payload);
-            } else {
-              auto member_value = member(defaults);
-              if (const toml::node* node = table.get(key); node != nullptr) {
-                if (!detail::read_toml_value(*node, member_value, warnings)) {
-                  warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
-                }
-              }
-              field_codec::write_raw<natural_t>(FNV(key), payload);
-              field_codec::encode_value(member_value, payload);
-            }
-          }
-        });
+        detail::members_from_toml<T>(table, warnings, payload);
         return payload;
       };
 

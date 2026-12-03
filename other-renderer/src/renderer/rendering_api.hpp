@@ -255,8 +255,13 @@ namespace other {
     ostd::map<natural_t, resource_handle> resource_handles;
 
    private:
+    /// asks the window that has the keys for text while a text field of the UI wants it
+    void type_into_keyed_window();
+
     void* gpu_context = nullptr;
     scope<window_manager> window_mgr;
+    /// the window text was asked of by type_into_keyed_window, to stop asking it
+    SDL_Window* typed_into = nullptr;
 
     glm::vec3 clear_color;
     float clear_depth = 1.0f;

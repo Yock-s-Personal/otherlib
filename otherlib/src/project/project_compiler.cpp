@@ -17,6 +17,8 @@
 #include "file/filesystem.hpp"
 #include "file/glob.hpp"
 #include "file/path_helpers.hpp"
+#include "serialization/prefab_library.hpp"
+#include "serialization/prefab_link.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "model/model_importer.hpp"
@@ -639,6 +641,22 @@ namespace other {
           if (!parsed.success()) {
             return fail(std::format("scene '{}' ('{}') cannot be read: {}", name, written, parsed.error));
           }
+          /// an instance of a prefab is laid down here: the package's scene is plain
+          ///  objects, and the game knows nothing of the link
+          if (serialization::has_linked_instances(*parsed.document)) {
+            ostd::vector<std::string> unread = {};
+            *parsed.document = serialization::expand_instances(
+              *parsed.document,
+              [&file](const std::string& path) -> const serialization::scene_document* {
+                const asset_path prefab = find_asset_path(path, file);
+                return prefab.found() ? serialization::prefabs().get(prefab.resolved) : nullptr;
+              },
+              &unread);
+            for (const std::string& problem : unread) {
+              warn(std::format("scene '{}': {}", name, problem));
+            }
+          }
+          serialization::strip_prefab_links(*parsed.document);
           const size_t repaired = serialization::rewrite_scene_asset_refs(*parsed.document, [&](const std::string& id) -> std::string {
             return packaged_asset_id(id, name);
           });
@@ -886,6 +904,19 @@ namespace other {
           } else {
             need(file, user);
           }
+        }
+      }
+      /// a prefab is kept whole in the package, since a script may lay any of them down:
+      ///  what each reaches has to come along with it
+      for (std::filesystem::recursive_directory_iterator at(project_folder, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && at != end; at.increment(ec)) {
+        const std::string folder = at->path().filename().string();
+        if (at->is_directory(ec) && (folder.starts_with(".") || folder == "bin" || folder == "obj")) {
+          at.disable_recursion_pending();
+          continue;
+        }
+        const bool is_prefab = at->is_regular_file(ec) && asset::get_type_from_extension(at->path().extension().string()) == asset::PREFAB;
+        if (is_prefab && !excluded.matches(inside(project_folder, at->path())->generic_string())) {
+          roots.push_back(at->path().lexically_normal());
         }
       }
       std::ranges::sort(roots);

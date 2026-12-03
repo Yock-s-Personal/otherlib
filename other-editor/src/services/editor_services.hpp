@@ -25,6 +25,7 @@
 #include "services/editor_selection.hpp"
 #include "services/material_editor_service.hpp"
 #include "services/outside_commands.hpp"
+#include "services/prefab_edits.hpp"
 #include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
 #include "services/thumbnail_cache.hpp"
@@ -124,6 +125,10 @@ namespace other {
     void tick_edit_tracker();
     /// re-baselines and clears history (scene switched)
     void reset_scene_edit_tracking();
+    /// the same for a scene that was made again from outside the history, as when a
+    ///  prefab's file changed: no step leads back past it. the scene stays unsaved if it
+    ///  was, or is said to be
+    void forget_edit_history(bool now_unsaved);
 
     /// one action that is one undo step, recorded when it ends and not once the widgets go
     ///  quiet: what is changed between the two calls. they nest, and only the outermost
@@ -193,6 +198,9 @@ namespace other {
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;
 
+    /// the prefabs that changed and the open scenes still made of what they were
+    prefab_edits::pending prefab_changes;
+
     /// the camera the editor's own view of the scene is drawn with, set by the driver, and
     ///  what moves it. null where there is no view, as in a test
     camera* view_camera = nullptr;
@@ -240,6 +248,10 @@ namespace other {
     /// set by the driver: begins loading the asset at a path and gives its id. 0 when
     ///  it cannot be loaded
     std::function<natural_t(const std::string_view)> begin_asset_load = nullptr;
+    /// where something dropped at a place of the screen goes: where the ray from there
+    ///  meets the scene; where it meets nothing, on the ground; and where it does not meet
+    ///  the ground either, a little in front of the camera. none with no view or no scene
+    opt<glm::vec3> drop_place(const glm::vec2& screen_place);
     /// makes an object with the model at that path, where the ray from a place of the
     ///  screen meets the scene; where it meets nothing, on the ground, and where it does
     ///  not meet the ground either, a little in front of the camera. the object is named

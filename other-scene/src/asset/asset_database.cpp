@@ -526,7 +526,7 @@ namespace other {
       const ostd::vector<asset_entry>& of_root = by_root[reference_root];
       for (; reference_index < of_root.size(); ++reference_index) {
         const asset_entry& candidate = of_root[reference_index];
-        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL)) {
+        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL && candidate.kind != asset::PREFAB)) {
           continue;
         }
         const auto read = references.find(candidate.id);
@@ -568,7 +568,7 @@ namespace other {
     ostd::vector<const asset_entry*> referrers;
     for (const ostd::vector<asset_entry>& of_root : by_root) {
       for (const asset_entry& candidate : of_root) {
-        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL) || candidate.id == entry.id) {
+        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL && candidate.kind != asset::PREFAB) || candidate.id == entry.id) {
           continue;
         }
         const ostd::vector<natural_t>& named = references_of(candidate);

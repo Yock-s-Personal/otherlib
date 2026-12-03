@@ -104,22 +104,22 @@ namespace other {
 
 OTHER_REFLECT(
   other::camera,
-  field(position, other::attr::serializable()),
-  field(direction, other::attr::serializable()),
-  field(euler_angles, other::attr::serializable()),
-  field(world_up, other::attr::serializable()),
-  field(basis, other::attr::serializable()),
+  field(position, other::attr::serializable("Position"), other::attr::tooltip("Where it looks from, in the world.")),
+  field(direction, other::attr::serializable("Direction"), other::attr::tooltip("The way it looks.")),
+  field(euler_angles, other::attr::serializable("Euler Angles")),
+  field(world_up, other::attr::serializable("World Up"), other::attr::tooltip("The way that is up in its picture.")),
+  field(basis, other::attr::serializable("Basis")),
 
-  field(defocus_angle, other::attr::serializable()),
-  field(focus_dist, other::attr::serializable()),
+  field(defocus_angle, other::attr::serializable("Defocus Angle")),
+  field(focus_dist, other::attr::serializable("Focus Distance")),
 
-  field(image_width, other::attr::serializable()),
-  field(aspect_ratio, other::attr::serializable()),
-  field(samples_per_pixel, other::attr::serializable()),
-  field(max_bounce_depth, other::attr::serializable()),
-  field(fov, other::attr::serializable()),
+  field(image_width, other::attr::serializable("Image Width")),
+  field(aspect_ratio, other::attr::serializable("Aspect Ratio")),
+  field(samples_per_pixel, other::attr::serializable("Samples Per Pixel")),
+  field(max_bounce_depth, other::attr::serializable("Max Bounce Depth")),
+  field(fov, other::attr::serializable("Field Of View"), other::attr::tooltip("In degrees, from the top of its picture to the bottom.")),
 
-  field(sensitivity, other::attr::serializable()),
-  field(constrain_pitch, other::attr::serializable()))
+  field(sensitivity, other::attr::serializable("Sensitivity")),
+  field(constrain_pitch, other::attr::serializable("Constrain Pitch")))
 
 #endif  // OTHER_RENDERER_RENDERER_CAMERA_HPP

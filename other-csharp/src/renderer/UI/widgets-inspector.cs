@@ -13,12 +13,12 @@ namespace Other.UI
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, float, float, float, float, NativeBool32, NativeBool32*, NativeBool32> NativeBeginComponentSection;
     [NativeFunction("UIEndComponentSection")]
     internal static unsafe delegate* unmanaged[Cdecl]<void> NativeEndComponentSection;
-    [NativeFunction("UIComponentFields")]
-    internal static unsafe delegate* unmanaged[Cdecl]<ulong, ulong, NativeBool32> NativeComponentFields;
     [NativeFunction("UIAddComponentButton")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeAddComponentButton;
     [NativeFunction("UIPropertyBool")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32*, NativeBool32> NativePropertyBool;
+    [NativeFunction("UIPropertyLabelColor")]
+    internal static unsafe delegate* unmanaged[Cdecl]<NativeBool32, float, float, float, float, void> NativePropertyLabelColor;
     [NativeFunction("UIPropertyFloat")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, float*, float, NativeBool32> NativePropertyFloat;
     [NativeFunction("UIPropertyInt32")]
@@ -37,6 +37,8 @@ namespace Other.UI
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, float*, float, NativeBool32> NativePropertyVec4;
     [NativeFunction("UIPropertyText")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, byte*, int, NativeBool32> NativePropertyText;
+    [NativeFunction("UIPropertyAsset")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, byte*, byte*, int, NativeBool32> NativePropertyAsset;
     [NativeFunction("UIAssetDropTarget")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, NativeBool32> NativeAssetDropTarget;
     [NativeFunction("UIAssetDropTargetOf")]
@@ -50,6 +52,8 @@ namespace Other.UI
 
     /// text the engine edits in place. one is enough: a row is drawn and read at once
     private static readonly byte[] text_buffer = new byte[kPathSize];
+    /// the path an asset's row is given, with its terminator
+    private static readonly byte[] path_buffer = new byte[kPathSize];
 
     /// the header of the object being inspected, with its name to edit. true when another
     ///  name was entered, which name then is. the name is given and not asked for, since
@@ -99,20 +103,23 @@ namespace Other.UI
     /// the next component section is drawn open, or shut, whatever it was
     public static void SetNextComponentSectionOpen(bool open) { unsafe { NativeSetNextComponentSectionOpen(open); } }
 
-    /// the rows of the object's component of that kind, drawn by the engine from what the
-    ///  component is. true when one was changed. an object's scripts have no rows here:
-    ///  Behaviors draws them
-    public static bool ComponentFields(SceneObject item, ComponentType type)
-    {
-      unsafe { return NativeComponentFields(item.ObjectID, type.Id); }
-    }
-
     public static bool AddComponentButton(string label)
     {
       unsafe
       {
         using var label_utf8 = new Utf8Arg(label, stackalloc byte[Utf8Arg.StackSize]);
         return NativeAddComponentButton(label_utf8.Pointer);
+      }
+    }
+
+    /// the rows drawn next write their labels in a colour of the caller's, until it is
+    ///  taken off again with null: how a row is marked
+    public static void PropertyLabelColor(Vec4? color)
+    {
+      unsafe
+      {
+        Vec4 c = color ?? default;
+        NativePropertyLabelColor(color.HasValue, c.X, c.Y, c.Z, c.W);
       }
     }
 
@@ -248,6 +255,55 @@ namespace Other.UI
           return NativePropertyText(label_utf8.Pointer, buffer, text.Length);
         }
       }
+    }
+
+    /// a row for an asset held as the path a scene saves it by: the slot that names it,
+    ///  which takes one dropped on it from the asset browser and opens the list of those
+    ///  there are when it is clicked. only an asset of that kind is taken; of any, for
+    ///  Other. true when another, or none, was chosen: path is then its path, or empty
+    public static bool PropertyAsset(string label, ref string path, AssetKind kind = AssetKind.Other)
+    {
+      Span<byte> held = stackalloc byte[kPathSize];
+      int length = System.Text.Encoding.UTF8.GetByteCount(path);
+      if (length >= kPathSize)
+      {
+        PropertyDisplay(label, path);
+        return false;
+      }
+      System.Text.Encoding.UTF8.GetBytes(path, held);
+      if (!PropertyAssetBytes(label, held.Slice(0, length), (int)kind, out ReadOnlySpan<byte> chosen))
+      {
+        return false;
+      }
+      path = System.Text.Encoding.UTF8.GetString(chosen);
+      return true;
+    }
+
+    /// the same on a path that is already UTF-8, of fewer than kPathSize bytes. kind is the
+    ///  engine's own number for a kind of asset, or less than 0 for any. chosen is good
+    ///  until the next row is drawn
+    internal static bool PropertyAssetBytes(string label, ReadOnlySpan<byte> path, int kind, out ReadOnlySpan<byte> chosen)
+    {
+      chosen = default;
+      path.CopyTo(path_buffer);
+      path_buffer[path.Length] = 0;
+      unsafe
+      {
+        using var label_utf8 = new Utf8Arg(label, stackalloc byte[Utf8Arg.StackSize]);
+        fixed (byte* held = path_buffer)
+        {
+          fixed (byte* buffer = text_buffer)
+          {
+            if (!NativePropertyAsset(label_utf8.Pointer, kind < 0 ? (int)AssetKind.Other : kind, held, buffer, kPathSize))
+            {
+              return false;
+            }
+          }
+        }
+      }
+      int end = text_buffer.AsSpan().IndexOf((byte)0);
+      chosen = text_buffer.AsSpan(0, end < 0 ? 0 : end);
+      return true;
     }
 
     /// what a dragged asset is carried as, for a drop target that asks ImGui itself

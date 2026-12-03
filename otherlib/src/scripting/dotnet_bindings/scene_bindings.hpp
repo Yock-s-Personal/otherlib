@@ -25,6 +25,14 @@ namespace other {
   namespace bindings {
 
     natural_t native_scene_create_object(const char* name, float x, float y, float z);
+    /// lays a prefab down under a parent (0 for the top of the scene). the top of what
+    ///  was made; 0, and why in the log, when the prefab cannot be read
+    natural_t native_scene_instantiate_prefab(const char* path, natural_t parent);
+    /// a copy of an object and what is under it, beside it under another name. 0 for none
+    natural_t native_scene_duplicate_object(natural_t id);
+    /// the top of the prefab's instance an object is part of, and the path that top names
+    ///  its prefab by. 0 and no text for an object of none. the text's size
+    natural_t native_scene_object_prefab(natural_t id, char* out_path, int32_t capacity, int32_t* out_size);
     void native_scene_destroy_object(natural_t id);
     nbool32 native_scene_has_object(natural_t id);
     const char* native_scene_get_object_name(natural_t id);
@@ -49,7 +57,17 @@ namespace other {
     void native_scene_get_children_ids(natural_t id, natural_t* out_ids, int32_t* out_count, int32_t max_count);
 
     nbool32 native_scene_object_has_tag(natural_t id, const char* tag);
-    void native_scene_add_object_tag(natural_t id, const char* tag);
+    /// false where the tag's rule does not let it be put there; the log says why
+    nbool32 native_scene_add_object_tag(natural_t id, const char* tag);
+    /// the tags the object has, a line each. their size in bytes, written only when it fits
+    int32_t native_scene_object_tags(natural_t id, char* out_text, int32_t capacity);
+    /// whether the tag can be put on the object: a tag_answer, with why not as a sentence
+    ///  in out_why where there is room
+    uint32_t native_scene_can_tag_object(natural_t id, const char* tag, char* out_why, int32_t capacity);
+    /// the tags there are to choose from, a line each: its name, how many objects can have
+    ///  it (0 for any number) and what it is for, with a tab between. the tags that have a
+    ///  rule first, then those the scene uses. their size, written only when it fits
+    int32_t native_scene_known_tags(char* out_text, int32_t capacity);
     void native_scene_remove_object_tag(natural_t id, const char* tag);
 
     /// goes up whenever what a list of the scene's objects would show changes, and when

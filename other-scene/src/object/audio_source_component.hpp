@@ -13,6 +13,10 @@
 
 namespace other {
 
+  /// the bus's enum, which is the audio library's. only named here, so that this header
+  ///  takes in none of that library: whoever asks for the enum's names includes it
+  enum class audio_bus : uint8_t;
+
   /// describes what should be audible on this object; the audio system reconciles
   ///  desired state against live voices every tick - components never own voices
   struct audio_source_component {
@@ -23,8 +27,9 @@ namespace other {
     bool looping = false;
     float volume = 1.f;  /// multiplier over the clip's sidecar default gain
     float pitch = 1.f;
-    uint32_t bus = 2;  /// audio_bus: MASTER=0 MUSIC=1 SFX=2 UI=3 (u32: the script
-                       ///  field ABI has no u8 lane)
+    uint32_t bus = 2;  /// an audio_bus, SFX as it stands. 32 bits wide where the enum is 8:
+                       ///  a script reads it as 32 and every saved scene holds it so, and
+                       ///  it is said to be the enum where it is described
 
     bool spatial = true;  /// false => 2D (ui/music) - no attenuation or positioning
     float min_distance = 1.f;
@@ -45,14 +50,14 @@ OTHER_REFLECT(
   other::audio_source_component,
   field(clip_asset_id, other::attr::serializable("Clip"),
         other::attr::asset_identifier_field(other::asset::AUDIO)),
-  field(playing, other::attr::serializable("Playing")),
+  field(playing, other::attr::serializable("Playing"), other::attr::tooltip("On: it plays when the scene starts. It goes off by itself when a sound that does not loop ends.")),
   field(looping, other::attr::serializable("Looping")),
-  field(volume, other::attr::serializable("Volume")),
-  field(pitch, other::attr::serializable("Pitch")),
-  field(bus, other::attr::serializable("Bus")),
-  field(spatial, other::attr::serializable("Spatial")),
-  field(min_distance, other::attr::serializable("Min Distance")),
-  field(max_distance, other::attr::serializable("Max Distance")),
-  field(doppler_factor, other::attr::serializable("Doppler")))
+  field(volume, other::attr::serializable("Volume"), other::attr::tooltip("Multiplies the clip's own loudness.")),
+  field(pitch, other::attr::serializable("Pitch"), other::attr::tooltip("1 is the clip as it was recorded.")),
+  field(bus, other::attr::serializable("Bus"), other::attr::enum_of<other::audio_bus>(), other::attr::tooltip("Which of the mixer's volumes it is under.")),
+  field(spatial, other::attr::serializable("Spatial"), other::attr::tooltip("On: it is heard from where its object is. Off: it is the same everywhere, as music and a menu's sounds are.")),
+  field(min_distance, other::attr::serializable("Min Distance"), other::attr::tooltip("Nearer than this it gets no louder.")),
+  field(max_distance, other::attr::serializable("Max Distance"), other::attr::tooltip("Farther than this it gets no quieter.")),
+  field(doppler_factor, other::attr::serializable("Doppler"), other::attr::tooltip("How much its pitch bends as it and the listener move. 0 is not at all.")))
 
 #endif  // OTHER_SCENE_OBJECT_AUDIO_SOURCE_COMPONENT_HPP

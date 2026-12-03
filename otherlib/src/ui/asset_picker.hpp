@@ -47,6 +47,12 @@ namespace other {
       ///  picker over the assets mount, accepts asset-browser drops, 'x' clears to 0
       bool property_asset_field(const std::string_view label, natural_t& asset_id, asset::type type, asset_handler* handler, driver* drvr);
 
+      /// the same row for an asset that is held as the path a scene saves it by, which is
+      ///  what a script's field and a stream of fields hold. a path that leads to no file
+      ///  is shown as missing. true when another asset, or none, was chosen: path is then
+      ///  its path, or empty
+      bool property_asset_path(const std::string_view label, std::string& path, asset::type type, driver* drvr);
+
     }  // namespace inspector
   }  // namespace ui
 }  // namespace other

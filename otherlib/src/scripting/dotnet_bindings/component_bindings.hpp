@@ -7,6 +7,7 @@
 #include "core/defines.hpp"
 
 #include "dotnet/native_string.hpp"
+#include "dotnet/types.hpp"
 
 namespace other {
   namespace bindings {
@@ -51,6 +52,14 @@ namespace other {
     void native_physics_component_set_linear_velocity(natural_t object_id, float x, float y, float z);
     void native_physics_component_get_angular_velocity(natural_t object_id, float* out_velocity);
     void native_physics_component_set_angular_velocity(natural_t object_id, float x, float y, float z);
+    /// a character controller goes by that much at its next step, and is thrown at that
+    ///  speed. nothing for an object that has none
+    void native_character_move(natural_t object_id, float x, float y, float z);
+    void native_character_launch(natural_t object_id, float x, float y, float z);
+    /// what its last step left: true when it stands on something, with how fast it went,
+    ///  which way that ground faces, and the object it is (0 for none)
+    nbool32 native_character_state(natural_t object_id, float* out_velocity, float* out_ground_normal, natural_t* out_ground_object);
+
     void native_physics_component_add_force(natural_t object_id, float x, float y, float z);
     void native_physics_component_add_impulse(natural_t object_id, float x, float y, float z);
     void native_physics_component_add_torque(natural_t object_id, float x, float y, float z);

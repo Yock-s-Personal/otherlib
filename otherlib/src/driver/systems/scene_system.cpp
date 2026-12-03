@@ -12,6 +12,7 @@
 
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
@@ -887,6 +888,7 @@ namespace other {
     component_reg->register_component_type<render_component>("Graphics Object");
     component_reg->register_component_type<physics_component>("Physics Object");
     component_reg->register_component_type<physics_joint_component>("Physics Joint");
+    component_reg->register_component_type<character_controller_component>("Character Controller");
     component_reg->register_component_type<point_light_component>("Point Light");
     component_reg->register_component_type<direction_light_component>("Directional Light");
     component_reg->register_component_type<camera_component>("Camera");

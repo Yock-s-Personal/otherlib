@@ -47,6 +47,8 @@ namespace Other.Editor
       Delete,
       DeleteSelected,
       Rename,
+      Duplicate,
+      PlacePrefab,
     }
 
     private Act asked;
@@ -54,6 +56,8 @@ namespace Other.Editor
     private SceneObject? asked_with;
     /// for CreateUI which kind, and for MoveAmongSiblings how far
     private int asked_number;
+    /// the prefab a row was asked to have laid down under it
+    private string asked_path = "";
 
     private SceneObject? renaming;
     private string rename_text = "";
@@ -97,6 +101,13 @@ namespace Other.Editor
       {
         Ask(Act.MoveUnder, to_top, null);
       }
+      /// a prefab let go on it is laid down at the top of the scene
+      string? laid_at_top = Widgets.AssetDropTarget(out _, AssetKind.Prefab);
+      if (laid_at_top != null)
+      {
+        asked_path = laid_at_top;
+        Ask(Act.PlacePrefab, null, null);
+      }
       if (scene_open)
       {
         IReadOnlyList<SceneViewItem> top = SceneView.Top;
@@ -127,6 +138,10 @@ namespace Other.Editor
         if (UIWidgets.Shortcut(Key.Delete))
         {
           Ask(Act.DeleteSelected, null, null);
+        }
+        else if (UIWidgets.Shortcut(Key.D, KeyMods.Ctrl))
+        {
+          Ask(Act.Duplicate, Selection.Active, null);
         }
         else if (UIWidgets.Shortcut(Key.F2))
         {
@@ -234,6 +249,13 @@ namespace Other.Editor
       {
         Ask(Act.MoveUnder, dropped, target);
       }
+      /// a prefab let go on a row is laid down under its object
+      string? laid = Widgets.AssetDropTarget(out _, AssetKind.Prefab);
+      if (laid != null)
+      {
+        asked_path = laid;
+        Ask(Act.PlacePrefab, null, target);
+      }
       Widgets.ObjectDragSource(target);
       if (UIWidgets.BeginPopupContextItem("##object-menu"))
       {
@@ -257,6 +279,10 @@ namespace Other.Editor
         if (UIWidgets.MenuItem("Rename", "F2"))
         {
           Ask(Act.Rename, target, null);
+        }
+        if (UIWidgets.MenuItem("Duplicate", "Ctrl+D"))
+        {
+          Ask(Act.Duplicate, target, null);
         }
         if (UIWidgets.MenuItem("Delete", "Del"))
         {
@@ -506,6 +532,32 @@ namespace Other.Editor
             rename_text = of.Name;
             open_rename = true;
           }
+          break;
+
+        case Act.Duplicate:
+          if (of != null)
+          {
+            SceneObject? copy;
+            using (Edits.Begin("Duplicate"))
+            {
+              copy = of.Duplicate();
+            }
+            if (copy != null)
+            {
+              Selection.Set(copy);
+              own_selection = Selection.Revision;
+            }
+          }
+          break;
+
+        case Act.PlacePrefab:
+          /// one undo step, made where it is laid down, and what is selected afterwards
+          if (Prefabs.Place(asked_path, with) != null)
+          {
+            OpenRow(with);
+            own_selection = Selection.Revision;
+          }
+          asked_path = "";
           break;
 
         default:

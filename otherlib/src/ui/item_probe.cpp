@@ -36,6 +36,10 @@ namespace other {
       }
     }
 
+    bool noting_items() {
+      return noting;
+    }
+
     void note_item(const std::string_view label) {
       if (!noting) {
         return;

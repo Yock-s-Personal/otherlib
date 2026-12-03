@@ -17,6 +17,7 @@
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
+#include "scene/object_tags.hpp"
 #include "scene/scene_storage.hpp"
 #include "scene/scene_tree.hpp"
 
@@ -58,7 +59,8 @@ namespace other {
     /// binary scene snapshot (same wire format as .oscnb)
     /// primitive backing play/stop restore, editor undo/redo, and state replication
     ostd::vector<uint8_t> capture_snapshot();
-    void restore_snapshot(std::span<const uint8_t> snapshot_bytes);
+    /// out_ids, where given, gets for each id the snapshot's objects had the id of the object made
+    void restore_snapshot(std::span<const uint8_t> snapshot_bytes, ostd::map<natural_t, natural_t>* out_ids = nullptr);
 
     ostd::vector<std::string> get_object_tags(natural_t id) const;
 
@@ -150,6 +152,33 @@ namespace other {
     ///  uses it to hand each managed instance back to the object it belonged to
     inline void set_pending_object_source_id(natural_t file_id) { pending_object_source_id = file_id; }
 
+    /// lays a prefab down under a parent (null for the top of the scene): an object for
+    ///  each of the prefab's, each remembering which it was made from, and the top naming
+    ///  the prefab by the path given. the top; null for a prefab of no object
+    scene_object* instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent = nullptr);
+    /// the same, the prefab read by the path through the scene's codec services. null,
+    ///  and why in the log, where it cannot be read
+    scene_object* instantiate_prefab(const std::string& prefab_path, scene_object* parent = nullptr);
+    /// the top of the prefab's instance an object is part of. null for an object of none
+    scene_object* prefab_instance_of(natural_t id);
+    /// the objects of the instance whose top this is, the top first: those under it that
+    ///  were made from its prefab, and not what was added to it since
+    ostd::vector<natural_t> prefab_instance_members(natural_t top_id);
+    /// the instance an object is part of is of no prefab any more: its objects are plain
+    void cut_loose_from_prefab(natural_t id);
+    /// an object and what is under it become an instance of a prefab that was made of
+    ///  them: prefab_ids says, for each of them, which object of the prefab it is
+    void link_to_prefab(natural_t top_id, const std::string& prefab_path, const ostd::map<natural_t, natural_t>& prefab_ids);
+    /// a copy of an object and what is under it, beside it under another name. a copy of
+    ///  the top of an instance is an instance; of anything else, plain objects. the copy's top
+    scene_object* duplicate_object(natural_t id);
+    /// the scene as a document has it, in the place of what it is: every object is made
+    ///  again, as restore_snapshot does from bytes
+    void restore_document(const serialization::scene_document& doc, ostd::map<natural_t, natural_t>* out_ids = nullptr);
+    /// a name no object of the scene has: the one given, or it with a number after it.
+    ///  one that ends in a number is counted on from: after "Enemy 2" comes "Enemy 3"
+    std::string free_object_name(const std::string_view wanted) const;
+
     /// reconciles authored physics settings/shapes against built bodies (restore, inspector/C# edits,
     ///  replica-role changes); runs on play, per frame while playing, and on replication adopt/release
     void revalidate_physics();
@@ -208,8 +237,26 @@ namespace other {
     render_data prepare_render_data(scope<asset_handler>& asset_handler) const;
 
     bool object_has_tag(natural_t id, const std::string_view tag) const;
-    void add_object_tag(natural_t id, const std::string_view tag);
+    /// whether the tag can be put on the object, by the tag's rule (scene/object_tags.hpp):
+    ///  the object has what the tag needs, and fewer objects have it than can
+    tag_answer can_tag_object(natural_t id, const std::string_view tag) const;
+    /// the same as a sentence for whoever asked. empty when it can
+    std::string why_not_tag(natural_t id, const std::string_view tag) const;
+    /// puts the tag on the object where its rule lets it. false, and why in the log,
+    ///  where it does not; true for a tag the object has already
+    bool add_object_tag(natural_t id, const std::string_view tag);
+    /// puts the tag on the object with no rule asked: for a scene that is read as it was
+    ///  saved, whose objects do not have their components yet
+    void restore_object_tag(natural_t id, const std::string_view tag);
     void remove_object_tag(natural_t id, const std::string_view tag);
+    /// for when what an object has is not what it had (a component was added or taken
+    ///  off by a script or the editor): a tag on it that it no longer fits is taken off,
+    ///  and a tag that is given by itself, which it fits and no object has, is given
+    void settle_object_tags(natural_t id);
+    /// how many objects have the tag
+    size_t count_objects_with_tag(const std::string_view tag) const;
+    /// every tag an object of the scene has, each once, in the order they are met
+    ostd::vector<std::string> tags_in_use() const;
 
     inline lua_sandbox& get_sandbox() {
       OTHER_ASSERT(storage != nullptr, "Scene storage is null.");
@@ -412,6 +459,12 @@ namespace other {
     /// blend the buffered fixed-step poses by alpha and write them into entity transforms;
     ///  runs once per rendered frame after the fixed-step loop
     void sync_physics_transforms(float alpha);
+
+    /// a character controller's body is kinematic and its capsule: put back where it is not
+    void fit_character_bodies();
+    /// each character controller goes one step: what was asked of it and its fall, through
+    ///  what is in its way. its object is put where it ended, before the bodies are pushed
+    void walk_characters(double step);
 
     /// re-seed every body pose from its entity (play start; edits happened while frozen)
     void seed_physics_poses();

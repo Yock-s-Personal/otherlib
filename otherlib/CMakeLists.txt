@@ -58,6 +58,8 @@ target_sources(otherlib
     src/scripting/lua_event_listeners.cpp
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp
+    src/scripting/component_fields.cpp
+    src/scripting/enum_description.cpp
     src/scripting/lua_bindings/bind_glm_vectors.cpp
     src/scripting/lua_bindings/bind_glm_matrices.cpp
     src/scripting/lua_bindings/bind_math_types_lua.cpp

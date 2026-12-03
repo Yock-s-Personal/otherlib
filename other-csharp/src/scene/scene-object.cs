@@ -175,8 +175,45 @@ namespace Other
     }
 
     public bool HasTag(string tag) => Scene.ObjectHasTag(Live(), tag);
-    public void AddTag(string tag) => Scene.AddObjectTag(Live(), tag);
+    /// false where the tag's rule does not let it be put on this object (the main
+    ///  camera's needs a camera, and one object has it): the log says why
+    public bool AddTag(string tag) => Scene.AddObjectTag(Live(), tag);
+    /// the tags it has. made each time it is asked for
+    public IReadOnlyList<string> Tags => Scene.ObjectTags(Live());
+    /// whether the tag could be put on it, and where not, why
+    public bool CanAddTag(string tag, out string why) => Scene.CanTagObject(Live(), tag, out why) == TagAnswer.Yes;
     public void RemoveTag(string tag) => Scene.RemoveObjectTag(Live(), tag);
+
+    /// a copy of the object and what is under it, beside it under another name
+    ///  ("Enemy 2"). a copy of the top of a prefab's instance is an instance of it too
+    public SceneObject? Duplicate()
+    {
+      unsafe
+      {
+        ulong copy = Scene.NativeDuplicateObject(Live());
+        return copy != 0 ? FromId(copy) : null;
+      }
+    }
+
+    /// the prefab the object was made from, as its scene names it; empty for an object
+    ///  of none. PrefabTop is the object that was made from the prefab's top
+    public string Prefab
+    {
+      get
+      {
+        Scene.ObjectPrefab(Live(), out string prefab);
+        return prefab;
+      }
+    }
+
+    public SceneObject? PrefabTop
+    {
+      get
+      {
+        ulong top = Scene.ObjectPrefab(Live(), out _);
+        return top != 0 ? FromId(top) : null;
+      }
+    }
 
     /// the object, what is under it and their behaviours go. IsAlive is false afterwards
     public void Destroy()

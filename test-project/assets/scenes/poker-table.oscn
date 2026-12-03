@@ -1,12 +1,112 @@
 # other environment scene document
 [scene]
-schema-version = 1
+schema-version = 3
 name = "poker-table"
-clear-color = [0.2, 0.22, 0.233, 1.0]
+clear-color = [ 0.2, 0.22, 0.233, 1.0 ]
 
 [[objects]]
-id = 1
-name = "PokerTable"
-
+id = 37
+name = "Player"
 [objects.components.transform]
-local_position = [0.0, 0.0, 0.0]
+local_position = [ 0.0, 0.1, 0.0 ]
+local_scale = [ 0.1, 0.1, 0.1 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/cube.fbx"
+material_asset_id = "test-project://assets/materials/gold.oass"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "KINEMATIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_CAPSULE"
+half_extents = [ 0.5, 0.5, 0.5 ]
+radius = 0.3
+half_height = 0.59999996
+fit_render_bounds = false
+[objects.components.character-controller]
+height = 4.0
+radius = 0.3
+step_height = 0.3
+slope_limit = 45.0
+skin = 0.02
+gravity_factor = 1.0
+
+[[objects]]
+id = 38
+name = "Camera"
+tags = [ "main-camera" ]
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.camera]
+[objects.components.camera.camera]
+position = [ 0.0, 0.0, 1.0 ]
+direction = [ 0.0, 0.0, -1.0 ]
+euler_angles = [ 0.0, 0.0, 0.0 ]
+world_up = [ 0.0, 1.0, 0.0 ]
+defocus_angle = 0.0
+focus_dist = 10.0
+image_width = 2.0
+aspect_ratio = 1.1211072
+samples_per_pixel = 100
+max_bounce_depth = 50
+fov = 60.0
+sensitivity = 0.1
+constrain_pitch = true
+[objects.components.camera.camera.basis]
+i = [ -1.0, 0.0, 0.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ 0.0, 0.0, -1.0 ]
+
+[[objects]]
+id = 39
+name = "Floor"
+[objects.components.transform]
+local_position = [ 0.0, -0.2, 0.0 ]
+local_scale = [ 1.0, 0.1, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/models/cube.fbx"
+material_asset_id = "test-project://assets/materials/floor.oass"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.physics]
+[objects.components.physics.settings]
+body_type = "STATIC"
+mass = 1.0
+friction = 0.5
+restitution = 0.0
+linear_damping = 0.05
+angular_damping = 0.05
+gravity_factor = 1.0
+is_trigger = false
+continuous_cd = false
+[objects.components.physics.settings.shape]
+shape_kind = "PHYSICS_SHAPE_BOX"
+half_extents = [ 0.5, 0.05, 0.5 ]
+radius = 0.5
+half_height = 0.5
+fit_render_bounds = false

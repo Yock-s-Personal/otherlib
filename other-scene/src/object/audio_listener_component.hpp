@@ -24,6 +24,6 @@ namespace other {
 
 OTHER_REFLECT(
   other::audio_listener_component,
-  field(active, other::attr::serializable("Active")))
+  field(active, other::attr::serializable("Active"), other::attr::tooltip("The scene is heard from here.")))
 
 #endif  // OTHER_SCENE_OBJECT_AUDIO_LISTENER_COMPONENT_HPP

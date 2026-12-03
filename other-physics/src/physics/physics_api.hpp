@@ -45,6 +45,35 @@ namespace other {
     float distance = 0.f;
   };
 
+  /// what walks, for a backend: an upright capsule that is a body's own, and what it can
+  ///  climb. the capsule is the body's; the body is not what is walked, and goes after
+  struct character_shape {
+    float radius = 0.3f;
+    /// of the straight part, as a capsule's is
+    float half_height = 0.6f;
+    /// the highest thing it goes up as a step
+    float max_step = 0.3f;
+    /// the steepest ground it stands and walks on, in radians from level
+    float max_slope = 0.7853982f;
+    /// how far from what it meets it stays
+    float skin = 0.02f;
+
+    bool operator==(const character_shape&) const = default;
+  };
+
+  /// where a walk of one step ended
+  struct character_walk {
+    glm::vec3 position = {};
+    /// how fast it went, once what was in the way was taken off what it was asked
+    glm::vec3 velocity = {};
+    bool grounded = false;
+    /// the body it stands on; -1 for none
+    integer_t ground_body = -1;
+    glm::vec3 ground_normal = { 0.f, 1.f, 0.f };
+    /// how fast what it stands on moves under it
+    glm::vec3 ground_velocity = {};
+  };
+
   /// backend-agnostic per-world creation settings, sourced from [physics] config
   /// backends consume what applies to them and ignore the rest
   struct physics_world_config {
@@ -111,6 +140,13 @@ namespace other {
     /// closest-hit ray query; sensors are not surfaces and never hit
     virtual raycast_hit cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
                                  const glm::vec3& direction, float max_distance) = 0;
+
+    /// walks a kinematic body's capsule from a place at a speed for one step: it stops at
+    ///  what is in its way and slides along it, goes up a step and a slope it can, keeps to
+    ///  a floor going down, and is not stopped by its own body or by a sensor. the body is
+    ///  not moved: whoever asked puts it where the walk ended
+    virtual character_walk walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
+                                          const glm::vec3& from, const glm::vec3& velocity, double step) = 0;
 
     /// weld two bodies rigidly; returns a backend joint id, -1 on failure
     virtual integer_t create_fixed_joint(natural_t world_id, physics_world* world, physics_body* body_a, physics_body* body_b) = 0;

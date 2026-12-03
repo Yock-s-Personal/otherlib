@@ -68,6 +68,9 @@ namespace other {
 
     raycast_hit cast_ray(const glm::vec3& origin, const glm::vec3& direction, float max_distance);
 
+    /// walks a kinematic body's capsule for one step (physics_api::walk_character)
+    character_walk walk_character(physics_body* body, const character_shape& shape, const glm::vec3& from, const glm::vec3& velocity, double step);
+
     integer_t create_fixed_joint(physics_body* body_a, physics_body* body_b);
     void destroy_joint(integer_t joint_id);
     float joint_reaction_force(integer_t joint_id, double step);

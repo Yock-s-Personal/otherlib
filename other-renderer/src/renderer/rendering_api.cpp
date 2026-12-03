@@ -98,7 +98,28 @@ namespace other {
     begin_ui_frame_backend_newframe();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
+    type_into_keyed_window();
     ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(), ImGuiDockNodeFlags_PassthruCentralNode);
+  }
+
+  void rendering_api::type_into_keyed_window() {
+    /// a text field is typed into through the window that has the keys. ImGui asks for
+    ///  text on the window the field is in, which is another when the field is in a list
+    ///  that hangs past the main window's edge: such a list is a window of its own and is
+    ///  never given the keys, so nothing typed would arrive. text is asked of the window
+    ///  that has the keys as well, for as long as a field wants it
+    const bool wanted = ImGui::GetIO().WantTextInput;
+    SDL_Window* keyed = SDL_GetKeyboardFocus();
+    if (wanted && keyed != nullptr && keyed != typed_into && !SDL_TextInputActive(keyed)) {
+      if (typed_into != nullptr) {
+        SDL_StopTextInput(typed_into);
+      }
+      SDL_StartTextInput(keyed);
+      typed_into = keyed;
+    } else if (!wanted && typed_into != nullptr) {
+      SDL_StopTextInput(typed_into);
+      typed_into = nullptr;
+    }
   }
 
   void rendering_api::end_ui_frame() {

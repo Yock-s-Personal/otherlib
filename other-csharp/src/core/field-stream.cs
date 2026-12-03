@@ -74,7 +74,7 @@ namespace Other.Core
         return false;
       }
       /// a kind a later build added is kept as bytes and matches nothing here
-      entry.Kind = kind <= (byte)FieldKind.Object ? (FieldKind)kind : FieldKind.None;
+      entry.Kind = kind <= (byte)FieldKind.List ? (FieldKind)kind : FieldKind.None;
       entry.Body = stream.Slice(offset, (int)size);
       offset += (int)size;
       left--;
@@ -94,6 +94,56 @@ namespace Other.Core
       }
       found = default;
       return false;
+    }
+  }
+
+  /// reads what a list's body holds, one at a time: a count, then for each its kind and its
+  ///  body with its size. as FieldReader, a body cut short ends early and says so
+  internal ref struct ListReader
+  {
+    private readonly ReadOnlySpan<byte> body;
+    private int offset;
+    private uint left;
+
+    public bool Broken { get; private set; }
+    public uint Count { get; }
+
+    public ListReader(ReadOnlySpan<byte> body)
+    {
+      this.body = body;
+      offset = 4;
+      bool cut_short = body.Length < 4;
+      uint count = cut_short ? 0 : BinaryPrimitives.ReadUInt32LittleEndian(body);
+      Broken = cut_short;
+      Count = count;
+      left = count;
+    }
+
+    public bool Next(out FieldEntry entry)
+    {
+      entry = default;
+      if (left == 0 || Broken)
+      {
+        return false;
+      }
+      if (offset + 5 > body.Length)
+      {
+        Broken = true;
+        return false;
+      }
+      byte kind = body[offset];
+      uint size = BinaryPrimitives.ReadUInt32LittleEndian(body.Slice(offset + 1));
+      offset += 5;
+      if (size > (uint)(body.Length - offset))
+      {
+        Broken = true;
+        return false;
+      }
+      entry.Kind = kind <= (byte)FieldKind.List ? (FieldKind)kind : FieldKind.None;
+      entry.Body = body.Slice(offset, (int)size);
+      offset += (int)size;
+      left--;
+      return true;
     }
   }
 
@@ -121,10 +171,22 @@ namespace Other.Core
     /// an enum's members, by name
     public string[] Members = Array.Empty<string>();
     public byte[][] MembersUtf8 = Array.Empty<byte[]>();
+    /// what each member is shown as: its name, where nothing else was said
+    public string[] Shown = Array.Empty<string>();
+    /// an enum whose members combine: its value is the names of those it has, with ", " between
+    public bool Flags;
+    /// a text that is the name of an object
+    public bool NamesObject;
+    /// the kind of asset a path is of (the engine's own number for it); -1 for any
+    public int AssetKind = -1;
     /// a struct's own fields
     public FieldDescription[] Fields = Array.Empty<FieldDescription>();
+    /// a list: what one of it is. null for what is no list
+    public FieldDescription? Element;
     /// for a field that holds a behaviour: the type it holds. empty for one that holds an object
     public string Behavior = "";
+    /// what a row calls it where the objects it is drawn for do not all hold the same
+    public string MixedLabel = "";
 
     /// the last body a row showed as text, and the text: made again only when the body differs
     public byte[] ShownBody = Array.Empty<byte>();
@@ -162,7 +224,7 @@ namespace Other.Core
           if (Is(about.Name, "kind") && about.Body.Length == 4)
           {
             uint kind = BinaryPrimitives.ReadUInt32LittleEndian(about.Body);
-            description.Kind = kind <= (uint)FieldKind.Object ? (FieldKind)kind : FieldKind.None;
+            description.Kind = kind <= (uint)FieldKind.List ? (FieldKind)kind : FieldKind.None;
           }
           else if (Is(about.Name, "label")) { description.Label = Encoding.UTF8.GetString(about.Body); }
           else if (Is(about.Name, "tooltip")) { description.Tooltip = Encoding.UTF8.GetString(about.Body); }
@@ -190,6 +252,10 @@ namespace Other.Core
               description.MembersUtf8[m] = Encoding.UTF8.GetBytes(description.Members[m]);
             }
           }
+          else if (Is(about.Name, "shown")) { description.Shown = Encoding.UTF8.GetString(about.Body).Split('\n', StringSplitOptions.RemoveEmptyEntries); }
+          else if (Is(about.Name, "flags") && about.Body.Length == 1) { description.Flags = about.Body[0] != 0; }
+          else if (Is(about.Name, "names-object") && about.Body.Length == 1) { description.NamesObject = about.Body[0] != 0; }
+          else if (Is(about.Name, "asset-kind") && about.Body.Length == 4) { description.AssetKind = (int)BinaryPrimitives.ReadUInt32LittleEndian(about.Body); }
           else if (Is(about.Name, "fields"))
           {
             FieldDescription[]? nested = Read(about.Body);
@@ -198,6 +264,15 @@ namespace Other.Core
               return null;
             }
             description.Fields = nested;
+          }
+          else if (Is(about.Name, "element"))
+          {
+            FieldDescription[]? one = Read(about.Body);
+            if (one == null || one.Length != 1)
+            {
+              return null;
+            }
+            description.Element = one[0];
           }
         }
         if (said.Broken)
@@ -208,9 +283,29 @@ namespace Other.Core
         {
           description.Label = description.Name;
         }
+        if (description.Shown.Length != description.Members.Length)
+        {
+          description.Shown = description.Members;
+        }
+        description.MixedLabel = description.Label + " *";
+        if (description.ReadOnly)
+        {
+          description.KeepFromEdits();
+        }
         described[i] = description;
       }
       return described;
+    }
+
+    /// what is inside a field nobody edits is not edited either
+    private void KeepFromEdits()
+    {
+      ReadOnly = true;
+      foreach (FieldDescription inside in Fields)
+      {
+        inside.KeepFromEdits();
+      }
+      Element?.KeepFromEdits();
     }
 
     private static bool Is(ReadOnlySpan<byte> name, string what)

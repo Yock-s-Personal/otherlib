@@ -22,6 +22,8 @@ namespace Other
     Declaration,
     Material,
     Font,
+    /// one object and what is under it, to be laid down in a scene any number of times
+    Prefab,
     /// a folder, or a file of no kind the engine knows
     Other,
   }

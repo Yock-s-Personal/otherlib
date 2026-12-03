@@ -22,6 +22,14 @@ namespace other {
     std::string name = "SceneObject";
     bool visible = true;
 
+    /// for the top of a prefab's instance: the prefab, as the path an asset is saved by.
+    ///  empty for any other object
+    std::string prefab = "";
+    /// the object of its prefab this one was made from, by the id that object has in the
+    ///  prefab's document. 0 for an object that is of no prefab. kept through a save, a
+    ///  play and an undo: what an instance is saved as is worked out from it
+    natural_t prefab_object = 0;
+
     // each stream here must be configure to the other::vertex layout
     render_stream_registry geometry_streams;
 

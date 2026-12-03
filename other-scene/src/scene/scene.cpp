@@ -12,6 +12,7 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 #include "math/matrix.hpp"
+#include "serialization/prefab_link.hpp"
 #include "serialization/scene_serializer.hpp"
 #include "thread/thread_safety.hpp"
 
@@ -26,6 +27,7 @@
 
 #include "object/animation_component.hpp"
 #include "object/camera_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
@@ -33,6 +35,7 @@
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
+#include "scene/object_tags.hpp"
 #include "scene/scene_network_context.hpp"
 #include "scene/scene_storage.hpp"
 
@@ -264,6 +267,9 @@ namespace other {
 
     playing = true;
     if (storage->physics != nullptr) {
+      storage->registry.view<character_controller_component>().each([](character_controller_component& walker) {
+        walker.forget_walk();
+      });
       revalidate_physics();  /// restored/edited bodies must match their authored settings before simulating
       seed_physics_poses();  /// edit-mode moves happened while physics was frozen
       create_scene_joints();
@@ -343,7 +349,7 @@ namespace other {
     return serialization::write_scene_binary(serialization::capture_scene(*this, serialization::default_codec_services()));
   }
 
-  void scene::restore_snapshot(std::span<const uint8_t> snapshot_bytes) {
+  void scene::restore_snapshot(std::span<const uint8_t> snapshot_bytes, ostd::map<natural_t, natural_t>* out_ids) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::restore_snapshot");
 
@@ -354,7 +360,7 @@ namespace other {
     }
 
     destroy_all_non_root_objects();
-    serialization::instantiate_scene(*this, *parsed.document, serialization::default_codec_services());
+    serialization::instantiate_scene(*this, *parsed.document, serialization::default_codec_services(), out_ids);
 
     /// whatever the rebuild did not reclaim was created during play and is not part of
     ///  the restored state - destroying it now is a genuine removal (Remove fires)
@@ -373,6 +379,170 @@ namespace other {
       preserved_script_objects.clear();
     }
     pending_object_source_id = 0;
+  }
+
+  std::string scene::free_object_name(const std::string_view wanted) const {
+    if (find_object(wanted) == nullptr) {
+      return std::string{ wanted };
+    }
+    /// what is before the number it ends in, where it ends in one after a space
+    std::string_view stem = wanted;
+    const size_t digits = wanted.find_last_not_of("0123456789");
+    if (digits != std::string_view::npos && digits + 1 < wanted.size() && digits > 0 && wanted[digits] == ' ') {
+      stem = wanted.substr(0, digits);
+    }
+    uint32_t number = 2;
+    std::string name = std::format("{} {}", stem, number);
+    while (find_object(name) != nullptr) {
+      name = std::format("{} {}", stem, ++number);
+    }
+    return name;
+  }
+
+  void scene::restore_document(const serialization::scene_document& doc, ostd::map<natural_t, natural_t>* out_ids) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::restore_document");
+    /// through the bytes a snapshot is: one way to make a scene again, with what it does
+    ///  for the script objects that are to be kept
+    if (serialization::has_linked_instances(doc)) {
+      ostd::vector<std::string> warnings = {};
+      const serialization::scene_document whole = serialization::expand_instances(doc, serialization::default_codec_services().prefab_of, &warnings);
+      for (const std::string& warning : warnings) {
+        CORE_LOG_ERROR("scene '{}': {}", name, warning);
+      }
+      restore_snapshot(serialization::write_scene_binary(whole), out_ids);
+      return;
+    }
+    restore_snapshot(serialization::write_scene_binary(doc), out_ids);
+  }
+
+  scene_object* scene::instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::instantiate_prefab");
+    if (prefab.objects.empty()) {
+      return nullptr;
+    }
+    /// each object is told which object of the prefab it is, and the top which prefab
+    serialization::scene_document laid = prefab;
+    for (serialization::object_record& record : laid.objects) {
+      OTHER_ASSERT(!record.linked, "The prefab '{}' has an instance in it that was not made whole.", prefab_path);
+      record.prefab.clear();
+      record.prefab_object = record.file_id;
+    }
+    laid.objects.front().prefab = prefab_path;
+
+    ostd::map<natural_t, natural_t> made = {};
+    serialization::instantiate_subtree(*this, laid, parent, serialization::default_codec_services(), &made);
+    const auto top = made.find(laid.objects.front().file_id);
+    return top != made.end() ? find_object(top->second) : nullptr;
+  }
+
+  scene_object* scene::instantiate_prefab(const std::string& prefab_path, scene_object* parent) {
+    const auto& prefab_of = serialization::default_codec_services().prefab_of;
+    const serialization::scene_document* prefab = prefab_of != nullptr ? prefab_of(prefab_path) : nullptr;
+    if (prefab == nullptr) {
+      CORE_LOG_ERROR("The prefab '{}' cannot be read: nothing was made of it.", prefab_path);
+      return nullptr;
+    }
+    return instantiate_prefab(prefab_path, *prefab, parent);
+  }
+
+  scene_object* scene::prefab_instance_of(natural_t id) {
+    ASSERT_MAIN_THREAD();
+    scene_object* object = find_object(id);
+    /// up through what was made from the prefab's objects, to the one that names it
+    while (object != nullptr && object->prefab_object != 0) {
+      if (!object->prefab.empty()) {
+        return object;
+      }
+      object = get_parent(object->id);
+    }
+    return nullptr;
+  }
+
+  ostd::vector<natural_t> scene::prefab_instance_members(natural_t top_id) {
+    ASSERT_MAIN_THREAD();
+    ostd::vector<natural_t> members = {};
+    const scene_object* top = find_object(top_id);
+    if (top == nullptr || top->prefab.empty()) {
+      return members;
+    }
+    members.push_back(top_id);
+    for (size_t i = 0; i < members.size(); ++i) {
+      for (const natural_t child_id : get_children_ids(members[i])) {
+        const scene_object* child = find_object(child_id);
+        /// what names a prefab of its own is another instance, and what was made from
+        ///  no object of the prefab was added since
+        if (child != nullptr && child->prefab.empty() && child->prefab_object != 0) {
+          members.push_back(child_id);
+        }
+      }
+    }
+    return members;
+  }
+
+  void scene::cut_loose_from_prefab(natural_t id) {
+    ASSERT_MAIN_THREAD();
+    scene_object* top = prefab_instance_of(id);
+    if (top == nullptr) {
+      return;
+    }
+    for (const natural_t member : prefab_instance_members(top->id)) {
+      if (scene_object* object = find_object(member); object != nullptr) {
+        object->prefab.clear();
+        object->prefab_object = 0;
+      }
+    }
+    mark_changed();
+  }
+
+  void scene::link_to_prefab(natural_t top_id, const std::string& prefab_path, const ostd::map<natural_t, natural_t>& prefab_ids) {
+    ASSERT_MAIN_THREAD();
+    scene_object* top = find_object(top_id);
+    if (top == nullptr || !prefab_ids.contains(top_id)) {
+      return;
+    }
+    for (const auto& [object_id, prefab_id] : prefab_ids) {
+      if (scene_object* object = find_object(object_id); object != nullptr) {
+        /// a prefab that was inside it is part of this one now
+        object->prefab.clear();
+        object->prefab_object = prefab_id;
+      }
+    }
+    top->prefab = prefab_path;
+    mark_changed();
+  }
+
+  scene_object* scene::duplicate_object(natural_t id) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::duplicate_object");
+    const scene_object* original = find_object(id);
+    if (original == nullptr || id == root_object().id) {
+      return nullptr;
+    }
+    serialization::scene_document copied = serialization::capture_object_subtree(*this, id, serialization::default_codec_services());
+    if (copied.objects.empty()) {
+      return nullptr;
+    }
+    /// a part of an instance copied is not a second one of that part: what was made from
+    ///  a prefab's object, and is under no top of an instance that was copied with it, is
+    ///  a plain object in the copy
+    ostd::set<natural_t> of_an_instance = {};
+    for (serialization::object_record& record : copied.objects) {
+      if (!record.prefab.empty() || (record.prefab_object != 0 && of_an_instance.contains(record.parent_file_id))) {
+        of_an_instance.insert(record.file_id);
+      } else {
+        record.prefab_object = 0;
+      }
+    }
+    /// under another name: much of the engine finds an object by its name
+    copied.objects.front().name = free_object_name(original->name);
+
+    scene_object* parent = get_parent(id);
+    ostd::map<natural_t, natural_t> made = {};
+    serialization::instantiate_subtree(*this, copied, parent != nullptr && parent->id != root_object().id ? parent : nullptr, serialization::default_codec_services(), &made);
+    const auto top = made.find(copied.objects.front().file_id);
+    return top != made.end() ? find_object(top->second) : nullptr;
   }
 
   void scene::destroy_all_non_root_objects() {
@@ -418,6 +588,7 @@ namespace other {
     ++fixed_steps;
 
     if (storage->physics != nullptr) {
+      walk_characters(delta_time);                    /// what walks goes its step, and its entity with it
       push_kinematic_targets(delta_time);             /// entity transform -> kinematic sweep target
       storage->physics->step_simulation(delta_time);  /// exactly one fixed step
       step_contacts.clear();
@@ -440,6 +611,15 @@ namespace other {
     }
   }
 
+  namespace {
+
+    /// two places that are one, given what going through a parent's matrix and back loses
+    bool same_place(const glm::vec3& a, const glm::vec3& b) {
+      return glm::distance(a, b) <= 1e-4f * std::max(1.f, glm::length(b));
+    }
+
+  }  // namespace
+
   void scene::sync_physics_transforms(float alpha) {
     PROFILE_SECTION("scene::sync_physics_transforms");
     storage->physics->interpolate_active_transforms(alpha);
@@ -459,6 +639,24 @@ namespace other {
 
         glm::vec3 unused_scale;  /// physics never writes scale
         decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
+      });
+
+    /// what walks is shown between its last two steps, as a body is. one that was put
+    ///  somewhere else since it was last shown is left there: its next step starts from it
+    const float between = std::clamp(alpha, 0.f, 1.f);
+    storage->registry.view<object_handle, character_controller_component, transform>().each(
+      [this, between](entt::entity entity, object_handle& handle, character_controller_component& walker, transform& trans) {
+        if (!walker.walking) {
+          return;
+        }
+        const scene_object* parent = get_parent(handle.id);
+        const glm::mat4 parent_world = parent != nullptr ? get_world_transform(parent->id) : glm::mat4(1.f);
+        const glm::vec3 placed = glm::vec3(parent_world * glm::vec4(trans.local_position, 1.f));
+        if (!same_place(placed, walker.shown_position)) {
+          return;
+        }
+        walker.shown_position = glm::mix(walker.previous_position, walker.current_position, between);
+        trans.local_position = glm::vec3(glm::inverse(parent_world) * glm::vec4(walker.shown_position, 1.f));
       });
   }
 
@@ -552,8 +750,83 @@ namespace other {
     phys_comp.body->active = true;
   }
 
+  void scene::fit_character_bodies() {
+    storage->registry.view<character_controller_component, physics_component>().each([](character_controller_component& walker, physics_component& phys_comp) {
+      fit_character_body(walker, phys_comp.settings);
+    });
+  }
+
+  void scene::walk_characters(double step) {
+    PROFILE_SECTION("scene::walk_characters");
+    const float dt = static_cast<float>(step);
+    const glm::vec3 gravity = subsystem<physics_environment>::get()->world_defaults().gravity;
+
+    storage->registry.view<object_handle, character_controller_component, physics_component, transform>().each(
+      [this, step, dt, &gravity](entt::entity entity, object_handle& handle, character_controller_component& walker, physics_component& phys_comp, transform& trans) {
+        if (phys_comp.body == nullptr) {
+          return;  /// physics-off profile
+        }
+
+        const scene_object* parent = get_parent(handle.id);
+        const glm::mat4 parent_world = parent != nullptr ? get_world_transform(parent->id) : glm::mat4(1.f);
+        const glm::vec3 placed = glm::vec3(parent_world * glm::vec4(trans.local_position, 1.f));
+        /// where it is, is its object's to say: one that a script or the editor put somewhere
+        ///  else since it was last shown is there, and was there a step ago
+        if (!walker.walking || !same_place(placed, walker.shown_position)) {
+          walker.walking = true;
+          walker.previous_position = placed;
+          walker.current_position = placed;
+        }
+
+        /// the speed it has of its own. on ground and not leaving it, that is the ground's:
+        ///  a floor that moves carries it. gravity is added either way, which holds it to
+        ///  the floor it stands on and is taken off again by the floor
+        const bool held = !walker.launched && walker.grounded && walker.kept_velocity.y - walker.ground_velocity.y < 0.1f;
+        if (held) {
+          walker.kept_velocity = walker.ground_velocity;
+        }
+        walker.kept_velocity += gravity * walker.gravity_factor * dt;
+        const glm::vec3 asked = walker.kept_velocity + walker.pending_move / dt;
+
+        /// its capsule is its body's, which is as large as its object's scale makes it
+        glm::vec3 position, scale;
+        glm::quat rotation;
+        decompose_mat4(get_world_transform(handle.id), position, rotation, scale);
+        const float across = std::max(std::abs(scale.x), std::abs(scale.z));
+        const character_shape shape = {
+          .radius = std::max(walker.radius, 0.f) * across,
+          .half_height = walker.half_height() * std::abs(scale.y),
+          .max_step = std::max(walker.step_height, 0.f) * std::abs(scale.y),
+          .max_slope = glm::radians(walker.slope_limit),
+          .skin = walker.skin,
+        };
+
+        const character_walk walk = storage->physics->walk_character(phys_comp.body, shape, walker.current_position, asked, step);
+        walker.previous_position = walker.current_position;
+        walker.current_position = walk.position;
+        walker.velocity = walk.velocity;
+        walker.grounded = walk.grounded;
+        walker.ground_normal = walk.ground_normal;
+        walker.ground_velocity = walk.ground_velocity;
+        const physics_body* under = storage->physics->body_by_id(walk.ground_body);
+        walker.ground_object_id = under != nullptr ? under->owner_object_id : 0;
+        /// rising into something ends the rise
+        if (walker.kept_velocity.y > 0.f && walk.velocity.y < walker.kept_velocity.y * 0.5f) {
+          walker.kept_velocity.y = 0.f;
+        }
+        walker.pending_move = {};
+        walker.launched = false;
+
+        /// its object is where it is now: for its body, which is pushed there next, and
+        ///  for whoever asks this step
+        walker.shown_position = walk.position;
+        trans.local_position = glm::vec3(glm::inverse(parent_world) * glm::vec4(walk.position, 1.f));
+      });
+  }
+
   void scene::revalidate_physics() {
     PROFILE_SECTION("scene::revalidate_physics");
+    fit_character_bodies();
     storage->registry.view<object_handle, physics_component, transform>().each(
       [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform&) {
         if (phys_comp.body == nullptr) {
@@ -708,6 +981,7 @@ namespace other {
       return;
     }
     PROFILE_SECTION("scene::sync_edit_mode_physics_poses");
+    fit_character_bodies();
 
     storage->registry.view<object_handle, physics_component>().each([this](entt::entity entity, object_handle& handle, physics_component& phys_comp) {
       if (phys_comp.body == nullptr) {
@@ -1199,7 +1473,7 @@ namespace other {
   camera* scene::get_primary_camera() {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_primary_camera");
-    scene_object* obj = find_object_with_tag("main-camera");
+    scene_object* obj = find_object_with_tag(object_tags::kMainCamera);
     if (obj != nullptr) {
       camera_component* cam_comp = get_component<camera_component>(obj);
       if (cam_comp != nullptr) {
@@ -1212,7 +1486,7 @@ namespace other {
   const camera* scene::get_primary_camera() const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_primary_camera_const");
-    const scene_object* obj = find_object_with_tag("main-camera");
+    const scene_object* obj = find_object_with_tag(object_tags::kMainCamera);
     if (obj != nullptr) {
       const camera_component* cam_comp = get_component<camera_component>(obj);
       if (cam_comp != nullptr) {
@@ -1491,7 +1765,7 @@ namespace other {
     storage->registry.view<object_handle, direction_light_component>().each([&](const object_handle& handle, const direction_light_component& light) {
       /// the light tagged the sun lights through the environment, where its shadow map
       ///  and the sky's picture of it are: in the light buffer as well it would light twice
-      const bool sun_tag = object_has_tag(handle.id, "sun");
+      const bool sun_tag = object_has_tag(handle.id, object_tags::kSun);
       if (scene_ambient_light == nullptr && sun_tag) {
         scene_ambient_light = &light.light;
         return;
@@ -1708,13 +1982,121 @@ namespace other {
     return storage->tree.node_has_tag(id, tag);
   }
 
-  void scene::add_object_tag(natural_t id, const std::string_view tag) {
+  tag_answer scene::can_tag_object(natural_t id, const std::string_view tag) const {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::can_tag_object");
+    if (!object_tags::is_name(tag)) {
+      return tag_answer::NOT_A_TAG;
+    }
+    if (object_has_tag(id, tag)) {
+      return tag_answer::HAS_IT;
+    }
+    const tag_rule* rule = object_tags::rule_of(tag);
+    if (rule == nullptr) {
+      return tag_answer::YES;
+    }
+    if (rule->fits != nullptr && !rule->fits(*this, id)) {
+      return tag_answer::DOES_NOT_FIT;
+    }
+    if (rule->most > 0 && count_objects_with_tag(tag) >= rule->most) {
+      return tag_answer::TOO_MANY;
+    }
+    return tag_answer::YES;
+  }
+
+  std::string scene::why_not_tag(natural_t id, const std::string_view tag) const {
+    const tag_rule* rule = object_tags::rule_of(tag);
+    switch (can_tag_object(id, tag)) {
+      case tag_answer::NOT_A_TAG: return std::format("A tag is some text of one line, of {} bytes at most.", object_tags::kLongestName);
+      case tag_answer::HAS_IT: return "It has that tag already.";
+      case tag_answer::DOES_NOT_FIT: return std::format("It needs {}.", rule->needs);
+      case tag_answer::TOO_MANY: {
+        const scene_object* has = find_object_with_tag(tag);
+        if (rule->most == 1 && has != nullptr) {
+          return std::format("Only one object can have it, and '{}' does.", has->name);
+        }
+        return std::format("Only {} objects can have it, and {} do.", rule->most, count_objects_with_tag(tag));
+      }
+
+      case tag_answer::YES:
+      default:
+        return "";
+    }
+  }
+
+  bool scene::add_object_tag(natural_t id, const std::string_view tag) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::add_object_tag");
+    const tag_answer answer = can_tag_object(id, tag);
+    if (answer == tag_answer::HAS_IT) {
+      return true;
+    }
+    if (answer != tag_answer::YES) {
+      CORE_LOG_WARN("The tag '{}' was not put on '{}': {}", tag, get_object(id).name, why_not_tag(id, tag));
+      return false;
+    }
+    restore_object_tag(id, tag);
+    return true;
+  }
+
+  void scene::restore_object_tag(natural_t id, const std::string_view tag) {
+    ASSERT_MAIN_THREAD();
     scene_tree::node* n = storage->tree.node_at(id);
     OTHER_ASSERT(n != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
-    n->tags.push_back(object_tag{ std::string{ tag } });
-    mark_changed();
+    if (!storage->tree.node_has_tag(id, tag)) {
+      n->tags.push_back(object_tag{ std::string{ tag } });
+      mark_changed();
+    }
+  }
+
+  void scene::settle_object_tags(natural_t id) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::settle_object_tags");
+    scene_tree::node* n = storage->tree.node_at(id);
+    OTHER_ASSERT(n != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
+
+    /// what it no longer fits goes: a camera taken off takes the main camera's tag with it
+    const size_t had = n->tags.size();
+    std::erase_if(n->tags, [this, id](const object_tag& held) -> bool {
+      const tag_rule* rule = object_tags::rule_of(held.name);
+      return rule != nullptr && rule->fits != nullptr && !rule->fits(*this, id);
+    });
+    if (n->tags.size() != had) {
+      mark_changed();
+    }
+
+    for (const tag_rule& rule : object_tags::rules()) {
+      if (rule.given && rule.fits != nullptr && rule.fits(*this, id) && count_objects_with_tag(rule.name) == 0) {
+        restore_object_tag(id, rule.name);
+      }
+    }
+  }
+
+  size_t scene::count_objects_with_tag(const std::string_view tag) const {
+    ASSERT_MAIN_THREAD();
+    size_t count = 0;
+    for (const natural_t id : get_all_object_ids()) {
+      count += storage->tree.node_has_tag(id, tag) ? 1 : 0;
+    }
+    return count;
+  }
+
+  ostd::vector<std::string> scene::tags_in_use() const {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::tags_in_use");
+    ostd::vector<std::string> used = {};
+    for (const natural_t id : get_all_object_ids()) {
+      const scene_tree::node* n = storage->tree.node_at(id);
+      if (n == nullptr) {
+        continue;
+      }
+      for (const object_tag& held : n->tags) {
+        if (std::ranges::find(used, held.name) == used.end()) {
+          used.push_back(held.name);
+        }
+      }
+    }
+    return used;
   }
 
   void scene::remove_object_tag(natural_t id, const std::string_view tag) {
@@ -1776,6 +2158,9 @@ namespace other {
     entt::entity entity = storage->registry.create();
     object->name = name;
     object->registry_id = (uint32_t)entity;
+    /// its place in the pool may have been an object of a prefab
+    object->prefab.clear();
+    object->prefab_object = 0;
 
     // object handle and component registery are 'invisible' components (user should not know about them)
     storage->registry.emplace<object_handle>(entity, object_handle{ .id = object->id, .object = object });

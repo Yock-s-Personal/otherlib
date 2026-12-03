@@ -12,7 +12,8 @@
 
 namespace other {
 
-  /// stored in physics_shape_desc::shape_kind (uint32_t keeps the field scriptable through the ABI)
+  /// what physics_shape_desc::shape_kind is one of. the field is a number of 32 bits, said
+  ///  to be this where it is described
   enum physics_shape_kind : uint32_t {
     /// explicit "no collider": the body still simulates as a point mass
     PHYSICS_SHAPE_NONE = 0,
@@ -61,11 +62,12 @@ namespace other {
 
 OTHER_REFLECT(
   other::physics_shape_desc,
-  field(shape_kind, other::attr::serializable("Shape"),
-        other::attr::clamp<uint32_t>(0, other::NUM_PHYSICS_SHAPE_KINDS - 1)),
-  field(half_extents, other::attr::serializable("Half Extents")),
-  field(radius, other::attr::serializable("Radius")),
-  field(half_height, other::attr::serializable("Half Height")),
-  field(fit_render_bounds, other::attr::serializable("Fit Render Bounds")))
+  field(shape_kind, other::attr::serializable("Shape"), other::attr::enum_of<other::physics_shape_kind>(),
+        other::attr::clamp<uint32_t>(0, other::NUM_PHYSICS_SHAPE_KINDS - 1),
+        other::attr::tooltip("None: a point with mass and nothing to hit. Convex Hull and Triangle Mesh are made from the object's model; a mesh is for what never moves.")),
+  field(half_extents, other::attr::serializable("Half Extents"), other::attr::tooltip("For a box: half its size along each axis.")),
+  field(radius, other::attr::serializable("Radius"), other::attr::tooltip("For a sphere and a capsule.")),
+  field(half_height, other::attr::serializable("Half Height"), other::attr::tooltip("For a capsule: half the length of its straight part, without the round ends.")),
+  field(fit_render_bounds, other::attr::serializable("Fit Render Bounds"), other::attr::tooltip("On: a box is the size of the model's bounds, and Half Extents is not read.")))
 
 #endif  // OTHER_PHYSICS_PHYSICS_WORLD_PHYSICS_SHAPE_HPP

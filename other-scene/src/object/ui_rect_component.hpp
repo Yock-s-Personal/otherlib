@@ -30,9 +30,11 @@ namespace other {
 
 OTHER_REFLECT(
   other::ui_rect_component,
-  field(anchor_min, other::attr::serializable("Anchor Min"), other::attr::clamp<float>(0.f, 1.f)),
-  field(anchor_max, other::attr::serializable("Anchor Max"), other::attr::clamp<float>(0.f, 1.f)),
-  field(offset_min, other::attr::serializable("Offset Min")),
-  field(offset_max, other::attr::serializable("Offset Max")))
+  field(anchor_min, other::attr::serializable("Anchor Min"), other::attr::clamp<float>(0.f, 1.f),
+        other::attr::tooltip("The point of its parent's rectangle its bottom left corner is measured from. 0, 0 is the parent's bottom left and 1, 1 its top right.")),
+  field(anchor_max, other::attr::serializable("Anchor Max"), other::attr::clamp<float>(0.f, 1.f),
+        other::attr::tooltip("The point of its parent's rectangle its top right corner is measured from. The same as Anchor Min: a fixed size. Apart: it stretches with its parent.")),
+  field(offset_min, other::attr::serializable("Offset Min"), other::attr::tooltip("How far its bottom left corner is from Anchor Min, in the canvas's units.")),
+  field(offset_max, other::attr::serializable("Offset Max"), other::attr::tooltip("How far its top right corner is from Anchor Max, in the canvas's units.")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_RECT_COMPONENT_HPP

@@ -21,6 +21,20 @@ namespace other {
       ostd::vector<uint8_t> payload = {};
     };
 
+    /// what an object under the top of a prefab's instance has that the prefab's own does
+    ///  not, in a document where the instance is linked (prefab_link.hpp)
+    struct object_difference {
+      /// which object of the prefab, by its id in the prefab's document
+      natural_t prefab_object = 0;
+      /// the id the object has in this document, for what names it
+      natural_t file_id = 0;
+      opt<std::string> name = std::nullopt;
+      opt<bool> visible = std::nullopt;
+      opt<ostd::vector<std::string>> tags = std::nullopt;
+      /// of a component the prefab's object has, the fields that differ; one it lacks, whole
+      ostd::vector<component_record> components = {};
+    };
+
     struct object_record {
       /// unique within the document; instantiation remaps to freshly allocated runtime ids
       natural_t file_id = 0;
@@ -30,10 +44,23 @@ namespace other {
       bool visible = true;
       ostd::vector<std::string> tags = {};
       ostd::vector<component_record> components = {};
+
+      /// for the top of a prefab's instance: the prefab, as an asset's path. empty otherwise
+      std::string prefab = "";
+      /// the object of its prefab this one was made from; 0 for an object of no prefab
+      natural_t prefab_object = 0;
+      /// the top of an instance written as what differs: its components are only what it
+      ///  has that the prefab's top does not, and what is under it is in differs and not
+      ///  records of their own. such a document is made whole before a scene is made
+      ///  from it (expand_instances)
+      bool linked = false;
+      ostd::vector<object_difference> differs = {};
     };
 
     struct scene_document {
-      constexpr static uint32_t kCurrentSchemaVersion = 2;
+      /// 3: an enum is written as the name of its value, and read as that or as its number
+      /// 4: an object may be of a prefab, and an instance may be written as what differs
+      constexpr static uint32_t kCurrentSchemaVersion = 4;
 
       uint32_t schema_version = kCurrentSchemaVersion;
       std::string name = "";

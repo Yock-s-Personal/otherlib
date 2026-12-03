@@ -15,6 +15,8 @@ namespace other {
 
   namespace serialization {
 
+    /// \note a prefab's file (.oprefab, prefab_link.hpp) is a scene document of one object
+    ///  and what is under it, in the same text and bytes
     constexpr inline std::string_view kSceneTomlExtension = ".oscn";
     constexpr inline std::string_view kSceneBinaryExtension = ".oscnb";
 
@@ -29,7 +31,8 @@ namespace other {
     scene_document capture_scene(scene& s, const codec_services& services);
 
     /// instantiates the document's objects into @p s via normal creation APIs (entt construct signals
-    /// rebuild scripts/physics); file ids remap to fresh runtime ids, written to @p out_id_remap for join snapshots
+    /// rebuild scripts/physics); file ids remap to fresh runtime ids, written to @p out_id_remap for join snapshots.
+    /// a document whose instances are written as what differs is made whole first, from services.prefab_of
     void instantiate_scene(scene& s, const scene_document& doc, const codec_services& services,
                            ostd::map<natural_t, natural_t>* out_id_remap = nullptr);
 

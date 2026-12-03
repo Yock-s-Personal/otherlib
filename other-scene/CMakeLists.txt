@@ -14,6 +14,7 @@ target_sources(other_scene
       src/object/grid_component.cpp
       src/object/script_component.cpp
       src/object/physics_component.cpp
+      src/object/character_controller_component.cpp
       src/object/component_registry.cpp
       
       src/scene/scene_network_context.cpp

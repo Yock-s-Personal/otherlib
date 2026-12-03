@@ -16,6 +16,7 @@
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/camera_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
@@ -178,6 +179,7 @@ namespace other {
     expect_described_as_compiled<render_component>();
     expect_described_as_compiled<physics_component>();
     expect_described_as_compiled<physics_joint_component>();
+    expect_described_as_compiled<character_controller_component>();
     expect_described_as_compiled<grid_component>();
     expect_described_as_compiled<point_light_component>();
     expect_described_as_compiled<direction_light_component>();

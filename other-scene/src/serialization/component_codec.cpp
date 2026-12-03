@@ -13,6 +13,7 @@
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/camera_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/network_component.hpp"
@@ -674,6 +675,7 @@ namespace other {
         codecs.push_back(make_generic_codec<render_component>("render", "Graphics Object", /*implicit=*/false));
         codecs.push_back(make_generic_codec<physics_component>("physics", "Physics Object", /*implicit=*/false));
         codecs.push_back(make_generic_codec<physics_joint_component>("physics-joint", "Physics Joint", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<character_controller_component>("character-controller", "Character Controller", /*implicit=*/false));
         codecs.push_back(make_camera_codec());
         codecs.push_back(make_generic_codec<grid_component>("grid", "Grid", /*implicit=*/false));
         codecs.push_back(make_generic_codec<point_light_component>("point-light", "Point Light", /*implicit=*/false));

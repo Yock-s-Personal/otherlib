@@ -80,6 +80,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/render-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/material.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/grid-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/character-controller.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs

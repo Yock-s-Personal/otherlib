@@ -78,6 +78,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/simulation_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/shape_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/contact_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/character_controller_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/debug_and_lifecycle_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
 

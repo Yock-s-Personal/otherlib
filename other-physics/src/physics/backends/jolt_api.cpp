@@ -32,6 +32,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Renderer/DebugRenderer.h>
 #include <Jolt/Renderer/DebugRendererSimple.h>
 // clang-format on
@@ -129,12 +130,19 @@ namespace other {
     ostd::vector<contact_event> events;
   };
 
+  /// what walks for a body: jolt's character that is no body, and what it was made as
+  struct jolt_walker {
+    JPH::Ref<JPH::CharacterVirtual> character = nullptr;
+    character_shape made_as = {};
+  };
+
   /// per-world backend state; owns the jolt system, its listener, and this world's body/shape/joint maps
   struct jolt_world {
     JPH::PhysicsSystem* system = nullptr;
     contact_listener* listener = nullptr;
     ostd::map<integer_t, uint32_t> bodies;         ///< physics_body::id -> jolt BodyID bits
     ostd::map<integer_t, shape_container> shapes;  ///< physics_body::id -> that body's jolt shape
+    ostd::map<integer_t, jolt_walker> walkers;     ///< physics_body::id -> what walks for it, made when it first walks
     ostd::map<integer_t, JPH::Ref<JPH::TwoBodyConstraint>> joints;
     integer_t next_joint_id = 0;
   };
@@ -273,6 +281,7 @@ namespace other {
       jw->system->RemoveConstraint(constraint);
     }
     jw->joints.clear();
+    jw->walkers.clear();
     if (!jw->bodies.empty()) {
       /// scene teardown drains bodies through the entt destroy hooks; anything left here leaked
       CORE_LOG_WARN("Jolt world '{}' shutting down with {} live bodies, force-destroying them.", world->world_id, jw->bodies.size());
@@ -389,6 +398,7 @@ namespace other {
     }
 
     jw.shapes.erase(body->id);
+    jw.walkers.erase(body->id);
   }
 
   void jolt_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform) {
@@ -642,6 +652,66 @@ namespace other {
     JPH::Vec3 n = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p);
     out.normal = { n.GetX(), n.GetY(), n.GetZ() };
     return out;
+  }
+
+  character_walk jolt_api::walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
+                                          const glm::vec3& from, const glm::vec3& velocity, double step) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during a walk.");
+    OTHER_ASSERT(body != nullptr, "Physics body is null during a walk.");
+    PROFILE_SECTION("jolt_api::walk_character");
+    jolt_world& jw = world_state(world_id);
+
+    const JPH::RVec3 start(from.x, from.y, from.z);
+    jolt_walker& walker = jw.walkers[body->id];
+    if (walker.character == nullptr || !(walker.made_as == shape)) {
+      JPH::CapsuleShapeSettings capsule(std::max(shape.half_height, kMinShapeExtent), std::max(shape.radius, kMinShapeExtent));
+      capsule.SetEmbedded();
+      const JPH::ShapeSettings::ShapeResult made = capsule.Create();
+      if (!made.IsValid()) {
+        CORE_LOG_ERROR("The capsule body {} walks as could not be made: {}", body->id, made.GetError().c_str());
+        return { .position = from };
+      }
+
+      JPH::CharacterVirtualSettings settings;
+      settings.SetEmbedded();
+      settings.mShape = made.Get();
+      settings.mMaxSlopeAngle = shape.max_slope;
+      settings.mCharacterPadding = std::max(shape.skin, kMinShapeExtent);
+      /// only what is under the middle of its lower end holds it up: a wall beside it does not
+      settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), std::max(shape.half_height, kMinShapeExtent));
+      walker.character = new JPH::CharacterVirtual(&settings, start, JPH::Quat::sIdentity(), static_cast<JPH::uint64>(body->id), jw.system);
+      walker.made_as = shape;
+    }
+
+    JPH::CharacterVirtual& character = *walker.character;
+    /// where it is, is for whoever asks to say: put somewhere else since its last step, it is there
+    character.SetPosition(start);
+    character.SetLinearVelocity(JPH::Vec3(velocity.x, velocity.y, velocity.z));
+
+    JPH::CharacterVirtual::ExtendedUpdateSettings how;
+    how.mWalkStairsStepUp = JPH::Vec3(0.f, std::max(shape.max_step, 0.f), 0.f);
+    how.mStickToFloorStepDown = JPH::Vec3(0.f, -std::max(shape.max_step, 0.f), 0.f);
+
+    /// its own body is where it was a step ago, and is not a thing in its way
+    const JPH::IgnoreSingleBodyFilter not_itself(JPH::BodyID(static_cast<uint32_t>(body->backend_id)));
+    character.ExtendedUpdate(static_cast<float>(step), jw.system->GetGravity(), how, jw.system->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+                             jw.system->GetDefaultLayerFilter(Layers::MOVING), not_itself, JPH::ShapeFilter{}, *temp_allocator);
+
+    character_walk walk;
+    const JPH::RVec3 at = character.GetPosition();
+    walk.position = { static_cast<float>(at.GetX()), static_cast<float>(at.GetY()), static_cast<float>(at.GetZ()) };
+    walk.velocity = (walk.position - from) / static_cast<float>(step);
+    walk.grounded = character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround;
+    if (character.IsSupported()) {
+      const JPH::Vec3 normal = character.GetGroundNormal();
+      const JPH::Vec3 moving = character.GetGroundVelocity();
+      walk.ground_normal = { normal.GetX(), normal.GetY(), normal.GetZ() };
+      walk.ground_velocity = { moving.GetX(), moving.GetY(), moving.GetZ() };
+      if (const JPH::BodyID under = character.GetGroundBodyID(); walk.grounded && !under.IsInvalid()) {
+        walk.ground_body = static_cast<integer_t>(jw.system->GetBodyInterface().GetUserData(under));
+      }
+    }
+    return walk;
   }
 
   integer_t jolt_api::create_fixed_joint(natural_t world_id, physics_world* world, physics_body* body_a, physics_body* body_b) {

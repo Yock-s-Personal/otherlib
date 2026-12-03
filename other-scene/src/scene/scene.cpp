@@ -26,6 +26,7 @@
 
 #include "object/animation_component.hpp"
 #include "object/camera_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
@@ -264,6 +265,9 @@ namespace other {
 
     playing = true;
     if (storage->physics != nullptr) {
+      storage->registry.view<character_controller_component>().each([](character_controller_component& walker) {
+        walker.forget_walk();
+      });
       revalidate_physics();  /// restored/edited bodies must match their authored settings before simulating
       seed_physics_poses();  /// edit-mode moves happened while physics was frozen
       create_scene_joints();
@@ -418,6 +422,7 @@ namespace other {
     ++fixed_steps;
 
     if (storage->physics != nullptr) {
+      walk_characters(delta_time);                    /// what walks goes its step, and its entity with it
       push_kinematic_targets(delta_time);             /// entity transform -> kinematic sweep target
       storage->physics->step_simulation(delta_time);  /// exactly one fixed step
       step_contacts.clear();
@@ -440,6 +445,15 @@ namespace other {
     }
   }
 
+  namespace {
+
+    /// two places that are one, given what going through a parent's matrix and back loses
+    bool same_place(const glm::vec3& a, const glm::vec3& b) {
+      return glm::distance(a, b) <= 1e-4f * std::max(1.f, glm::length(b));
+    }
+
+  }  // namespace
+
   void scene::sync_physics_transforms(float alpha) {
     PROFILE_SECTION("scene::sync_physics_transforms");
     storage->physics->interpolate_active_transforms(alpha);
@@ -459,6 +473,24 @@ namespace other {
 
         glm::vec3 unused_scale;  /// physics never writes scale
         decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
+      });
+
+    /// what walks is shown between its last two steps, as a body is. one that was put
+    ///  somewhere else since it was last shown is left there: its next step starts from it
+    const float between = std::clamp(alpha, 0.f, 1.f);
+    storage->registry.view<object_handle, character_controller_component, transform>().each(
+      [this, between](entt::entity entity, object_handle& handle, character_controller_component& walker, transform& trans) {
+        if (!walker.walking) {
+          return;
+        }
+        const scene_object* parent = get_parent(handle.id);
+        const glm::mat4 parent_world = parent != nullptr ? get_world_transform(parent->id) : glm::mat4(1.f);
+        const glm::vec3 placed = glm::vec3(parent_world * glm::vec4(trans.local_position, 1.f));
+        if (!same_place(placed, walker.shown_position)) {
+          return;
+        }
+        walker.shown_position = glm::mix(walker.previous_position, walker.current_position, between);
+        trans.local_position = glm::vec3(glm::inverse(parent_world) * glm::vec4(walker.shown_position, 1.f));
       });
   }
 
@@ -552,8 +584,83 @@ namespace other {
     phys_comp.body->active = true;
   }
 
+  void scene::fit_character_bodies() {
+    storage->registry.view<character_controller_component, physics_component>().each([](character_controller_component& walker, physics_component& phys_comp) {
+      fit_character_body(walker, phys_comp.settings);
+    });
+  }
+
+  void scene::walk_characters(double step) {
+    PROFILE_SECTION("scene::walk_characters");
+    const float dt = static_cast<float>(step);
+    const glm::vec3 gravity = subsystem<physics_environment>::get()->world_defaults().gravity;
+
+    storage->registry.view<object_handle, character_controller_component, physics_component, transform>().each(
+      [this, step, dt, &gravity](entt::entity entity, object_handle& handle, character_controller_component& walker, physics_component& phys_comp, transform& trans) {
+        if (phys_comp.body == nullptr) {
+          return;  /// physics-off profile
+        }
+
+        const scene_object* parent = get_parent(handle.id);
+        const glm::mat4 parent_world = parent != nullptr ? get_world_transform(parent->id) : glm::mat4(1.f);
+        const glm::vec3 placed = glm::vec3(parent_world * glm::vec4(trans.local_position, 1.f));
+        /// where it is, is its object's to say: one that a script or the editor put somewhere
+        ///  else since it was last shown is there, and was there a step ago
+        if (!walker.walking || !same_place(placed, walker.shown_position)) {
+          walker.walking = true;
+          walker.previous_position = placed;
+          walker.current_position = placed;
+        }
+
+        /// the speed it has of its own. on ground and not leaving it, that is the ground's:
+        ///  a floor that moves carries it. gravity is added either way, which holds it to
+        ///  the floor it stands on and is taken off again by the floor
+        const bool held = !walker.launched && walker.grounded && walker.kept_velocity.y - walker.ground_velocity.y < 0.1f;
+        if (held) {
+          walker.kept_velocity = walker.ground_velocity;
+        }
+        walker.kept_velocity += gravity * walker.gravity_factor * dt;
+        const glm::vec3 asked = walker.kept_velocity + walker.pending_move / dt;
+
+        /// its capsule is its body's, which is as large as its object's scale makes it
+        glm::vec3 position, scale;
+        glm::quat rotation;
+        decompose_mat4(get_world_transform(handle.id), position, rotation, scale);
+        const float across = std::max(std::abs(scale.x), std::abs(scale.z));
+        const character_shape shape = {
+          .radius = std::max(walker.radius, 0.f) * across,
+          .half_height = walker.half_height() * std::abs(scale.y),
+          .max_step = std::max(walker.step_height, 0.f) * std::abs(scale.y),
+          .max_slope = glm::radians(walker.slope_limit),
+          .skin = walker.skin,
+        };
+
+        const character_walk walk = storage->physics->walk_character(phys_comp.body, shape, walker.current_position, asked, step);
+        walker.previous_position = walker.current_position;
+        walker.current_position = walk.position;
+        walker.velocity = walk.velocity;
+        walker.grounded = walk.grounded;
+        walker.ground_normal = walk.ground_normal;
+        walker.ground_velocity = walk.ground_velocity;
+        const physics_body* under = storage->physics->body_by_id(walk.ground_body);
+        walker.ground_object_id = under != nullptr ? under->owner_object_id : 0;
+        /// rising into something ends the rise
+        if (walker.kept_velocity.y > 0.f && walk.velocity.y < walker.kept_velocity.y * 0.5f) {
+          walker.kept_velocity.y = 0.f;
+        }
+        walker.pending_move = {};
+        walker.launched = false;
+
+        /// its object is where it is now: for its body, which is pushed there next, and
+        ///  for whoever asks this step
+        walker.shown_position = walk.position;
+        trans.local_position = glm::vec3(glm::inverse(parent_world) * glm::vec4(walk.position, 1.f));
+      });
+  }
+
   void scene::revalidate_physics() {
     PROFILE_SECTION("scene::revalidate_physics");
+    fit_character_bodies();
     storage->registry.view<object_handle, physics_component, transform>().each(
       [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform&) {
         if (phys_comp.body == nullptr) {
@@ -708,6 +815,7 @@ namespace other {
       return;
     }
     PROFILE_SECTION("scene::sync_edit_mode_physics_poses");
+    fit_character_bodies();
 
     storage->registry.view<object_handle, physics_component>().each([this](entt::entity entity, object_handle& handle, physics_component& phys_comp) {
       if (phys_comp.body == nullptr) {

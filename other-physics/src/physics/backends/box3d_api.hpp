@@ -41,6 +41,9 @@ namespace other {
     raycast_hit cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
                          const glm::vec3& direction, float max_distance) override;
 
+    character_walk walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
+                                  const glm::vec3& from, const glm::vec3& velocity, double step) override;
+
     integer_t create_fixed_joint(natural_t world_id, physics_world* world, physics_body* body_a, physics_body* body_b) override;
     void destroy_joint(natural_t world_id, physics_world* world, integer_t joint_id) override;
     float joint_reaction_force(natural_t world_id, physics_world* world, integer_t joint_id, double step) override;

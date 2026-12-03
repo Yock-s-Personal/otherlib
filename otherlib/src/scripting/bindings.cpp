@@ -10,6 +10,7 @@
 #include "object/animation_component.hpp"
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/network_component.hpp"
@@ -648,6 +649,9 @@ namespace other {
       .bind<bindings::native_physics_component_add_force>("PhysicsAddForce")
       .bind<bindings::native_physics_component_add_impulse>("PhysicsAddImpulse")
       .bind<bindings::native_physics_component_add_torque>("PhysicsAddTorque")
+      .bind<bindings::native_character_move>("CharacterMove")
+      .bind<bindings::native_character_launch>("CharacterLaunch")
+      .bind<bindings::native_character_state>("CharacterState")
       .bind<bindings::native_physics_raycast>("PhysicsRaycast")
       .bind<bindings::native_camera_component_get_position>("CameraGetPosition")
       .bind<bindings::native_camera_component_look_from>("CameraLookFrom")
@@ -889,6 +893,7 @@ namespace other {
       bind_dotnet_component<render_component>(dn_host, obj, "Graphics Object", tint::kComponentRenderer);
       bind_dotnet_component<physics_component>(dn_host, obj, "Physics Object", tint::kComponentPhysics);
       bind_dotnet_component<physics_joint_component>(dn_host, obj, "Physics Joint", tint::kComponentPhysics);
+      bind_dotnet_component<character_controller_component>(dn_host, obj, "Character Controller", tint::kComponentPhysics);
       bind_dotnet_component<camera_component>(dn_host, obj, "Camera", tint::kComponentCamera);
       bind_dotnet_component<grid_component>(dn_host, obj, "Grid", tint::kComponentGrid);
       bind_dotnet_component<point_light_component>(dn_host, obj, "Point Light", tint::kComponentPointLight);

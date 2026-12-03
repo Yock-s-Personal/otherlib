@@ -749,6 +749,18 @@ namespace other {
 
   }  // namespace
 
+  /// \todo not built on this backend: box3d has what it takes (b3World_CastMover,
+  ///  b3World_CollideMover, b3SolvePlanes) and the walking is to be written on them
+  character_walk box3d_api::walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
+                                           const glm::vec3& from, const glm::vec3& velocity, double step) {
+    static bool said = false;
+    if (!said) {
+      said = true;
+      CORE_LOG_WARN("A character controller is not built on the box3d backend: it goes where it is asked, through whatever is in its way.");
+    }
+    return { .position = from + velocity * static_cast<float>(step), .velocity = velocity };
+  }
+
   void box3d_api::on_initialize(const config_table& configuration) {
     /// box3d needs no global bring-up; worlds are self-contained. worker threads stay at the
     ///  library default until a task-system adapter over the engine job system exists

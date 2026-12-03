@@ -24,6 +24,7 @@
 #include "theme/colors.hpp"
 #include "ui/asset_picker.hpp"
 #include "ui/inspector_widgets.hpp"
+#include "ui/item_probe.hpp"
 
 namespace other {
   namespace bindings {
@@ -116,7 +117,10 @@ namespace other {
     }
 
     nbool32 native_ui_add_component_button(const char* label) {
-      return ui::inspector::draw_add_component_button(label);
+      const bool clicked = ui::inspector::draw_add_component_button(label);
+      /// for a tool that points at it from outside
+      ui::note_item(label);
+      return clicked;
     }
 
     nbool32 native_ui_property_bool(const char* label, nbool32* value) {

@@ -413,6 +413,12 @@ namespace other {
     ///  runs once per rendered frame after the fixed-step loop
     void sync_physics_transforms(float alpha);
 
+    /// a character controller's body is kinematic and its capsule: put back where it is not
+    void fit_character_bodies();
+    /// each character controller goes one step: what was asked of it and its fall, through
+    ///  what is in its way. its object is put where it ended, before the bodies are pushed
+    void walk_characters(double step);
+
     /// re-seed every body pose from its entity (play start; edits happened while frozen)
     void seed_physics_poses();
     /// hand kinematic bodies their entity pose as this step's sweep target

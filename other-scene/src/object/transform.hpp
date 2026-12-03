@@ -45,9 +45,9 @@ namespace other {
 
 OTHER_REFLECT(
   other::transform,
-  field(local_basis, other::attr::serializable(false)),  /// read only
-  field(local_position, other::attr::serializable("Position")),
-  field(local_scale, other::attr::serializable("Scale")),
-  field(local_rotation_quat, other::attr::serializable("Rotation")))
+  field(local_basis, other::attr::serializable(false), other::attr::tooltip("The three axes it stands on. Worked out from its rotation, and not set.")),  /// read only
+  field(local_position, other::attr::serializable("Position"), other::attr::tooltip("Where it is, from its parent.")),
+  field(local_scale, other::attr::serializable("Scale"), other::attr::tooltip("How many times its own size it is, along each axis.")),
+  field(local_rotation_quat, other::attr::serializable("Rotation"), other::attr::tooltip("How it is turned from its parent. Shown as degrees round x, y and z.")))
 
 #endif  // OTHER_SCENE_OBJECT_TRANSFORM_HPP

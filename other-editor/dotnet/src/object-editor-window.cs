@@ -6,7 +6,8 @@ namespace Other.Editor
 {
   /// the selected object: its name, a section for each component it has, its scripts, and a
   ///  way to add a component. the sections and their rows are the inspector's own widgets;
-  ///  this window puts them in order and tells the editor what was changed
+  ///  this window puts them in order and tells the editor what was changed. with several
+  ///  objects selected it shows what they all have, and what is changed is changed in each
   [EditorWindow("object-editor", Title = "Object Editor", DefaultWidth = 420f, DefaultHeight = 700f)]
   public class ObjectEditorWindow : UIWindow
   {
@@ -22,9 +23,17 @@ namespace Other.Editor
     private bool? fold_transform;
 
     private readonly List<ComponentType> components = new();
+    private readonly List<SceneObject> one = new();
     private string search = "";
     private int counted = -1;
     private string counted_text = "";
+
+    /// the kinds every selected object has, found again only when the selection or the
+    ///  scene is not what it was
+    private readonly List<ComponentType> shared = new();
+    private ulong shared_selection = ulong.MaxValue;
+    private ulong shared_scene = ulong.MaxValue;
+    private bool some_have_more;
 
     protected override void OnRenderBody()
     {
@@ -35,17 +44,12 @@ namespace Other.Editor
       }
 
       int selected = Selection.Count;
-      SceneObject? item = selected == 1 ? Selection.Active : null;
       if (selected > 1)
       {
-        if (selected != counted)
-        {
-          counted = selected;
-          counted_text = $"Multiple objects selected ({selected}).";
-        }
-        UIWidgets.TextColored(Theme.Color("core.text_bright"), counted_text);
+        DrawSeveral(Selection.Objects);
         return;
       }
+      SceneObject? item = selected == 1 ? Selection.Active : null;
       if (item == null || !item.IsAlive)
       {
         UIWidgets.TextColored(Theme.Color("core.text_friendly_alert"), "No object selected.");
@@ -125,10 +129,109 @@ namespace Other.Editor
         }
       }
 
-      DrawAddComponent(item);
+      one.Clear();
+      one.Add(item);
+      DrawAddComponent(one);
+      one.Clear();
     }
 
-    private void DrawAddComponent(SceneObject item)
+    /// several objects: a section for each kind of component every one of them has
+    private void DrawSeveral(IReadOnlyList<SceneObject> items)
+    {
+      if (items.Count != counted)
+      {
+        counted = items.Count;
+        counted_text = $"{items.Count} objects selected.";
+      }
+      UIWidgets.TextColored(Theme.Color("core.text_bright"), counted_text);
+      UIWidgets.TextDisabled("What is changed here is changed in each. A field marked * is not the same in all of them.");
+      UIWidgets.Separator();
+
+      /// a transform that was shut for an object of the game's UI is opened again, and
+      ///  the object shown next is looked at afresh
+      if (transform_shut)
+      {
+        fold_transform = true;
+        transform_shut = false;
+      }
+      shown = null;
+
+      FindShared(items);
+      ComponentType? scripts = ComponentType.Scripts;
+      ComponentType? removed = null;
+      for (int i = 0; i < shared.Count; i++)
+      {
+        ComponentType type = shared[i];
+        /// what a script holds is edited one object at a time
+        if (ReferenceEquals(type, scripts))
+        {
+          continue;
+        }
+        if (fold_transform.HasValue && type.Name == "Transform")
+        {
+          Widgets.SetNextComponentSectionOpen(fold_transform.Value);
+          fold_transform = null;
+        }
+        if (Widgets.BeginComponentSection(type, out bool remove) && Widgets.ComponentFields(items, type))
+        {
+          Edits.Changed();
+        }
+        Widgets.EndComponentSection();
+        if (remove)
+        {
+          removed = type;
+        }
+      }
+      if (some_have_more)
+      {
+        UIWidgets.TextDisabled("Not shown: what only some of them have, and their scripts.");
+      }
+
+      if (removed != null)
+      {
+        using (Edits.Begin("Remove Component"))
+        {
+          for (int i = 0; i < items.Count; i++)
+          {
+            removed.RemoveFrom(items[i]);
+          }
+        }
+        shared_selection = ulong.MaxValue;
+      }
+
+      DrawAddComponent(items);
+    }
+
+    private void FindShared(IReadOnlyList<SceneObject> items)
+    {
+      ulong selection = Selection.Revision;
+      ulong scene = SceneView.Revision;
+      if (selection == shared_selection && scene == shared_scene)
+      {
+        return;
+      }
+      shared_selection = selection;
+      shared_scene = scene;
+
+      shared.Clear();
+      some_have_more = false;
+      IReadOnlyList<ComponentType> all = ComponentType.All;
+      for (int t = 0; t < all.Count; t++)
+      {
+        int have = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+          have += all[t].IsOn(items[i]) ? 1 : 0;
+        }
+        if (have == items.Count)
+        {
+          shared.Add(all[t]);
+        }
+        some_have_more |= have > 0 && (have < items.Count || ReferenceEquals(all[t], ComponentType.Scripts));
+      }
+    }
+
+    private void DrawAddComponent(IReadOnlyList<SceneObject> items)
     {
       if (Widgets.AddComponentButton("Add Component"))
       {
@@ -157,7 +260,7 @@ namespace Other.Editor
         for (int i = 0; i < all.Count; i++)
         {
           ComponentType type = all[i];
-          if (type.IsOn(item) || (search.Length > 0 && !type.Name.Contains(search, StringComparison.OrdinalIgnoreCase)))
+          if ((search.Length > 0 && !type.Name.Contains(search, StringComparison.OrdinalIgnoreCase)) || IsOnAll(type, items))
           {
             continue;
           }
@@ -166,12 +269,16 @@ namespace Other.Editor
           {
             using (Edits.Begin("Add Component"))
             {
-              /// with what it needs beside it to be drawn
-              if (type.AddTo(item))
+              for (int o = 0; o < items.Count; o++)
               {
-                UIObjects.Complete(item, type.Name);
+                /// with what it needs beside it to be drawn
+                if (type.AddTo(items[o]))
+                {
+                  UIObjects.Complete(items[o], type.Name);
+                }
               }
             }
+            shared_selection = ulong.MaxValue;
             UIWidgets.CloseCurrentPopup();
           }
         }
@@ -182,6 +289,18 @@ namespace Other.Editor
       }
       UIWidgets.EndChild();
       UIWidgets.EndPopup();
+    }
+
+    private static bool IsOnAll(ComponentType type, IReadOnlyList<SceneObject> items)
+    {
+      for (int i = 0; i < items.Count; i++)
+      {
+        if (!type.IsOn(items[i]))
+        {
+          return false;
+        }
+      }
+      return true;
     }
   }
 }

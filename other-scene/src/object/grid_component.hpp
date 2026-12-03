@@ -13,7 +13,7 @@
 
 namespace other {
 
-  /// stored in grid_component::coordinate_system (uint32_t keeps the field scriptable through the ABI)
+  /// what grid_component::coordinate_system is. 32 bits wide, which is what a script reads it as
   enum grid_coordinate_system : uint32_t {
     GRID_COORDINATES_CARTESIAN = 0,
     GRID_COORDINATES_POLAR = 1,
@@ -24,7 +24,7 @@ namespace other {
     NUM_GRID_COORDINATE_SYSTEMS,
   };
 
-  /// stored in grid_component::plane, orients the grid basis relative to the owning object
+  /// what grid_component::plane is: orients the grid basis relative to the owning object
   enum grid_plane : uint32_t {
     GRID_PLANE_XZ = 0,
     GRID_PLANE_XY = 1,
@@ -39,8 +39,8 @@ namespace other {
     bool visible = true;
     bool show_axes = true;
 
-    uint32_t coordinate_system = GRID_COORDINATES_CARTESIAN;
-    uint32_t plane = GRID_PLANE_XZ;
+    grid_coordinate_system coordinate_system = GRID_COORDINATES_CARTESIAN;
+    grid_plane plane = GRID_PLANE_XZ;
 
     glm::vec3 origin{ 0.f };
     float cell_size = 1.f;
@@ -93,19 +93,17 @@ OTHER_REFLECT(
   other::grid_component,
   field(visible, other::attr::serializable("Visible")),
   field(show_axes, other::attr::serializable("Show Axes")),
-  field(coordinate_system, other::attr::serializable("Coordinate System"),
-        other::attr::clamp<uint32_t>(0, other::NUM_GRID_COORDINATE_SYSTEMS - 1)),
-  field(plane, other::attr::serializable("Plane"),
-        other::attr::clamp<uint32_t>(0, other::NUM_GRID_PLANES - 1)),
+  field(coordinate_system, other::attr::serializable("Coordinate System")),
+  field(plane, other::attr::serializable("Plane"), other::attr::tooltip("Which two of its object's axes the grid lies in.")),
   field(origin, other::attr::serializable("Origin")),
   field(cell_size, other::attr::serializable("Cell Size")),
-  field(extent, other::attr::serializable("Extent")),
+  field(extent, other::attr::serializable("Extent"), other::attr::tooltip("Cartesian: how many cells out from the middle, each way. The others: how many rings.")),
   field(major_line_every, other::attr::serializable("Major Line Every")),
-  field(sector_count, other::attr::serializable("Sector Count")),
-  field(layer_extent, other::attr::serializable("Layer Extent")),
-  field(layer_spacing, other::attr::serializable("Layer Spacing")),
-  field(line_width, other::attr::serializable("Line Width"), other::attr::clamp<float>(0.5f, 16.0f)),
-  field(line_color, other::attr::serializable("Line Color"), other::attr::clamp<float>(0.0f, 1.0f)),
-  field(major_line_color, other::attr::serializable("Major Line Color"), other::attr::clamp<float>(0.0f, 1.0f)))
+  field(sector_count, other::attr::serializable("Sector Count"), other::attr::tooltip("Polar and cylindrical: how many spokes. Spherical: how many meridians.")),
+  field(layer_extent, other::attr::serializable("Layer Extent"), other::attr::tooltip("Cylindrical: how many layers above and below the base. 0 is one flat disc.")),
+  field(layer_spacing, other::attr::serializable("Layer Spacing"), other::attr::tooltip("Cylindrical: how far apart the layers are.")),
+  field(line_width, other::attr::serializable("Line Width"), other::attr::clamp<float>(0.5f, 16.0f), other::attr::tooltip("In pixels. For a grid drawn in the scene; the overlay's lines are one width.")),
+  field(line_color, other::attr::serializable("Line Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f)),
+  field(major_line_color, other::attr::serializable("Major Line Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f)))
 
 #endif  // OTHER_SCENE_OBJECT_GRID_COMPONENT_HPP

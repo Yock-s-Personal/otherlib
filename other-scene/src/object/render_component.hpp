@@ -41,11 +41,12 @@ OTHER_REFLECT(
   field(visible, other::attr::serializable("Visible")),
   /// runtime-derived (produce_model regenerates it from the source), never persisted
   field(obj_model, other::attr::serializable("Model"), other::attr::native_only()),
-  field(tint, other::attr::serializable("Tint")),
+  field(tint, other::attr::serializable("Tint"), other::attr::color(), other::attr::tooltip("Multiplies the material's base colour, for this object alone.")),
   /// holds the model SOURCE asset id; per-instance variation is the material system's job
   field(model_asset_id, other::attr::serializable("Model"),
         other::attr::asset_identifier_field(other::asset::MODEL_SOURCE)),
   field(material_asset_id, other::attr::serializable("Material"),
-        other::attr::asset_identifier_field(other::asset::MATERIAL)))
+        other::attr::asset_identifier_field(other::asset::MATERIAL),
+        other::attr::tooltip("Drawn with this material in place of the model's own. With none, the model's own are used.")))
 
 #endif  // OTHER_SCENE_OBJECT_RENDER_COMPONENT_HPP

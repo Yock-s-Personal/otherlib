@@ -69,6 +69,52 @@ namespace other {
         return { comp, fd };
       }
 
+      /// adds a component and, when it was not there before, what it says it needs, each
+      ///  with what that needs; then it sets up what it brought in. what is there already
+      ///  is left as it is
+      bool add_with_needs(scene& s, uint64_t obj_id, const component_binding_descriptor& desc, int32_t depth) {
+        /// a ring of needs would never end: nothing real is this deep
+        constexpr int32_t kDeepest = 8;
+        if (desc.add_fn == nullptr || depth > kDeepest) {
+          return false;
+        }
+        const bool was_there = desc.has_fn != nullptr && desc.has_fn(&s, obj_id);
+        if (desc.add_fn(&s, obj_id) == nullptr) {
+          return false;
+        }
+        if (was_there) {
+          return true;
+        }
+        for (const uint64_t need : desc.needs) {
+          const component_binding_descriptor* needed = bindings().find_component(need);
+          if (needed == nullptr) {
+            CORE_LOG_ERROR("'{}' needs a component that is not registered, and was added without it.", desc.name);
+            continue;
+          }
+          if (needed->has_fn == nullptr || !needed->has_fn(&s, obj_id)) {
+            add_with_needs(s, obj_id, *needed, depth + 1);
+          }
+        }
+        if (desc.set_up_fn != nullptr) {
+          desc.set_up_fn(&s, obj_id);
+        }
+        return true;
+      }
+
+      /// a component on the object that needs the one named, or null
+      const component_binding_descriptor* needed_by(scene& s, uint64_t obj_id, uint64_t comp_id) {
+        for (const uint64_t other_id : bindings().get_component_order()) {
+          const component_binding_descriptor* other = bindings().find_component(other_id);
+          if (other == nullptr || other_id == comp_id || other->has_fn == nullptr || !other->has_fn(&s, obj_id)) {
+            continue;
+          }
+          if (std::ranges::find(other->needs, comp_id) != other->needs.end()) {
+            return other;
+          }
+        }
+        return nullptr;
+      }
+
     }  // namespace
   }  // namespace detail
 
@@ -177,7 +223,7 @@ namespace other {
       if (desc == nullptr || desc->add_fn == nullptr) {
         return false;
       }
-      return desc->add_fn(s, obj_id) != nullptr;
+      return detail::add_with_needs(*s, obj_id, *desc, 0);
     }
 
     nbool32 oe_remove_component(uint64_t obj_id, uint64_t comp_id) {
@@ -188,6 +234,12 @@ namespace other {
       }
       const auto* desc = detail::bindings().find_component(comp_id);
       if (desc == nullptr || desc->remove_fn == nullptr || !desc->removable) {
+        return false;
+      }
+      /// one that another on the object needs stays while it is needed
+      if (const component_binding_descriptor* needed_by = detail::needed_by(*s, obj_id, comp_id); needed_by != nullptr) {
+        CORE_LOG_WARN("'{}' was not taken off '{}': its '{}' needs it.", desc->display_name.empty() ? desc->name : desc->display_name, s->get_object(obj_id).name,
+                      needed_by->display_name.empty() ? needed_by->name : needed_by->display_name);
         return false;
       }
       return desc->remove_fn(s, obj_id);

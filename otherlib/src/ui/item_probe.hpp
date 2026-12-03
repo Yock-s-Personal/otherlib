@@ -15,6 +15,8 @@ namespace other {
   namespace ui {
 
     void note_items(bool on);
+    /// for one who would make a label only to have it noted
+    bool noting_items();
     /// the item that was just drawn, under that label. does nothing while noting is off
     void note_item(const std::string_view label);
     /// the rectangle, four floats, of an item drawn last frame under that label: the first

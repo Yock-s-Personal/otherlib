@@ -7,6 +7,7 @@
 #define OTHER_CORE_SERIALIZATION_TOML_WRITER_HPP
 
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 
@@ -111,6 +112,11 @@ namespace other {
         mirror.insert(key_name, std::move(mirror_array));
         return *this;
       }
+
+      /// a table inside this one, on the same line: "k = { a = 1 }"
+      inline_table& key_table(std::string_view key_name, inline_table&& nested);
+      /// tables inside this one, on the same line: "k = [ { a = 1 }, { a = 2 } ]"
+      inline_table& key_table_array(std::string_view key_name, std::span<inline_table> nested);
 
       std::string str(bool space_inside_braces) const;
       toml::table take_mirror() { return std::move(mirror); }

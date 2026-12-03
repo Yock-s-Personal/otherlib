@@ -14,7 +14,8 @@
 namespace other {
 
   struct physics_body {
-    /// values stored in settings::body_type (uint32_t keeps the field scriptable through the ABI)
+    /// what settings::body_type is one of. the field is a number of 32 bits, said to be this
+    ///  where it is described
     enum type : uint32_t {
       STATIC = 0,
       KINEMATIC = 1,
@@ -78,16 +79,17 @@ namespace other {
 
 OTHER_REFLECT(
   other::physics_body::settings,
-  field(body_type, other::attr::serializable("Body Type"),
-        other::attr::clamp<uint32_t>(0, other::physics_body::NUM_BODY_TYPES - 1)),
+  field(body_type, other::attr::serializable("Body Type"), other::attr::enum_of<other::physics_body::type>(),
+        other::attr::clamp<uint32_t>(0, other::physics_body::NUM_BODY_TYPES - 1),
+        other::attr::tooltip("Static: never moves. Kinematic: moved by code, and pushes what it meets. Dynamic: moved by forces.")),
   field(mass, other::attr::serializable("Mass")),
   field(friction, other::attr::serializable("Friction"), other::attr::clamp<float>(0.0f, 1.0f)),
-  field(restitution, other::attr::serializable("Restitution"), other::attr::clamp<float>(0.0f, 1.0f)),
-  field(linear_damping, other::attr::serializable("Linear Damping")),
-  field(angular_damping, other::attr::serializable("Angular Damping")),
-  field(gravity_factor, other::attr::serializable("Gravity Factor")),
-  field(is_trigger, other::attr::serializable("Is Trigger")),
-  field(continuous_cd, other::attr::serializable("Continuous CD")),
+  field(restitution, other::attr::serializable("Restitution"), other::attr::clamp<float>(0.0f, 1.0f), other::attr::tooltip("How much it bounces. 0 is not at all.")),
+  field(linear_damping, other::attr::serializable("Linear Damping"), other::attr::tooltip("How quickly it loses its speed by itself.")),
+  field(angular_damping, other::attr::serializable("Angular Damping"), other::attr::tooltip("How quickly it loses its spin by itself.")),
+  field(gravity_factor, other::attr::serializable("Gravity Factor"), other::attr::tooltip("Multiplies gravity for this body alone. At 0 it floats.")),
+  field(is_trigger, other::attr::serializable("Is Trigger"), other::attr::tooltip("On: it says what overlaps it and pushes nothing.")),
+  field(continuous_cd, other::attr::serializable("Continuous CD"), other::attr::tooltip("Continuous collision detection, for what moves fast enough to pass through a thin thing between two steps.")),
   field(shape, other::attr::serializable("Collider")))
 
 #endif  // OTHER_PHYSICS_PHYSICS_WORLD_PHYSICS_BODY_HPP

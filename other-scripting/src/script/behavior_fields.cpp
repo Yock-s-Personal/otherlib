@@ -25,6 +25,46 @@ namespace other {
         out.insert(out.end(), raw, raw + sizeof(T));
       }
 
+      bool rewrite_fields(std::span<const uint8_t> stream, const change_fn& change, writer& rewritten);
+
+      /// false when what the field holds is cut short. out gets the field's body with what
+      ///  change changed
+      bool rewrite_body(const field& f, const change_fn& change, ostd::vector<uint8_t>& out) {
+        if (f.kind == behavior_field_kind::STRUCT) {
+          writer nested = {};
+          if (!rewrite_fields(f.body, change, nested)) {
+            return false;
+          }
+          const ostd::vector<uint8_t> stream = nested.take();
+          out.insert(out.end(), stream.begin(), stream.end());
+          return true;
+        }
+
+        if (f.kind == behavior_field_kind::LIST) {
+          ostd::vector<field> held = {};
+          if (!read_list(f.body, held)) {
+            return false;
+          }
+          write_raw<uint32_t>(static_cast<uint32_t>(held.size()), out);
+          ostd::vector<uint8_t> one = {};
+          for (const field& of_list : held) {
+            one.clear();
+            if (!rewrite_body(of_list, change, one)) {
+              return false;
+            }
+            write_raw<uint8_t>(static_cast<uint8_t>(of_list.kind), out);
+            write_raw<uint32_t>(static_cast<uint32_t>(one.size()), out);
+            out.insert(out.end(), one.begin(), one.end());
+          }
+          return true;
+        }
+
+        if (!change(f, out)) {
+          out.insert(out.end(), f.body.begin(), f.body.end());
+        }
+        return true;
+      }
+
       /// false when the stream is cut short. rewritten gets the stream's fields with what
       ///  change changed, without the count
       bool rewrite_fields(std::span<const uint8_t> stream, const change_fn& change, writer& rewritten) {
@@ -35,36 +75,27 @@ namespace other {
 
         ostd::vector<uint8_t> body = {};
         for (const field& f : fields) {
-          if (f.kind == behavior_field_kind::STRUCT) {
-            writer nested = {};
-            if (!rewrite_fields(f.body, change, nested)) {
-              return false;
-            }
-            rewritten.add(f.name, f.kind, nested.take());
-            continue;
-          }
-
           body.clear();
-          if (change(f, body)) {
-            rewritten.add(f.name, f.kind, body);
-          } else {
-            rewritten.add(f.name, f.kind, f.body);
+          if (!rewrite_body(f, change, body)) {
+            return false;
           }
+          rewritten.add(f.name, f.kind, body);
         }
         return true;
       }
 
-      void collect_assets_into(std::span<const uint8_t> stream, ostd::vector<std::string>& out) {
-        ostd::vector<field> fields = {};
-        if (!read(stream, fields)) {
-          return;
-        }
-        for (const field& f : fields) {
-          if (f.kind == behavior_field_kind::STRUCT) {
-            collect_assets_into(f.body, out);
-          } else if (f.kind == behavior_field_kind::ASSET && !f.body.empty()) {
-            out.emplace_back(f.text());
+      void collect_assets_of(const field& f, ostd::vector<std::string>& out) {
+        ostd::vector<field> held = {};
+        if (f.kind == behavior_field_kind::STRUCT && read(f.body, held)) {
+          for (const field& inside : held) {
+            collect_assets_of(inside, out);
           }
+        } else if (f.kind == behavior_field_kind::LIST && read_list(f.body, held)) {
+          for (const field& of_list : held) {
+            collect_assets_of(of_list, out);
+          }
+        } else if (f.kind == behavior_field_kind::ASSET && !f.body.empty()) {
+          out.emplace_back(f.text());
         }
       }
 
@@ -102,6 +133,28 @@ namespace other {
         f.body = stream.subspan(offset, size);
         offset += size;
         out.push_back(f);
+      }
+      return true;
+    }
+
+    bool read_list(std::span<const uint8_t> body, ostd::vector<field>& out) {
+      out.clear();
+      size_t offset = 0;
+      uint32_t count = 0;
+      if (!read_raw(body, offset, count)) {
+        return false;
+      }
+
+      for (uint32_t i = 0; i < count; ++i) {
+        uint8_t kind = 0;
+        uint32_t size = 0;
+        if (!read_raw(body, offset, kind) || !read_raw(body, offset, size) || offset + size > body.size()) {
+          out.clear();
+          return false;
+        }
+        out.push_back({ .kind = kind < static_cast<uint8_t>(behavior_field_kind::NUM_KINDS) ? static_cast<behavior_field_kind>(kind) : behavior_field_kind::NONE,
+                        .body = body.subspan(offset, size) });
+        offset += size;
       }
       return true;
     }
@@ -180,6 +233,9 @@ namespace other {
           } else if (about.name == "fields" && !read_description(about.body, description.fields)) {
             out.clear();
             return false;
+          } else if (about.name == "element" && !read_description(about.body, description.element)) {
+            out.clear();
+            return false;
           }
         }
         out.push_back(std::move(description));
@@ -208,7 +264,13 @@ namespace other {
     }
 
     void collect_assets(std::span<const uint8_t> stream, ostd::vector<std::string>& out) {
-      collect_assets_into(stream, out);
+      ostd::vector<field> fields = {};
+      if (!read(stream, fields)) {
+        return;
+      }
+      for (const field& f : fields) {
+        collect_assets_of(f, out);
+      }
     }
 
     ostd::vector<uint8_t> rewrite_assets(std::span<const uint8_t> stream, const std::function<std::string(const std::string&)>& rewrite_path) {

@@ -177,8 +177,8 @@ namespace other {
     /// what is saved: the public fields and the marked private one, and nothing else
     ostd::vector<behavior_fields::field> fields = {};
     ASSERT_TRUE(behavior_fields::read(stream, fields));
-    EXPECT_EQ(fields.size(), 23u);
-    for (const std::string_view unsaved : { "scratch", "shared", "fixed_value", "Property", "never", "list" }) {
+    EXPECT_EQ(fields.size(), 28u);
+    for (const std::string_view unsaved : { "scratch", "shared", "fixed_value", "Property", "never", "map" }) {
       EXPECT_EQ(find(fields, unsaved), nullptr) << unsaved << " is not a saved field";
     }
     ASSERT_NE(find(fields, "hidden"), nullptr);
@@ -210,11 +210,11 @@ namespace other {
     probe("SetAll");
     point_holder_at_held(source);
     const scene_document doc = capture_scene(source, default_codec_services());
-    EXPECT_EQ(doc.schema_version, 2u);
+    EXPECT_EQ(doc.schema_version, 3u);
 
     const std::string text = write_scene_toml(doc);
     for (const std::string_view expected : {
-           "schema-version = 2",
+           "schema-version = 3",
            "[objects.components.script.fields.FieldsBehavior]",
            "speed = 0.1\n",
            "gait = \"Sprint\"",
@@ -254,6 +254,188 @@ namespace other {
     const scene_parse_result from_again = parse_scene_toml(again);
     ASSERT_TRUE(from_again.success()) << from_again.error;
     EXPECT_EQ(write_scene_toml(*from_again.document), again);
+  }
+
+  TEST_F(behavior_fields_tests, a_list_in_a_stream_is_walked_as_a_struct_is) {
+    const auto list_of = [](behavior_field_kind kind, std::initializer_list<ostd::vector<uint8_t>> bodies) -> ostd::vector<uint8_t> {
+      ostd::vector<uint8_t> body;
+      const auto put = [&body](const auto& value) {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+        body.insert(body.end(), bytes, bytes + sizeof(value));
+      };
+      put(static_cast<uint32_t>(bodies.size()));
+      for (const ostd::vector<uint8_t>& one : bodies) {
+        put(static_cast<uint8_t>(kind));
+        put(static_cast<uint32_t>(one.size()));
+        body.insert(body.end(), one.begin(), one.end());
+      }
+      return body;
+    };
+    const auto id_body = [](natural_t id) -> ostd::vector<uint8_t> {
+      ostd::vector<uint8_t> body(sizeof(id));
+      std::memcpy(body.data(), &id, sizeof(id));
+      return body;
+    };
+    const auto part = [](const std::string_view skin, natural_t owner) -> ostd::vector<uint8_t> {
+      behavior_fields::writer inside = {};
+      inside.add_text("skin", behavior_field_kind::ASSET, skin);
+      inside.add_value<natural_t>("owner", behavior_field_kind::OBJECT, owner);
+      return inside.take();
+    };
+
+    behavior_fields::writer out = {};
+    out.add("targets", behavior_field_kind::LIST, list_of(behavior_field_kind::OBJECT, { id_body(3), id_body(0), id_body(99) }));
+    out.add("parts", behavior_field_kind::LIST, list_of(behavior_field_kind::STRUCT, { part("textures/a.png", 3), part("", 4) }));
+    out.add("none", behavior_field_kind::LIST, list_of(behavior_field_kind::INT32, {}));
+    const ostd::vector<uint8_t> stream = out.take();
+
+    ostd::vector<behavior_fields::field> fields = {};
+    ASSERT_TRUE(behavior_fields::read(stream, fields));
+    ASSERT_EQ(fields.size(), 3u);
+    ostd::vector<behavior_fields::field> held = {};
+    ASSERT_TRUE(behavior_fields::read_list(fields[0].body, held));
+    ASSERT_EQ(held.size(), 3u);
+    EXPECT_EQ(held[2].kind, behavior_field_kind::OBJECT);
+    EXPECT_TRUE(held[2].name.empty());
+    ASSERT_TRUE(behavior_fields::read_list(fields[2].body, held));
+    EXPECT_TRUE(held.empty());
+    /// a list cut short is said to be, and not read
+    EXPECT_FALSE(behavior_fields::read_list(fields[0].body.first(fields[0].body.size() - 2), held));
+    EXPECT_FALSE(behavior_fields::read_list(fields[0].body.first(2), held));
+
+    ostd::vector<std::string> assets = {};
+    behavior_fields::collect_assets(stream, assets);
+    EXPECT_EQ(assets, (ostd::vector<std::string>{ "textures/a.png" }));
+
+    /// an object a list holds is found through the map as one a field holds is, and one
+    ///  the map does not have becomes none: the list stays as long as it was
+    const ostd::map<natural_t, natural_t> ids = { { 3, 30 }, { 4, 40 } };
+    const ostd::vector<uint8_t> remapped = behavior_fields::remap_objects(stream, ids);
+    ASSERT_TRUE(behavior_fields::read(remapped, fields));
+    ASSERT_TRUE(behavior_fields::read_list(fields[0].body, held));
+    ASSERT_EQ(held.size(), 3u);
+    natural_t id = 1;
+    EXPECT_TRUE(held[0].value(id));
+    EXPECT_EQ(id, 30u);
+    EXPECT_TRUE(held[2].value(id));
+    EXPECT_EQ(id, 0u);
+    ASSERT_TRUE(behavior_fields::read_list(fields[1].body, held));
+    ASSERT_EQ(held.size(), 2u);
+    ostd::vector<behavior_fields::field> inside = {};
+    ASSERT_TRUE(behavior_fields::read(held[1].body, inside));
+    EXPECT_TRUE(find(inside, "owner")->value(id));
+    EXPECT_EQ(id, 40u);
+
+    const ostd::vector<uint8_t> moved = behavior_fields::rewrite_assets(stream, [](const std::string& path) -> std::string { return "moved/" + path; });
+    assets.clear();
+    behavior_fields::collect_assets(moved, assets);
+    EXPECT_EQ(assets, (ostd::vector<std::string>{ "moved/textures/a.png" }));
+  }
+
+  TEST_F(behavior_fields_tests, a_scripts_lists_are_saved_and_come_back) {
+    scene source("Source Scene");
+    make_pair(source);
+    ASSERT_EQ(probe("CheckListsEmpty"), 0);
+    probe("SetLists");
+
+    /// the objects a list holds, given as a stream: the second is no object
+    {
+      ostd::vector<uint8_t> targets = {};
+      const auto put = [&targets](const auto& value) {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+        targets.insert(targets.end(), bytes, bytes + sizeof(value));
+      };
+      put(uint32_t{ 2 });
+      for (const natural_t id : { id_of(source, "Held"), natural_t{ 0 } }) {
+        put(static_cast<uint8_t>(behavior_field_kind::OBJECT));
+        put(static_cast<uint32_t>(sizeof(id)));
+        put(id);
+      }
+      behavior_fields::writer given = {};
+      given.add("targets", behavior_field_kind::LIST, targets);
+      give(source, "Holder", "FieldsBehavior", given.take());
+    }
+    ASSERT_EQ(probe("CheckLists"), 0);
+    ASSERT_EQ(probe("TargetsCount"), 2);
+    EXPECT_EQ(probe("FirstTargetId"), static_cast<int32_t>(id_of(source, "Held") & 0x7fffffff));
+    EXPECT_EQ(probe("SecondTargetId"), -1);
+
+    const scene_document doc = capture_scene(source, default_codec_services());
+    const std::string text = write_scene_toml(doc);
+    for (const std::string_view expected : {
+           "numbers = [\n  { value = 3 },\n  { value = -1 },\n  { value = 4 },\n]",
+           "  { fields = { Count = 1, Span = [ 1.0, 2.0 ], Skin = { asset = \"textures/a.png\" } } },",
+           "icons = [\n  { asset = \"textures/floor.png\" },\n  { asset = \"textures/wall.png\" },\n]",
+           "gaits = [\n  { value = \"Run\" },\n  { value = \"Sprint\" },\n]",
+           "targets = [\n  { object = ",
+         }) {
+      EXPECT_NE(text.find(expected), std::string::npos) << "the text scene lacks: " << expected << "\n"
+                                                        << text;
+    }
+
+    const scene_parse_result from_text = parse_scene_toml(text);
+    ASSERT_TRUE(from_text.success()) << from_text.error;
+    EXPECT_TRUE(from_text.warnings.empty()) << (from_text.warnings.empty() ? "" : from_text.warnings.front());
+    {
+      scene loaded("From Text");
+      instantiate_scene(loaded, *from_text.document, default_codec_services());
+      EXPECT_EQ(probe("CheckLists"), 0);
+      EXPECT_EQ(probe("TargetsCount"), 2);
+      EXPECT_EQ(probe("FirstTargetId"), static_cast<int32_t>(id_of(loaded, "Held") & 0x7fffffff));
+      EXPECT_EQ(probe("SecondTargetId"), -1);
+    }
+
+    const scene_parse_result from_binary = parse_scene_binary(write_scene_binary(doc));
+    ASSERT_TRUE(from_binary.success()) << from_binary.error;
+    {
+      scene loaded("From Binary");
+      instantiate_scene(loaded, *from_binary.document, default_codec_services());
+      EXPECT_EQ(probe("CheckLists"), 0);
+      EXPECT_EQ(probe("FirstTargetId"), static_cast<int32_t>(id_of(loaded, "Held") & 0x7fffffff));
+    }
+
+    /// a text scene written from what a text scene gave is that text again
+    const std::string again = write_scene_toml(*from_text.document);
+    const scene_parse_result from_again = parse_scene_toml(again);
+    ASSERT_TRUE(from_again.success()) << from_again.error;
+    EXPECT_EQ(write_scene_toml(*from_again.document), again);
+  }
+
+  TEST_F(behavior_fields_tests, a_field_that_cannot_be_saved_is_told_and_has_no_value) {
+    scene s("Told Scene");
+    make_pair(s);
+    ostd::vector<behavior_field_description> says = {};
+    ASSERT_TRUE(behavior_fields::read_description(env->describe_behavior_stream(script_id_of(s, id_of(s, "Holder")), "FieldsBehavior"), says));
+    const auto told = [&says](const std::string_view name) -> const behavior_field_description* {
+      const auto found = std::ranges::find_if(says, [name](const behavior_field_description& field) -> bool { return field.name == name; });
+      return found != says.end() ? &*found : nullptr;
+    };
+
+    /// a public field of a kind the stream cannot hold is named, with no kind
+    ASSERT_NE(told("map"), nullptr);
+    EXPECT_EQ(told("map")->kind, behavior_field_kind::NONE);
+    ostd::vector<behavior_fields::field> fields = {};
+    ASSERT_TRUE(behavior_fields::read(fields_of(s, "Holder", "FieldsBehavior"), fields));
+    EXPECT_EQ(find(fields, "map"), nullptr);
+    /// what is not saved because the script says so, or is no field, is not told at all
+    for (const std::string_view unsaved : { "scratch", "shared", "fixed_value", "Property", "never" }) {
+      EXPECT_EQ(told(unsaved), nullptr) << unsaved;
+    }
+
+    /// a list says what one of it is
+    ASSERT_NE(told("numbers"), nullptr);
+    EXPECT_EQ(told("numbers")->kind, behavior_field_kind::LIST);
+    ASSERT_EQ(told("numbers")->element.size(), 1u);
+    EXPECT_EQ(told("numbers")->element[0].kind, behavior_field_kind::INT32);
+    ASSERT_NE(told("parts"), nullptr);
+    ASSERT_EQ(told("parts")->element.size(), 1u);
+    EXPECT_EQ(told("parts")->element[0].kind, behavior_field_kind::STRUCT);
+    EXPECT_EQ(told("parts")->element[0].fields.size(), 3u);
+    ASSERT_NE(told("gaits"), nullptr);
+    ASSERT_EQ(told("gaits")->element.size(), 1u);
+    EXPECT_EQ(told("gaits")->element[0].members.size(), 3u);
+    ASSERT_NE(told("targets"), nullptr);
+    EXPECT_EQ(told("targets")->element[0].kind, behavior_field_kind::OBJECT);
   }
 
   TEST_F(behavior_fields_tests, an_object_named_before_it_exists_is_found) {

@@ -33,7 +33,8 @@ namespace other {
     };
 
     struct scene_document {
-      constexpr static uint32_t kCurrentSchemaVersion = 2;
+      /// 3: an enum is written as the name of its value, and read as that or as its number
+      constexpr static uint32_t kCurrentSchemaVersion = 3;
 
       uint32_t schema_version = kCurrentSchemaVersion;
       std::string name = "";

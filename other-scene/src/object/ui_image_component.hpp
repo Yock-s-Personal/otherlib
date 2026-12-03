@@ -27,8 +27,9 @@ namespace other {
 OTHER_REFLECT(
   other::ui_image_component,
   field(texture_asset_id, other::attr::serializable("Texture"),
-        other::attr::asset_identifier_field(other::asset::TEXTURE)),
-  field(tint, other::attr::serializable("Tint"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f)),
+        other::attr::asset_identifier_field(other::asset::TEXTURE),
+        other::attr::tooltip("The picture drawn over the rectangle. With none, the rectangle is filled with Tint.")),
+  field(tint, other::attr::serializable("Tint"), other::attr::color(), other::attr::clamp<float>(0.f, 1.f), other::attr::tooltip("Multiplies the picture's colours. With no picture, it is the colour.")),
   field(visible, other::attr::serializable("Visible")))
 
 #endif  // OTHER_SCENE_OBJECT_UI_IMAGE_COMPONENT_HPP

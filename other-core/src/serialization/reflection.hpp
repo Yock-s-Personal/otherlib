@@ -43,6 +43,11 @@ namespace other {
       explicit constexpr serializable(bool editable) : editable(editable) {}
       explicit constexpr serializable(const std::string_view display_name, bool editable = true)
           : display_name(std::move(display_name)), editable(editable) {}
+      /// a name written as "Name" is a pointer to char, which becomes a bool before it
+      ///  becomes a string_view: without this the constructor above is never the one
+      ///  chosen for it, and the name is lost
+      explicit constexpr serializable(const char* display_name, bool editable = true)
+          : display_name(display_name), editable(editable) {}
     };
 
     struct native_only : refl::attr::usage::field {
@@ -61,12 +66,32 @@ namespace other {
       T max = std::numeric_limits<T>::max();
 
       constexpr clamp() = default;
-      constexpr clamp(int64_t min, int64_t max) : min(min), max(max) {}
+      /// taken as what the field is: a range of part numbers keeps its parts
+      constexpr clamp(T min, T max) : min(min), max(max) {}
     };
 
     /// the field is a colour, red, green, blue and, of four, how solid it is: whoever
     ///  shows it for editing shows a colour, and not its numbers alone
     struct color : refl::attr::usage::field {};
+
+    /// what is said of the field where it is shown, to one who rests the pointer on it
+    struct tooltip : refl::attr::usage::field {
+      const std::string_view text;
+      explicit constexpr tooltip(const std::string_view text) : text(text) {}
+    };
+
+    /// the number is one of an enum's values, for a member that cannot be the enum itself
+    ///  (it is another width, and what is saved holds a field to its width): it is
+    ///  shown and written as the enum
+    template <typename E>
+      requires std::is_enum_v<E>
+    struct enum_of : refl::attr::usage::field {
+      using enum_type = E;
+    };
+
+    /// the text is the name of an object of the scene: it is shown as a place an object
+    ///  is put, and holds that object's name
+    struct object_name : refl::attr::usage::field {};
 
   }  // namespace attr
 

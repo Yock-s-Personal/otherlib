@@ -87,6 +87,50 @@ namespace other {
         return refl::descriptor::has_attribute<attr::asset_identifier_field>(member_descriptor_t{});
       }
 
+      /// -- an enum in text ------------------------------------------------
+      ///  written as the name the code has for the value, so that a file says what it
+      ///  means and still means it when a value is put in before it. read as the name or
+      ///  as the number, which is what every file written before this has. a value with
+      ///  no name is written as its number
+
+      template <typename W, typename E>
+        requires std::is_enum_v<E>
+      void emit_toml_enum(W& w, std::string_view key, E value) {
+        if (const std::string_view name = magic_enum::enum_name(value); !name.empty()) {
+          w.key(key, name);
+        } else {
+          w.key(key, static_cast<std::underlying_type_t<E>>(value));
+        }
+      }
+
+      template <typename E>
+        requires std::is_enum_v<E>
+      bool read_toml_enum(const toml::node& node, E& out) {
+        if (const auto name = node.value<std::string>(); name.has_value()) {
+          const auto named = magic_enum::enum_cast<E>(*name);
+          if (!named.has_value()) {
+            return false;
+          }
+          out = *named;
+          return true;
+        }
+        const auto number = node.value<int64_t>();
+        if (!number.has_value()) {
+          return false;
+        }
+        out = static_cast<E>(*number);
+        return true;
+      }
+
+      /// a member that is a number said to be one of an enum's values (attr::enum_of)
+      template <typename MemberDescriptor>
+      consteval bool is_enum_number_member() {
+        return refl::descriptor::has_attribute<attr::enum_of>(MemberDescriptor{});
+      }
+
+      template <typename MemberDescriptor>
+      using enum_of_member_t = typename std::remove_cvref_t<decltype(refl::descriptor::get_attribute<attr::enum_of>(MemberDescriptor{}))>::enum_type;
+
       /// -- toml emission per member value ---------------------------------
 
       template <typename T>
@@ -95,7 +139,7 @@ namespace other {
         if constexpr (std::is_same_v<no_cvref_t, bool>) {
           w.key(key, value);
         } else if constexpr (std::is_enum_v<no_cvref_t>) {
-          w.key(key, static_cast<std::underlying_type_t<no_cvref_t>>(value));
+          emit_toml_enum(w, key, value);
         } else if constexpr (std::is_arithmetic_v<no_cvref_t>) {
           w.key(key, value);
         } else if constexpr (is_stringlike_type<no_cvref_t>) {
@@ -120,7 +164,7 @@ namespace other {
                   if constexpr (field_codec::scene_container_value<member_t>) {
                     element.key_array(std::string{ member.name }, member(element_value));
                   } else if constexpr (std::is_enum_v<member_t>) {
-                    element.key(std::string{ member.name }, static_cast<std::underlying_type_t<member_t>>(member(element_value)));
+                    emit_toml_enum(element, std::string{ member.name }, member(element_value));
                   } else {
                     element.key(std::string{ member.name }, member(element_value));
                   }
@@ -152,7 +196,9 @@ namespace other {
           using member_descriptor_t = std::decay_t<decltype(member)>;
           if constexpr (other::detail::should_serialize_member<member_descriptor_t>() && !is_asset_reference_member<member_descriptor_t>()) {
             using member_t = std::remove_cvref_t<decltype(member(value))>;
-            if constexpr (!is_nested_table_member<member_t>) {
+            if constexpr (is_enum_number_member<member_descriptor_t>()) {
+              emit_toml_enum(w, std::string{ member.name }, static_cast<enum_of_member_t<member_descriptor_t>>(member(value)));
+            } else if constexpr (!is_nested_table_member<member_t>) {
               emit_toml_value(w, std::string{ member.name }, member(value));
             }
           }
@@ -175,6 +221,22 @@ namespace other {
       template <typename T>
       bool read_toml_value(const toml::node& node, T& out, ostd::vector<std::string>& warnings);
 
+      /// a member's value from its node, by what the member is said to be as well as by
+      ///  its type
+      template <typename MemberDescriptor, typename T>
+      bool read_toml_member_value(const toml::node& node, T& out, ostd::vector<std::string>& warnings) {
+        if constexpr (is_enum_number_member<MemberDescriptor>()) {
+          enum_of_member_t<MemberDescriptor> named = {};
+          if (!read_toml_enum(node, named)) {
+            return false;
+          }
+          out = static_cast<std::remove_cvref_t<T>>(named);
+          return true;
+        } else {
+          return read_toml_value(node, out, warnings);
+        }
+      }
+
       template <typename T>
       bool read_toml_members(const toml::table& table, T& out, ostd::vector<std::string>& warnings) {
         refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
@@ -185,7 +247,7 @@ namespace other {
             if (node == nullptr) {
               return;  /// missing member keeps its default
             }
-            if (!read_toml_value(*node, member(out), warnings)) {
+            if (!read_toml_member_value<member_descriptor_t>(*node, member(out), warnings)) {
               warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
             }
           }
@@ -204,12 +266,7 @@ namespace other {
           out = *v;
           return true;
         } else if constexpr (std::is_enum_v<no_cvref_t>) {
-          const auto v = node.value<int64_t>();
-          if (!v.has_value()) {
-            return false;
-          }
-          out = static_cast<no_cvref_t>(*v);
-          return true;
+          return read_toml_enum(node, out);
         } else if constexpr (std::is_integral_v<no_cvref_t>) {
           const auto v = node.value<int64_t>();
           if (!v.has_value()) {
@@ -508,7 +565,7 @@ namespace other {
             } else {
               auto member_value = member(defaults);
               if (const toml::node* node = table.get(key); node != nullptr) {
-                if (!detail::read_toml_value(*node, member_value, warnings)) {
+                if (!detail::read_toml_member_value<member_descriptor_t>(*node, member_value, warnings)) {
                   warnings.push_back(std::format("toml key '{}' of '{}' has an unexpected type and was ignored", key, get_type_name_safe<T>()));
                 }
               }

@@ -57,8 +57,8 @@ namespace other {
   }
 
   grid_draw_data make_grid_draw_data(const grid_component& grid, const glm::mat4& world, uint32_t layer) {
-    OTHER_ASSERT(grid.coordinate_system < NUM_GRID_COORDINATE_SYSTEMS, "Grid component has invalid coordinate system: {}", grid.coordinate_system);
-    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", grid.plane);
+    OTHER_ASSERT(grid.coordinate_system < NUM_GRID_COORDINATE_SYSTEMS, "Grid component has invalid coordinate system: {}", static_cast<uint32_t>(grid.coordinate_system));
+    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", static_cast<uint32_t>(grid.plane));
     OTHER_ASSERT(layer < grid_draw_layer_count(grid), "Grid layer {} out of range for {} layers", layer, grid_draw_layer_count(grid));
 
     const auto [u, v, n] = grid_basis_for_plane(grid.plane);
@@ -87,8 +87,8 @@ namespace other {
   }
 
   void emit_grid_lines(debug_draw& draw, const grid_component& grid, const glm::mat4& world) {
-    OTHER_ASSERT(grid.coordinate_system < NUM_GRID_COORDINATE_SYSTEMS, "Grid component has invalid coordinate system: {}", grid.coordinate_system);
-    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", grid.plane);
+    OTHER_ASSERT(grid.coordinate_system < NUM_GRID_COORDINATE_SYSTEMS, "Grid component has invalid coordinate system: {}", static_cast<uint32_t>(grid.coordinate_system));
+    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", static_cast<uint32_t>(grid.plane));
 
     if (grid.cell_size <= 0.f || grid.extent == 0) {
       return;
@@ -205,7 +205,7 @@ namespace other {
   }
 
   void emit_grid_shell_lines(debug_draw& draw, const grid_component& grid, const glm::mat4& world) {
-    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", grid.plane);
+    OTHER_ASSERT(grid.plane < NUM_GRID_PLANES, "Grid component has invalid plane: {}", static_cast<uint32_t>(grid.plane));
 
     const uint32_t layers = clamped_layer_extent(grid);
     if (layers == 0 || grid.cell_size <= 0.f || grid.extent == 0) {

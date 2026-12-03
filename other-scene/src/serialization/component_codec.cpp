@@ -28,6 +28,8 @@
 #include "object/ui_rect_component.hpp"
 #include "object/ui_text_component.hpp"
 
+#include "audio/audio_environment.hpp"
+
 namespace other {
   namespace serialization {
     namespace {
@@ -123,8 +125,173 @@ namespace other {
         return field_codec::read_raw(stream, offset, count) && count > 0;
       }
 
+      /// what one of a list is said to be, where it is a table of one key: one value, or
+      ///  a struct's fields, or a list's own
+      constexpr std::string_view kValueKey = "value";
+      constexpr std::string_view kFieldsKey = "fields";
+      constexpr std::string_view kListKey = "list";
+
+      /// a field that is one value, as a key of w: the writer, or a table on one line.
+      ///  false for a field that is more than a value, which is written by who asked
+      template <typename W>
+      bool value_to_toml(const behavior_fields::field& f, const std::string_view key, W& w) {
+        switch (f.kind) {
+          case behavior_field_kind::BOOL: {
+            uint8_t v = 0;
+            if (f.value(v)) {
+              w.key(key, v != 0);
+            }
+            return true;
+          }
+
+          case behavior_field_kind::INT32: {
+            int32_t v = 0;
+            if (f.value(v)) {
+              w.key(key, static_cast<int64_t>(v));
+            }
+            return true;
+          }
+
+          case behavior_field_kind::UINT32: {
+            uint32_t v = 0;
+            if (f.value(v)) {
+              w.key(key, static_cast<int64_t>(v));
+            }
+            return true;
+          }
+
+          case behavior_field_kind::INT64: {
+            int64_t v = 0;
+            if (f.value(v)) {
+              w.key(key, v);
+            }
+            return true;
+          }
+
+          case behavior_field_kind::UINT64: {
+            /// toml has no unsigned 64 bit integer: the same bits, read back the same way
+            uint64_t v = 0;
+            if (f.value(v)) {
+              w.key(key, static_cast<int64_t>(v));
+            }
+            return true;
+          }
+
+          case behavior_field_kind::FLOAT: {
+            float v = 0.f;
+            if (f.value(v)) {
+              w.key(key, v);
+            }
+            return true;
+          }
+
+          case behavior_field_kind::DOUBLE: {
+            double v = 0.0;
+            if (f.value(v)) {
+              w.key(key, v);
+            }
+            return true;
+          }
+
+          case behavior_field_kind::TEXT:
+          case behavior_field_kind::ENUM: w.key(key, f.text()); return true;
+
+          case behavior_field_kind::VEC2:
+          case behavior_field_kind::VEC3:
+          case behavior_field_kind::VEC4:
+          case behavior_field_kind::QUAT: {
+            ostd::vector<float> components(f.body.size() / sizeof(float));
+            std::memcpy(components.data(), f.body.data(), components.size() * sizeof(float));
+            w.key_array(key, components);
+            return true;
+          }
+
+          default: return false;
+        }
+      }
+
+      void fields_to_inline(std::span<const uint8_t> stream, toml_writer::inline_table& table);
+      ostd::vector<toml_writer::inline_table> list_to_inline(std::span<const uint8_t> body);
+
+      /// a field as a table of one key that says what it is: one of a list, which has no
+      ///  name, and an asset or an object wherever it is
+      toml_writer::inline_table tagged_to_inline(const behavior_fields::field& f) {
+        toml_writer::inline_table table;
+        if (value_to_toml(f, kValueKey, table)) {
+          return table;
+        }
+
+        switch (f.kind) {
+          case behavior_field_kind::ASSET: table.key(kAssetKey, f.text()); break;
+          case behavior_field_kind::OBJECT: {
+            natural_t id = 0;
+            if (f.value(id)) {
+              table.key(kObjectKey, id);
+            }
+          } break;
+
+          case behavior_field_kind::STRUCT: {
+            toml_writer::inline_table inside;
+            fields_to_inline(f.body, inside);
+            table.key_table(kFieldsKey, std::move(inside));
+          } break;
+
+          case behavior_field_kind::LIST: {
+            ostd::vector<toml_writer::inline_table> held = list_to_inline(f.body);
+            table.key_table_array(kListKey, held);
+          } break;
+
+          default: break;
+        }
+        return table;
+      }
+
+      ostd::vector<toml_writer::inline_table> list_to_inline(std::span<const uint8_t> body) {
+        ostd::vector<behavior_fields::field> held = {};
+        ostd::vector<toml_writer::inline_table> tables = {};
+        if (!behavior_fields::read_list(body, held)) {
+          return tables;
+        }
+        tables.reserve(held.size());
+        for (const behavior_fields::field& one : held) {
+          tables.push_back(tagged_to_inline(one));
+        }
+        return tables;
+      }
+
+      /// a struct that is one of a list: its fields on the one line the list's table has
+      void fields_to_inline(std::span<const uint8_t> stream, toml_writer::inline_table& table) {
+        ostd::vector<behavior_fields::field> fields = {};
+        if (!behavior_fields::read(stream, fields)) {
+          return;
+        }
+
+        for (const behavior_fields::field& f : fields) {
+          if (value_to_toml(f, f.name, table)) {
+            continue;
+          }
+          switch (f.kind) {
+            case behavior_field_kind::ASSET:
+            case behavior_field_kind::OBJECT: table.key_table(f.name, tagged_to_inline(f)); break;
+            case behavior_field_kind::STRUCT: {
+              toml_writer::inline_table inside;
+              fields_to_inline(f.body, inside);
+              table.key_table(f.name, std::move(inside));
+            } break;
+
+            case behavior_field_kind::LIST: {
+              ostd::vector<toml_writer::inline_table> held = list_to_inline(f.body);
+              table.key_table_array(f.name, held);
+            } break;
+
+            default: break;
+          }
+        }
+      }
+
       /// a behavior's fields as the keys of the table the writer is in. a struct is a table
-      ///  under it, written after the keys as toml wants
+      ///  under it, written after the keys as toml wants. a list is an array of tables, a
+      ///  line each, and each says what it holds by its one key
       void fields_to_toml(std::span<const uint8_t> stream, toml_writer& w, const std::string& table_path) {
         ostd::vector<behavior_fields::field> fields = {};
         if (!behavior_fields::read(stream, fields)) {
@@ -133,60 +300,10 @@ namespace other {
 
         for (const behavior_fields::field& f : fields) {
           const std::string key{ f.name };
+          if (value_to_toml(f, key, w)) {
+            continue;
+          }
           switch (f.kind) {
-            case behavior_field_kind::BOOL: {
-              uint8_t v = 0;
-              if (f.value(v)) {
-                w.key(key, v != 0);
-              }
-            } break;
-
-            case behavior_field_kind::INT32: {
-              int32_t v = 0;
-              if (f.value(v)) {
-                w.key(key, static_cast<int64_t>(v));
-              }
-            } break;
-
-            case behavior_field_kind::UINT32: {
-              uint32_t v = 0;
-              if (f.value(v)) {
-                w.key(key, static_cast<int64_t>(v));
-              }
-            } break;
-
-            case behavior_field_kind::INT64: {
-              int64_t v = 0;
-              if (f.value(v)) {
-                w.key(key, v);
-              }
-            } break;
-
-            case behavior_field_kind::UINT64: {
-              /// toml has no unsigned 64 bit integer: the same bits, read back the same way
-              uint64_t v = 0;
-              if (f.value(v)) {
-                w.key(key, static_cast<int64_t>(v));
-              }
-            } break;
-
-            case behavior_field_kind::FLOAT: {
-              float v = 0.f;
-              if (f.value(v)) {
-                w.key(key, v);
-              }
-            } break;
-
-            case behavior_field_kind::DOUBLE: {
-              double v = 0.0;
-              if (f.value(v)) {
-                w.key(key, v);
-              }
-            } break;
-
-            case behavior_field_kind::TEXT:
-            case behavior_field_kind::ENUM: w.key(key, f.text()); break;
-
             case behavior_field_kind::ASSET: {
               const std::string_view path = f.text();
               w.key_inline_table(key, [&path](toml_writer::inline_table& table) {
@@ -203,13 +320,11 @@ namespace other {
               }
             } break;
 
-            case behavior_field_kind::VEC2:
-            case behavior_field_kind::VEC3:
-            case behavior_field_kind::VEC4:
-            case behavior_field_kind::QUAT: {
-              ostd::vector<float> components(f.body.size() / sizeof(float));
-              std::memcpy(components.data(), f.body.data(), components.size() * sizeof(float));
-              w.key_array(key, components);
+            case behavior_field_kind::LIST: {
+              ostd::vector<toml_writer::inline_table> held = list_to_inline(f.body);
+              w.key_inline_table_array(key, held.size(), [&held](toml_writer::inline_table& one, size_t index) {
+                one = std::move(held[index]);
+              });
             } break;
 
             default: break;
@@ -226,48 +341,137 @@ namespace other {
         }
       }
 
-      /// a text scene does not say what kind a number is, so a field read from one is the
-      ///  widest of its sort and the script takes it as the kind its field is
+      template <typename T>
+      void put_raw(ostd::vector<uint8_t>& out, const T& value) {
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+        out.insert(out.end(), bytes, bytes + sizeof(T));
+      }
+
+      ostd::vector<uint8_t> fields_from_toml(const toml::table& table, const std::string& where, ostd::vector<std::string>& warnings);
+      bool list_from_toml(const toml::array& array, const std::string& where, const std::string_view name, ostd::vector<std::string>& warnings, ostd::vector<uint8_t>& body);
+
+      /// what a node of a text scene is as a field: its kind and its body. false, and a
+      ///  warning, for what a field cannot be. a text scene does not say what kind a number
+      ///  is, so one read from it is the widest of its sort and the script takes it as the
+      ///  kind its field is
+      bool value_from_toml(const toml::node& node, const std::string& where, const std::string_view name, ostd::vector<std::string>& warnings, behavior_field_kind& kind,
+                           ostd::vector<uint8_t>& body) {
+        body.clear();
+        if (node.is_boolean()) {
+          kind = behavior_field_kind::BOOL;
+          put_raw<uint8_t>(body, node.value_or(false) ? 1 : 0);
+          return true;
+        }
+        if (node.is_integer()) {
+          kind = behavior_field_kind::INT64;
+          put_raw<int64_t>(body, node.value_or<int64_t>(0));
+          return true;
+        }
+        if (node.is_floating_point()) {
+          kind = behavior_field_kind::DOUBLE;
+          put_raw<double>(body, node.value_or(0.0));
+          return true;
+        }
+        if (node.is_string()) {
+          const std::string text = node.value_or<std::string>("");
+          kind = behavior_field_kind::TEXT;
+          body.insert(body.end(), text.begin(), text.end());
+          return true;
+        }
+
+        if (const toml::array* array = node.as_array(); array != nullptr) {
+          /// tables, or nothing at all, are a list; numbers are a vector
+          const bool tables = std::ranges::all_of(*array, [](const toml::node& one) -> bool { return one.is_table(); });
+          if (tables) {
+            kind = behavior_field_kind::LIST;
+            return list_from_toml(*array, where, name, warnings, body);
+          }
+
+          ostd::vector<float> components = {};
+          for (const toml::node& element : *array) {
+            if (element.is_number()) {
+              components.push_back(static_cast<float>(element.value_or(0.0)));
+            }
+          }
+          if (components.size() != array->size() || components.size() < 2 || components.size() > 4) {
+            warnings.push_back(std::format("script field '{}.{}' is an array that is not two to four numbers; ignored", where, name));
+            return false;
+          }
+          constexpr behavior_field_kind kKinds[] = { behavior_field_kind::VEC2, behavior_field_kind::VEC3, behavior_field_kind::VEC4 };
+          kind = kKinds[components.size() - 2];
+          const auto* bytes = reinterpret_cast<const uint8_t*>(components.data());
+          body.insert(body.end(), bytes, bytes + components.size() * sizeof(float));
+          return true;
+        }
+
+        if (const toml::table* nested = node.as_table(); nested != nullptr) {
+          const toml::node* object = nested->size() == 1 ? nested->get(kObjectKey) : nullptr;
+          const toml::node* asset = nested->size() == 1 ? nested->get(kAssetKey) : nullptr;
+          if (object != nullptr && object->is_integer()) {
+            kind = behavior_field_kind::OBJECT;
+            put_raw<natural_t>(body, static_cast<natural_t>(object->value_or<int64_t>(0)));
+          } else if (asset != nullptr && asset->is_string()) {
+            const std::string path = asset->value_or<std::string>("");
+            kind = behavior_field_kind::ASSET;
+            body.insert(body.end(), path.begin(), path.end());
+          } else {
+            kind = behavior_field_kind::STRUCT;
+            body = fields_from_toml(*nested, std::format("{}.{}", where, name), warnings);
+          }
+          return true;
+        }
+
+        warnings.push_back(std::format("script field '{}.{}' is of a kind a script field cannot be; ignored", where, name));
+        return false;
+      }
+
+      /// an array of tables as a list's body. each table has the one key that says what
+      ///  it holds; one that does not is left out with a warning
+      bool list_from_toml(const toml::array& array, const std::string& where, const std::string_view name, ostd::vector<std::string>& warnings, ostd::vector<uint8_t>& body) {
+        body.clear();
+        put_raw<uint32_t>(body, 0);
+        uint32_t count = 0;
+        ostd::vector<uint8_t> one_body = {};
+        for (const toml::node& element : array) {
+          const toml::table* one = element.as_table();
+          behavior_field_kind kind = behavior_field_kind::NONE;
+          bool read = false;
+          if (one != nullptr && one->size() == 1) {
+            const std::string_view key = one->begin()->first.str();
+            const toml::node& held = one->begin()->second;
+            if (key == kValueKey && !held.is_table()) {
+              read = value_from_toml(held, where, name, warnings, kind, one_body);
+            } else if (key == kAssetKey || key == kObjectKey) {
+              read = value_from_toml(element, where, name, warnings, kind, one_body) && kind != behavior_field_kind::STRUCT;
+            } else if (const toml::table* fields = held.as_table(); key == kFieldsKey && fields != nullptr) {
+              kind = behavior_field_kind::STRUCT;
+              one_body = fields_from_toml(*fields, std::format("{}.{}", where, name), warnings);
+              read = true;
+            } else if (const toml::array* list = held.as_array(); key == kListKey && list != nullptr) {
+              kind = behavior_field_kind::LIST;
+              read = std::ranges::all_of(*list, [](const toml::node& inside) -> bool { return inside.is_table(); }) && list_from_toml(*list, where, name, warnings, one_body);
+            }
+          }
+          if (!read) {
+            warnings.push_back(std::format("one of the list '{}.{}' does not say what it holds; left out", where, name));
+            continue;
+          }
+          put_raw<uint8_t>(body, static_cast<uint8_t>(kind));
+          put_raw<uint32_t>(body, static_cast<uint32_t>(one_body.size()));
+          body.insert(body.end(), one_body.begin(), one_body.end());
+          ++count;
+        }
+        std::memcpy(body.data(), &count, sizeof(count));
+        return true;
+      }
+
       ostd::vector<uint8_t> fields_from_toml(const toml::table& table, const std::string& where, ostd::vector<std::string>& warnings) {
         behavior_fields::writer out = {};
+        ostd::vector<uint8_t> body = {};
         for (const auto& [key, node] : table) {
-          const std::string_view name = key.str();
-          if (node.is_boolean()) {
-            out.add_value<uint8_t>(name, behavior_field_kind::BOOL, node.value_or(false) ? 1 : 0);
-          } else if (node.is_integer()) {
-            out.add_value<int64_t>(name, behavior_field_kind::INT64, node.value_or<int64_t>(0));
-          } else if (node.is_floating_point()) {
-            out.add_value<double>(name, behavior_field_kind::DOUBLE, node.value_or(0.0));
-          } else if (node.is_string()) {
-            const std::string text = node.value_or<std::string>("");
-            out.add_text(name, behavior_field_kind::TEXT, text);
-          } else if (const toml::array* array = node.as_array(); array != nullptr) {
-            ostd::vector<float> components = {};
-            for (const toml::node& element : *array) {
-              if (element.is_number()) {
-                components.push_back(static_cast<float>(element.value_or(0.0)));
-              }
-            }
-            if (components.size() != array->size() || components.size() < 2 || components.size() > 4) {
-              warnings.push_back(std::format("script field '{}.{}' is an array that is not two to four numbers; ignored", where, name));
-              continue;
-            }
-            constexpr behavior_field_kind kKinds[] = { behavior_field_kind::VEC2, behavior_field_kind::VEC3, behavior_field_kind::VEC4 };
-            out.add(name, kKinds[components.size() - 2], std::span<const uint8_t>{ reinterpret_cast<const uint8_t*>(components.data()), components.size() * sizeof(float) });
-          } else if (const toml::table* nested = node.as_table(); nested != nullptr) {
-            const toml::node* object = nested->size() == 1 ? nested->get(kObjectKey) : nullptr;
-            const toml::node* asset = nested->size() == 1 ? nested->get(kAssetKey) : nullptr;
-            if (object != nullptr && object->is_integer()) {
-              out.add_value<natural_t>(name, behavior_field_kind::OBJECT, static_cast<natural_t>(object->value_or<int64_t>(0)));
-            } else if (asset != nullptr && asset->is_string()) {
-              const std::string path = asset->value_or<std::string>("");
-              out.add_text(name, behavior_field_kind::ASSET, path);
-            } else {
-              const ostd::vector<uint8_t> stream = fields_from_toml(*nested, std::format("{}.{}", where, name), warnings);
-              out.add(name, behavior_field_kind::STRUCT, stream);
-            }
-          } else {
-            warnings.push_back(std::format("script field '{}.{}' is of a kind a script field cannot be; ignored", where, name));
+          behavior_field_kind kind = behavior_field_kind::NONE;
+          if (value_from_toml(node, where, key.str(), warnings, kind, body)) {
+            out.add(key.str(), kind, body);
           }
         }
         return out.take();

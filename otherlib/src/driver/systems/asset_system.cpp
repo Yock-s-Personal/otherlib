@@ -31,16 +31,11 @@ namespace other {
     ///  them here keeps other-scene free of any driver dependency
     serialization::codec_services& scene_codec_services = serialization::default_codec_services();
     scene_codec_services.asset_path_of = [this](natural_t asset_id) -> std::string {
-      asset* ass = get_asset(asset_id);
-      if (ass == nullptr) {
+      if (get_asset(asset_id) == nullptr) {
         CORE_LOG_WARN("Scene serialization referenced unknown asset id {}; storing an empty path.", asset_id);
         return "";
       }
-
-      if (ass->absolute_path.empty()) {
-        return ass->virtual_path.generic_string();
-      }
-      return to_saved_asset_path(ass->absolute_path);
+      return saved_path_of(asset_id);
     };
     scene_codec_services.resolve_asset = [this](const std::string& path, const filepath& document) -> natural_t {
       const asset_path resolved = resolve_asset_path(path, document);
@@ -311,6 +306,14 @@ namespace other {
   asset* asset_system::get_asset(natural_t asset_id) {
     OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
     return asset_mgr->get_asset(asset_id);
+  }
+
+  std::string asset_system::saved_path_of(natural_t asset_id) {
+    const asset* held = get_asset(asset_id);
+    if (held == nullptr) {
+      return "";
+    }
+    return held->absolute_path.empty() ? held->virtual_path.generic_string() : to_saved_asset_path(held->absolute_path);
   }
 
   asset* asset_system::get_asset_by_virtual_path(const filepath& virtual_path) {

@@ -15,6 +15,7 @@
 #include "file/directory.hpp"
 #include "file/file_handle.hpp"
 #include "file/filesystem.hpp"
+#include "file/path_helpers.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
@@ -107,6 +108,18 @@ namespace other {
           return "Loading...";
         }
 
+        /// the asset a path a row showed is, so that a row asks once and not every frame
+        struct shown_asset {
+          natural_t id = 0;
+          uint64_t asked_at = 0;
+        };
+
+        /// built on first use: the arena is not there before main
+        ostd::unordered_map<std::string, shown_asset>& shown_assets() {
+          static ostd::unordered_map<std::string, shown_asset> shown;
+          return shown;
+        }
+
         glm::vec4 slot_border_color(asset_slot_state state) {
           switch (state) {
             case asset_slot_state::EMPTY: return colors::scene_object::kAssetSlotEmpty;
@@ -167,150 +180,205 @@ namespace other {
         return taken;
       }
 
+      namespace {
+
+        /// missing is what the slot holds when it holds a file there is none of: its name
+        ///  is shown as one that is not there, and it can be cleared
+        bool asset_slot(const std::string_view label, natural_t& asset_id, asset::type type, asset_handler* handler, driver* drvr, const std::string_view missing);
+
+      }  // namespace
+
       bool property_asset_field(const std::string_view label, natural_t& asset_id, asset::type type, asset_handler* handler, driver* drvr) {
-        OTHER_ASSERT(drvr != nullptr, "property_asset_field('{}') needs a driver", label);
-        PROFILE_SECTION("property_asset_field");
-        bool changed = false;
+        return asset_slot(label, asset_id, type, handler, drvr, {});
+      }
 
-        ImGui::PushID(label.data());
+      bool property_asset_path(const std::string_view label, std::string& path, asset::type type, driver* drvr) {
+        OTHER_ASSERT(drvr != nullptr, "property_asset_path('{}') needs a driver", label);
+        PROFILE_SECTION("property_asset_path");
+        /// a file that was not there is looked for again after this many frames
+        constexpr uint64_t kLookAgainAfter = 120;
+        constexpr size_t kMostShown = 256;
 
-        asset_slot_state state = asset_slot_state::EMPTY;
-        const std::string display = display_name_for(asset_id, handler, state);
+        asset_system& assets = drvr->get_kernel().get_core_system<asset_system>();
+        asset_handler* handler = assets.get_asset_manager().get();
+        auto& shown = shown_assets();
 
-        begin_property_row(label);
-
-        constexpr float kClearWidth = 20.f;
-        const bool show_clear = asset_id != 0;
-        float button_w = ImGui::CalcItemWidth() - (show_clear ? kClearWidth + 2.f : 0.f);
-
-        ImGui::PushStyleColor(ImGuiCol_Button, colors::rgba_to_imvec4(colors::inspector::kFieldBG));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
-        ImGui::PushStyleColor(ImGuiCol_Text, colors::rgba_to_imvec4(colors::inspector::kPropertyValueText));
-        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.f);
-
-        /// OpenPopup must run outside the row's PushID so it matches BeginPopup below
-        bool open_picker = ImGui::Button(display.c_str(), ImVec2(button_w, 0.f));
-        note_item(std::format("asset-field:{}", label));
-
-        /// accept drops from the asset browser
-        if (ImGui::BeginDragDropTarget()) {
-          if (const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType, ImGuiDragDropFlags_AcceptPeekOnly); peek != nullptr) {
-            const auto* data = static_cast<const asset_drag_drop_payload*>(peek->Data);
-            if (data != nullptr && (type == asset::EMPTY || data->asset_type == type)) {
-              state = asset_slot_state::DRAG_HOVER;
+        natural_t id = 0;
+        if (!path.empty()) {
+          const uint64_t now = drvr->frame_number();
+          auto known = shown.find(path);
+          /// asked again where the asset has gone since: its project was closed
+          const bool gone = known != shown.end() && (known->second.id != 0 ? !handler->asset_exists(known->second.id) : now - known->second.asked_at > kLookAgainAfter);
+          if (known == shown.end() || gone) {
+            if (shown.size() >= kMostShown) {
+              shown.clear();
             }
+            const asset_path found = find_asset_path(path);
+            known = shown.insert_or_assign(path, shown_asset{ .id = found.found() ? drvr->begin_asset_load(found.resolved) : 0, .asked_at = now }).first;
           }
-          if (const ImGuiPayload* dropped = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType); dropped != nullptr) {
-            const auto* data = static_cast<const asset_drag_drop_payload*>(dropped->Data);
-            if (data != nullptr && (type == asset::EMPTY || data->asset_type == type)) {
-              natural_t new_id = data->handler_asset_id;
-              if (new_id == 0 && data->path[0] != '\0') {
-                new_id = drvr->begin_asset_load(filepath{ data->path });
-              }
-              if (new_id != 0 && new_id != asset_id) {
-                asset_id = new_id;
-                changed = true;
+          id = known->second.id;
+        }
+
+        if (!asset_slot(label, id, type, handler, drvr, id == 0 ? std::string_view{ path } : std::string_view{})) {
+          return false;
+        }
+        path = id != 0 ? assets.saved_path_of(id) : std::string{};
+        return true;
+      }
+
+      namespace {
+
+        bool asset_slot(const std::string_view label, natural_t& asset_id, asset::type type, asset_handler* handler, driver* drvr, const std::string_view missing) {
+          OTHER_ASSERT(drvr != nullptr, "property_asset_field('{}') needs a driver", label);
+          PROFILE_SECTION("property_asset_field");
+          bool changed = false;
+
+          ImGui::PushID(label.data());
+
+          asset_slot_state state = asset_slot_state::EMPTY;
+          std::string display = display_name_for(asset_id, handler, state);
+          if (asset_id == 0 && !missing.empty()) {
+            const size_t slash = missing.find_last_of("/\\");
+            display = std::format("Missing: {}", slash == std::string_view::npos ? missing : missing.substr(slash + 1));
+            state = asset_slot_state::INVALID;
+          }
+
+          begin_property_row(label);
+
+          constexpr float kClearWidth = 20.f;
+          const bool show_clear = asset_id != 0 || !missing.empty();
+          float button_w = ImGui::CalcItemWidth() - (show_clear ? kClearWidth + 2.f : 0.f);
+
+          ImGui::PushStyleColor(ImGuiCol_Button, colors::rgba_to_imvec4(colors::inspector::kFieldBG));
+          ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
+          ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
+          ImGui::PushStyleColor(ImGuiCol_Text, colors::rgba_to_imvec4(colors::inspector::kPropertyValueText));
+          ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
+          ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.f);
+
+          /// OpenPopup must run outside the row's PushID so it matches BeginPopup below
+          bool open_picker = ImGui::Button(display.c_str(), ImVec2(button_w, 0.f));
+          note_item(std::format("asset-field:{}", label));
+
+          /// accept drops from the asset browser
+          if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType, ImGuiDragDropFlags_AcceptPeekOnly); peek != nullptr) {
+              const auto* data = static_cast<const asset_drag_drop_payload*>(peek->Data);
+              if (data != nullptr && (type == asset::EMPTY || data->asset_type == type)) {
+                state = asset_slot_state::DRAG_HOVER;
               }
             }
-          }
-          ImGui::EndDragDropTarget();
-        }
-
-        {
-          ImDrawList* dl = ImGui::GetWindowDrawList();
-          dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), colors::to_im_col(slot_border_color(state)), 3.f, 0, 1.5f);
-        }
-
-        if (show_clear) {
-          ImGui::SameLine(0.f, 2.f);
-          if (ImGui::Button("x", ImVec2(kClearWidth, 0.f))) {
-            asset_id = 0;
-            changed = true;
-          }
-        }
-
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(4);
-
-        end_property_row();
-
-        if (open_picker) {
-          ImGui::OpenPopup("##asset_pick");
-        }
-
-        ImGui::SetNextWindowSize(ImVec2(420.f, 340.f), ImGuiCond_Appearing);
-        if (ImGui::BeginPopup("##asset_pick")) {
-          /// one picker popup is open at a time, so a single shared cache is safe
-          static char search_buf[128] = {};
-          static ostd::vector<picker_entry> entries;
-
-          if (ImGui::IsWindowAppearing()) {
-            PROFILE_SECTION("property_asset_field--scan_assets");
-            search_buf[0] = '\0';
-            entries.clear();
-            /// a driver with no database offers what the engine has registered, as before
-            if (!collect_from_database(drvr, type, entries)) {
-              if (auto* fs = subsystem<file_system>::get(); fs != nullptr) {
-                if (ref<directory> mount = fs->get_mount("assets"); mount != nullptr) {
-                  collect_asset_files(mount, mount->absolute_path(), type, entries);
+            if (const ImGuiPayload* dropped = ImGui::AcceptDragDropPayload(kAssetDragDropPayloadType); dropped != nullptr) {
+              const auto* data = static_cast<const asset_drag_drop_payload*>(dropped->Data);
+              if (data != nullptr && (type == asset::EMPTY || data->asset_type == type)) {
+                natural_t new_id = data->handler_asset_id;
+                if (new_id == 0 && data->path[0] != '\0') {
+                  new_id = drvr->begin_asset_load(filepath{ data->path });
                 }
-              }
-            }
-            std::ranges::sort(entries, [](const picker_entry& a, const picker_entry& b) { return a.name < b.name; });
-            ImGui::SetKeyboardFocusHere();
-          }
-
-          ImGui::SetNextItemWidth(-FLT_MIN);
-          ImGui::InputTextWithHint("##asset_pick_search", "search assets...", search_buf, sizeof(search_buf));
-          ImGui::Separator();
-
-          if (ImGui::BeginChild("##asset_pick_list")) {
-            PROFILE_SECTION("property_asset_field--list_body");
-            if (ImGui::Selectable("<None>")) {
-              if (asset_id != 0) {
-                asset_id = 0;
-                changed = true;
-              }
-              ImGui::CloseCurrentPopup();
-            }
-
-            const std::string needle = to_lower(search_buf);
-            uint32_t shown = 0;
-            for (const auto& entry : entries) {
-              if (!needle.empty() &&
-                  to_lower(entry.name).find(needle) == std::string::npos &&
-                  to_lower(entry.rel_dir).find(needle) == std::string::npos) {
-                continue;
-              }
-              ++shown;
-
-              std::string row = entry.rel_dir.empty() ? entry.name : std::format("{}  ({})", entry.name, entry.rel_dir);
-              const bool picked = ImGui::Selectable(row.c_str());
-              note_item(std::format("asset-pick:{}", entry.name));
-              if (picked) {
-                const natural_t new_id = drvr->begin_asset_load(entry.abs_path);
                 if (new_id != 0 && new_id != asset_id) {
                   asset_id = new_id;
                   changed = true;
                 }
-                ImGui::CloseCurrentPopup();
               }
             }
+            ImGui::EndDragDropTarget();
+          }
 
-            if (shown == 0) {
-              const std::string_view type_name = type != asset::EMPTY ? kAssetTypeNames[static_cast<size_t>(type)].display_name : "matching";
-              ImGui::TextDisabled("no %.*s assets found", static_cast<int>(type_name.size()), type_name.data());
+          {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), colors::to_im_col(slot_border_color(state)), 3.f, 0, 1.5f);
+          }
+
+          if (show_clear) {
+            ImGui::SameLine(0.f, 2.f);
+            if (ImGui::Button("x", ImVec2(kClearWidth, 0.f))) {
+              asset_id = 0;
+              changed = true;
             }
           }
-          ImGui::EndChild();
-          ImGui::EndPopup();
+
+          ImGui::PopStyleVar(2);
+          ImGui::PopStyleColor(4);
+
+          end_property_row();
+
+          if (open_picker) {
+            ImGui::OpenPopup("##asset_pick");
+          }
+
+          ImGui::SetNextWindowSize(ImVec2(420.f, 340.f), ImGuiCond_Appearing);
+          if (ImGui::BeginPopup("##asset_pick")) {
+            /// one picker popup is open at a time, so a single shared cache is safe
+            static char search_buf[128] = {};
+            static ostd::vector<picker_entry> entries;
+
+            if (ImGui::IsWindowAppearing()) {
+              PROFILE_SECTION("property_asset_field--scan_assets");
+              search_buf[0] = '\0';
+              entries.clear();
+              /// a driver with no database offers what the engine has registered, as before
+              if (!collect_from_database(drvr, type, entries)) {
+                if (auto* fs = subsystem<file_system>::get(); fs != nullptr) {
+                  if (ref<directory> mount = fs->get_mount("assets"); mount != nullptr) {
+                    collect_asset_files(mount, mount->absolute_path(), type, entries);
+                  }
+                }
+              }
+              std::ranges::sort(entries, [](const picker_entry& a, const picker_entry& b) { return a.name < b.name; });
+              ImGui::SetKeyboardFocusHere();
+            }
+
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##asset_pick_search", "search assets...", search_buf, sizeof(search_buf));
+            ImGui::Separator();
+
+            if (ImGui::BeginChild("##asset_pick_list")) {
+              PROFILE_SECTION("property_asset_field--list_body");
+              if (ImGui::Selectable("<None>")) {
+                if (asset_id != 0) {
+                  asset_id = 0;
+                  changed = true;
+                }
+                ImGui::CloseCurrentPopup();
+              }
+
+              const std::string needle = to_lower(search_buf);
+              uint32_t shown = 0;
+              for (const auto& entry : entries) {
+                if (!needle.empty() &&
+                    to_lower(entry.name).find(needle) == std::string::npos &&
+                    to_lower(entry.rel_dir).find(needle) == std::string::npos) {
+                  continue;
+                }
+                ++shown;
+
+                std::string row = entry.rel_dir.empty() ? entry.name : std::format("{}  ({})", entry.name, entry.rel_dir);
+                const bool picked = ImGui::Selectable(row.c_str());
+                note_item(std::format("asset-pick:{}", entry.name));
+                if (picked) {
+                  const natural_t new_id = drvr->begin_asset_load(entry.abs_path);
+                  if (new_id != 0 && new_id != asset_id) {
+                    asset_id = new_id;
+                    changed = true;
+                  }
+                  ImGui::CloseCurrentPopup();
+                }
+              }
+
+              if (shown == 0) {
+                const std::string_view type_name = type != asset::EMPTY ? kAssetTypeNames[static_cast<size_t>(type)].display_name : "matching";
+                ImGui::TextDisabled("no %.*s assets found", static_cast<int>(type_name.size()), type_name.data());
+              }
+            }
+            ImGui::EndChild();
+            ImGui::EndPopup();
+          }
+
+          ImGui::PopID();
+          return changed;
         }
 
-        ImGui::PopID();
-        return changed;
-      }
+      }  // namespace
 
     }  // namespace inspector
   }  // namespace ui

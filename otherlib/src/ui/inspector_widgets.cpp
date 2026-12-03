@@ -8,6 +8,7 @@
 #include <imgui/imgui_internal.h>
 
 #include "theme/colors.hpp"
+#include "ui/item_probe.hpp"
 #include "ui/ui_helpers.hpp"
 #include "ui/unicode.hpp"
 
@@ -220,8 +221,19 @@ namespace other {
         ImGui::PopID();
       }
 
+      namespace {
+
+        /// the row being drawn, kept only while items are noted: where its field is, is
+        ///  then noted under "row:" and its label when the row ends
+        std::string s_noted_row;
+
+      }  // namespace
+
       void begin_property_row(const std::string_view label, float label_width) {
         ImGui::PushID(label.data());
+        if (noting_items()) {
+          s_noted_row = std::format("row:{}", label);
+        }
 
         /// property row is a horizontal group: label on left, fields on right
         const float avail_w = ImGui::GetContentRegionAvail().x;
@@ -259,6 +271,9 @@ namespace other {
       }
 
       void end_property_row() {
+        if (noting_items()) {
+          note_item(s_noted_row);
+        }
         ImGui::PopItemWidth();
         ImGui::PopID();
       }

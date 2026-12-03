@@ -53,7 +53,6 @@
 #include "scripting/scene_interface.hpp"
 #include "theme/colors.hpp"
 #include "tools/environment_console.hpp"
-#include "ui/component_drawer.hpp"
 
 namespace other {
   namespace detail {
@@ -443,7 +442,9 @@ namespace other {
       .bind<bindings::native_ui_object_header>("UIObjectHeader")
       .bind<bindings::native_ui_begin_component_section>("UIBeginComponentSection")
       .bind<bindings::native_ui_end_component_section>("UIEndComponentSection")
-      .bind<bindings::native_ui_component_fields>("UIComponentFields")
+      .bind<bindings::native_component_describe>("ComponentDescribe")
+      .bind<bindings::native_component_capture>("ComponentCapture")
+      .bind<bindings::native_component_apply>("ComponentApply")
       .bind<bindings::native_ui_add_component_button>("UIAddComponentButton")
       .bind<bindings::native_ui_property_bool>("UIPropertyBool")
       .bind<bindings::native_ui_property_float>("UIPropertyFloat")
@@ -455,6 +456,7 @@ namespace other {
       .bind<bindings::native_ui_property_vec3>("UIPropertyVec3")
       .bind<bindings::native_ui_property_vec4>("UIPropertyVec4")
       .bind<bindings::native_ui_property_text>("UIPropertyText")
+      .bind<bindings::native_ui_property_asset>("UIPropertyAsset")
       .bind<bindings::native_ui_asset_drop_target>("UIAssetDropTarget")
       .bind<bindings::native_ui_asset_drop_target_of>("UIAssetDropTargetOf")
       .bind<bindings::native_ui_asset_drag_source>("UIAssetDragSource");
@@ -799,10 +801,14 @@ namespace other {
       desc.display_name = display_name;
       desc.removable = removable;
       desc.color = &color;
-      /// an object's scripts are drawn by whoever draws the inspector, from what each
-      ///  behaviour says its fields are
-      if constexpr (!std::is_same_v<T, script_component>) {
-        desc.draw_fn = &ui::draw_component_fields<T>;
+      /// what it says it needs, by the ids those are registered under
+      [&]<typename... Ns>(needs<Ns...>) -> void {
+        (desc.needs.push_back(FNV(get_native_type_name<Ns>())), ...);
+      }(typename component_needs<T>::needed{});
+      if constexpr (requires(scene& in, natural_t object) { component_needs<T>::set_up(in, object); }) {
+        desc.set_up_fn = +[](void* in, uint64_t object) -> void {
+          component_needs<T>::set_up(*static_cast<scene*>(in), object);
+        };
       }
       set_ecs_lifecycle<T>(desc);
       abi::oe_get_registry().register_component(std::move(desc));

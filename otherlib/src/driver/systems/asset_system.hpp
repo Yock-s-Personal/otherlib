@@ -55,6 +55,8 @@ namespace other {
 
     asset* get_asset(natural_t asset_id);
     asset* get_asset_by_virtual_path(const filepath& virtual_path);
+    /// the path a scene saves the asset by. empty for an asset there is none of
+    std::string saved_path_of(natural_t asset_id);
     /// to be called only inside 'assets.new-asset-(un)loaded' or various 'xxx.asset-(un)loaded' events.
     asset_handler::pipeline_context* get_asset_pipeline_context(natural_t asset_id);
 

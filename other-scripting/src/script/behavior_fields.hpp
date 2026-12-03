@@ -10,6 +10,7 @@
  *             VEC2  VEC3  VEC4  QUAT (x y z w)               floats
  *             STRUCT                                         a stream
  *             OBJECT                                         u64: a scene object's id, 0 for none
+ *             LIST                                           [count u32] then each: [kind u8] [size u32] [bytes]
  *
  * every field can be skipped by its size alone. reading never asserts on the bytes: a stream
  * that is cut short is reported, not trusted
@@ -45,6 +46,7 @@ namespace other {
     QUAT,
     STRUCT,
     OBJECT,
+    LIST,
 
     NUM_KINDS,
   };
@@ -52,7 +54,10 @@ namespace other {
   /// what one saved field of a behaviour's type is, for whoever draws it. a runtime says
   ///  it as a stream too: a struct for each field, named as the field is, that holds "kind",
   ///  and where they apply "label", "tooltip", "group", "min" and "max", "read-only",
-  ///  "color", "separator", "members" (an enum's, a line each) and "fields" (a struct's own)
+  ///  "color", "separator", "members" (an enum's, a line each), "fields" (a struct's own)
+  ///  and "element" (what one of a list is: a description of one field). a field the type
+  ///  has that it cannot save is said too, of kind NONE: it has no value and no row, and
+  ///  is there to be named to whoever wonders where it is
   struct behavior_field_description {
     std::string name;
     behavior_field_kind kind = behavior_field_kind::NONE;
@@ -74,6 +79,8 @@ namespace other {
     ostd::vector<std::string> members;
     /// a struct's own fields
     ostd::vector<behavior_field_description> fields;
+    /// a list: what one of it is, as one description. empty for what is no list
+    ostd::vector<behavior_field_description> element;
   };
 
   namespace behavior_fields {
@@ -101,6 +108,8 @@ namespace other {
     /// the fields of a stream, in its order. false when the stream is cut short; a stream
     ///  of no bytes has no fields
     bool read(std::span<const uint8_t> stream, ostd::vector<field>& out);
+    /// what a list's body holds, in its order: each has a kind and a body and no name
+    bool read_list(std::span<const uint8_t> body, ostd::vector<field>& out);
 
     /// builds a stream a field at a time
     class writer {
@@ -125,8 +134,9 @@ namespace other {
       uint32_t fields = 0;
     };
 
-    /// asked about every field that is not a struct, those inside structs too. true when it
-    ///  put other bytes for the field in out_body; false leaves the field as it is
+    /// asked about every field that is not a struct or a list, those inside structs and
+    ///  lists too. true when it put other bytes for the field in out_body; false leaves the
+    ///  field as it is
     using change_fn = std::function<bool(const field&, ostd::vector<uint8_t>& out_body)>;
     /// the stream again with what change changed. a stream cut short comes back as it is
     ostd::vector<uint8_t> rewrite(std::span<const uint8_t> stream, const change_fn& change);
@@ -138,7 +148,7 @@ namespace other {
     /// what a runtime's describe wrote. false when it is cut short
     bool read_description(std::span<const uint8_t> stream, ostd::vector<behavior_field_description>& out);
 
-    /// every asset path that is not empty, those inside structs too
+    /// every asset path that is not empty, those inside structs and lists too
     void collect_assets(std::span<const uint8_t> stream, ostd::vector<std::string>& out);
     ostd::vector<uint8_t> rewrite_assets(std::span<const uint8_t> stream, const std::function<std::string(const std::string&)>& rewrite);
 

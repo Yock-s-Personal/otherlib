@@ -9,7 +9,11 @@
 #include "core/defines.hpp"
 #include "serialization/reflection.hpp"
 
+#include "object/component_needs.hpp"
+
 namespace other {
+
+  struct physics_component;
 
   /// a breakable rigid weld to another object's physics body; created when the scene plays,
   ///   resolved by NAME (the engine's restore-stable key). the seed of the construction model
@@ -23,11 +27,17 @@ namespace other {
     bool broken = false;
   };
 
+  /// a weld holds a body to another's
+  template <>
+  struct component_needs<physics_joint_component> {
+    using needed = needs<physics_component>;
+  };
+
 }  // namespace other
 
 OTHER_REFLECT(
   other::physics_joint_component,
-  field(target_object_name, other::attr::serializable("Attached To")),
-  field(break_force, other::attr::serializable("Break Force")))
+  field(target_object_name, other::attr::serializable("Attached To"), other::attr::object_name(), other::attr::tooltip("The object whose body this one is welded to.")),
+  field(break_force, other::attr::serializable("Break Force"), other::attr::tooltip("The force that breaks the weld, in newtons. 0 never breaks.")))
 
 #endif  // OTHER_SCENE_OBJECT_PHYSICS_JOINT_COMPONENT_HPP

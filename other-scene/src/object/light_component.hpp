@@ -32,13 +32,13 @@ namespace other {
 
 OTHER_REFLECT(
   other::point_light,
-  field(position, other::attr::serializable("Position")),
-  field(color, other::attr::serializable("Color"), other::attr::clamp<float>(0.0f, 1.0f)))
+  field(position, other::attr::serializable("Position"), other::attr::tooltip("Where it shines from, from its object's own place.")),
+  field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f)))
 
 OTHER_REFLECT(
   other::direction_light,
-  field(direction, other::attr::serializable("Direction")),
-  field(color, other::attr::serializable("Color"), other::attr::clamp<float>(0.0f, 1.0f)))
+  field(direction, other::attr::serializable("Direction"), other::attr::tooltip("The way its light travels.")),
+  field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f)))
 
 OTHER_REFLECT(
   other::point_light_component,

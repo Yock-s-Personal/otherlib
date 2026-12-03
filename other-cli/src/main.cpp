@@ -61,7 +61,6 @@ void otherlib_destroy_driver(other::driver* instance) {}
 }
 
 int main(int argc, char* argv[]) {
-  other::profiling::initialize_host_backend();
   auto& registry = other::cli::default_tool_registry();
 #ifdef OTHER_CLI_DEV_TOOLS
   other::cli::register_dev_tools(registry);
@@ -107,6 +106,13 @@ int main(int argc, char* argv[]) {
   ctx.err = [](std::string_view message) {
     std::println(stderr, "{}", message);
   };
+
+  /// oecli is profiled only while it does the engine's work itself. when it starts a
+  ///  driver (run, open, test) the driver is what a viewer connects to, and oecli must
+  ///  not be the program that has the profiler's port
+  if (const other::cli::tool* asked = registry.find_tool(args[0]); asked != nullptr && asked->profiled()) {
+    other::profiling::initialize_host_backend();
+  }
 
   const other::cli::tool_result result = registry.execute(ctx, args[0], std::span(args).subspan(1));
   if (!result.message.empty()) {

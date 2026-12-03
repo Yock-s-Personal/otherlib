@@ -7,6 +7,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
 
+#include "math/matrix.hpp"
+
 #include "physics/physics_environment.hpp"
 #include "physics_world/physics_body.hpp"
 #include "physics_world/physics_shape.hpp"
@@ -334,11 +336,7 @@ namespace other {
     };
     glm::quat inter_rot = glm::slerp(rotation_of(previous, prev_scale), rotation_of(current, curr_scale), falpha);
 
-    glm::mat4 translation_mat = glm::translate(glm::mat4(1.0f), inter_pos);
-    glm::mat4 rotation_mat = glm::mat4_cast(inter_rot);
-    glm::mat4 scale_mat = glm::scale(glm::mat4(1.0f), inter_scale);
-
-    return translation_mat * rotation_mat * scale_mat;
+    return compose_mat4(inter_pos, inter_rot, inter_scale);
   }
 
 }  // namespace other

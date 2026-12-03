@@ -65,6 +65,11 @@ namespace other {
       virtual std::string_view usage() const = 0;
 
       virtual tool_result execute(tool_context& ctx, std::span<const std::string> args) = 0;
+
+      /// true for a tool that does the engine's own work in this process (reads a scene,
+      ///  packages a project): oecli is then what a profiler is to see. a tool that only
+      ///  starts other programs and waits on them leaves the profiler to what it starts
+      virtual bool profiled() const { return false; }
     };
 
   }  // namespace cli

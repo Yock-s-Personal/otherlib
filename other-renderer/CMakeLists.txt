@@ -70,13 +70,9 @@ target_include_directories(other_renderer PRIVATE
 
 ## gpu timestamp zones (gl_profiler.hpp) talk to the host image's tracy client directly;
 ##  renderer objects must never be pulled into an unloadable plugin image (the client's
-##  DLL-unload deadlock - see core/profiler_backend.hpp). flags mirror other_core's.
+##  DLL-unload deadlock - see core/profiler_backend.hpp). the flags are other_core's.
 target_include_directories(other_renderer PRIVATE $<$<OR:$<CONFIG:Profile>,$<CONFIG:ProfileD>>:${OTHER_EXTERN_DIR}/tracy>)
-target_compile_definitions(other_renderer PRIVATE
-  "$<$<OR:$<CONFIG:Profile>,$<CONFIG:ProfileD>>:TRACY_ENABLE>"
-  "$<$<OR:$<CONFIG:Profile>,$<CONFIG:ProfileD>>:TRACY_CALLSTACK=10>"
-  "$<$<OR:$<CONFIG:Profile>,$<CONFIG:ProfileD>>:TRACY_ON_DEMAND>"
-)
+target_compile_definitions(other_renderer PRIVATE ${OTHER_TRACY_DEFINITIONS})
 
 ## imgui/SDL are in most renderer TUs but deliberately kept out of public headers;
 ##  precompile them for this target only

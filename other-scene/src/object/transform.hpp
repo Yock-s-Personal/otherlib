@@ -6,6 +6,7 @@
 
 #include "math/definitions.hpp"
 #include "math/euler.hpp"
+#include "math/matrix.hpp"
 #include "math/orthonormal_basis.hpp"
 #include "serialization/reflection.hpp"
 
@@ -26,8 +27,10 @@ namespace other {
       return parent_transform * get_local_model_matrix();
     }
 
+    /// placed, turned and sized in one step: the same matrix as the three below
+    ///  multiplied together, without the multiplying
     glm::mat4 get_local_model_matrix() const {
-      return local_translation_matrix() * local_rotation_matrix() * local_scale_matrix();
+      return compose_mat4(local_position, local_rotation_quat, local_scale);
     }
 
     glm::mat4 local_translation_matrix() const { return glm::translate(glm::mat4(1.0f), local_position); }

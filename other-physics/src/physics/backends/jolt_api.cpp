@@ -563,7 +563,7 @@ namespace other {
 
     JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
     for (auto [id, body_id] : jw.bodies) {
-      auto* b = world->find_if([&](physics_body* p) { return p != nullptr && p->id == id; });
+      physics_body* b = world->body_by_id(id);
       OTHER_ASSERT(b != nullptr, "Physics body {} in jolt world {} has no engine-side body.", id, world_id);
 
       JPH::RMat44 t = body_interface.GetWorldTransform(JPH::BodyID(body_id));

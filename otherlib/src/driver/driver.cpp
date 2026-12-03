@@ -115,6 +115,7 @@ namespace other {
     CORE_LOG_DEBUG("Entering main driver loop");
 
     /// frames a second the loop is held to; 0 holds it to none
+    bool uncap_frame_rate = get_config_value<bool>("application.uncap-frame-rate", false);
     frame_rate_enforcer frame_rate_guard{ static_cast<integer_t>(get_config_value<uint32_t>("application.frame-rate-limit", 120)) };
     /// a driver with no window to show them in can have its frames written to the log
     const bool write_statistics = get_config_value<bool>("application.log-frame-statistics", false);
@@ -129,7 +130,9 @@ namespace other {
       const loop_time updated = std::chrono::steady_clock::now();
       render();
       const loop_time rendered = std::chrono::steady_clock::now();
-      frame_rate_guard.wait();
+      if (!uncap_frame_rate) {
+        frame_rate_guard.wait();
+      }
       record_frame(begun, updated, rendered, std::chrono::steady_clock::now(), write_statistics);
     } while (current_driver_state() != driver_state::DRIVER_STATE_STOPPED);
   }

@@ -305,7 +305,7 @@ namespace other {
   }
 
   bool scene_tree::node_has_tag(size_t idx, const std::string_view tag) const {
-    PROFILE_SECTION("scene_tree::node_has_tag");
+    PROFILE_SECTION_VERBOSE("scene_tree::node_has_tag");
     OTHER_ASSERT(nodes != nullptr, "Node array is not initialized.");
 
     const node* n = node_at(idx);

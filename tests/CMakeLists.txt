@@ -10,6 +10,7 @@ target_sources(other_tests
     PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/fuzzing.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/version_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/transform_matrix_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/config_table_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/reflection_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/state_machine_tests.cpp

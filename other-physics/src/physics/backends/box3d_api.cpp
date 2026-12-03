@@ -538,7 +538,7 @@ namespace other {
     box3d_world& bw = world_state(world_id);
 
     for (auto& [engine_id, backend_bits] : bw.bodies) {
-      auto* body = world->find_if([&](physics_body* p) { return p != nullptr && p->id == engine_id; });
+      physics_body* body = world->body_by_id(engine_id);
       OTHER_ASSERT(body != nullptr, "Physics body {} in box3d world {} has no engine-side body.", engine_id, world_id);
 
       b3BodyId body_id = b3LoadBodyId(backend_bits);

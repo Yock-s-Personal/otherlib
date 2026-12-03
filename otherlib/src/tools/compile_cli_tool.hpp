@@ -18,6 +18,7 @@ namespace other {
       std::string_view name() const override { return "compile"; }
       std::string_view summary() const override { return "Package a project as a folder that runs on its own"; }
       std::string_view usage() const override;
+      bool profiled() const override { return true; }
 
       tool_result execute(tool_context& ctx, std::span<const std::string> args) override;
     };

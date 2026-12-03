@@ -333,8 +333,26 @@ namespace other {
   constexpr inline detail::matrix_hadamard_product_fn matrix_hadamard_product{};
   constexpr inline detail::matrix_vector_product_fn matrix_vector_product{};
 
+  /// -- the matrices of transforms ------------------------------------------
+  ///  each of these is plain arithmetic on floats, with no call into glm: they run for
+  ///  every object and body each frame, and a build that is not optimised pays for every
+  ///  glm operator as a call
+
+  /// a matrix that places, turns and sizes, taken apart into those three. the rotation
+  ///  is always a rotation (a unit quaternion), whatever the matrix:
+  ///  - shear, which a turned object under a parent stretched along one axis has, is
+  ///    taken out and not given back
+  ///  - a matrix that mirrors, as one with an odd number of negative scales does, gives
+  ///    a negative x scale, and the rotation that goes with it
+  ///  - a scale of 0 along an axis gives 0 there, and a direction made up from the others
+  ///  the last row has to be 0 0 0 1. a matrix whose last number is 0 gives nothing
   void decompose_mat4(const glm::mat4& mat, glm::vec3& out_translation, glm::quat& out_rotation, glm::vec3& out_scale);
+  /// the matrix that sizes, then turns, then places: what decompose_mat4 takes apart
   glm::mat4 compose_mat4(const glm::vec3& translation, const glm::quat& rotation, const glm::vec3& scale);
+  /// left * right for two matrices whose last row is 0 0 0 1, as every transform's is
+  glm::mat4 multiply_affine(const glm::mat4& left, const glm::mat4& right);
+  /// the inverse of such a matrix, which is one too
+  glm::mat4 inverse_affine(const glm::mat4& mat);
 
 }  // namespace other
 

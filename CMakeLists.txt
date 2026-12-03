@@ -88,6 +88,27 @@ set(BUILD_CONFIG_MACRO "$<$<CONFIG:Debug>:OTHER_ENVIRONMENT_DEBUG>$<$<CONFIG:Rel
 set(DLL_CONFIG "$<IF:$<OR:$<CONFIG:Debug>,$<CONFIG:ProfileD>>,debug,release>")
 set(ASSEMBLY_CONFIG "$<IF:$<OR:$<CONFIG:Debug>,$<CONFIG:ProfileD>>,Debug,Release>")
 
+## how tracy's own code is compiled in the two profiling configurations, for the two
+##  targets that include its headers: other_core, which holds the client, and
+##  other_renderer, for the gpu's zones. they have to agree, since these change what the
+##  headers declare.
+##  - on demand: nothing is recorded until a viewer is connected
+##  - delayed init with a manual lifetime: the client is started by the program that asks
+##    (profiling::initialize_host_backend) and not when the image loads. a program that
+##    only starts another, as `oecli run` starts the editor, would otherwise hold tracy's
+##    port, and the viewer would find it in the editor's place with nothing to show
+set(OTHER_TRACY_CALLSTACK_DEPTH "0" CACHE STRING "How many frames of the stack every profiling zone records for tracy; 0 for none. Recording them costs several times a zone's own time")
+set(OTHER_PROFILING_CONFIG "$<OR:$<CONFIG:Profile>,$<CONFIG:ProfileD>>")
+set(OTHER_TRACY_DEFINITIONS
+  "$<${OTHER_PROFILING_CONFIG}:TRACY_ENABLE>"
+  "$<${OTHER_PROFILING_CONFIG}:TRACY_ON_DEMAND>"
+  "$<${OTHER_PROFILING_CONFIG}:TRACY_DELAYED_INIT>"
+  "$<${OTHER_PROFILING_CONFIG}:TRACY_MANUAL_LIFETIME>"
+)
+if (OTHER_TRACY_CALLSTACK_DEPTH GREATER 0)
+  list(APPEND OTHER_TRACY_DEFINITIONS "$<${OTHER_PROFILING_CONFIG}:TRACY_CALLSTACK=${OTHER_TRACY_CALLSTACK_DEPTH}>")
+endif()
+
 message(STATUS "Build configuration: ${BUILD_CONFIG_MACRO}")
 if (NOT CMAKE_BUILD_TYPE)
   message(FATAL_ERROR "CMAKE_BUILD_TYPE is not set. Please specify a build type (Debug, Release).")

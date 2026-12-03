@@ -51,8 +51,9 @@ namespace other {
       active_backend.store(backend, std::memory_order_release);
     }
 
-    /// exe images only: wakes the tracy client in this image and installs the direct table.
-    ///  never call from a library that can be unloaded
+    /// exe images only: starts the tracy client in this image and installs the direct
+    ///  table. until it is called the image has no client, takes no port, and every zone
+    ///  is inert. never call from a library that can be unloaded
     void initialize_host_backend();
 
     /// table the host hands to plugins (records with copied strings); null while profiling

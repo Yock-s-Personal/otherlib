@@ -20,6 +20,7 @@ namespace other {
       std::string_view name() const override { return "model"; }
       std::string_view summary() const override { return "Inspect model files and extract their animation clips (.fbx/.obj/.gltf/.glb/.dae/.3ds)"; }
       std::string_view usage() const override;
+      bool profiled() const override { return true; }
 
       tool_result execute(tool_context& ctx, std::span<const std::string> args) override;
     };
@@ -32,6 +33,7 @@ namespace other {
       std::string_view name() const override { return "anim"; }
       std::string_view summary() const override { return "Inspect standalone animation clips (.oanim)"; }
       std::string_view usage() const override;
+      bool profiled() const override { return true; }
 
       tool_result execute(tool_context& ctx, std::span<const std::string> args) override;
     };

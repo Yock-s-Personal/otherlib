@@ -634,7 +634,7 @@ namespace other {
         /// the body pose is world space, the entity stores local TRS under its parent
         glm::mat4 local = body->interpolated_transform;
         if (const scene_object* parent = get_parent(handle.id); parent != nullptr) {
-          local = glm::inverse(get_world_transform(parent->id)) * local;
+          local = multiply_affine(inverse_affine(get_world_transform(parent->id)), local);
         }
 
         glm::vec3 unused_scale;  /// physics never writes scale
@@ -827,8 +827,8 @@ namespace other {
   void scene::revalidate_physics() {
     PROFILE_SECTION("scene::revalidate_physics");
     fit_character_bodies();
-    storage->registry.view<object_handle, physics_component, transform>().each(
-      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform&) {
+    storage->registry.view<object_handle, physics_component>().each(
+      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp) {
         if (phys_comp.body == nullptr) {
           return;  /// physics-off profile
         }
@@ -1269,6 +1269,18 @@ namespace other {
     return children;
   }
 
+  scene_object* scene::find_main_camera_object() const {
+    /// the one found last time, while it is still there and still has the tag
+    if (main_camera_object != 0) {
+      if (scene_object* kept = find_object(main_camera_object); kept != nullptr && storage->tree.node_has_tag(main_camera_object, object_tags::kMainCamera)) {
+        return kept;
+      }
+    }
+    scene_object* found = find_object_with_tag(object_tags::kMainCamera);
+    main_camera_object = found != nullptr ? found->id : 0;
+    return found;
+  }
+
   scene_object* scene::find_object_with_tag(const std::string_view tag) const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::find_object_with_tag");
@@ -1473,7 +1485,7 @@ namespace other {
   camera* scene::get_primary_camera() {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_primary_camera");
-    scene_object* obj = find_object_with_tag(object_tags::kMainCamera);
+    scene_object* obj = find_main_camera_object();
     if (obj != nullptr) {
       camera_component* cam_comp = get_component<camera_component>(obj);
       if (cam_comp != nullptr) {
@@ -1486,7 +1498,7 @@ namespace other {
   const camera* scene::get_primary_camera() const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_primary_camera_const");
-    const scene_object* obj = find_object_with_tag(object_tags::kMainCamera);
+    const scene_object* obj = find_main_camera_object();
     if (obj != nullptr) {
       const camera_component* cam_comp = get_component<camera_component>(obj);
       if (cam_comp != nullptr) {
@@ -1498,7 +1510,7 @@ namespace other {
 
   transform& scene::get_transform(scene_object* object) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_transform");
+    PROFILE_SECTION_VERBOSE("scene::get_transform");
     OTHER_ASSERT(object != nullptr, "Cannot get transform from a null scene object.");
 
     entt::entity entity = entt::entity(object->registry_id);
@@ -1510,7 +1522,7 @@ namespace other {
 
   const transform& scene::get_transform(const scene_object* object) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_transform_const");
+    PROFILE_SECTION_VERBOSE("scene::get_transform_const");
     OTHER_ASSERT(object != nullptr, "Cannot get transform from a null scene object.");
 
     entt::entity entity = entt::entity(object->registry_id);
@@ -1532,26 +1544,25 @@ namespace other {
   glm::mat4 scene::get_world_transform(scene_object* obj) const {
     ASSERT_MAIN_THREAD();
     OTHER_ASSERT(obj != nullptr, "Cannot get world transform from a null scene object.");
-    PROFILE_SECTION("scene::get_world_transform");
-
     return get_world_transform(obj->id);
   }
 
   glm::mat4 scene::get_world_transform(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_world_transform");
+    /// asked for every object that is drawn and every body, each frame
+    PROFILE_SECTION_VERBOSE("scene::get_world_transform");
 
     const scene_tree::node* node = storage->tree.node_at(id);
     OTHER_ASSERT(node != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
 
-    {
-      PROFILE_SECTION("scene::get_world_transform--recursive-compute");
-      if (scene_tree::node* parent_node = node->parent; parent_node != nullptr) {
-        return get_transform(node->object).world_matrix(get_world_transform(parent_node->id));
-      } else {
-        return get_transform(node->object).world_matrix();
-      }
+    /// from the object up to the top: each parent's matrix goes on the left of what is
+    ///  under it. every one of them places, turns and sizes, so the short product does
+    const auto& transforms = storage->registry.storage<transform>();
+    glm::mat4 world = transforms.get(entt::entity(node->object->registry_id)).get_local_model_matrix();
+    for (const scene_tree::node* above = node->parent; above != nullptr; above = above->parent) {
+      world = multiply_affine(transforms.get(entt::entity(above->object->registry_id)).get_local_model_matrix(), world);
     }
+    return world;
   }
 
   glm::mat4 scene::get_local_transform(scene_object* obj) const {
@@ -1787,6 +1798,7 @@ namespace other {
     bool draw_overflow_warned = false;
     {
       PROFILE_SECTION("scene::prepare_render_data--render_view");
+      renderer_backend* backend = subsystem<renderer_backend>::get();
       storage->registry.view<object_handle, render_component>().each([&](const object_handle& handle, render_component& render) {
         if (!render.visible) {
           return;
@@ -1824,7 +1836,6 @@ namespace other {
         natural_t hash = asset_handler->get_asset_hash(render.model_asset_id);
         OTHER_ASSERT(hash != 0, "Asset hash is 0 for asset ID {}.", render.model_asset_id);
 
-        renderer_backend* backend = subsystem<renderer_backend>::get();
         ref<model_source> model_src = backend->get_model_source(hash);
         if (model_src == nullptr) {
           /// unloaded from the renderer (or mid-reload): drop the draw and forget the stale instance
@@ -1850,8 +1861,11 @@ namespace other {
         OTHER_ASSERT(!submeshes.empty(), "Model source has no submeshes");
         const ostd::vector<material>& imported_materials = model_src->imported_materials();
 
-        const auto sm_idxs = draw_model->submesh_indices;
+        /// by reference: this is every drawn object, every frame, and a copy is an allocation
+        const auto& sm_idxs = draw_model->submesh_indices;
         OTHER_ASSERT(!sm_idxs.empty(), "Model has no submeshes");
+        /// where the object is, once for all its submeshes
+        const glm::mat4 world_transform = get_world_transform(handle.id);
         for (const auto& sm_idx : sm_idxs) {
           OTHER_ASSERT(sm_idx < submeshes.size(), "Submesh index out of bounds");
 
@@ -1919,8 +1933,6 @@ namespace other {
             call.line_thickness = 1.f;
           }
 
-          glm::mat4 world_transform = get_world_transform(handle.id);  // * transform_it->second;
-
           size_t index = call.instance_count++;
           data.draw_tints[mesh_index].tints[index] = render.tint;
           data.model_buffers[mesh_index].model_matrices[index] = world_transform;
@@ -1978,7 +1990,7 @@ namespace other {
 
   bool scene::object_has_tag(natural_t id, const std::string_view tag) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::object_has_tag");
+    PROFILE_SECTION_VERBOSE("scene::object_has_tag");
     return storage->tree.node_has_tag(id, tag);
   }
 

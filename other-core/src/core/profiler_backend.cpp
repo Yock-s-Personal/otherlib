@@ -12,6 +12,7 @@
 
 #ifdef OTHER_INCLUDE_PROFILING
 
+  #include <atomic>
   #include <cstring>
 
   #include "tracy/tracy/TracyC.h"
@@ -27,7 +28,14 @@ namespace other {
     static_assert(offsetof(source_location, color) == offsetof(struct ___tracy_source_location_data, color));
     namespace {
 
+      /// how many frames of the stack a zone, an allocation and a message each record
+      ///  (OTHER_TRACY_CALLSTACK_DEPTH). none unless the build asks: it costs several
+      ///  times what a zone does, so the times a viewer shows are no longer the engine's
+  #ifdef TRACY_CALLSTACK
       constexpr int32_t kCallstackDepth = TRACY_CALLSTACK;
+  #else
+      constexpr int32_t kCallstackDepth = 0;
+  #endif
 
       /// converted member-wise (no layout cast): tracy's context grows a connectionId
       ///  field under TRACY_ON_DEMAND (0.14) and may grow again
@@ -138,6 +146,15 @@ namespace other {
     }  // namespace
 
     void initialize_host_backend() {
+      /// the client is started here, and not when the image loads: a program that has it
+      ///  linked in and only starts another, as oecli starts a driver, would otherwise
+      ///  hold tracy's port, and a viewer would find it in the driver's place, with
+      ///  nothing to show. it is not stopped by hand: the process ending stops it, and
+      ///  zones can still be closing on other threads while the statics go
+      static std::atomic<bool> started{ false };
+      if (!started.exchange(true)) {
+        ___tracy_startup_profiler();
+      }
       install_backend(&kDirectTable);
     }
 

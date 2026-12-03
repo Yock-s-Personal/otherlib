@@ -496,6 +496,12 @@ namespace other {
 
     void mark_changed();
     uint64_t change_revision = 0;
+
+    /// the object that had the main camera's tag when it was last looked for. it is asked
+    ///  for every frame, and looked for among every object only when this one no longer
+    ///  has the tag
+    mutable natural_t main_camera_object = 0;
+    scene_object* find_main_camera_object() const;
     scope<scene_storage> storage = nullptr;
 
     opt<serialization::scene_document> pending_document = std::nullopt;

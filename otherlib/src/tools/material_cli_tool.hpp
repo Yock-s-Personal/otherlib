@@ -17,6 +17,7 @@ namespace other {
       std::string_view name() const override { return "material"; }
       std::string_view summary() const override { return "Inspect material files (.omat)"; }
       std::string_view usage() const override;
+      bool profiled() const override { return true; }
 
       tool_result execute(tool_context& ctx, std::span<const std::string> args) override;
     };

@@ -17,6 +17,9 @@ metadata = [
 ]
 core-log-level = "info"
 core-log-file = "logs/editor.log"
+## if this is true then the frame rate limit is ignored
+# uncap-frame-rate = true
+# frame-rate-limit = 120
 auto-play-loaded-scenes = false
 # every scene of the open project is kept loaded, to be edited. without it loading follows
 # the project's scene graph, as it does in a game: the active scene and its neighbours

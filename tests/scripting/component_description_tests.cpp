@@ -558,7 +558,7 @@ namespace other {
     const std::string text = write_scene_toml(capture_scene(source, default_codec_services()));
     EXPECT_NE(text.find("body_type = \"DYNAMIC\""), std::string::npos) << text;
     EXPECT_NE(text.find("shape_kind = \"PHYSICS_SHAPE_CAPSULE\""), std::string::npos) << text;
-    EXPECT_NE(text.find("schema-version = 3"), std::string::npos);
+    EXPECT_NE(text.find("schema-version = 4"), std::string::npos);
     EXPECT_NE(text.find("plane = \"GRID_PLANE_XY\""), std::string::npos) << text;
     EXPECT_NE(text.find("coordinate_system = \"GRID_COORDINATES_POLAR\""), std::string::npos) << text;
     EXPECT_NE(text.find("bus = \"MUSIC\""), std::string::npos) << text;

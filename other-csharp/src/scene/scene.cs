@@ -11,6 +11,12 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, float, float, float, UInt64> NativeCreateObject;
     [NativeFunction("SceneDestroyObject")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, void> NativeDestroyObject;
+    [NativeFunction("SceneInstantiatePrefab")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, UInt64, UInt64> NativeInstantiatePrefab;
+    [NativeFunction("SceneDuplicateObject")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, UInt64> NativeDuplicateObject;
+    [NativeFunction("SceneObjectPrefab")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, int, int*, UInt64> NativeObjectPrefab;
     [NativeFunction("SceneHasObject")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, NativeBool32> NativeHasObject;
     [NativeFunction("SceneGetObjectName")]
@@ -33,7 +39,13 @@ namespace Other
     [NativeFunction("SceneObjectHasTag")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, NativeBool32> NativeObjectHasTag;
     [NativeFunction("SceneAddObjectTag")]
-    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, void> NativeAddObjectTag;
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, NativeBool32> NativeAddObjectTag;
+    [NativeFunction("SceneObjectTags")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, int, int> NativeObjectTags;
+    [NativeFunction("SceneCanTagObject")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, byte*, int, uint> NativeCanTagObject;
+    [NativeFunction("SceneKnownTags")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, int, int> NativeKnownTags;
     [NativeFunction("SceneRemoveObjectTag")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, void> NativeRemoveObjectTag;
 
@@ -56,6 +68,59 @@ namespace Other
       {
         using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
         return SceneObject.FromId(NativeCreateObject(name_utf8.Pointer, position.X, position.Y, position.Z));
+      }
+    }
+
+    /// lays a prefab down: an object for each the prefab has, under a parent or at the
+    ///  top of the scene. the prefab is named as a scene names it
+    ///  ("my-game://assets/prefabs/enemy.oprefab") or by its path. the top of what was
+    ///  made; null, and why in the log, when the prefab cannot be read
+    public static SceneObject? Instantiate(string prefab, SceneObject? parent = null)
+    {
+      unsafe
+      {
+        using var prefab_utf8 = new Utf8Arg(prefab, stackalloc byte[Utf8Arg.StackSize]);
+        ulong made = NativeInstantiatePrefab(prefab_utf8.Pointer, parent != null ? parent.ObjectID : 0);
+        return made != 0 ? SceneObject.FromId(made) : null;
+      }
+    }
+
+    /// the same, the top put at a place in the world
+    public static SceneObject? Instantiate(string prefab, Vec3 position, SceneObject? parent = null)
+    {
+      SceneObject? made = Instantiate(prefab, parent);
+      if (made != null)
+      {
+        made.Transform.Position = position;
+      }
+      return made;
+    }
+
+    /// the top of the prefab's instance an object is part of, and the prefab it names.
+    ///  0 and nothing for an object of no prefab
+    public static ulong ObjectPrefab(ulong id, out string prefab)
+    {
+      unsafe
+      {
+        Span<byte> text = stackalloc byte[512];
+        int size = 0;
+        ulong top;
+        fixed (byte* at = text)
+        {
+          top = NativeObjectPrefab(id, at, text.Length, &size);
+        }
+        if (top != 0 && size >= text.Length)
+        {
+          byte[] longer = new byte[size + 1];
+          fixed (byte* at = longer)
+          {
+            top = NativeObjectPrefab(id, at, longer.Length, &size);
+          }
+          prefab = System.Text.Encoding.UTF8.GetString(longer, 0, Math.Min(size, longer.Length - 1));
+          return top;
+        }
+        prefab = top != 0 ? System.Text.Encoding.UTF8.GetString(text[..Math.Max(size, 0)]) : "";
+        return top;
       }
     }
 
@@ -173,14 +238,80 @@ namespace Other
         return NativeObjectHasTag(id, tag_utf8.Pointer);
       }
     }
-    public static void AddObjectTag(ulong id, string tag)
+    /// false where the tag's rule does not let it be put on the object: the log says why
+    public static bool AddObjectTag(ulong id, string tag)
     {
       unsafe
       {
         using var tag_utf8 = new Utf8Arg(tag, stackalloc byte[Utf8Arg.StackSize]);
-        NativeAddObjectTag(id, tag_utf8.Pointer);
+        return NativeAddObjectTag(id, tag_utf8.Pointer);
       }
     }
+
+    /// the tags the object has, in the order they were put on it
+    public static string[] ObjectTags(ulong id)
+    {
+      unsafe
+      {
+        byte* text = stackalloc byte[kTagText];
+        int size = NativeObjectTags(id, text, kTagText);
+        return size > 0 && size < kTagText ? Utf8Arg.Read(text).Split('\n', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+      }
+    }
+
+    /// whether the tag can be put on the object, and where it cannot, why as a sentence
+    public static TagAnswer CanTagObject(ulong id, string tag, out string why)
+    {
+      unsafe
+      {
+        using var tag_utf8 = new Utf8Arg(tag, stackalloc byte[Utf8Arg.StackSize]);
+        byte* said = stackalloc byte[kTagText];
+        said[0] = 0;
+        var answer = (TagAnswer)NativeCanTagObject(id, tag_utf8.Pointer, said, kTagText);
+        why = answer == TagAnswer.Yes ? "" : Utf8Arg.Read(said);
+        return answer;
+      }
+    }
+
+    /// the tags there are to choose from: those that have a rule, the engine's first, then
+    ///  those an object of the scene has. made each time it is asked for
+    public static TagInfo[] KnownTags
+    {
+      get
+      {
+        unsafe
+        {
+          byte[] text = new byte[4096];
+          int size;
+          fixed (byte* at = text)
+          {
+            size = NativeKnownTags(at, text.Length);
+          }
+          if (size >= text.Length)
+          {
+            text = new byte[size + 1];
+            fixed (byte* at = text)
+            {
+              size = NativeKnownTags(at, text.Length);
+            }
+          }
+          if (size <= 0 || size >= text.Length)
+          {
+            return Array.Empty<TagInfo>();
+          }
+          string[] lines = System.Text.Encoding.UTF8.GetString(text, 0, size).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+          var known = new TagInfo[lines.Length];
+          for (int i = 0; i < lines.Length; i++)
+          {
+            string[] parts = lines[i].Split('\t');
+            known[i] = new TagInfo(parts[0], parts.Length > 1 && int.TryParse(parts[1], out int most) ? most : 0, parts.Length > 2 ? parts[2] : "");
+          }
+          return known;
+        }
+      }
+    }
+
+    private const int kTagText = 2048;
     public static void RemoveObjectTag(ulong id, string tag)
     {
       unsafe

@@ -49,6 +49,7 @@ namespace other {
     task load_texture(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_audio(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_stub_asset(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
+    task load_prefab(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_animation(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_model_source(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_script_project(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
@@ -95,6 +96,7 @@ namespace other {
     detail::load_asset_declaration,
     detail::load_material,
     detail::load_font,
+    detail::load_prefab,
     detail::empty_loader,
   };
 
@@ -113,6 +115,7 @@ namespace other {
     detail::unload_asset_declaration,
     detail::unload_material,
     detail::unload_font,
+    detail::unload_stub_asset,
     detail::empty_unloader,
   };
 
@@ -136,6 +139,7 @@ namespace other {
       case asset::ASSET_DECLARATION: return make_scope<asset_declaration_pipeline>(events, handler);
       case asset::MATERIAL: return make_scope<material_pipeline>(events, handler);
       case asset::FONT: return make_scope<font_pipeline>(events, handler);
+      case asset::PREFAB: return make_scope<stub_pipeline>(events, handler);
       default:
         OTHER_ASSERT(false, "No asset pipeline for asset type {}", type);
     }
@@ -369,6 +373,15 @@ namespace other {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
       CORE_LOG_WARN("No {} backend yet; asset '{}' is tracked but carries no runtime data", asset_ptr->asset_type, asset_ptr->load_path.string());
+      co_await task::yield();
+      call_pipeline_fn<stub_pipeline>(pipeline, on_success);
+      co_return;
+    }
+
+    /// a prefab is tracked as a file and holds nothing here: its document is read where
+    ///  it is laid down (serialization::prefab_library), and read again when it is written
+    task load_prefab(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
+      verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
       co_await task::yield();
       call_pipeline_fn<stub_pipeline>(pipeline, on_success);
       co_return;

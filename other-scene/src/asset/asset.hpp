@@ -63,6 +63,9 @@ namespace other {
 
       FONT,
 
+      /// one object and what is under it, to be laid down in a scene any number of times
+      PREFAB,
+
       EMPTY,
       NUM_ASSET_TYPES,
     };
@@ -149,10 +152,12 @@ namespace other {
 
     asset_name{ "font", "Font" },
 
+    asset_name{ "prefab", "Prefab" },
+
     asset_name{ "empty", "Empty" },
   };
 
-  constexpr inline size_t kNumAssetExtensions = 29;
+  constexpr inline size_t kNumAssetExtensions = 31;
   constexpr inline std::array<std::string_view, kNumAssetExtensions> kFileExtensions = {
     ".jpg",  // TEXTURE
     ".png",  // TEXTURE
@@ -195,6 +200,9 @@ namespace other {
     ".ttf",    // FONT
     ".otf",    // FONT
     ".ofont",  // FONT (baked: the texture of its glyphs and their table)
+
+    ".oprefab",   // PREFAB (a scene's text, of one object and what is under it)
+    ".oprefabb",  // PREFAB (the same as a scene's bytes)
 
     ".toml",
     /// a file of declarations of the command language; what it is, is what it declares
@@ -239,6 +247,9 @@ namespace other {
       { asset::FONT, ".ttf" },
       { asset::FONT, ".otf" },
       { asset::FONT, ".ofont" },
+
+      { asset::PREFAB, ".oprefab" },
+      { asset::PREFAB, ".oprefabb" },
 
       { asset::ASSET_DECLARATION, ".toml" },
       { asset::ASSET_DECLARATION, ".oass" },

@@ -223,7 +223,12 @@ namespace other {
       if (desc == nullptr || desc->add_fn == nullptr) {
         return false;
       }
-      return detail::add_with_needs(*s, obj_id, *desc, 0);
+      const bool added = detail::add_with_needs(*s, obj_id, *desc, 0);
+      /// what it has is not what it had: a tag that is given by itself may now be its
+      if (added) {
+        s->settle_object_tags(obj_id);
+      }
+      return added;
     }
 
     nbool32 oe_remove_component(uint64_t obj_id, uint64_t comp_id) {
@@ -242,7 +247,12 @@ namespace other {
                       needed_by->display_name.empty() ? needed_by->name : needed_by->display_name);
         return false;
       }
-      return desc->remove_fn(s, obj_id);
+      const bool removed = desc->remove_fn(s, obj_id);
+      /// a tag that needed it goes with it
+      if (removed) {
+        s->settle_object_tags(obj_id);
+      }
+      return removed;
     }
 
     nbool32 oe_get_field_bool(uint64_t obj_id, uint64_t comp_id, uint64_t field_id, nbool32* out) {

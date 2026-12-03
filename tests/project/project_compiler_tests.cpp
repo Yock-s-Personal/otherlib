@@ -873,6 +873,59 @@ namespace other {
     EXPECT_TRUE(report.warnings.empty()) << report.warnings.front();
   }
 
+  TEST_F(project_compiler_tests, an_instance_of_a_prefab_is_laid_down_in_the_package_and_a_prefab_brings_what_it_reaches) {
+    write_content();
+    /// a crate with a lid, and a prefab no scene has, which a script may lay down
+    write("game/assets/prefabs/crate.oprefab",
+          "[scene]\nschema-version = 4\nname = \"Crate\"\n\n"
+          "[[objects]]\nid = 1\nname = \"Crate\"\n"
+          "[objects.components.render]\nmodel_asset_id = \"game/assets/models/crate.obj\"\nmaterial_asset_id = \"game/assets/materials/crate.omat\"\n\n"
+          "[[objects]]\nid = 2\nparent = 1\nname = \"Lid\"\n"
+          "[objects.components.audio-source]\nclip_asset_id = \"game/assets/audio/thud.wav\"\n");
+    write("game/assets/prefabs/voice.oprefab",
+          "[scene]\nschema-version = 4\nname = \"Voice\"\n\n"
+          "[[objects]]\nid = 1\nname = \"Voice\"\n"
+          "[objects.components.audio-source]\nclip_asset_id = \"game/assets/audio/voice/line-1.wav\"\n");
+    /// the scene has the crate twice, as what differs: one of them calls its lid a top
+    write("game/assets/scenes/main.oscn",
+          "[scene]\nschema-version = 4\nname = \"main\"\n\n"
+          "[[objects]]\nid = 5\nname = \"Crate A\"\nprefab = \"game/assets/prefabs/crate.oprefab\"\nprefab-objects = [ 2, 6 ]\n"
+          "[[objects.differs]]\nobject = 2\nname = \"Top\"\n\n"
+          "[[objects]]\nid = 7\nname = \"Crate B\"\nprefab = \"game/assets/prefabs/crate.oprefab\"\nprefab-objects = [ 2, 8 ]\n");
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_TRUE(report.warnings.empty()) << report.warnings.front();
+    const filepath game = report.package_root / "game";
+
+    /// the packaged scene is plain objects: every one the prefab has, and no link
+    const serialization::scene_parse_result packaged = serialization::load_scene_document(game / "assets/scenes/main.oscnb");
+    ASSERT_TRUE(packaged.success()) << packaged.error;
+    ASSERT_EQ(packaged.document->objects.size(), 4u);
+    ostd::vector<std::string> names = {};
+    for (const serialization::object_record& object : packaged.document->objects) {
+      names.push_back(object.name);
+      EXPECT_TRUE(object.prefab.empty()) << object.name;
+      EXPECT_EQ(object.prefab_object, 0u) << object.name;
+      EXPECT_FALSE(object.linked) << object.name;
+      EXPECT_EQ(object.components.size(), 1u) << object.name;
+    }
+    EXPECT_EQ(names, (ostd::vector<std::string>{ "Crate A", "Top", "Crate B", "Lid" }));
+    EXPECT_EQ(packaged.document->objects[1].parent_file_id, 5u);
+    EXPECT_EQ(packaged.document->objects[1].file_id, 6u);
+
+    /// what the instances reach through the prefab comes along, and so does every
+    ///  prefab with what it reaches: a script may lay any of them down
+    for (const std::string_view used : { "assets/models/crate.obj", "assets/materials/crate.omat", "assets/audio/thud.wav", "assets/prefabs/crate.oprefab", "assets/prefabs/voice.oprefab",
+                                         "assets/audio/voice/line-1.wav" }) {
+      EXPECT_TRUE(std::filesystem::is_regular_file(game / used)) << used;
+    }
+    EXPECT_EQ(std::ranges::count(report.left_out, "assets/audio/voice/line-1.wav"), 0);
+    EXPECT_EQ(std::ranges::count(report.left_out, "assets/models/statue.fbx"), 1);
+    /// and the project's own scene is as it was written
+    EXPECT_TRUE(read(project_folder / "assets/scenes/main.oscn").contains("prefab-objects = [ 2, 6 ]"));
+  }
+
   TEST_F(project_compiler_tests, keep_ships_what_the_game_loads_by_path_and_exclude_ships_nothing_it_names) {
     write_content();
     write("game/game.toml", std::format("{}\n[package]\n"

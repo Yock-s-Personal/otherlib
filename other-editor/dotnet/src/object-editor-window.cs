@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Other.Core;
 using Other.UI;
 
 namespace Other.Editor
@@ -12,6 +13,8 @@ namespace Other.Editor
   public class ObjectEditorWindow : UIWindow
   {
     private const int kSearchLength = 64;
+    private const int kTagLength = 64;
+    private const int kTagsToALine = 3;
 
     /// the object shown and its name, kept: asking for a name makes a string
     private SceneObject? shown;
@@ -21,6 +24,50 @@ namespace Other.Editor
     ///  the next time it is drawn
     private bool transform_shut;
     private bool? fold_transform;
+
+    /// the tags of the object shown, and the button each is, kept until the scene or the
+    ///  object is not what it was
+    private string[] tags = Array.Empty<string>();
+    private string[] tag_buttons = Array.Empty<string>();
+    private ulong tags_of;
+    private ulong tags_revision = ulong.MaxValue;
+    /// what the list of tags to add offers, read when it is opened
+    private TagInfo[] known_tags = Array.Empty<TagInfo>();
+    private string new_tag = "";
+
+    /// what the object shown is to a prefab is the whole instance compared with its
+    ///  prefab: asked again a moment after something here changed it, and otherwise now
+    ///  and then, for what another window or an undo changed
+    private const float kPrefabAskSeconds = 0.25f;
+    private const float kPrefabAskAnyway = 1f;
+    private bool prefab_stale;
+    private PrefabState prefab = PrefabState.None;
+    private ulong prefab_of;
+    private ulong prefab_revision = ulong.MaxValue;
+    private float prefab_asked;
+    private string prefab_line = "";
+    private string prefab_message = "";
+    /// the fields of each component of the object shown that are not as the prefab has
+    ///  them, by the component's name, and the components the prefab does not have
+    private readonly Dictionary<string, List<string>> differing = new();
+    private readonly HashSet<string> added = new();
+    /// the row whose menu is open: its component and its field
+    private string menu_component = "";
+    private string menu_field = "";
+    private string menu_title = "";
+    private bool open_field_menu;
+    /// what a menu or a button asked for, done once the rows are drawn
+    private enum PrefabAct
+    {
+      None,
+      PutBack,
+      Write,
+      CutLoose,
+      Select,
+    }
+    private PrefabAct prefab_act;
+    private string act_component = "";
+    private string act_field = "";
 
     private readonly List<ComponentType> components = new();
     private readonly List<SceneObject> one = new();
@@ -81,6 +128,9 @@ namespace Other.Editor
           item.Name = name;
         }
       }
+      DrawTags(item);
+      ReadPrefab(item);
+      DrawPrefab(item);
       UIWidgets.Separator();
 
       ComponentType? scripts = ComponentType.Scripts;
@@ -94,8 +144,31 @@ namespace Other.Editor
           Widgets.SetNextComponentSectionOpen(fold_transform.Value);
           fold_transform = null;
         }
-        if (Widgets.BeginComponentSection(type, out bool remove))
+        bool is_added = added.Contains(type.Name);
+        differing.TryGetValue(type.Name, out List<string>? marked);
+        bool open = Widgets.BeginComponentSection(type, out bool remove);
+        /// a component with something the prefab's does not have: a menu on its heading
+        if ((marked != null || is_added) && UIWidgets.BeginPopupContextItem("##prefab-component"))
         {
+          UIWidgets.TextDisabled(is_added ? $"{type.Name}: not in the prefab" : $"{type.Name}: {marked!.Count} not as the prefab has");
+          UIWidgets.Separator();
+          if (UIWidgets.MenuItem(is_added ? "Take it off, as the prefab is" : "Put back all of it"))
+          {
+            AskPrefab(PrefabAct.PutBack, type.Name, "");
+          }
+          if (UIWidgets.MenuItem("Write all of it into the prefab"))
+          {
+            AskPrefab(PrefabAct.Write, type.Name, "");
+          }
+          UIWidgets.EndPopup();
+        }
+        if (open)
+        {
+          if (is_added)
+          {
+            UIWidgets.TextColored(Widgets.MarkedColor, "Not in the prefab: right-click its heading.");
+          }
+          Widgets.MarkedFields = marked;
           /// what the game's UI has beside its rows is one undo step each, made where
           ///  it is drawn
           UIInspector.Notes(item, type.Name);
@@ -105,9 +178,20 @@ namespace Other.Editor
           }
           /// a value that is dragged changes every frame: it is one undo step once it stops
           bool changed = ReferenceEquals(type, scripts) ? Widgets.Behaviors(item) : Widgets.ComponentFields(item, type);
+          Widgets.MarkedFields = null;
+          if (Widgets.MarkedFieldClicked != null)
+          {
+            menu_component = type.Name;
+            menu_field = Widgets.MarkedFieldClicked;
+            menu_title = $"{type.Name}: {Widgets.MarkedFieldLabel}";
+            Widgets.MarkedFieldClicked = null;
+            open_field_menu = true;
+          }
           if (changed)
           {
             Edits.Changed();
+            /// what differs is asked again soon after a change
+            prefab_stale = true;
           }
           if (type.Name == "UI Button")
           {
@@ -133,6 +217,352 @@ namespace Other.Editor
       one.Add(item);
       DrawAddComponent(one);
       one.Clear();
+
+      DrawFieldMenu();
+      DoPrefab(item);
+    }
+
+    /// what the object is to a prefab, read again when the scene or the object is not
+    ///  what it was and a moment has gone by
+    private void ReadPrefab(SceneObject item)
+    {
+      prefab_asked += Time.DeltaTime;
+      ulong revision = SceneView.Revision;
+      bool another = item.ObjectID != prefab_of;
+      prefab_stale |= revision != prefab_revision;
+      /// an object of no prefab is asked about only when the scene is not what it was
+      bool due = prefab_stale ? prefab_asked >= kPrefabAskSeconds : prefab.Part != PrefabPart.None && prefab_asked >= kPrefabAskAnyway;
+      if (!another && !due)
+      {
+        return;
+      }
+      prefab_of = item.ObjectID;
+      prefab_revision = revision;
+      prefab_asked = 0f;
+      prefab_stale = false;
+      if (another)
+      {
+        prefab_message = "";
+      }
+      prefab = Prefabs.Of(item);
+
+      differing.Clear();
+      added.Clear();
+      if (prefab.Part == PrefabPart.None)
+      {
+        prefab_line = "";
+        return;
+      }
+      int of_this = 0;
+      PrefabDifference[] all = prefab.Differences;
+      for (int i = 0; i < all.Length; i++)
+      {
+        if (all[i].Object != item.ObjectID)
+        {
+          continue;
+        }
+        of_this++;
+        if (all[i].Added)
+        {
+          added.Add(all[i].Component);
+        }
+        else if (all[i].Component.Length > 0)
+        {
+          if (!differing.TryGetValue(all[i].Component, out List<string>? fields))
+          {
+            fields = new List<string>();
+            differing[all[i].Component] = fields;
+          }
+          fields.Add(all[i].Field);
+        }
+      }
+      string name = System.IO.Path.GetFileNameWithoutExtension(prefab.Prefab);
+      string what = prefab.Part == PrefabPart.Top ? $"Prefab: {name}" : $"Part of prefab: {name}";
+      if (!prefab.Readable)
+      {
+        prefab_line = $"{what}  (its file cannot be read)";
+      }
+      else if (!prefab.SameShape)
+      {
+        prefab_line = $"{what}  (not its shape any more: cut loose on save)";
+      }
+      else if (all.Length == 0)
+      {
+        prefab_line = $"{what}  (as the prefab is)";
+      }
+      else
+      {
+        prefab_line = $"{what}  ({of_this} here, {all.Length} in all not as the prefab is)";
+      }
+    }
+
+    /// a line that says which prefab the object is of, and what can be done with the
+    ///  whole instance
+    private void DrawPrefab(SceneObject item)
+    {
+      if (prefab.Part == PrefabPart.None)
+      {
+        return;
+      }
+      UIWidgets.TextColored(Widgets.MarkedColor, prefab_line);
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip(prefab.Prefab);
+      }
+      bool can = prefab.Readable && prefab.SameShape && Playback.State == PlaybackState.Stopped;
+      UIWidgets.BeginDisabled(!can || prefab.Differences.Length == 0);
+      if (UIWidgets.SmallButton("Put All Back"))
+      {
+        AskPrefab(PrefabAct.PutBack, "", "");
+      }
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip("Everything of this instance is as the prefab has it again. Where it is stays.");
+      }
+      UIWidgets.EndDisabled();
+      UIWidgets.SameLine();
+      UIWidgets.BeginDisabled(!can);
+      if (UIWidgets.SmallButton("Write All"))
+      {
+        AskPrefab(PrefabAct.Write, "", "");
+      }
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip("The prefab's file is written from this instance, with what was added under it. Every other instance changes with it. This is not undone.");
+      }
+      UIWidgets.EndDisabled();
+      UIWidgets.SameLine();
+      if (UIWidgets.SmallButton("Cut Loose"))
+      {
+        AskPrefab(PrefabAct.CutLoose, "", "");
+      }
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip("These are plain objects from here on: the prefab no longer changes them.");
+      }
+      if (prefab.Part == PrefabPart.Part)
+      {
+        UIWidgets.SameLine();
+        if (UIWidgets.SmallButton("Select Top"))
+        {
+          AskPrefab(PrefabAct.Select, "", "");
+        }
+      }
+      if (prefab_message.Length > 0)
+      {
+        UIWidgets.TextDisabled(prefab_message);
+      }
+    }
+
+    private void AskPrefab(PrefabAct what, string component, string field)
+    {
+      prefab_act = what;
+      act_component = component;
+      act_field = field;
+    }
+
+    /// the menu of a row that is not as the prefab has it
+    private void DrawFieldMenu()
+    {
+      if (open_field_menu)
+      {
+        open_field_menu = false;
+        UIWidgets.OpenPopup("##prefab-field");
+      }
+      if (!UIWidgets.BeginPopup("##prefab-field"))
+      {
+        return;
+      }
+      UIWidgets.TextDisabled(menu_title);
+      UIWidgets.Separator();
+      if (UIWidgets.MenuItem("Put back"))
+      {
+        AskPrefab(PrefabAct.PutBack, menu_component, menu_field);
+      }
+      if (UIWidgets.MenuItem("Write into the prefab"))
+      {
+        AskPrefab(PrefabAct.Write, menu_component, menu_field);
+      }
+      UIWidgets.EndPopup();
+    }
+
+    /// what was asked for, once every row is drawn: the scene's objects are made again
+    ///  by most of these, and a row drawn after would be of an object that is gone
+    private void DoPrefab(SceneObject item)
+    {
+      PrefabAct what = prefab_act;
+      prefab_act = PrefabAct.None;
+      if (what == PrefabAct.None || !item.IsAlive)
+      {
+        return;
+      }
+      switch (what)
+      {
+        case PrefabAct.PutBack:
+          prefab_message = Prefabs.PutBack(item, act_component, act_field);
+          break;
+
+        case PrefabAct.Write:
+          prefab_message = Prefabs.WriteIntoPrefab(item, act_component, act_field);
+          if (prefab_message.Length == 0)
+          {
+            Assets.Refresh();
+          }
+          break;
+
+        case PrefabAct.CutLoose:
+          Prefabs.CutLoose(item);
+          prefab_message = "";
+          break;
+
+        case PrefabAct.Select:
+          if (prefab.Top != null && prefab.Top.IsAlive)
+          {
+            Selection.Set(prefab.Top);
+          }
+          break;
+
+        default:
+          break;
+      }
+      /// asked again at once: it is not what it was
+      prefab_of = 0;
+      shown = null;
+    }
+
+    /// the object's tags in a row, each a button that takes it off, and a button that
+    ///  opens the list of tags there are to add
+    private void DrawTags(SceneObject item)
+    {
+      ulong revision = Scene.Revision;
+      if (item.ObjectID != tags_of || revision != tags_revision)
+      {
+        tags_of = item.ObjectID;
+        tags_revision = revision;
+        tags = Scene.ObjectTags(item.ObjectID);
+        tag_buttons = new string[tags.Length];
+        for (int i = 0; i < tags.Length; i++)
+        {
+          tag_buttons[i] = tags[i] + " x";
+        }
+      }
+
+      UIWidgets.TextDisabled("Tags");
+      string? taken_off = null;
+      for (int i = 0; i < tags.Length; i++)
+      {
+        /// a few to a line: a row of many would run off the window
+        if (i % kTagsToALine != 0 || i == 0)
+        {
+          UIWidgets.SameLine();
+        }
+        if (UIWidgets.SmallButton(tag_buttons[i]))
+        {
+          taken_off = tags[i];
+        }
+        if (UIWidgets.IsItemHovered())
+        {
+          UIWidgets.SetTooltip("Click to take this tag off.");
+        }
+      }
+      UIWidgets.SameLine();
+      if (UIWidgets.SmallButton("+ Tag"))
+      {
+        new_tag = "";
+        known_tags = Scene.KnownTags;
+        UIWidgets.OpenPopup("##add-tag");
+      }
+
+      if (taken_off != null)
+      {
+        using (Edits.Begin("Remove Tag"))
+        {
+          item.RemoveTag(taken_off);
+        }
+      }
+      DrawAddTag(item);
+    }
+
+    /// the list a tag is added from: one typed, or one of those the engine knows and the
+    ///  scene uses. one that cannot be added is shown with why; one that only one object
+    ///  can have, and another has, is offered as a move
+    private void DrawAddTag(SceneObject item)
+    {
+      UIWidgets.SetNextWindowSize(380f, 0f);
+      if (!UIWidgets.BeginPopup("##add-tag"))
+      {
+        return;
+      }
+
+      UIWidgets.SetNextItemWidth(250f);
+      UIWidgets.InputTextWithHint("##new-tag", "a tag of your own...", ref new_tag, kTagLength);
+      string typed = new_tag.Trim();
+      string why_not = "";
+      bool can = typed.Length > 0 && Scene.CanTagObject(item.ObjectID, typed, out why_not) == TagAnswer.Yes;
+      UIWidgets.SameLine();
+      UIWidgets.BeginDisabled(!can);
+      if (UIWidgets.SmallButton("Add"))
+      {
+        using (Edits.Begin("Add Tag"))
+        {
+          item.AddTag(typed);
+        }
+        UIWidgets.CloseCurrentPopup();
+      }
+      UIWidgets.EndDisabled();
+      if (typed.Length > 0 && !can)
+      {
+        UIWidgets.TextDisabled(why_not);
+      }
+      UIWidgets.Separator();
+
+      for (int i = 0; i < known_tags.Length; i++)
+      {
+        TagInfo known = known_tags[i];
+        TagAnswer answer = Scene.CanTagObject(item.ObjectID, known.Name, out string why);
+        if (answer == TagAnswer.HasIt)
+        {
+          continue;
+        }
+
+        SceneObject? has_it = answer == TagAnswer.TooMany && known.Most == 1 ? SceneObject.FindWithTag(known.Name) : null;
+        if (answer == TagAnswer.Yes)
+        {
+          if (UIWidgets.Selectable(known.Name))
+          {
+            using (Edits.Begin("Add Tag"))
+            {
+              item.AddTag(known.Name);
+            }
+            UIWidgets.CloseCurrentPopup();
+          }
+        }
+        else if (has_it != null)
+        {
+          /// what one object has and only one can: taken from it and put here, as one step
+          if (UIWidgets.Selectable($"{known.Name}  (moves it from '{has_it.Name}')"))
+          {
+            using (Edits.Begin("Move Tag"))
+            {
+              has_it.RemoveTag(known.Name);
+              if (!item.AddTag(known.Name))
+              {
+                has_it.AddTag(known.Name);
+              }
+            }
+            UIWidgets.CloseCurrentPopup();
+          }
+        }
+        else
+        {
+          UIWidgets.TextDisabled($"{known.Name}: {why}");
+        }
+        if (known.Says.Length > 0 && UIWidgets.IsItemHovered())
+        {
+          UIWidgets.SetTooltip(known.Says);
+        }
+      }
+      UIWidgets.EndPopup();
     }
 
     /// several objects: a section for each kind of component every one of them has

@@ -193,6 +193,9 @@ namespace other {
       case asset::FONT:
         return "fonts";
 
+      case asset::PREFAB:
+        return "prefabs";
+
       case asset::INPUT_MAP:
       case asset::RENDERING_PIPELINE:
       default:

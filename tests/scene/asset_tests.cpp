@@ -63,6 +63,8 @@ namespace other {
     EXPECT_EQ(asset::get_type_from_extension(".oscnb"), asset::SCENE);
     EXPECT_EQ(asset::get_type_from_extension(".os"), asset::SCRIPT);
     EXPECT_EQ(asset::get_type_from_extension(".omat"), asset::MATERIAL);
+    EXPECT_EQ(asset::get_type_from_extension(".oprefab"), asset::PREFAB);
+    EXPECT_EQ(asset::get_type_from_extension(".oprefabb"), asset::PREFAB);
     EXPECT_EQ(asset::get_type_from_extension(".unknown"), asset::EMPTY);
     /// regression: the extension table once value-initialized a trailing slot, making
     ///  the empty extension classify as TEXTURE (type 0)

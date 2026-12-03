@@ -210,11 +210,11 @@ namespace other {
     probe("SetAll");
     point_holder_at_held(source);
     const scene_document doc = capture_scene(source, default_codec_services());
-    EXPECT_EQ(doc.schema_version, 3u);
+    EXPECT_EQ(doc.schema_version, 4u);
 
     const std::string text = write_scene_toml(doc);
     for (const std::string_view expected : {
-           "schema-version = 3",
+           "schema-version = 4",
            "[objects.components.script.fields.FieldsBehavior]",
            "speed = 0.1\n",
            "gait = \"Sprint\"",

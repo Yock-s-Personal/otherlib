@@ -71,6 +71,8 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_serializer_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/object_tags_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/prefab_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/game_ui_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/project_tool_tests.cpp
@@ -150,6 +152,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/asset_picture_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/prefab_edits_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scratch_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/other_test_main.cpp

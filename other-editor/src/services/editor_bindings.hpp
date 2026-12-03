@@ -326,6 +326,20 @@ namespace other {
     void native_editor_graph_place_set(const char* name, float x, float y);
     void native_editor_graph_places_end(const char* step, nbool32 recorded);
 
+    /// Prefabs: what an object is to a prefab. the answer is the prefab's path, and
+    ///  after it a line for each thing that differs: the object, the component, the field
+    ///  and whether the component was added, with a tab between. flags: bits 0 and 1 the
+    ///  part it is (0 none, 1 the top, 2 under it), bit 2 the prefab can be read, bit 3 the
+    ///  instance is still the prefab's shape
+    const char* native_editor_prefab_state(natural_t object, natural_t* out_top, uint32_t* out_flags);
+    /// the file that was made, or with out_made false why none was
+    const char* native_editor_prefab_make(natural_t object, const char* folder, nbool32* out_made);
+    natural_t native_editor_prefab_place(const char* path, natural_t parent);
+    /// each answers with nothing when it was done, and otherwise with why it was not
+    const char* native_editor_prefab_put_back(natural_t object, const char* component, const char* field);
+    const char* native_editor_prefab_write(natural_t object, const char* component, const char* field);
+    void native_editor_prefab_cut_loose(natural_t object);
+
     /// fn is a void (*)(), called once a frame while the UI is drawn: where the C# side
     ///  checks its commands' keys. null for none
     void native_editor_set_frame_function(void* fn);

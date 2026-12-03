@@ -166,6 +166,10 @@ namespace other {
           if (ImGui::SmallButton("x")) {
             *out_remove_requested = true;
           }
+          /// for a tool that points at it from outside
+          if (noting_items()) {
+            note_item(std::format("remove:{}", component_name));
+          }
           ImGui::PopStyleColor(3);
         }
 
@@ -226,6 +230,8 @@ namespace other {
         /// the row being drawn, kept only while items are noted: where its field is, is
         ///  then noted under "row:" and its label when the row ends
         std::string s_noted_row;
+        /// what the labels of rows are written in while rows are marked
+        opt<glm::vec4> s_label_color = std::nullopt;
 
       }  // namespace
 
@@ -255,7 +261,8 @@ namespace other {
 
         /// label - clipped to the label column so long names don't bleed into fields
         {
-          scoped_color text_col(ImGuiCol_Text, colors::rgba_to_imvec4(colors::inspector::kPropertyLabel));
+          scoped_color text_col(ImGuiCol_Text,
+                                s_label_color.has_value() ? ImVec4{ s_label_color->r, s_label_color->g, s_label_color->b, s_label_color->a } : colors::rgba_to_imvec4(colors::inspector::kPropertyLabel));
           ImGui::AlignTextToFramePadding();
 
           const ImVec2 cursor = ImGui::GetCursorScreenPos();
@@ -268,6 +275,10 @@ namespace other {
         /// same line, then offset to field column
         ImGui::SameLine(effective_label_w);
         ImGui::PushItemWidth(field_region_w);
+      }
+
+      void set_property_label_color(const glm::vec4* color) {
+        s_label_color = color != nullptr ? opt<glm::vec4>{ *color } : std::nullopt;
       }
 
       void end_property_row() {

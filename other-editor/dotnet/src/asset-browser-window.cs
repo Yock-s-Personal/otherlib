@@ -60,7 +60,7 @@ namespace Other.Editor
     /// the kinds the filter offers, in the order it lists them
     private static readonly AssetKind[] kFilterKinds =
     {
-      AssetKind.Scene, AssetKind.Material, AssetKind.Model, AssetKind.Texture, AssetKind.Animation, AssetKind.Audio, AssetKind.Font,
+      AssetKind.Scene, AssetKind.Prefab, AssetKind.Material, AssetKind.Model, AssetKind.Texture, AssetKind.Animation, AssetKind.Audio, AssetKind.Font,
       AssetKind.ScriptFile, AssetKind.ScriptProject, AssetKind.RenderPipeline, AssetKind.InputMap, AssetKind.Declaration,
     };
     private static readonly string[] kind_names = new string[(int)AssetKind.Other + 1];
@@ -202,6 +202,12 @@ namespace Other.Editor
         }
       }
       UIWidgets.EndChild();
+      /// an object of the scene let go over what the folder holds is made a prefab there
+      SceneObject? made_of = Widgets.ObjectDropTarget();
+      if (made_of != null)
+      {
+        MakePrefab(made_of);
+      }
       if (details != null && UIWidgets.BeginChild("asset-details", 0f, details_height, ChildFlags.Borders))
       {
         DrawDetails();

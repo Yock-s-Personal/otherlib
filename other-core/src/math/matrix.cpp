@@ -104,10 +104,11 @@ namespace other {
     out_scale.x = length(row[0]);
     row[0] = scale(row[0], static_cast<T>(1));
 
-    // Ignore shear
+    /// shear is taken out and not given back: a turned object under a parent that is
+    ///  stretched along one axis has it, and the rotation read from rows that are not at
+    ///  right angles is no rotation (its quaternion is not of length 1)
     //// Compute XY shear factor and make 2nd row orthogonal to 1st.
-    // Skew.z = dot(row[0], row[1]);
-    // row[1] = detail::combine(row[1], row[0], static_cast<T>(1), -Skew.z);
+    row[1] -= row[0] * dot(row[0], row[1]);
 
     // Now, compute Y scale and normalize 2nd row.
     out_scale.y = length(row[1]);
@@ -115,10 +116,8 @@ namespace other {
     // Skew.z /= Scale.y;
 
     //// Compute XZ and YZ shears, orthogonalize 3rd row.
-    // Skew.y = glm::dot(row[0], row[2]);
-    // row[2] = detail::combine(row[2], row[0], static_cast<T>(1), -Skew.y);
-    // Skew.x = glm::dot(row[1], row[2]);
-    // row[2] = detail::combine(row[2], row[1], static_cast<T>(1), -Skew.x);
+    row[2] -= row[0] * dot(row[0], row[2]);
+    row[2] -= row[1] * dot(row[1], row[2]);
 
     // Next, get Z scale and normalize 3rd row.
     out_scale.z = length(row[2]);

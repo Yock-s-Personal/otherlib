@@ -6,6 +6,7 @@
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
 #include "serialization/component_codec.hpp"
+#include "serialization/prefab_library.hpp"
 
 #include "scene/scene.hpp"
 
@@ -36,6 +37,12 @@ namespace other {
         return "";
       }
       return saved_path_of(asset_id);
+    };
+    /// a prefab is read from its file the first time an object names it, and again when
+    ///  the file has been written since
+    scene_codec_services.prefab_of = [](const std::string& path) -> const serialization::scene_document* {
+      const asset_path resolved = find_asset_path(path);
+      return resolved.found() ? serialization::prefabs().get(resolved.resolved) : nullptr;
     };
     scene_codec_services.resolve_asset = [this](const std::string& path, const filepath& document) -> natural_t {
       const asset_path resolved = resolve_asset_path(path, document);
@@ -99,6 +106,7 @@ namespace other {
     register_asset_events(asset::RENDERING_PIPELINE);
     register_asset_events(asset::MATERIAL);
     register_asset_events(asset::FONT);
+    register_asset_events(asset::PREFAB);
   }
 
   void asset_system::tick(driver_kernel* kernel, double dt) {

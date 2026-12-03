@@ -11,7 +11,10 @@
 #include "core/logger_sinks.hpp"
 #include "event/event_system.hpp"
 #include "file/filesystem.hpp"
+#include "file/path_helpers.hpp"
 #include "memory/arena.hpp"
+#include "serialization/prefab_library.hpp"
+#include "serialization/prefab_link.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "render/pipeline_declarations.hpp"
@@ -139,6 +142,22 @@ namespace other {
         }
         for (const std::string& warning : loaded.warnings) {
           ctx.print("warning: {}", warning);
+        }
+
+        /// a scene's bytes hold every object: an instance that the text has as what differs
+        ///  from its prefab is made whole from the prefab's file, found from where the scene is
+        if (output_extension == serialization::kSceneBinaryExtension && serialization::has_linked_instances(*loaded.document)) {
+          ostd::vector<std::string> unread = {};
+          *loaded.document = serialization::expand_instances(
+            *loaded.document,
+            [&parsed](const std::string& path) -> const serialization::scene_document* {
+              const asset_path prefab = find_asset_path(path, parsed.input);
+              return prefab.found() ? serialization::prefabs().get(prefab.resolved) : nullptr;
+            },
+            &unread);
+          if (!unread.empty()) {
+            return tool_result::error(std::format("{}. run this from the folder the project's paths are written from", unread.front()));
+          }
         }
 
         filepath output = parsed.output.value_or(filepath(parsed.input).replace_extension(output_extension));

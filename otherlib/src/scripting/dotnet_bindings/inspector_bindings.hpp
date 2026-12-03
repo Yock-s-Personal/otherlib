@@ -34,6 +34,8 @@ namespace other {
 
     /// a row for a value: the label, and the field that edits it. true when it was changed
     nbool32 native_ui_property_bool(const char* label, nbool32* value);
+    /// the rows drawn next write their labels in this colour; off puts the usual one back
+    void native_ui_property_label_color(nbool32 on, float r, float g, float b, float a);
     nbool32 native_ui_property_float(const char* label, float* value, float speed);
     nbool32 native_ui_property_int32(const char* label, int32_t* value);
     nbool32 native_ui_property_uint32(const char* label, uint32_t* value);

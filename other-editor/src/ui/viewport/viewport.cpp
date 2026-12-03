@@ -203,13 +203,15 @@ namespace other {
           /// nothing to drop
         } else if (data->asset_type == asset::MODEL_SOURCE) {
           editor_ctx.place_model(path, { at.x, at.y });
+        } else if (data->asset_type == asset::PREFAB) {
+          prefab_edits::place_in_view(editor_ctx, path, { at.x, at.y });
         } else if (data->asset_type == asset::MATERIAL) {
           /// a material is given to the object it is let go on
           if (const std::string refusal = editor_ctx.assign_material(path, { at.x, at.y }); !refusal.empty()) {
             CORE_LOG_INFO("{}", refusal);
           }
         } else {
-          CORE_LOG_INFO("A model or a material can be dropped into the Scene View; '{}' is neither.", path);
+          CORE_LOG_INFO("A model, a prefab or a material can be dropped into the Scene View; '{}' is none of them.", path);
         }
       }
       ImGui::EndDragDropTarget();

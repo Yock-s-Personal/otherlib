@@ -50,7 +50,8 @@ namespace other {
     void populate_test_scene(scene& s) {
       scene_object& parent = s.create_object("Parent");
       s.set_transform(parent.id, transform(glm::vec3(1.f, 2.f, 3.f), glm::quat(1.f, 0.f, 0.f, 0.f), glm::vec3(2.f, 2.f, 2.f)));
-      s.add_object_tag(parent.id, "sun");
+      /// as a file has it: the object is no light, and a rule would refuse it the sun
+      s.restore_object_tag(parent.id, "sun");
 
       grid_component grid = {};
       grid.coordinate_system = GRID_COORDINATES_POLAR;

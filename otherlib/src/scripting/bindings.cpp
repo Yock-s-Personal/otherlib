@@ -448,6 +448,7 @@ namespace other {
       .bind<bindings::native_component_apply>("ComponentApply")
       .bind<bindings::native_ui_add_component_button>("UIAddComponentButton")
       .bind<bindings::native_ui_property_bool>("UIPropertyBool")
+      .bind<bindings::native_ui_property_label_color>("UIPropertyLabelColor")
       .bind<bindings::native_ui_property_float>("UIPropertyFloat")
       .bind<bindings::native_ui_property_int32>("UIPropertyInt32")
       .bind<bindings::native_ui_property_uint32>("UIPropertyUInt32")
@@ -466,6 +467,9 @@ namespace other {
       /// Scene
       .bind<bindings::native_scene_create_object>("SceneCreateObject")
       .bind<bindings::native_scene_destroy_object>("SceneDestroyObject")
+      .bind<bindings::native_scene_instantiate_prefab>("SceneInstantiatePrefab")
+      .bind<bindings::native_scene_duplicate_object>("SceneDuplicateObject")
+      .bind<bindings::native_scene_object_prefab>("SceneObjectPrefab")
       .bind<bindings::native_scene_has_object>("SceneHasObject")
       .bind<bindings::native_scene_change>("SceneChange")
       .bind<bindings::native_scene_load>("SceneLoad")
@@ -486,6 +490,9 @@ namespace other {
       /// Object Tags.
       .bind<bindings::native_scene_object_has_tag>("SceneObjectHasTag")
       .bind<bindings::native_scene_add_object_tag>("SceneAddObjectTag")
+      .bind<bindings::native_scene_object_tags>("SceneObjectTags")
+      .bind<bindings::native_scene_can_tag_object>("SceneCanTagObject")
+      .bind<bindings::native_scene_known_tags>("SceneKnownTags")
       .bind<bindings::native_scene_remove_object_tag>("SceneRemoveObjectTag")
       /// Object Visibility.
       .bind<bindings::native_scene_revision>("SceneRevision")

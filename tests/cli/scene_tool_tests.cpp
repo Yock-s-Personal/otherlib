@@ -97,6 +97,62 @@ name = "ChildThing"
     EXPECT_EQ(parsed.document->objects[1].parent_file_id, 1u);
   }
 
+  TEST_F(scene_tool_tests, compile_makes_an_instance_of_a_prefab_whole_from_the_prefabs_file) {
+    write_file(test_root / "crate.oprefab", R"([scene]
+schema-version = 4
+name = "Crate"
+
+[[objects]]
+id = 1
+name = "Crate"
+
+[[objects]]
+id = 2
+parent = 1
+name = "Lid"
+)");
+    write_file(test_root / "scene.oscn", R"([scene]
+schema-version = 4
+name = "with-prefab"
+
+[[objects]]
+id = 5
+name = "Crate A"
+prefab = "crate.oprefab"
+prefab-objects = [ 2, 6 ]
+[[objects.differs]]
+object = 2
+name = "Top"
+)");
+
+    const cli::tool_result result = run_scene_tool("scene compile scene.oscn");
+    ASSERT_TRUE(result.success()) << result.message;
+    const serialization::scene_parse_result parsed = serialization::load_scene_document(test_root / "scene.oscnb");
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    /// every object, and the memory of which prefab's object each is
+    ASSERT_EQ(parsed.document->objects.size(), 2u);
+    EXPECT_EQ(parsed.document->objects[0].prefab, "crate.oprefab");
+    EXPECT_FALSE(parsed.document->objects[0].linked);
+    EXPECT_EQ(parsed.document->objects[1].name, "Top");
+    EXPECT_EQ(parsed.document->objects[1].file_id, 6u);
+    EXPECT_EQ(parsed.document->objects[1].prefab_object, 2u);
+
+    /// a prefab that is not there is said, and nothing is written
+    write_file(test_root / "lost.oscn", R"([scene]
+schema-version = 4
+name = "lost"
+
+[[objects]]
+id = 1
+name = "Gone"
+prefab = "none.oprefab"
+)");
+    const cli::tool_result refused = run_scene_tool("scene compile lost.oscn");
+    EXPECT_FALSE(refused.success());
+    EXPECT_NE(refused.message.find("none.oprefab"), std::string::npos) << refused.message;
+    EXPECT_FALSE(std::filesystem::exists(test_root / "lost.oscnb"));
+  }
+
   TEST_F(scene_tool_tests, compile_then_decompile_roundtrips_the_document) {
     write_file(test_root / "scene.oscn", kSceneToml);
 

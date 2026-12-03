@@ -54,6 +54,10 @@ namespace other {
       void end_component_section();
 
       void begin_property_row(const std::string_view label, float label_width = kPropertyLabelWidth);
+      /// the colour the rows drawn next write their labels in, in the place of the usual
+      ///  one: for whoever marks rows, as a field that is not as its prefab has it is
+      ///  marked. null puts the usual one back
+      void set_property_label_color(const glm::vec4* color);
       /// a colour as a swatch that opens a picker, with its numbers beside it
       bool property_color(const std::string_view label, glm::vec3& value);
       bool property_color(const std::string_view label, glm::vec4& value);

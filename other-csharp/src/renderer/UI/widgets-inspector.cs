@@ -17,6 +17,8 @@ namespace Other.UI
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeAddComponentButton;
     [NativeFunction("UIPropertyBool")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32*, NativeBool32> NativePropertyBool;
+    [NativeFunction("UIPropertyLabelColor")]
+    internal static unsafe delegate* unmanaged[Cdecl]<NativeBool32, float, float, float, float, void> NativePropertyLabelColor;
     [NativeFunction("UIPropertyFloat")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, float*, float, NativeBool32> NativePropertyFloat;
     [NativeFunction("UIPropertyInt32")]
@@ -107,6 +109,17 @@ namespace Other.UI
       {
         using var label_utf8 = new Utf8Arg(label, stackalloc byte[Utf8Arg.StackSize]);
         return NativeAddComponentButton(label_utf8.Pointer);
+      }
+    }
+
+    /// the rows drawn next write their labels in a colour of the caller's, until it is
+    ///  taken off again with null: how a row is marked
+    public static void PropertyLabelColor(Vec4? color)
+    {
+      unsafe
+      {
+        Vec4 c = color ?? default;
+        NativePropertyLabelColor(color.HasValue, c.X, c.Y, c.Z, c.W);
       }
     }
 

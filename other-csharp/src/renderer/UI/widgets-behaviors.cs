@@ -33,6 +33,8 @@ namespace Other.UI
     private sealed class BehaviorRow
     {
       public string type_name = "";
+      /// what a field of it is named with before it, where rows are marked: made once
+      public string? marked_inside;
       /// with its terminator, as the engine is given it
       public byte[] type_utf8 = Array.Empty<byte>();
       public string class_name = "";
@@ -240,7 +242,13 @@ namespace Other.UI
       field_edit.Clear();
       int count_at = field_edit.Reserve32();
       uint count = 0;
+      /// a behavior's field is named with the behavior before it
+      if (MarkedFields != null)
+      {
+        marked_inside = row.marked_inside ??= row.type_name + ".";
+      }
       DrawFields(described, field_values.AsSpan(0, size), null, ref count);
+      marked_inside = "";
       if (skipped_notes.TryGetValue(row.type_name, out string? note) && note.Length > 0)
       {
         UIWidgets.TextDisabled(note);
@@ -313,6 +321,33 @@ namespace Other.UI
       }
     }
 
+    /// the fields that are drawn marked by the rows drawn next, each by its name: one of
+    ///  a struct inside as "settings.mass", a behavior's as "Mover.speed". null for none.
+    ///  whoever sets it takes it off again when its rows are drawn
+    public static IReadOnlyList<string>? MarkedFields;
+    /// the colour a marked row's text is in
+    public static Vec4 MarkedColor = new(0.45f, 0.75f, 1f, 1f);
+    /// the marked field whose row was right-clicked while its rows were drawn, and what
+    ///  its row is called; null when none was. whoever reads it sets it to null
+    public static string? MarkedFieldClicked;
+    public static string MarkedFieldLabel = "";
+    /// what the names of the rows being drawn begin with: the structs they are inside
+    private static string marked_inside = "";
+
+    private static bool IsMarked(string name)
+    {
+      IReadOnlyList<string> marked = MarkedFields!;
+      for (int i = 0; i < marked.Count; i++)
+      {
+        string one = marked[i];
+        if (one.Length == marked_inside.Length + name.Length && one.StartsWith(marked_inside, StringComparison.Ordinal) && one.EndsWith(name, StringComparison.Ordinal))
+        {
+          return true;
+        }
+      }
+      return false;
+    }
+
     /// a row for each field. mixed, where there is one, says which of them do not hold
     ///  the same in every object the rows are drawn for: those are marked
     private static void DrawFields(FieldDescription[] described, ReadOnlySpan<byte> values, bool[]? mixed, ref uint count)
@@ -351,9 +386,38 @@ namespace Other.UI
         {
           PropertyDisplay(d.Label, "<unreadable>", text_disabled);
         }
-        else
+        else if (MarkedFields == null)
         {
           DrawField(d, field, mixed != null && mixed[i] ? d.MixedLabel : d.Label, ref count);
+        }
+        else if (d.Kind == FieldKind.Struct)
+        {
+          /// a struct is not marked itself: the fields inside it are, by its name and theirs
+          string outside = marked_inside;
+          marked_inside = outside + d.Name + ".";
+          DrawField(d, field, d.Label, ref count);
+          marked_inside = outside;
+        }
+        else
+        {
+          bool marked = IsMarked(d.Name);
+          float top = UIWidgets.CursorScreenPos.Y;
+          if (marked)
+          {
+            PropertyLabelColor(MarkedColor);
+          }
+          DrawField(d, field, mixed != null && mixed[i] ? d.MixedLabel : d.Label, ref count);
+          if (marked)
+          {
+            PropertyLabelColor(null);
+            /// anywhere on its row, the label as well as the value
+            Vec2 window = UIWidgets.GetWindowPos();
+            if (UIWidgets.IsMouseClicked(MouseButton.Right) && UIWidgets.IsMouseHoveringRect(new Vec2(window.X, top), new Vec2(window.X + UIWidgets.GetWindowSize().X, UIWidgets.CursorScreenPos.Y)))
+            {
+              MarkedFieldClicked = marked_inside + d.Name;
+              MarkedFieldLabel = d.Label;
+            }
+          }
         }
         UIWidgets.PopID();
       }

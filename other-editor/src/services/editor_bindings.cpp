@@ -179,6 +179,13 @@ namespace other {
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);
       bind<native_editor_created_project_opening>(host, "EditorCreatedProjectOpening", refused);
+      /// Prefabs.
+      bind<native_editor_prefab_state>(host, "EditorPrefabState", refused);
+      bind<native_editor_prefab_make>(host, "EditorPrefabMake", refused);
+      bind<native_editor_prefab_place>(host, "EditorPrefabPlace", refused);
+      bind<native_editor_prefab_put_back>(host, "EditorPrefabPutBack", refused);
+      bind<native_editor_prefab_write>(host, "EditorPrefabWrite", refused);
+      bind<native_editor_prefab_cut_loose>(host, "EditorPrefabCutLoose", refused);
       /// SceneGraph.
       bind<native_editor_graph_revision>(host, "EditorGraphRevision", refused);
       bind<native_editor_graph_has_project>(host, "EditorGraphHasProject", refused);

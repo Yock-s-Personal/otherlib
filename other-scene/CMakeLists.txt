@@ -19,6 +19,9 @@ target_sources(other_scene
       
       src/scene/scene_network_context.cpp
       src/scene/scene_tree.cpp
+      src/scene/object_tags.cpp
+      src/serialization/prefab_link.cpp
+      src/serialization/prefab_library.cpp
       src/scene/scene_storage.cpp
       src/scene/scene.cpp
       src/gui/gui_layout.cpp

@@ -3,6 +3,10 @@
  **/
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 
+#include <cstring>
+#include <format>
+#include <string>
+
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
@@ -56,6 +60,20 @@ namespace other {
   }  // namespace detail
   namespace bindings {
 
+    namespace {
+
+      /// text for a caller's buffer: its size, written with its end only when it fits
+      int32_t give_text(const std::string_view text, char* out_text, int32_t capacity) {
+        const int32_t size = static_cast<int32_t>(text.size());
+        if (out_text != nullptr && size < capacity) {
+          std::memcpy(out_text, text.data(), text.size());
+          out_text[text.size()] = '\0';
+        }
+        return size;
+      }
+
+    }  // namespace
+
     natural_t native_scene_create_object(const char* name, float x, float y, float z) {
       PROFILE_SECTION("native_scene_create_object");
       scene* active_scene = detail::get_active_scene_checked();
@@ -66,6 +84,42 @@ namespace other {
       std::string name_str = name;
       scene_object& obj = active_scene->create_object(name_str, glm::vec3(x, y, z));
       return obj.id;
+    }
+
+    natural_t native_scene_instantiate_prefab(const char* path, natural_t parent) {
+      PROFILE_SECTION("native_scene_instantiate_prefab");
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || path == nullptr) {
+        return 0;
+      }
+      scene_object* under = parent != 0 ? active_scene->find_object(parent) : nullptr;
+      if (parent != 0 && under == nullptr) {
+        CORE_LOG_ERROR("The prefab '{}' was not laid down: the object it was to go under is not in the scene.", path);
+        return 0;
+      }
+      const scene_object* top = active_scene->instantiate_prefab(path, under);
+      return top != nullptr ? top->id : 0;
+    }
+
+    natural_t native_scene_duplicate_object(natural_t id) {
+      PROFILE_SECTION("native_scene_duplicate_object");
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || !active_scene->has_object(id)) {
+        return 0;
+      }
+      const scene_object* copy = active_scene->duplicate_object(id);
+      return copy != nullptr ? copy->id : 0;
+    }
+
+    natural_t native_scene_object_prefab(natural_t id, char* out_path, int32_t capacity, int32_t* out_size) {
+      *out_size = 0;
+      scene* active_scene = detail::get_active_scene_checked();
+      const scene_object* top = active_scene != nullptr ? active_scene->prefab_instance_of(id) : nullptr;
+      if (top == nullptr) {
+        return 0;
+      }
+      *out_size = give_text(top->prefab, out_path, capacity);
+      return top->id;
     }
 
     void native_scene_destroy_object(natural_t id) {
@@ -238,12 +292,51 @@ namespace other {
       return active_scene->object_has_tag(id, (std::string)tag);
     }
 
-    void native_scene_add_object_tag(natural_t id, const char* tag) {
+    nbool32 native_scene_add_object_tag(natural_t id, const char* tag) {
       scene* active_scene = detail::get_active_scene_checked();
-      if (active_scene == nullptr) {
-        return;
+      if (active_scene == nullptr || tag == nullptr || !active_scene->has_object(id)) {
+        return false;
       }
-      active_scene->add_object_tag(id, (std::string)tag);
+      return active_scene->add_object_tag(id, tag);
+    }
+
+    int32_t native_scene_object_tags(natural_t id, char* out_text, int32_t capacity) {
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || !active_scene->has_object(id)) {
+        return 0;
+      }
+      std::string lines;
+      for (const std::string& tag : active_scene->get_object_tags(id)) {
+        lines += lines.empty() ? "" : "\n";
+        lines += tag;
+      }
+      return give_text(lines, out_text, capacity);
+    }
+
+    uint32_t native_scene_can_tag_object(natural_t id, const char* tag, char* out_why, int32_t capacity) {
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || tag == nullptr || !active_scene->has_object(id)) {
+        return static_cast<uint32_t>(tag_answer::NOT_A_TAG);
+      }
+      const tag_answer answer = active_scene->can_tag_object(id, tag);
+      give_text(answer == tag_answer::YES ? std::string{} : active_scene->why_not_tag(id, tag), out_why, capacity);
+      return static_cast<uint32_t>(answer);
+    }
+
+    int32_t native_scene_known_tags(char* out_text, int32_t capacity) {
+      PROFILE_SECTION("native_scene_known_tags");
+      std::string lines;
+      for (const tag_rule& rule : object_tags::rules()) {
+        lines += std::format("{}{}\t{}\t{}", lines.empty() ? "" : "\n", rule.name, rule.most, rule.says);
+      }
+      if (scene* active_scene = detail::get_active_scene_checked(); active_scene != nullptr) {
+        for (const std::string& used : active_scene->tags_in_use()) {
+          if (object_tags::rule_of(used) == nullptr) {
+            lines += std::format("{}{}\t0\t", lines.empty() ? "" : "\n", used);
+          }
+        }
+      }
+      return give_text(lines, out_text, capacity);
     }
 
     void native_scene_remove_object_tag(natural_t id, const char* tag) {

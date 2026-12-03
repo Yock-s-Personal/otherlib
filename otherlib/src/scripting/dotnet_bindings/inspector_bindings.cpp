@@ -123,6 +123,11 @@ namespace other {
       return clicked;
     }
 
+    void native_ui_property_label_color(nbool32 on, float r, float g, float b, float a) {
+      const glm::vec4 color{ r, g, b, a };
+      ui::inspector::set_property_label_color(on != 0 ? &color : nullptr);
+    }
+
     nbool32 native_ui_property_bool(const char* label, nbool32* value) {
       bool on = *value != 0;
       const bool changed = ui::inspector::property_bool(label, on);

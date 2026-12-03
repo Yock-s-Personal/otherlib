@@ -132,6 +132,13 @@ namespace other {
     saved_change_count = 0;
   }
 
+  void editor_services::forget_edit_history(bool now_unsaved) {
+    const bool unsaved = now_unsaved || has_unsaved_scene_edits();
+    reset_scene_edit_tracking();
+    /// a count the history never reaches: unsaved until the scene is next saved
+    saved_change_count = unsaved ? std::numeric_limits<uint64_t>::max() : 0;
+  }
+
   void editor_services::begin_edit(const std::string_view name) {
     PROFILE_SECTION("editor_services::begin_edit");
     if (edit_tracker.open_edits++ > 0) {
@@ -429,18 +436,11 @@ namespace other {
     }
   }
 
-  natural_t editor_services::place_model(const std::string_view path, const glm::vec2& screen_place) {
-    PROFILE_SECTION("editor_services::place_model");
+  opt<glm::vec3> editor_services::drop_place(const glm::vec2& screen_place) {
     scene* s = current_selection.scene_ptr;
-    if (view_camera == nullptr || s == nullptr || view.size.x < 1.f || view.size.y < 1.f || !begin_asset_load || path.empty()) {
-      return 0;
+    if (view_camera == nullptr || s == nullptr || view.size.x < 1.f || view.size.y < 1.f) {
+      return std::nullopt;
     }
-    const natural_t model = begin_asset_load(path);
-    if (model == 0) {
-      CORE_LOG_ERROR("The model '{}' was not placed in the scene: it could not be loaded.", path);
-      return 0;
-    }
-
     /// how far in front of the camera it is put when the pointer is over nothing at all
     constexpr float kInFront = 5.f;
     const pick_ray r = view_ray(*view_camera, view.size, screen_place - view.position);
@@ -454,6 +454,21 @@ namespace other {
         at = r.origin + r.direction * to_ground;
       }
     }
+    return at;
+  }
+
+  natural_t editor_services::place_model(const std::string_view path, const glm::vec2& screen_place) {
+    PROFILE_SECTION("editor_services::place_model");
+    scene* s = current_selection.scene_ptr;
+    if (view_camera == nullptr || s == nullptr || view.size.x < 1.f || view.size.y < 1.f || !begin_asset_load || path.empty()) {
+      return 0;
+    }
+    const natural_t model = begin_asset_load(path);
+    if (model == 0) {
+      CORE_LOG_ERROR("The model '{}' was not placed in the scene: it could not be loaded.", path);
+      return 0;
+    }
+    const glm::vec3 at = *drop_place(screen_place);
 
     const std::string name = filepath{ path }.stem().string();
     begin_edit(std::format("Add {}", name));

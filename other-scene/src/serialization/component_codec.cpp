@@ -478,6 +478,23 @@ namespace other {
         return out.take();
       }
 
+      /// a behavior's fields with every object they name passed through ids, and one ids
+      ///  does not have left as it is
+      ostd::vector<uint8_t> remap_kept(std::span<const uint8_t> stream, const ostd::map<natural_t, natural_t>& ids) {
+        return behavior_fields::rewrite(stream, [&ids](const behavior_fields::field& f, ostd::vector<uint8_t>& out_body) -> bool {
+          natural_t id = 0;
+          if (f.kind != behavior_field_kind::OBJECT || !f.value(id)) {
+            return false;
+          }
+          const auto found = ids.find(id);
+          if (found == ids.end()) {
+            return false;
+          }
+          put_raw<natural_t>(out_body, found->second);
+          return true;
+        });
+      }
+
       /// script_component's persistent state (which behaviors it has, which are switched off
       ///  and what their fields hold) lives in the scripting environment's script_object, not
       ///  the component struct - hence a custom codec, same payload discipline
@@ -628,6 +645,139 @@ namespace other {
           return encode_script_payload(contents);
         };
 
+        /// which behaviors there are and which are off is always said, whole: the lists are
+        ///  short, and what reads a payload takes off every behavior it does not name. of
+        ///  their fields, only those that are not as base has them
+        /// \todo an instance that takes every behavior off cannot say so: a payload that
+        ///  names no behavior is no payload, and its prefab's come back
+        codec.differs = [](std::span<const uint8_t> base, std::span<const uint8_t> mine, const ostd::map<natural_t, natural_t>* ids) -> ostd::vector<uint8_t> {
+          const script_payload was = decode_script_payload(base);
+          const script_payload is = decode_script_payload(mine);
+          script_payload differing = { .behaviors = is.behaviors, .disabled = is.disabled, .fields = {} };
+          for (const auto& [name, stream] : is.fields) {
+            const auto had = std::ranges::find_if(was.fields, [&name](const auto& entry) -> bool { return entry.first == name; });
+            ostd::vector<behavior_fields::field> mine_fields = {};
+            ostd::vector<behavior_fields::field> seen_fields = {};
+            ostd::vector<behavior_fields::field> base_fields = {};
+            /// compared with the objects it names called as base calls them; kept as it calls them
+            const ostd::vector<uint8_t> seen = ids != nullptr ? remap_kept(stream, *ids) : ostd::vector<uint8_t>{ stream.begin(), stream.end() };
+            if (had == was.fields.end() || !behavior_fields::read(stream, mine_fields) || !behavior_fields::read(seen, seen_fields) || !behavior_fields::read(had->second, base_fields) ||
+                mine_fields.size() != seen_fields.size()) {
+              differing.fields.emplace_back(name, stream);
+              continue;
+            }
+            behavior_fields::writer changed = {};
+            for (size_t i = 0; i < mine_fields.size(); ++i) {
+              const auto same = std::ranges::find_if(base_fields, [&](const behavior_fields::field& f) -> bool {
+                return f.name == seen_fields[i].name && f.kind == seen_fields[i].kind && std::ranges::equal(f.body, seen_fields[i].body);
+              });
+              if (same == base_fields.end()) {
+                changed.add(mine_fields[i].name, mine_fields[i].kind, mine_fields[i].body);
+              }
+            }
+            if (changed.count() > 0) {
+              differing.fields.emplace_back(name, changed.take());
+            }
+          }
+          if (differing.fields.empty() && is.behaviors == was.behaviors && is.disabled == was.disabled) {
+            return {};
+          }
+          return encode_script_payload(differing);
+        };
+
+        codec.merge = [](std::span<const uint8_t> base, std::span<const uint8_t> partial) -> ostd::vector<uint8_t> {
+          const script_payload was = decode_script_payload(base);
+          const script_payload given = decode_script_payload(partial);
+          script_payload merged = { .behaviors = given.behaviors, .disabled = given.disabled, .fields = {} };
+          for (const std::string& name : given.behaviors) {
+            const auto had = std::ranges::find_if(was.fields, [&name](const auto& entry) -> bool { return entry.first == name; });
+            const auto has = std::ranges::find_if(given.fields, [&name](const auto& entry) -> bool { return entry.first == name; });
+            if (had == was.fields.end() && has == given.fields.end()) {
+              continue;
+            }
+            if (had == was.fields.end() || has == given.fields.end()) {
+              merged.fields.emplace_back(name, had != was.fields.end() ? had->second : has->second);
+              continue;
+            }
+            ostd::vector<behavior_fields::field> base_fields = {};
+            ostd::vector<behavior_fields::field> given_fields = {};
+            if (!behavior_fields::read(had->second, base_fields) || !behavior_fields::read(has->second, given_fields)) {
+              merged.fields.emplace_back(name, has->second);
+              continue;
+            }
+            behavior_fields::writer whole = {};
+            for (const behavior_fields::field& f : base_fields) {
+              const auto over = std::ranges::find_if(given_fields, [&f](const behavior_fields::field& g) -> bool { return g.name == f.name; });
+              const behavior_fields::field& taken = over != given_fields.end() ? *over : f;
+              whole.add(taken.name, taken.kind, taken.body);
+            }
+            for (const behavior_fields::field& g : given_fields) {
+              if (std::ranges::none_of(base_fields, [&g](const behavior_fields::field& f) -> bool { return f.name == g.name; })) {
+                whole.add(g.name, g.kind, g.body);
+              }
+            }
+            merged.fields.emplace_back(name, whole.take());
+          }
+          return encode_script_payload(merged);
+        };
+
+        /// a behavior's field is named by the behavior and the field: "Mover.speed". which
+        ///  behaviors there are, where a payload differs only in that, is "behaviors"
+        codec.name_fields = [](std::span<const uint8_t> payload, ostd::vector<std::string>& out) {
+          const script_payload contents = decode_script_payload(payload);
+          if (!contents.behaviors.empty() && contents.fields.empty()) {
+            out.push_back(std::string{ kBehaviorsFieldName });
+          }
+          for (const auto& [name, stream] : contents.fields) {
+            ostd::vector<behavior_fields::field> fields = {};
+            if (!behavior_fields::read(stream, fields)) {
+              continue;
+            }
+            for (const behavior_fields::field& f : fields) {
+              out.push_back(std::format("{}.{}", name, f.name));
+            }
+          }
+        };
+
+        codec.only_field = [](std::span<const uint8_t> payload, const std::string_view field) -> ostd::vector<uint8_t> {
+          const script_payload contents = decode_script_payload(payload);
+          script_payload one = { .behaviors = contents.behaviors, .disabled = contents.disabled, .fields = {} };
+          if (field == kBehaviorsFieldName) {
+            return encode_script_payload(one);
+          }
+          /// a behavior's own name may have dots in it: the field is what follows the last
+          const size_t dot = field.rfind('.');
+          if (dot == std::string_view::npos) {
+            return {};
+          }
+          for (const auto& [name, stream] : contents.fields) {
+            ostd::vector<behavior_fields::field> fields = {};
+            if (name != field.substr(0, dot) || !behavior_fields::read(stream, fields)) {
+              continue;
+            }
+            const auto found = std::ranges::find(fields, field.substr(dot + 1), &behavior_fields::field::name);
+            if (found == fields.end()) {
+              continue;
+            }
+            behavior_fields::writer alone = {};
+            alone.add(found->name, found->kind, found->body);
+            one.fields.emplace_back(name, alone.take());
+            return encode_script_payload(one);
+          }
+          return {};
+        };
+
+        codec.remap_objects = [](std::span<const uint8_t> payload, const ostd::map<natural_t, natural_t>& ids, bool keep_others) -> ostd::vector<uint8_t> {
+          script_payload contents = decode_script_payload(payload);
+          if (contents.fields.empty()) {
+            return ostd::vector<uint8_t>{ payload.begin(), payload.end() };
+          }
+          for (auto& [name, stream] : contents.fields) {
+            stream = keep_others ? remap_kept(stream, ids) : behavior_fields::remap_objects(stream, ids);
+          }
+          return encode_script_payload(contents);
+        };
+
         codec.collect_asset_refs = [](std::span<const uint8_t> payload, ostd::vector<component_asset_ref>& out) {
           const script_payload contents = decode_script_payload(payload);
           ostd::vector<std::string> paths = {};
@@ -723,6 +873,41 @@ namespace other {
         }
       }
       return nullptr;
+    }
+
+    ostd::vector<uint8_t> payload_differs(const component_codec& codec, std::span<const uint8_t> base, std::span<const uint8_t> mine, const ostd::map<natural_t, natural_t>* ids) {
+      if (codec.differs != nullptr) {
+        return codec.differs(base, mine, ids);
+      }
+      return std::ranges::equal(base, mine) ? ostd::vector<uint8_t>{} : ostd::vector<uint8_t>{ mine.begin(), mine.end() };
+    }
+
+    ostd::vector<uint8_t> payload_merge(const component_codec& codec, std::span<const uint8_t> base, std::span<const uint8_t> partial) {
+      if (codec.merge != nullptr) {
+        return codec.merge(base, partial);
+      }
+      return ostd::vector<uint8_t>{ partial.begin(), partial.end() };
+    }
+
+    ostd::vector<uint8_t> payload_only(std::span<const uint8_t> stream, std::span<const natural_t> path) {
+      ostd::map<natural_t, detail::payload_field> fields = {};
+      if (path.empty() || !detail::index_payload(stream, fields)) {
+        return {};
+      }
+      const auto found = fields.find(path.front());
+      if (found == fields.end()) {
+        return {};
+      }
+      ostd::vector<uint8_t> out = {};
+      if (path.size() == 1) {
+        detail::write_field(found->first, found->second.tag, found->second.body, out);
+        return out;
+      }
+      const ostd::vector<uint8_t> inside = payload_only(found->second.body, path.subspan(1));
+      if (!inside.empty()) {
+        detail::write_field(found->first, found->second.tag, inside, out);
+      }
+      return out;
     }
 
     codec_services& default_codec_services() {

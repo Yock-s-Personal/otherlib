@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using Other.Core;
 using Other.UI;
 
@@ -159,6 +160,12 @@ namespace Other.Editor
         }
         bool is_added = added.Contains(type.Name);
         differing.TryGetValue(type.Name, out List<string>? marked);
+        bool is_scripts = ReferenceEquals(type, scripts);
+        if (is_scripts)
+        {
+          /// its heading and its rows are one place to drop a script's file on
+          UIWidgets.BeginGroup();
+        }
         bool open = Widgets.BeginComponentSection(type, out bool remove);
         /// a component with something the prefab's does not have: a menu on its heading
         if ((marked != null || is_added) && UIWidgets.BeginPopupContextItem("##prefab-component"))
@@ -190,8 +197,20 @@ namespace Other.Editor
             UIInspector.AnchorPresets(item);
           }
           /// a value that is dragged changes every frame: it is one undo step once it stops
-          bool changed = ReferenceEquals(type, scripts) ? Widgets.Behaviors(item) : Widgets.ComponentFields(item, type);
+          bool changed = is_scripts ? Widgets.Behaviors(item) : Widgets.ComponentFields(item, type);
           Widgets.MarkedFields = null;
+          if (is_scripts)
+          {
+            if (drop_note.Length > 0 && drop_noted_on == item.ObjectID)
+            {
+              UIWidgets.TextWrapped(drop_note);
+            }
+            /// under the behaviours it has, where one is looked for
+            one.Clear();
+            one.Add(item);
+            DrawAddBehavior(one);
+            one.Clear();
+          }
           if (Widgets.MarkedFieldClicked != null)
           {
             menu_component = type.Name;
@@ -212,6 +231,14 @@ namespace Other.Editor
           }
         }
         Widgets.EndComponentSection();
+        if (is_scripts)
+        {
+          UIWidgets.EndGroup();
+          if (Widgets.AssetDropTarget(out _, AssetKind.ScriptFile) is string dropped)
+          {
+            DropScript(item, dropped);
+          }
+        }
         if (remove)
         {
           removed = type;
@@ -229,7 +256,6 @@ namespace Other.Editor
       one.Clear();
       one.Add(item);
       DrawAddComponent(one);
-      DrawAddBehavior(one);
       one.Clear();
 
       DrawFieldMenu();
@@ -644,6 +670,7 @@ namespace Other.Editor
       }
 
       DrawAddComponent(items);
+      /// several objects have no Scripts section drawn: the button is here for them
       DrawAddBehavior(items);
     }
 
@@ -674,6 +701,88 @@ namespace Other.Editor
         }
         some_have_more |= have > 0 && (have < items.Count || ReferenceEquals(all[t], ComponentType.Scripts));
       }
+    }
+
+    private static readonly Regex kClassNamed = new(@"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)");
+    private static readonly Regex kLuaNamed = new(@"Other\s*[.:]\s*Behavior\s*\(\s*[""']([^""']+)[""']");
+
+    /// why the last file dropped on the Scripts section put no behaviour on the object,
+    ///  shown there until another is dropped
+    private string drop_note = "";
+    private ulong drop_noted_on;
+
+    /// the behaviour a script's file is, of those the project has: for C# a class the file
+    ///  declares, the one of the file's own name before another; for Lua the name the file
+    ///  gives Other.Behavior, or the file's own. null with why when it is none
+    private static BehaviorName? BehaviorOf(string file, out string why)
+    {
+      string shown = System.IO.Path.GetFileName(file);
+      string own = System.IO.Path.GetFileNameWithoutExtension(file);
+      bool lua = file.EndsWith(".lua", StringComparison.OrdinalIgnoreCase);
+      string text;
+      try
+      {
+        text = System.IO.File.ReadAllText(file);
+      }
+      catch (Exception)
+      {
+        why = $"{shown} could not be read.";
+        return null;
+      }
+
+      var said = new List<string>();
+      if (lua)
+      {
+        Match named = kLuaNamed.Match(text);
+        said.Add(named.Success ? named.Groups[1].Value : own);
+      }
+      else
+      {
+        foreach (Match declared in kClassNamed.Matches(text))
+        {
+          /// the class of the file's name is looked for first
+          if (declared.Groups[1].Value == own)
+          {
+            said.Insert(0, own);
+          }
+          else
+          {
+            said.Add(declared.Groups[1].Value);
+          }
+        }
+      }
+
+      List<BehaviorName> all = BehaviorNames.All();
+      foreach (string name in said)
+      {
+        foreach (BehaviorName behavior in all)
+        {
+          /// a C# class is known by its full name, and a file says its short one
+          if (behavior.Lua == lua && (behavior.Name == name || (!lua && behavior.Name.EndsWith("." + name, StringComparison.Ordinal))))
+          {
+            why = "";
+            return behavior;
+          }
+        }
+      }
+      why = lua ? $"{shown} is not a behavior of the project: its folder is not one the project file names in lua-behaviors, or it did not load."
+                : $"{shown} has no behavior the project has built: no class in it is a SceneBehavior, or the scripts did not build.";
+      return null;
+    }
+
+    private void DropScript(SceneObject item, string file)
+    {
+      drop_noted_on = item.ObjectID;
+      BehaviorName? found = BehaviorOf(file, out drop_note);
+      if (!found.HasValue)
+      {
+        return;
+      }
+      using (Edits.Begin("Add Behavior"))
+      {
+        BehaviorNames.AddTo(item, found.Value.Written);
+      }
+      prefab_stale = true;
     }
 
     /// the behaviours the project has, in C# and in Lua, read when the list is opened

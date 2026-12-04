@@ -164,6 +164,11 @@ namespace other {
       if ((flags & STENCIL_ATTACHMENT) == STENCIL_ATTACHMENT) {
         clear_mask |= framebuffer::clear_mask_bit::STENCIL_BIT;
       }
+
+      /// a clear of colour does not clear depth with it, so the joined attachment asks for its depth's
+      if ((flags & DEPTH_STENCIL_ATTACHMENT) == DEPTH_STENCIL_ATTACHMENT) {
+        clear_mask |= framebuffer::clear_mask_bit::DEPTH_BIT;
+      }
     }
   }
 

@@ -56,6 +56,8 @@ target_sources(otherlib
     src/scripting/bindings.cpp
     src/scripting/lua_environment_info.cpp
     src/scripting/lua_device_bindings.cpp
+    src/scripting/lua_behaviors.cpp
+    src/project/behavior_names.cpp
     src/scripting/lua_event_listeners.cpp
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp

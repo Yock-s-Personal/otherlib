@@ -193,6 +193,7 @@ namespace other {
     }
 
     lua->set_files(loaded_project->get_lua_files());
+    lua->set_behavior_folders(loaded_project->get_lua_behavior_folders());
     lua->open();
   }
 
@@ -525,9 +526,10 @@ namespace other {
       scenes->scene_graph_changed();
     }
 
-    if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files())) {
+    if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files()) || !std::ranges::equal(loaded_project->get_lua_behavior_folders(), lua->behavior_folders())) {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: it names other Lua files, which are run again.");
       lua->set_files(loaded_project->get_lua_files());
+      lua->set_behavior_folders(loaded_project->get_lua_behavior_folders());
       lua->request_reload();
     }
   }

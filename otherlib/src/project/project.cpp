@@ -408,6 +408,7 @@ namespace other {
     /// read again whatever they were: the project system runs the project's Lua again
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
+    lua_behavior_folders = read_project_lua_behavior_folders(table);
     /// and its physics layers, which every body is given again
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
       physics->set_layers(read_project_physics_layers(table));
@@ -884,10 +885,45 @@ namespace other {
     return files;
   }
 
+  ostd::vector<filepath> read_project_lua_behavior_folders(const toml::table& project_file) {
+    ostd::vector<filepath> folders;
+    const toml::node_view listed = project_file.at_path("scripting.lua-behaviors");
+    if (!listed) {
+      return folders;
+    }
+    if (const opt<std::string> one = listed.value<std::string>(); one.has_value()) {
+      if (!one->empty()) {
+        folders.emplace_back(*one);
+      }
+      return folders;
+    }
+
+    const toml::array* paths = listed.as_array();
+    if (paths == nullptr) {
+      CORE_LOG_ERROR("[PROJECT] 'lua-behaviors' is not a folder or a list of folders: the project has no Lua behaviors.");
+      return folders;
+    }
+    for (const toml::node& entry : *paths) {
+      const opt<std::string> path = entry.value<std::string>();
+      if (!path.has_value() || path->empty()) {
+        CORE_LOG_ERROR("[PROJECT] An entry of 'lua-behaviors' is not a folder and is left out.");
+        continue;
+      }
+      folders.emplace_back(*path);
+    }
+    return folders;
+  }
+
   bool project::process_scripting_sections(const toml::table& table, driver_kernel* kernel) {
     PROFILE_SECTION("project::process_scripting_sections");
     lua_files = read_project_lua_files(table);
-    CORE_LOG_DEBUG("The project names {} Lua file(s)", lua_files.size());
+    lua_behavior_folders = read_project_lua_behavior_folders(table);
+    CORE_LOG_DEBUG("The project names {} Lua file(s) and {} folder(s) of Lua behaviors", lua_files.size(), lua_behavior_folders.size());
+    /// a scene may be loaded before the project's Lua has run: a behaviour nobody has
+    ///  yet is then kept by its name
+    if (!subsystem<scripting_environment>::inert && subsystem<scripting_environment>::get() != nullptr) {
+      subsystem<scripting_environment>::get()->expect_behavior_runtime(behavior_language::LUA, !lua_behavior_folders.empty());
+    }
     toml::node_view scripting_node = table.at_path("scripting");
     if (!scripting_node) {
       CORE_LOG_DEBUG("No 'scripting' section found in project file, skipping scripting data processing.");

@@ -12,6 +12,7 @@
 #include "script/scripting_environment.hpp"
 
 #include "scripting/bindings.hpp"
+#include "scripting/lua_behaviors.hpp"
 #include "scripting/script_waits.hpp"
 
 namespace other {
@@ -86,6 +87,30 @@ namespace other {
     named.assign(named_files.begin(), named_files.end());
   }
 
+  void project_lua::set_behavior_folders(std::span<const filepath> behavior_folders) {
+    folders.assign(behavior_folders.begin(), behavior_folders.end());
+  }
+
+  ostd::vector<project_lua::behavior_file> project_lua::behavior_files() const {
+    ostd::vector<behavior_file> found;
+    for (const filepath& written : folders) {
+      const filepath folder = one_spelling(written);
+      const size_t first = found.size();
+      std::error_code ec;
+      for (std::filesystem::recursive_directory_iterator entry(folder, ec), end; !ec && entry != end; entry.increment(ec)) {
+        if (!entry->is_regular_file(ec) || entry->path().extension() != ".lua") {
+          continue;
+        }
+        const filepath path = one_spelling(entry->path());
+        const filepath inside = path.lexically_relative(folder);
+        found.push_back({ .path = path, .shown = (written / inside).generic_string(), .stem = path.stem().string() });
+      }
+      /// a folder is listed in no order of its own
+      std::ranges::sort(found.begin() + first, found.end(), {}, &behavior_file::shown);
+    }
+    return found;
+  }
+
   void project_lua::watch(bool on, double interval_seconds) {
     watching = on;
     watch_interval = interval_seconds;
@@ -124,7 +149,12 @@ namespace other {
         roots.push_back({ .path = folder, .shown = written.parent_path().generic_string() });
       }
     }
-    if (files_seen.empty()) {
+    const ostd::vector<behavior_file> behaviors = behavior_files();
+    folder_listing.clear();
+    for (const behavior_file& behavior : behaviors) {
+      folder_listing.push_back(behavior.path);
+    }
+    if (files_seen.empty() && behaviors.empty()) {
       observe();
       return true;
     }
@@ -169,6 +199,18 @@ namespace other {
       files_seen[i].ran = true;
     }
 
+    /// the behaviours, after the files that may have made what they use
+    for (const behavior_file& behavior : behaviors) {
+      if (std::ranges::contains(files_seen, behavior.path, &file::path)) {
+        return fail(std::format("'{}' is in a behaviours folder and is also run as one of the project's files: a behaviour's file is run once, as a behaviour", behavior.shown));
+      }
+      files_seen.push_back({ .path = behavior.path, .shown = behavior.shown, .source = file_source::BEHAVIOR });
+      if (opt<std::string> problem = run_behavior_file(behavior); problem.has_value()) {
+        return fail(std::move(*problem));
+      }
+      files_seen.back().ran = true;
+    }
+
     for (std::string& name : global_functions()) {
       if (!std::ranges::binary_search(engine_functions, name)) {
         own_functions.push_back(std::move(name));
@@ -176,7 +218,8 @@ namespace other {
     }
 
     observe();
-    CORE_LOG_INFO("[PROJECT] Lua: {} of the project's files ran, {} of them asked for by another", files_seen.size(), files_seen.size() - named_count);
+    lua_behaviors::opened(*this);
+    CORE_LOG_INFO("[PROJECT] Lua: {} of the project's files ran, {} of them asked for by another and {} of them behaviors", files_seen.size(), files_seen.size() - named_count - behaviors.size(), behaviors.size());
     if (load_told) {
       load_told(true);
     }
@@ -200,6 +243,20 @@ namespace other {
     sol::protected_function run = state()["__run_project_file"];
     const running_call running{ *this };
     sol::protected_function_result result = run(path.string(), shown);
+    if (!result.valid()) {
+      sol::error problem = result;
+      return std::string{ problem.what() };
+    }
+    if (!result.get<bool>(0)) {
+      return result.get<std::string>(1);
+    }
+    return std::nullopt;
+  }
+
+  opt<std::string> project_lua::run_behavior_file(const behavior_file& behavior) {
+    sol::protected_function run = state()["__run_behavior_file"];
+    const running_call running{ *this };
+    sol::protected_function_result result = run(behavior.path.string(), behavior.shown, behavior.stem);
     if (!result.valid()) {
       sol::error problem = result;
       return std::string{ problem.what() };
@@ -354,7 +411,7 @@ namespace other {
       open();
       return;
     }
-    if (!watching || files_seen.empty()) {
+    if (!watching || (files_seen.empty() && folders.empty())) {
       return;
     }
     watch_accumulator += dt;
@@ -363,6 +420,14 @@ namespace other {
     }
     watch_accumulator = 0.0;
     PROFILE_SECTION("project_lua::tick");
+
+    /// a behaviour's file that is new, or gone: one that is half written fails its load,
+    ///  and is watched from then as any file is
+    if (!folders.empty() && !std::ranges::equal(behavior_files(), folder_listing, {}, &behavior_file::path)) {
+      CORE_LOG_INFO("[PROJECT] Lua: a behaviors folder holds other files, the project's Lua is run again");
+      open();
+      return;
+    }
 
     OTHER_ASSERT(seen.size() == files_seen.size(), "A project's Lua file is not watched: {} files, {} watched.", files_seen.size(), seen.size());
     for (size_t i = 0; i < files_seen.size(); ++i) {
@@ -444,6 +509,8 @@ namespace other {
     });
     waits_table.set_function("cancel", [this](const natural_t wait) -> bool { return end_wait(wait); });
     native["__waits"] = waits_table;
+
+    lua_behaviors::bind(*this);
   }
 
   natural_t project_lua::add_wait(sol::protected_function function, const std::function<natural_t(natural_t)>& begun) {

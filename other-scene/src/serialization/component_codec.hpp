@@ -112,6 +112,12 @@ namespace other {
 
     /// registration order = document emission order; self-populates with the builtin
     /// component codecs on first use, so no engine boot is required
+    /// whether a script component's payload names a behaviour, written exactly so
+    bool script_payload_names_behavior(std::span<const uint8_t> payload, std::string_view name);
+    /// the payload with that behaviour written another way, its switch and its fields
+    ///  with it. the payload as it is when it does not name it
+    ostd::vector<uint8_t> rename_script_behavior(std::span<const uint8_t> payload, std::string_view from, std::string_view to);
+
     const ostd::vector<component_codec>& component_codecs();
     /// whether a component of any object of the scene has the asset in an asset field
     bool scene_names_asset(const scene& s, natural_t asset_id);

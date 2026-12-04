@@ -39,10 +39,14 @@ namespace Other.UI
       public byte[] type_utf8 = Array.Empty<byte>();
       public string class_name = "";
       public string name_space = "";
+      /// what was said of a Lua behaviour's fields as its file was read
+      public string[] notes = Array.Empty<string>();
     }
 
     private static readonly List<BehaviorRow> behavior_rows = new();
     private static ulong behavior_rows_of;
+    /// the project's Lua as of the rows: run again, its behaviours may have other fields
+    private static ulong behavior_rows_stamp;
     /// what a type's fields are, by its name. forgotten when a script assembly is unloaded:
     ///  the next build's type may have other fields
     private static readonly Dictionary<string, FieldDescription[]> field_descriptions = new();
@@ -116,6 +120,14 @@ namespace Other.UI
       unsafe
       {
         int count = NativeBehaviorCount(id);
+        ulong stamp = BehaviorNames.NativeStamp();
+        if (stamp != behavior_rows_stamp)
+        {
+          behavior_rows_stamp = stamp;
+          field_descriptions.Clear();
+          skipped_notes.Clear();
+          behavior_rows.Clear();
+        }
         bool same = id == behavior_rows_of && count == behavior_rows.Count;
         NativeBool32 enabled = false;
         NativeBool32 built = false;
@@ -133,15 +145,27 @@ namespace Other.UI
         for (int i = 0; i < count; i++)
         {
           string type_name = Utf8Arg.Read(NativeBehaviorAt(id, i, &enabled, &built));
-          int dot = type_name.LastIndexOf('.');
           byte[] utf8 = new byte[Encoding.UTF8.GetByteCount(type_name) + 1];
           Encoding.UTF8.GetBytes(type_name, utf8);
+          /// a name may say its language, and one that is not built is its name's
+          bool lua = type_name.StartsWith(BehaviorNames.kLuaPrefix, StringComparison.Ordinal) || BehaviorNames.NativeLanguageAt(id, i) == 1;
+          string name = type_name;
+          if (name.StartsWith(BehaviorNames.kLuaPrefix, StringComparison.Ordinal))
+          {
+            name = name.Substring(BehaviorNames.kLuaPrefix.Length);
+          }
+          else if (name.StartsWith(BehaviorNames.kCsPrefix, StringComparison.Ordinal))
+          {
+            name = name.Substring(BehaviorNames.kCsPrefix.Length);
+          }
+          int dot = lua ? -1 : name.LastIndexOf('.');
           behavior_rows.Add(new BehaviorRow
           {
             type_name = type_name,
             type_utf8 = utf8,
-            class_name = dot < 0 ? type_name : type_name.Substring(dot + 1),
-            name_space = dot < 0 ? "" : type_name.Substring(0, dot),
+            class_name = dot < 0 ? name : name.Substring(dot + 1),
+            name_space = lua ? "Lua" : dot < 0 ? "" : name.Substring(0, dot),
+            notes = lua ? BehaviorNames.Notes(name) : Array.Empty<string>(),
           });
         }
       }
@@ -193,7 +217,29 @@ namespace Other.UI
             changed = true;
           }
 
-          if (!built)
+          /// what its file's `fields` left unsaid, with the line to write
+          foreach (string note in row.notes)
+          {
+            UIWidgets.PushStyleColor(StyleColor.Text, Theme.Color("core.text_friendly_alert"));
+            UIWidgets.TextWrapped(note);
+            UIWidgets.PopStyleColor();
+          }
+
+          bool removed = false;
+          if (UIWidgets.SmallButton("Remove"))
+          {
+            fixed (byte* type = row.type_utf8)
+            {
+              removed = BehaviorNames.NativeRemoveNamed(id, type);
+            }
+          }
+          if (removed)
+          {
+            /// the rows are of what the object had: read again at the next frame
+            behavior_rows_of = 0;
+            changed = true;
+          }
+          else if (!built)
           {
             PropertyDisplay("Status", "not built; its saved values are kept", text_disabled);
           }

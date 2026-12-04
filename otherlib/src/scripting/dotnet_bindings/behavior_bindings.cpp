@@ -14,7 +14,11 @@
 #include "object/script_component.hpp"
 #include "scene/scene.hpp"
 
+#include "driver/driver.hpp"
+#include "driver/systems/project_system.hpp"
+#include "project/behavior_names.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
+#include "scripting/lua_behaviors.hpp"
 #include "scripting/main_thread_only.hpp"
 
 namespace other {
@@ -36,6 +40,16 @@ namespace other {
         scene* active = detail::get_active_scene();
         const script_component* script = active != nullptr && active->has_object(object_id) ? active->try_get_component<script_component>(object_id) : nullptr;
         return script != nullptr && environment_with(script->script_object_id) != nullptr ? script->script_object_id : -1;
+      }
+
+      /// null while no project is open
+      project_system* driver_projects() {
+        driver* d = detail::get_dotnet_native_driver_unchecked();
+        if (d == nullptr || !d->get_kernel().has_core_system<project_system>()) {
+          return nullptr;
+        }
+        project_system& projects = d->get_kernel().get_core_system<project_system>();
+        return projects.has_project() ? &projects : nullptr;
       }
 
       int32_t give(std::span<const uint8_t> stream, uint8_t* out_bytes, int32_t capacity) {
@@ -132,6 +146,81 @@ namespace other {
     nbool32 native_behavior_set_enabled(int64_t script_object_id, const char* type_name, nbool32 enabled) {
       scripting_environment* env = environment_with(script_object_id);
       return env != nullptr && env->set_behavior_enabled(script_object_id, type_name, enabled != 0);
+    }
+
+    nbool32 native_behavior_add_named(natural_t object_id, const char* name) {
+      PROFILE_SECTION("bindings::native_behavior_add_named");
+      if (script_object_of(object_id) < 0 || name == nullptr || name[0] == 0) {
+        return false;
+      }
+      detail::get_active_scene()->try_get_component<script_component>(object_id)->add_behavior(name);
+      return true;
+    }
+
+    nbool32 native_behavior_remove_named(natural_t object_id, const char* name) {
+      PROFILE_SECTION("bindings::native_behavior_remove_named");
+      const int64_t script_object_id = script_object_of(object_id);
+      if (script_object_id < 0 || name == nullptr) {
+        return false;
+      }
+      const auto& handles = subsystem<scripting_environment>::get()->get_object(script_object_id)->behavior_handles;
+      if (!std::ranges::contains(handles, std::string_view{ name }, &script_object::behavior_handle::type_name)) {
+        return false;
+      }
+      detail::get_active_scene()->try_get_component<script_component>(object_id)->remove_behavior(name);
+      return true;
+    }
+
+    int32_t native_behavior_language_at(natural_t object_id, int32_t index) {
+      const int64_t script_object_id = script_object_of(object_id);
+      if (script_object_id < 0) {
+        return 0;
+      }
+      const auto& handles = subsystem<scripting_environment>::get()->get_object(script_object_id)->behavior_handles;
+      return index >= 0 && static_cast<size_t>(index) < handles.size() ? static_cast<int32_t>(handles[index].language) : 0;
+    }
+
+    const char* native_behavior_notes(const char* name) {
+      std::string notes;
+      for (const std::string& line : lua_behaviors::warnings(name != nullptr ? name : "")) {
+        notes += notes.empty() ? line : "\n" + line;
+      }
+      return returned_string(notes);
+    }
+
+    natural_t native_behavior_stamp() {
+      return lua_behaviors::stamp();
+    }
+
+    int32_t native_lua_behavior_count() {
+      return static_cast<int32_t>(lua_behaviors::names().size());
+    }
+
+    const char* native_lua_behavior_at(int32_t index) {
+      const ostd::vector<std::string> names = lua_behaviors::names();
+      return returned_string(index >= 0 && static_cast<size_t>(index) < names.size() ? std::string_view{ names[index] } : std::string_view{});
+    }
+
+    const char* native_behavior_plain_uses(const char* name) {
+      PROFILE_SECTION("bindings::native_behavior_plain_uses");
+      project_system* projects = driver_projects();
+      if (projects == nullptr || name == nullptr || !projects->get_project_file().has_value()) {
+        return returned_string({});
+      }
+      std::string uses;
+      for (const std::string& file : behavior_names::plain_uses(projects->get_project(), *projects->get_project_file(), name)) {
+        uses += uses.empty() ? file : "\n" + file;
+      }
+      return returned_string(uses);
+    }
+
+    int32_t native_behavior_write_language(const char* name, nbool32 lua) {
+      PROFILE_SECTION("bindings::native_behavior_write_language");
+      project_system* projects = driver_projects();
+      if (projects == nullptr || name == nullptr || !projects->get_project_file().has_value()) {
+        return 0;
+      }
+      return static_cast<int32_t>(behavior_names::write_language(projects->get_project(), *projects->get_project_file(), name, lua ? behavior_language::LUA : behavior_language::DOTNET));
     }
 
     void attach_behavior_runtime() {

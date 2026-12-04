@@ -60,7 +60,10 @@ namespace other {
     bool dotnet_object_has_attribute(integer_t id, const std::string_view attr_name);
     bool dotnet_object_is_behavior(integer_t id);
 
+    /// a behaviour of either language, by the name a scene's file has for it
     void attach_dotnet_behavior(integer_t parent_id, const std::string_view behavior_name);
+    /// which scene object a script object is the scripts of, as its scene knows it
+    void set_object_owner(integer_t id, uint64_t owner);
 
     /// the object's scene started or stopped playing: its enabled behaviours start or stop
     ///  running, and are told
@@ -77,6 +80,9 @@ namespace other {
     /// the runtime's handle to that behaviour; null when the object has none or it could
     ///  not be made
     void* get_behavior_instance(integer_t parent_id, const std::string_view behavior_name);
+    /// the same for one language only, by the name its runtime knows the behaviour by:
+    ///  what a script of that language is handed when it asks for a behaviour
+    void* find_behavior_instance(integer_t parent_id, behavior_language language, const std::string_view runtime_name);
     /// while set, a behaviour that is made is not told it is awake. clearing it tells every
     ///  one that waited, in the order they were made: a scene is loaded whole before any
     ///  script in it runs. calls nest
@@ -108,7 +114,20 @@ namespace other {
     ///  is invalidated, since a field may hold a behaviour of another of its types
     void keep_dotnet_behavior_fields(int32_t dotnet_type_id);
     void invalidate_dotnet_script_objects_of_type(int32_t dotnet_type_id);
+    /// every behaviour that has no instance is tried again, whatever its language: after
+    ///  a build of the scripts, and after the project's Lua is run again
     void reattach_invalidated_dotnet_behaviors();
+    /// before a runtime's behaviours all go, as when a Lua state is closed: what each holds
+    ///  is kept, it is told it is going, and its entry stays for the next ones to be made from
+    void retire_behaviors_of(behavior_language language);
+    /// every behaviour written as one name is written as the other: one that is there is
+    ///  made again under it, with what its fields held. how many there were
+    size_t rename_behaviors(const std::string_view from, const std::string_view to);
+    /// while a language's runtime is expected and not there, a behaviour nobody has is kept
+    ///  by its name and not called an error: a scene may be loaded before its project's Lua
+    void expect_behavior_runtime(behavior_language language, bool expected);
+    /// Lua's behaviours are there: each plain name that is C#'s and Lua's too is said, once
+    void say_names_in_both();
 
     template <typename... Args>
     void attach_dotnet_object(integer_t id, const std::string_view type_name, Args&&... ctor_args) {
@@ -215,9 +234,13 @@ namespace other {
     ref<assembly> dotnet_binding_assembly = nullptr;
 
    private:
-    /// makes the behaviour's managed object and has it join its parent. false, with the
-    ///  handle left without an instance, when the type is missing or is not a behaviour
-    bool instantiate_dotnet_behavior(script_object* parent, script_object::behavior_handle& handle);
+    /// settles whose the behaviour is, makes it and has it join its parent. false, with
+    ///  the handle left without an instance, when nobody has it or it is not a behaviour
+    bool instantiate_behavior(script_object* parent, script_object::behavior_handle& handle);
+    bool instantiate_dotnet_behavior(script_object* parent, script_object::behavior_handle& handle, const std::string& name);
+    bool instantiate_made_behavior(script_object* parent, script_object::behavior_handle& handle, const std::string& name);
+    /// the object as the handle's runtime knows it; null when that runtime has none for it
+    void* object_handle(const script_object* parent, behavior_language language) const;
     void bind_object_to_runtime(script_object* obj);
 
     /// the calls below take the behaviour's place in its parent's list and not a reference:
@@ -234,6 +257,9 @@ namespace other {
     void apply_fields(const script_object::behavior_handle& handle, std::span<const uint8_t> stream, const behavior_object_resolver& resolve);
 
     behavior_object_resolver object_resolver = nullptr;
+    bool runtime_expected[static_cast<size_t>(behavior_language::NUM_LANGUAGES)] = {};
+    /// the plain names both languages have that were said once
+    ostd::set<std::string> names_said;
     /// by the name a behaviour's type is attached under
     ostd::map<std::string, ostd::vector<behavior_field_description>> descriptions;
     ostd::map<std::string, ostd::vector<uint8_t>> description_streams;

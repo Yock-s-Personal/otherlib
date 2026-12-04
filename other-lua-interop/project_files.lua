@@ -93,6 +93,17 @@ package.path = ""
 package.cpath = ""
 package.searchers = { package.searchers[1], _search_project, _search_engine }
 
+--- a file of a behaviours folder: run as any file of the project is, and what it gave
+--- back is the behaviour, named as its file is where its call said no name
+function __run_behavior_file(path, shown, name)
+  local ran, result = pcall(_run, path, shown)
+  if not ran
+  then
+    return false, tostring(result)
+  end
+  return Other._behaviors.register(result, name, shown)
+end
+
 function __run_project_file(path, shown)
   local ran, problem = pcall(_run, path, shown)
   if ran

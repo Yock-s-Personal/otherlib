@@ -37,6 +37,24 @@ namespace other {
     /// gives the behaviour the fields of the stream; the ones it does not name stay as they are
     void native_behavior_apply(natural_t object_id, const char* type_name, const uint8_t* bytes, int32_t size);
 
+    /// a behaviour of either language put on an object and taken off it, by the name a
+    ///  scene's file has for it. false when the object is gone, or has none to take off
+    nbool32 native_behavior_add_named(natural_t object_id, const char* name);
+    nbool32 native_behavior_remove_named(natural_t object_id, const char* name);
+    /// whose the behaviour at that place is: 0 for C#'s, 1 for Lua's
+    int32_t native_behavior_language_at(natural_t object_id, int32_t index);
+    /// what was said of a Lua behaviour's fields as its file was read, a line each
+    const char* native_behavior_notes(const char* name);
+    /// another number each time the project's Lua behaviours may be other than they were
+    natural_t native_behavior_stamp();
+    /// the Lua behaviours the project has
+    int32_t native_lua_behavior_count();
+    const char* native_lua_behavior_at(int32_t index);
+    /// the project's scenes and prefabs that name a behaviour without its language, a
+    ///  line each; and the language written into them, which gives how many were changed
+    const char* native_behavior_plain_uses(const char* name);
+    int32_t native_behavior_write_language(const char* name, nbool32 lua);
+
     /// has the script side hand its runtime over. called once the engine's functions are bound
     void attach_behavior_runtime();
 

@@ -495,6 +495,30 @@ namespace other {
         });
       }
 
+    }  // namespace
+
+    bool script_payload_names_behavior(std::span<const uint8_t> payload, std::string_view name) {
+      return !payload.empty() && std::ranges::contains(decode_script_payload(payload).behaviors, name);
+    }
+
+    ostd::vector<uint8_t> rename_script_behavior(std::span<const uint8_t> payload, std::string_view from, std::string_view to) {
+      if (!script_payload_names_behavior(payload, from)) {
+        return ostd::vector<uint8_t>{ payload.begin(), payload.end() };
+      }
+
+      script_payload contents = decode_script_payload(payload);
+      std::ranges::replace(contents.behaviors, std::string{ from }, std::string{ to });
+      std::ranges::replace(contents.disabled, std::string{ from }, std::string{ to });
+      for (auto& [name, stream] : contents.fields) {
+        if (name == from) {
+          name = std::string{ to };
+        }
+      }
+      return encode_script_payload(contents);
+    }
+
+    namespace {
+
       /// script_component's persistent state (which behaviors it has, which are switched off
       ///  and what their fields hold) lives in the scripting environment's script_object, not
       ///  the component struct - hence a custom codec, same payload discipline

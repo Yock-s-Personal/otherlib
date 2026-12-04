@@ -30,6 +30,19 @@ function _SceneObjectInterface:AttachBehavior(behavior_type_name)
   Other:Scene():AttachDotNetBehaviorToObject(self.native_id, behavior_type_name)
 end
 
+--- this object's behaviour written in Lua, by its name: its own table, nil when it has none
+function _SceneObjectInterface:GetBehavior(name)
+  return Other._behaviors.of(self.native_id, name)
+end
+--- a behaviour of either language, by the name a scene's file has for it: "Spin",
+--- "lua:Spin", "C#:Spin". false when the object is gone
+function _SceneObjectInterface:AddBehavior(name)
+  return Other._behaviors.add(self.native_id, name)
+end
+function _SceneObjectInterface:RemoveBehavior(name)
+  return Other._behaviors.remove(self.native_id, name)
+end
+
 --- a component by the name the code has for it, with or without "_component": "physics".
 --- any the engine describes. Get gives it where it is: a field read of what it gives is
 --- read from the scene, and one given is written there. nil when the object has none

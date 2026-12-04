@@ -2528,6 +2528,7 @@ namespace other {
       ///  get their own instance back
       if (const auto it = preserved_script_objects.find(source_id); it != preserved_script_objects.end()) {
         script->script_object_id = it->second;
+        script_env->set_object_owner(script->script_object_id, script->object->id);
         preserved_script_objects.erase(it);
 
         /// the object may have been renamed during play; the restored name wins
@@ -2539,6 +2540,7 @@ namespace other {
     }
 
     script->script_object_id = script_env->create_object(script->object->name);
+    script_env->set_object_owner(script->script_object_id, script->object->id);
     CORE_LOG_DEBUG("Created script object with ID {} for scene object '{}' [ID: {}] (entity {})", script->script_object_id, script->object->name, script->object->id, (natural_t)entity);
 
     script_object* object = script_env->get_object(script->script_object_id);

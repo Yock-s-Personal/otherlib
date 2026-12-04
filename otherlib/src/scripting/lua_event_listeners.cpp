@@ -145,6 +145,10 @@ namespace other {
 
   }  // namespace
 
+  sol::object lua_value_of(lua_State* lua_state, const value& data) {
+    return lua_value(lua_state, data);
+  }
+
   value lua_event_value(const std::string_view event_name, const sol::object& data) {
     switch (data.get_type()) {
       case sol::type::none:

@@ -709,5 +709,44 @@ namespace other {
       return changed;
     }
 
+    size_t count_behavior_uses(const scene_document& doc, std::string_view name) {
+      PROFILE_SECTION("count_behavior_uses");
+      size_t uses = 0;
+      const natural_t script_key = find_component_codec("script")->key_hash;
+      const auto count_in = [&](const ostd::vector<component_record>& components) {
+        for (const component_record& component : components) {
+          uses += component.key_hash == script_key && script_payload_names_behavior(component.payload, name) ? 1 : 0;
+        }
+      };
+      for (const object_record& object : doc.objects) {
+        count_in(object.components);
+        for (const object_difference& differs : object.differs) {
+          count_in(differs.components);
+        }
+      }
+      return uses;
+    }
+
+    size_t rename_behavior(scene_document& doc, std::string_view from, std::string_view to) {
+      PROFILE_SECTION("rename_behavior");
+      size_t renamed = 0;
+      const natural_t script_key = find_component_codec("script")->key_hash;
+      const auto rename_in = [&](ostd::vector<component_record>& components) {
+        for (component_record& component : components) {
+          if (component.key_hash == script_key && script_payload_names_behavior(component.payload, from)) {
+            component.payload = rename_script_behavior(component.payload, from, to);
+            ++renamed;
+          }
+        }
+      };
+      for (object_record& object : doc.objects) {
+        rename_in(object.components);
+        for (object_difference& differs : object.differs) {
+          rename_in(differs.components);
+        }
+      }
+      return renamed;
+    }
+
   }  // namespace serialization
 }  // namespace other

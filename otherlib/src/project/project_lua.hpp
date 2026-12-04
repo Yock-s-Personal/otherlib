@@ -30,6 +30,8 @@ namespace other {
       NAMED,
       /// another file asked for it with require
       REQUIRED,
+      /// it is in a behaviours folder
+      BEHAVIOR,
     };
 
     struct file {
@@ -56,6 +58,10 @@ namespace other {
 
     /// what the next open runs, in this order
     void set_files(std::span<const filepath> named);
+    /// the folders whose every Lua file, and those under it, is a behaviour: run after
+    ///  the named files, in the order of their names
+    void set_behavior_folders(std::span<const filepath> folders);
+    std::span<const filepath> behavior_folders() const { return folders; }
     /// throws away the state that is there, makes one and runs the files. a file that fails
     ///  leaves no state and nothing registered
     bool open();
@@ -139,8 +145,8 @@ namespace other {
       return true;
     }
 
-   private:
-    /// while one of these lives the state is running something of its own
+    /// while one of these lives the state is running something of its own: held by
+    ///  whoever calls into the state, so that it is not closed under the call
     struct running_call {
       explicit running_call(project_lua& state_running)
           : state_running(state_running) {
@@ -153,6 +159,7 @@ namespace other {
       project_lua& state_running;
     };
 
+   private:
     struct owned_thing {
       natural_t id = 0;
       std::function<void()> take_back;
@@ -180,6 +187,17 @@ namespace other {
     std::string failure;
 
     ostd::vector<filepath> named;
+    ostd::vector<filepath> folders;
+    /// a behaviours folder's file: where it is, how an error names it, and its name
+    struct behavior_file {
+      filepath path;
+      std::string shown;
+      std::string stem;
+    };
+    /// the files the folders hold now, in the order they are run
+    ostd::vector<behavior_file> behavior_files() const;
+    /// what the folders held at the last open: a file added or gone is a change
+    ostd::vector<filepath> folder_listing;
     ostd::vector<file> files_seen;
     ostd::vector<std::string> own_functions;
     /// the names of the global functions that are there now
@@ -208,6 +226,7 @@ namespace other {
     /// what went wrong, when something did
     opt<std::string> run_files_script();
     opt<std::string> run_file(const filepath& path, const std::string& shown);
+    opt<std::string> run_behavior_file(const behavior_file& behavior);
     bool fail(std::string message);
     void take_everything_back();
     static observation observed(const filepath& path);

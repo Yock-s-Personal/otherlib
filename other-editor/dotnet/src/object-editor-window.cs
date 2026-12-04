@@ -229,6 +229,7 @@ namespace Other.Editor
       one.Clear();
       one.Add(item);
       DrawAddComponent(one);
+      DrawAddBehavior(one);
       one.Clear();
 
       DrawFieldMenu();
@@ -643,6 +644,7 @@ namespace Other.Editor
       }
 
       DrawAddComponent(items);
+      DrawAddBehavior(items);
     }
 
     private void FindShared(IReadOnlyList<SceneObject> items)
@@ -672,6 +674,70 @@ namespace Other.Editor
         }
         some_have_more |= have > 0 && (have < items.Count || ReferenceEquals(all[t], ComponentType.Scripts));
       }
+    }
+
+    /// the behaviours the project has, in C# and in Lua, read when the list is opened
+    private List<BehaviorName> behaviors_listed = new();
+
+    private void DrawAddBehavior(IReadOnlyList<SceneObject> items)
+    {
+      if (Widgets.AddComponentButton("Add Behavior"))
+      {
+        search = "";
+        behaviors_listed = BehaviorNames.All();
+        UIWidgets.OpenPopup("##add-behavior");
+      }
+
+      UIWidgets.SetNextWindowSize(300f, 0f);
+      if (!UIWidgets.BeginPopup("##add-behavior"))
+      {
+        return;
+      }
+
+      if (UIWidgets.IsWindowAppearing())
+      {
+        UIWidgets.SetKeyboardFocusHere();
+      }
+      UIWidgets.SetNextItemWidth(UIWidgets.GetContentRegionAvail().X);
+      UIWidgets.InputTextWithHint("##search", "search behaviors...", ref search, kSearchLength);
+      UIWidgets.Separator();
+
+      if (UIWidgets.BeginChild("##list", 0f, 220f))
+      {
+        int listed = 0;
+        for (int i = 0; i < behaviors_listed.Count; i++)
+        {
+          BehaviorName behavior = behaviors_listed[i];
+          if (search.Length > 0 && !behavior.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+          {
+            continue;
+          }
+          listed++;
+          UIWidgets.PushID(i);
+          bool chosen = UIWidgets.Selectable(behavior.Name);
+          UIWidgets.SameLine();
+          UIWidgets.TextDisabled(behavior.Language);
+          UIWidgets.PopID();
+          if (chosen)
+          {
+            using (Edits.Begin("Add Behavior"))
+            {
+              for (int o = 0; o < items.Count; o++)
+              {
+                BehaviorNames.AddTo(items[o], behavior.Written);
+              }
+            }
+            shared_selection = ulong.MaxValue;
+            UIWidgets.CloseCurrentPopup();
+          }
+        }
+        if (listed == 0)
+        {
+          UIWidgets.TextDisabled(behaviors_listed.Count == 0 ? "the project has no behaviors" : "no matching behaviors");
+        }
+      }
+      UIWidgets.EndChild();
+      UIWidgets.EndPopup();
     }
 
     private void DrawAddComponent(IReadOnlyList<SceneObject> items)

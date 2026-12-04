@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string_view>
 
 #include "core/defines.hpp"
 
@@ -89,13 +90,43 @@ namespace other {
     nbool32 (*message)(void* instance, const behavior_message* message) = nullptr;
   };
 
+  /// the languages a behaviour is written in: each has a runtime of its own
+  enum class behavior_language : uint8_t {
+    DOTNET = 0,
+    LUA,
+
+    NUM_LANGUAGES,
+  };
+
+  /// what a runtime that makes its own instances has beside its table. .NET has none: the
+  ///  engine makes a .NET behaviour's object through the host
+  struct behavior_maker {
+    nbool32 (*has)(const char* type_name) = nullptr;
+    /// null when it has no behaviour of that name, or it could not be made
+    void* (*create)(const char* type_name) = nullptr;
+    void (*destroy)(void* instance) = nullptr;
+  };
+
+  /// a behaviour's name as a scene's file writes it: "Spin", or with its language,
+  ///  "lua:Spin" and "C#:Spin". name is what its runtime knows it by
+  struct behavior_name {
+    opt<behavior_language> language = std::nullopt;
+    std::string_view name = {};
+  };
+  constexpr std::string_view kLuaBehaviorPrefix = "lua:";
+  constexpr std::string_view kDotnetBehaviorPrefix = "C#:";
+  behavior_name split_behavior_name(const std::string_view written);
+
   /// the runtime's handle to a scene object from its id; null when there is no such object
   using behavior_object_resolver = std::function<void*(natural_t object_id)>;
 
   /// null takes the runtime away: behaviours are then kept by name and not run
   void set_behavior_runtime(const behavior_runtime* runtime);
+  void set_behavior_runtime(behavior_language language, const behavior_runtime* runtime, const behavior_maker* maker = nullptr);
   /// null while no script has handed one over
-  const behavior_runtime* get_behavior_runtime();
+  const behavior_runtime* get_behavior_runtime(behavior_language language = behavior_language::DOTNET);
+  /// null for a language whose instances the engine makes itself
+  const behavior_maker* get_behavior_maker(behavior_language language);
 
 }  // namespace other
 

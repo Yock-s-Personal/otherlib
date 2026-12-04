@@ -32,6 +32,9 @@ namespace other {
   ///  the one file of projectrc-path, which is how a project named it before it could name
   ///  several
   ostd::vector<filepath> read_project_lua_files(const toml::table& project_file);
+  /// the folders a project file says its Lua behaviours are in: [scripting] lua-behaviors,
+  ///  one path or a list of them
+  ostd::vector<filepath> read_project_lua_behavior_folders(const toml::table& project_file);
 
   /// the physics layers a project file names, in the order it names them, and what each
   ///  collides with: [physics] layers = [ { name = "walls" }, { name = "shots", collides =
@@ -154,6 +157,7 @@ namespace other {
     inline const opt<script_failure>& get_script_failure() const { return script_project_failure; }
 
     inline const ostd::vector<filepath>& get_lua_files() const { return lua_files; }
+    inline const ostd::vector<filepath>& get_lua_behavior_folders() const { return lua_behavior_folders; }
     inline const filepath get_csproj_path() const { return project_scripts.csproject_path; }
 
     inline void set_dotnet_assembly(ref<assembly> a) { project_assembly = a; }
@@ -223,6 +227,7 @@ namespace other {
     std::string project_mount_name;
 
     ostd::vector<filepath> lua_files;
+    ostd::vector<filepath> lua_behavior_folders;
     ref<file_handle> project_file_handle;
     ref<assembly> project_assembly;
     script_data project_scripts;

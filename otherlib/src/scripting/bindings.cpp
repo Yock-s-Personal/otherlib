@@ -768,7 +768,16 @@ namespace other {
       .bind<bindings::native_behavior_set_enabled_on>("BehaviorSetEnabledOn")
       .bind<bindings::native_behavior_describe>("BehaviorDescribe")
       .bind<bindings::native_behavior_capture>("BehaviorCapture")
-      .bind<bindings::native_behavior_apply>("BehaviorApply");
+      .bind<bindings::native_behavior_apply>("BehaviorApply")
+      .bind<bindings::native_behavior_add_named>("BehaviorAddNamed")
+      .bind<bindings::native_behavior_remove_named>("BehaviorRemoveNamed")
+      .bind<bindings::native_behavior_language_at>("BehaviorLanguageAt")
+      .bind<bindings::native_behavior_notes>("BehaviorNotes")
+      .bind<bindings::native_behavior_stamp>("BehaviorStamp")
+      .bind<bindings::native_lua_behavior_count>("LuaBehaviorCount")
+      .bind<bindings::native_lua_behavior_at>("LuaBehaviorAt")
+      .bind<bindings::native_behavior_plain_uses>("BehaviorPlainUses")
+      .bind<bindings::native_behavior_write_language>("BehaviorWriteLanguage");
 
     bindings::validate_binding_points(dn_host);
     /// behaviors can be made from here on

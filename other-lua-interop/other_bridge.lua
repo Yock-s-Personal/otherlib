@@ -88,6 +88,10 @@ do
   _Meta[name] = wait_function
 end
 
+--- a behaviour written in Lua begins with this: local Spin = Other.Behavior()
+_Meta._behaviors = _Meta:get_script("behavior_interface")
+_Meta.Behavior = _Meta._behaviors.Behavior
+
 OtherLog = {
   Trace = function(...)    _send_log_impl(LogLevel.Trace, ...)    end,
   Debug = function(...)    _send_log_impl(LogLevel.Debug, ...)    end,

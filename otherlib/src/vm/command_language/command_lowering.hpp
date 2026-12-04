@@ -244,6 +244,8 @@ namespace other {
       command_kind want = CMD_KIND_WHOLE;
       /// for an error: "'scene.find_object' takes a text as its name"
       std::string takes;
+      /// the bare name of a function of the script's, handed over as its name
+      bool function_name = false;
     };
 
     [[noreturn]] void fail(vm_error_code code, const source_span& span, const std::string& message) const;

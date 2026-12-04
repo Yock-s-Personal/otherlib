@@ -274,6 +274,7 @@ namespace Other.Core
     {
       if (GCHandle.FromIntPtr(target).Target is OtherObject parent && GCHandle.FromIntPtr(instance).Target is OtherBehavior behavior)
       {
+        Timers.StopOf(behavior);
         parent.HostRemove(behavior);
         behavior.Bind(null);
       }
@@ -285,6 +286,10 @@ namespace Other.Core
       if (GCHandle.FromIntPtr(instance).Target is OtherBehavior behavior)
       {
         behavior.enabled = enabled != 0;
+        if (enabled == 0)
+        {
+          Timers.StopOf(behavior);
+        }
       }
     }
 

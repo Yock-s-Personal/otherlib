@@ -2154,6 +2154,17 @@ namespace other {
       if (!want.has_value()) {
         fail(SEMA_NOT_SUPPORTED, sources[p].span, std::format("'{}' takes a {} as its {}, which a program cannot make yet", target.symbol, device_value_kind_name(params[p].kind), params[p].name));
       }
+      if (params[p].names_function) {
+        const auto named_function = sources[p].kind == CMD_EXPR_NAME && find_variable(sources[p].text) == nullptr ? functions.find(sources[p].text) : functions.end();
+        if (named_function == functions.end()) {
+          fail(SEMA_BAD_CALL, sources[p].span, std::format("'{}' takes the bare name of a function of the script as its {}", target.symbol, params[p].name));
+        }
+        if (named_function->second.param_count != 0) {
+          fail(SEMA_BAD_CALL, sources[p].span, std::format("'{}' calls its {} with nothing, and '{}' takes {} argument(s)", target.symbol, params[p].name, sources[p].text, named_function->second.param_count));
+        }
+        arguments.push_back({ .source = &sources[p], .want = *want, .takes = std::format("'{}' takes a function as its {}", target.symbol, params[p].name), .function_name = true });
+        continue;
+      }
       /// a value of one enum where another's is taken is a mistake a number would hide
       const opt<enum_constant> named = enum_value(sources[p]);
       if (named.has_value() && !params[p].enum_name.empty() && named->of != params[p].enum_name) {
@@ -2167,6 +2178,10 @@ namespace other {
 
   void command_lowering::load_argument(const std::string_view target, const machine_argument& argument) {
     const command_expr& source = *argument.source;
+    if (argument.function_name) {
+      load_text(target, intern(source.text));
+      return;
+    }
     if (!argument.place.empty()) {
       emit("set {}, {}.{}", target, data_block, part(argument.place, 0));
       return;
@@ -2224,7 +2239,7 @@ namespace other {
         }
         continue;
       }
-      if (!any_call || is_plain_literal(source) || constant_text(source).has_value() || enum_value(source, true).has_value()) {
+      if (!any_call || argument.function_name || is_plain_literal(source) || constant_text(source).has_value() || enum_value(source, true).has_value()) {
         continue;
       }
       lowered value = lower_expression(source);

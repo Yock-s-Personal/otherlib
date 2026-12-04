@@ -52,6 +52,14 @@ namespace Other
     public bool Loaded => Id != 0 && State == AssetLoadState.Loaded;
     public bool Failed => State == AssetLoadState.Failed;
 
+    /// done once it is loaded or has failed, and true when it is loaded. what awaits it
+    ///  on the main thread goes on there. a coroutine yields the hold itself
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    public System.Threading.Tasks.Task<bool> WhenLoaded()
+    {
+      return Core.Timers.WhenHeld(this, System.Reflection.Assembly.GetCallingAssembly());
+    }
+
     /// as a scene saves it. empty once it is let go and unloaded
     public string Path => Id != 0 ? Utf8Arg.Read(NativePath(Id)) : "";
 

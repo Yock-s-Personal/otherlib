@@ -105,6 +105,7 @@ target_sources(otherlib
     src/scripting/script_random.cpp
     src/scripting/script_storage.cpp
     src/scripting/script_values.cpp
+    src/scripting/script_waits.cpp
     src/scripting/script_window.cpp
     src/scripting/script_physics.cpp
 
@@ -154,6 +155,7 @@ target_sources(otherlib
     src/vm/devices/project_device.cpp
     src/vm/devices/component_device.cpp
     src/vm/devices/time_device.cpp
+    src/vm/devices/timer_device.cpp
     src/vm/devices/input_device.cpp
     src/vm/devices/material_device.cpp
     src/vm/devices/object_device.cpp

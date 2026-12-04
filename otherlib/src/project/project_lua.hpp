@@ -194,6 +194,8 @@ namespace other {
     ostd::unordered_map<natural_t, sol::protected_function> kept;
     natural_t last_owned = 0;
     ostd::vector<owned_thing> owned;
+    /// what this state waits for: its kept function, and the wait that will call it
+    ostd::unordered_map<natural_t, natural_t> waits;
     /// the console commands this state added, by name, as things it owns
     ostd::unordered_map<std::string, natural_t> commands;
     lua_event_listeners event_listeners;
@@ -211,6 +213,9 @@ namespace other {
     static observation observed(const filepath& path);
     void observe();
     void bind_own_functions();
+    /// what Lua knows a wait by, or 0. begun is the wait, given the function it will call
+    natural_t add_wait(sol::protected_function function, const std::function<natural_t(natural_t)>& begun);
+    bool end_wait(natural_t wait);
 
     /// the path of the file a name asks for and how to show it, or where it was looked for
     std::tuple<sol::optional<std::string>, std::string> find_module(const std::string& name);

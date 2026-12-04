@@ -33,6 +33,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/scene_interface.hpp"
 #include "scripting/script_storage.hpp"
+#include "scripting/script_waits.hpp"
 #include "scripting/script_window.hpp"
 
 namespace other {
@@ -129,6 +130,12 @@ namespace other {
     }
     if (waiting_change.has_value()) {
       settle_waiting_change();
+    }
+    {
+      /// before the scene's update: what an update begins is due no sooner than the next frame
+      const scene* active = get_active_scene();
+      const bool playing = active != nullptr && active->is_playing();
+      script_waits::pump(playing ? dt * active->time_scale_now() : 0.0, dt, playing);
     }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
@@ -350,6 +357,7 @@ namespace other {
 
     if (get_driver().should_auto_play_scenes()) {
       CORE_LOG_DEBUG("Auto-playing scene [{}:{}] on activation.", active_scene->id, active_scene->name);
+      script_waits::begin_play();
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
     }
@@ -1168,6 +1176,7 @@ namespace other {
         play_began_in = active_scene->id;
         /// what a script loads and holds from here on is this play's
         get_driver().get_kernel().get_core_system<asset_system>().get_asset_manager()->begin_play_holds();
+        script_waits::begin_play();
       }
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
@@ -1194,6 +1203,7 @@ namespace other {
 #endif
       /// what the play's scripts kept is in its files, and the next play reads them
       script_storage::end_play();
+      script_waits::end_play();
       get_driver().on_scene_stopped(active_scene->id);
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();

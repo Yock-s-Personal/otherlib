@@ -624,10 +624,17 @@ namespace other {
       }
       for (const function_descriptor& row : device->functions()) {
         std::string call = std::format("{} {}", device->device_name(), row.name);
+        /// a row that takes a function of the script's is given one, by its bare name
+        std::string functions;
         for (const value_descriptor& param : row.params) {
+          if (param.names_function) {
+            functions = "fn called() {\n}\n";
+            call += " called";
+            continue;
+          }
           call += " " + any_argument(param, false);
         }
-        const std::string oasm = lowered(call + "\n");
+        const std::string oasm = lowered(functions + call + "\n");
         EXPECT_TRUE(said(oasm, std::format("syscall {}.{}", device->device_name(), row.name))) << call;
       }
     }

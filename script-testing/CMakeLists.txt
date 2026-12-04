@@ -35,5 +35,6 @@ target_sources(DotnetTesting PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/event-api-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/maths-api-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/draw-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/wait-probe.cs
 )
 target_link_libraries(DotnetTesting PRIVATE OtherCs OtherEditor)

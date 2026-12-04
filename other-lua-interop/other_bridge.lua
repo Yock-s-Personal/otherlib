@@ -82,6 +82,12 @@ function _Meta:Windows() return self._windows end
 --- the editor's own services. nil anywhere but in a project's Lua while the editor runs it
 function _Meta:Editor() return self._editor end
 
+--- waiting is Other's own: Other:After(2, f), Other:Start(f), Other:Wait(2)
+for name, wait_function in pairs(_Meta:get_script("wait_interface"))
+do
+  _Meta[name] = wait_function
+end
+
 OtherLog = {
   Trace = function(...)    _send_log_impl(LogLevel.Trace, ...)    end,
   Debug = function(...)    _send_log_impl(LogLevel.Debug, ...)    end,

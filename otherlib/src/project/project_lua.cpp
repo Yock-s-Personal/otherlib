@@ -12,6 +12,7 @@
 #include "script/scripting_environment.hpp"
 
 #include "scripting/bindings.hpp"
+#include "scripting/script_waits.hpp"
 
 namespace other {
   namespace {
@@ -248,6 +249,10 @@ namespace other {
       owned.pop_back();
       last.take_back();
     }
+    for (const auto& [function, wait] : waits) {
+      script_waits::cancel(wait);
+    }
+    waits.clear();
     commands.clear();
     event_listeners.clear();
     kept.clear();
@@ -413,6 +418,64 @@ namespace other {
     console_table.set_function("unregister_command", [this](const std::string& name) { return remove_console_command(name); });
 
     bind_lua_event_functions(lua_state, event_listeners);
+
+    sol::table waits_table = lua_state.create_table();
+    waits_table.set_function("after", [this](const double seconds, const bool repeats, const bool unscaled, sol::protected_function function) -> natural_t {
+      return add_wait(std::move(function), [this, seconds, repeats, unscaled](const natural_t kept_function) -> natural_t {
+        return script_waits::after(seconds, repeats, unscaled, [this, kept_function, repeats]() -> bool {
+          const bool went = call(kept_function);
+          if (!repeats || !went) {
+            /// one that failed has said so, and is not called again
+            waits.erase(kept_function);
+            drop(kept_function);
+          }
+          return went;
+        });
+      });
+    });
+    waits_table.set_function("each_frame", [this](sol::protected_function function) -> natural_t {
+      return add_wait(std::move(function), [this](const natural_t kept_function) -> natural_t {
+        return script_waits::each_frame([this, kept_function](const double delta) {
+          if (!call(kept_function, delta)) {
+            end_wait(kept_function);
+          }
+        });
+      });
+    });
+    waits_table.set_function("cancel", [this](const natural_t wait) -> bool { return end_wait(wait); });
+    native["__waits"] = waits_table;
+  }
+
+  natural_t project_lua::add_wait(sol::protected_function function, const std::function<natural_t(natural_t)>& begun) {
+    if (!function.valid()) {
+      return 0;
+    }
+    /// a wait begun inside a coroutine hands over a function of that thread, which is not
+    ///  running when the wait is due: the same function is kept as the state's own
+    lua_State* main = sol::main_thread(function.lua_state(), function.lua_state());
+    function.push(main);
+    sol::protected_function of_state(main, -1);
+    lua_pop(main, 1);
+
+    const natural_t kept_function = keep(std::move(of_state));
+    const natural_t wait = begun(kept_function);
+    if (wait == 0) {
+      drop(kept_function);
+      return 0;
+    }
+    waits.emplace(kept_function, wait);
+    return kept_function;
+  }
+
+  bool project_lua::end_wait(const natural_t wait) {
+    const auto found = waits.find(wait);
+    if (found == waits.end()) {
+      return false;
+    }
+    script_waits::cancel(found->second);
+    waits.erase(found);
+    drop(wait);
+    return true;
   }
 
   std::tuple<sol::optional<std::string>, std::string> project_lua::find_module(const std::string& name) {

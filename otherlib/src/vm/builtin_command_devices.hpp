@@ -28,6 +28,7 @@ namespace other {
     OTHER_DEVICE_MATH = 0x10,
     OTHER_DEVICE_MATERIAL = 0x11,
     OTHER_DEVICE_DRAW = 0x12,
+    OTHER_DEVICE_TIMER = 0x13,
 
     /// constant to mark beginning of user devices
     OTHER_DEVICE_USER_RANGE_START = 0x80,

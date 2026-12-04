@@ -18,6 +18,7 @@
 #include "driver/systems/rendering_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "scripting/script_storage.hpp"
+#include "scripting/script_waits.hpp"
 #include "ui/driver_ui.hpp"
 
 namespace other {
@@ -451,6 +452,8 @@ namespace other {
 
     /// first: the scenes and scripts it may reach are about to go
     close_project_lua();
+    /// what the project's program still waited for would find no function to call
+    script_waits::clear();
     /// what its scripts changed and did not save is saved while its folder is still known
     script_storage::end_play();
     script_storage::set_folder({});

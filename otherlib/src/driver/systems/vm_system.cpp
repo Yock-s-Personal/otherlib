@@ -4,6 +4,7 @@
 #include "driver/systems/vm_system.hpp"
 
 #include "driver/driver.hpp"
+#include "scripting/script_waits.hpp"
 #include "vm/builtin_command_devices.hpp"
 #include "vm/command_files/ocmd_debug_info.hpp"
 #include "vm/diagnostics/diagnostic_engine.hpp"
@@ -26,6 +27,10 @@ namespace other {
 
     OTHER_ASSERT(core_device.bus != nullptr, "Core device bus is null!");
     register_builtin_command_devices(*core_device.bus);
+
+    script_waits::call_program_functions_with([this](const std::string_view name) -> bool {
+      return callable.call_all(callable_kind::FUNCTION, name) != 0;
+    });
 
     const bool vm_debug_mode_on = get_driver().get_config_value<bool>("driver.vm-debug-mode", false);
     vm::set_debug_mode(vm_debug_mode_on);
@@ -97,6 +102,7 @@ namespace other {
     PROFILE_SECTION("vm_system::shutdown");
     core_device.stopped = true;
 
+    script_waits::call_program_functions_with({});
     callable.clear();
     vm::shutdown_device(&core_device);
     vm::shutdown_device(&project_device);

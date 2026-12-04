@@ -22,6 +22,7 @@
 #include "vm/devices/scene_device.hpp"
 #include "vm/devices/storage_device.hpp"
 #include "vm/devices/time_device.hpp"
+#include "vm/devices/timer_device.hpp"
 #include "vm/devices/transform_device.hpp"
 
 namespace other {
@@ -47,6 +48,7 @@ namespace other {
     bus.register_device(make_scope<material_device>());
     bus.register_device(make_scope<math_device>());
     bus.register_device(make_scope<draw_device>());
+    bus.register_device(make_scope<timer_device>());
   }
 
 }  // namespace other

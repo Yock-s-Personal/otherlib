@@ -139,6 +139,8 @@ namespace other {
     std::string_view enum_name = {};
     /// what a STRUCT and each of a STRUCT_LIST is
     const struct_descriptor* shape = nullptr;
+    /// a TEXT that is the name of a function of the program's own: a script writes it bare
+    bool names_function = false;
   };
 
   /// the values a row gives as one, by name: a script reads 'hit.point'

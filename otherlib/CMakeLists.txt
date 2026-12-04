@@ -1,5 +1,5 @@
 set(OCMD_FILE_FORMAT_VERSION_MAJOR "0")
-set(OCMD_FILE_FORMAT_VERSION_MINOR "1")
+set(OCMD_FILE_FORMAT_VERSION_MINOR "2")
 set(OCMD_FILE_FORMAT_VERSION_PATCH "0")
 configure_version_header(
   "ocmd_file_format_version.hpp"
@@ -55,6 +55,7 @@ target_sources(otherlib
 
     src/scripting/bindings.cpp
     src/scripting/lua_environment_info.cpp
+    src/scripting/lua_device_bindings.cpp
     src/scripting/lua_event_listeners.cpp
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp
@@ -79,9 +80,7 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/draw_bindings.cpp
     src/scripting/dotnet_bindings/event_bindings.cpp
     src/scripting/dotnet_bindings/input_bindings.cpp
-    src/scripting/dotnet_bindings/network_bindings.cpp
     src/scripting/dotnet_bindings/project_bindings.cpp
-    src/scripting/dotnet_bindings/steam_bindings.cpp
     src/scripting/dotnet_bindings/window_bindings.cpp
     src/scripting/dotnet_bindings/inspector_bindings.cpp
     src/scripting/interfaces/networking_interfaces.cpp
@@ -141,6 +140,7 @@ target_sources(otherlib
     src/vm/instruction.cpp
     src/vm/opcode.cpp
     src/vm/command_bus.cpp
+    src/vm/command_device.cpp
     src/vm/builtin_command_devices.cpp
     src/vm/control_table.cpp
     src/vm/vm_type.cpp

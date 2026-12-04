@@ -7,24 +7,102 @@
 #include "core/profiler.hpp"
 
 #include "driver/driver.hpp"
-#include "vm/device_utils.hpp"
+#include "driver/systems/vm_system.hpp"
 #include "vm/other_device.hpp"
-#include "vm/register.hpp"
 #include "vm/vm.hpp"
 #include "vm/vm_error.hpp"
 
 namespace other {
   namespace {
 
-    constexpr type_descriptor kLogParams[] = {
-      { VM_TYPE_PTR, "msg-ptr" },
-      { VM_TYPE_U64, "msg-len" },
-      { VM_TYPE_U64, "level", "Log" },
+    constexpr logger::level to_log_level(const int64_t level) {
+      constexpr int64_t kMaxLevel = static_cast<int64_t>(logger::level::CRITICAL);
+      return static_cast<logger::level>(std::clamp<int64_t>(level, 0, kMaxLevel));
+    }
+
+    /// the device whose clock and dice a call reads: the calling program's, and the
+    ///  driver's own when no program called
+    other_command_device* device_of(device_call& call) {
+      if (call.program != nullptr) {
+        return call.program;
+      }
+      if (call.host == nullptr || !call.host->get_kernel().has_core_system<vm_system>()) {
+        call.fail(VM_DEVICE_UNAVAILABLE);
+        return nullptr;
+      }
+      return &call.host->get_kernel().get_core_system<vm_system>().get_device();
+    }
+
+    void log(command_device&, device_call& call) {
+      CORE_LOG_MESSAGE(to_log_level(call.integer(1)), "[VM: CORE.LOG] {}", call.text(0));
+    }
+
+    void log_u64(command_device&, device_call& call) {
+      CORE_LOG_MESSAGE(to_log_level(call.integer(1)), "[VM: CORE.LOG_U64] {:#018x}", static_cast<uint64_t>(call.integer(0)));
+    }
+
+    void init_time(command_device&, device_call& call) {
+      const other_command_device* device = device_of(call);
+      call.give_integer(device == nullptr ? 0 : static_cast<int64_t>(device->device_init_time));
+    }
+
+    void time_since_init(command_device&, device_call& call) {
+      const other_command_device* device = device_of(call);
+      call.give_integer(device == nullptr ? 0 : static_cast<int64_t>(device->time_since_init));
+    }
+
+    void epoch_time(command_device&, device_call& call) {
+      const other_command_device* device = device_of(call);
+      call.give_integer(device == nullptr ? 0 : static_cast<int64_t>(device->epoch_time));
+    }
+
+    void random(command_device&, device_call& call) {
+      other_command_device* device = device_of(call);
+      call.give_integer(device == nullptr ? 0 : device->get_random_byte());
+    }
+
+    void error_name(command_device&, device_call& call) {
+      const int64_t code = call.integer(0);
+      if (code < 0 || code >= std::numeric_limits<uint16_t>::max()) {
+        call.fail(VM_BAD_ARGUMENT);
+        return;
+      }
+      call.give_text(get_vm_error_name(static_cast<vm_error>(code)));
+    }
+
+    /// for a program that waits on something only a later frame can change: asking again
+    ///  in the same frame gets the same answer
+    void yield(command_device&, device_call& call) {
+      OTHER_ASSERT(call.program != nullptr, "core.yield is a program's alone");
+      vm::add_flag(call.program, other_command_device::YIELDED);
+    }
+
+    constexpr value_descriptor kLogParams[] = {
+      { device_value_kind::TEXT, "msg" },
+      { device_value_kind::INTEGER, "level", "Log" },
     };
-    constexpr type_descriptor kLogU64Params[] = {
-      { VM_TYPE_U64, "value" },
-      { VM_TYPE_U64, "level", "Log" },
+    constexpr value_descriptor kLogU64Params[] = {
+      { device_value_kind::INTEGER, "value" },
+      { device_value_kind::INTEGER, "level", "Log" },
     };
+    constexpr value_descriptor kErrorNameParams[] = {
+      { device_value_kind::INTEGER, "error-code" },
+    };
+    constexpr value_descriptor kNothing = { device_value_kind::NOTHING, "nothing" };
+    constexpr value_descriptor kNumber = { device_value_kind::INTEGER, "value" };
+    constexpr value_descriptor kName = { device_value_kind::TEXT, "name" };
+
+    constexpr function_descriptor kFunctions[] = {
+      { core_command_device::LOG, "log", kLogParams, kNothing, &log, VM_SE_WRITES_HOST },
+      { core_command_device::LOG_U64, "log_u64", kLogU64Params, kNothing, &log_u64, VM_SE_WRITES_HOST },
+      { core_command_device::INIT_TIME, "init_time", {}, kNumber, &init_time, VM_SE_READS_HOST },
+      { core_command_device::TIME_SINCE_INIT, "time_since_init", {}, kNumber, &time_since_init, VM_SE_READS_HOST },
+      { core_command_device::TIME_SINCE_EPOCH, "epoch_time", {}, kNumber, &epoch_time, VM_SE_READS_HOST },
+      { core_command_device::RANDOM, "random", {}, kNumber, &random, VM_SE_PURE },
+      { core_command_device::ERROR_NAME, "error_name", kErrorNameParams, kName, &error_name, VM_SE_PURE },
+      { core_command_device::YIELD, "yield", {}, kNothing, &yield, VM_SE_MAY_BLOCK, true },
+    };
+
     /// the logger's own numbers, so a level a script names is the level the log gets
     constexpr enum_value_descriptor kLogLevels[] = {
       { "TRACE", static_cast<uint64_t>(logger::level::TRACE) },
@@ -37,29 +115,6 @@ namespace other {
     constexpr enum_descriptor kEnums[] = {
       { "Log", kLogLevels },
     };
-    constexpr type_descriptor kErrorNameParams[] = {
-      { VM_TYPE_U64, "error-code" },
-      { VM_TYPE_PTR, "dst-ptr" },
-      { VM_TYPE_U64, "dst-cap" },
-    };
-    constexpr type_descriptor kVoidRet = { VM_TYPE_VOID, "void" };
-    constexpr type_descriptor kU64Ret = { VM_TYPE_U64, "value" };
-
-    constexpr function_descriptor kFunctions[] = {
-      { core_command_device::LOG, "log", kLogParams, kVoidRet, VM_SE_WRITES_HOST },
-      { core_command_device::LOG_U64, "log_u64", kLogU64Params, kVoidRet, VM_SE_WRITES_HOST },
-      { core_command_device::INIT_TIME, "init_time", {}, kU64Ret, VM_SE_READS_HOST },
-      { core_command_device::TIME_SINCE_INIT, "time_since_init", {}, kU64Ret, VM_SE_READS_HOST },
-      { core_command_device::TIME_SINCE_EPOCH, "epoch_time", {}, kU64Ret, VM_SE_READS_HOST },
-      { core_command_device::RANDOM, "random", {}, kU64Ret, VM_SE_PURE },
-      { core_command_device::ERROR_NAME, "error_name", kErrorNameParams, kU64Ret, VM_SE_PURE },
-      { core_command_device::YIELD, "yield", {}, kVoidRet, VM_SE_MAY_BLOCK },
-    };
-
-    constexpr logger::level to_log_level(uint64_t level) {
-      constexpr uint64_t kMaxLevel = static_cast<uint64_t>(logger::level::CRITICAL);
-      return static_cast<logger::level>(std::min(level, kMaxLevel));
-    }
 
   }  // namespace
 
@@ -69,78 +124,6 @@ namespace other {
 
   std::span<const enum_descriptor> core_command_device::enums() const {
     return kEnums;
-  }
-
-  void core_command_device::dispatch(uint8_t function_id, other_command_device* device) {
-    OTHER_ASSERT(device != nullptr, "Device cannot be null for dispatch");
-    PROFILE_SECTION("core_command_device::dispatch");
-    switch (function_id) {
-      case LOG: {
-        std::string msg = detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1);
-        if (device->read_flag_register() != VM_OK) {
-          CORE_LOG_WARN("[VM] Log message is empty");
-          vm::add_flag(device, other_command_device::VM_ERROR);
-          return;
-        }
-
-        uint64_t level = device->read_register_as_u64(vm_register_idx::VM_R2);
-        CORE_LOG_MESSAGE(to_log_level(level), "[VM: CORE.LOG] {}", msg);
-      } break;
-
-      case LOG_U64: {
-        uint64_t value = device->read_register_as_u64(vm_register_idx::VM_R0);
-        uint64_t level = device->read_register_as_u64(vm_register_idx::VM_R1);
-
-        if (device->read_flag_register() == 1) {
-          CORE_LOG_MESSAGE(to_log_level(level), "[VM: CORE.LOG_U64] {}", value);
-        } else {
-          CORE_LOG_MESSAGE(to_log_level(level), "[VM: CORE.LOG_U64] {:#018x}", value);
-        }
-        device->write_flag_register(0);
-      } break;
-
-      case INIT_TIME: {
-        device->write_return_register(device->device_init_time);
-      } break;
-      case TIME_SINCE_INIT: {
-        device->write_return_register(device->time_since_init);
-      } break;
-      case TIME_SINCE_EPOCH: {
-        device->write_return_register(device->epoch_time);
-      } break;
-
-      case RANDOM: {
-        uint64_t random_value = device->get_random_byte();
-        device->write_return_register(random_value);
-      } break;
-
-      case ERROR_NAME: {
-        uint64_t error_code = device->read_register_as_u64(vm_register_idx::VM_R0);
-        uint64_t dst_ptr = device->read_register_as_u64(vm_register_idx::VM_R1);
-        uint64_t dst_cap = device->read_register_as_u64(vm_register_idx::VM_R2);
-
-        if (error_code >= std::numeric_limits<uint16_t>::max()) {
-          device->write_flag_register(VM_INVALID_MEMORY_ACCESS);
-          device->write_register_from_u64(vm_register::kReturnRegister, 0);
-          vm::add_flag(device, other_command_device::VM_ERROR);
-          return;
-        }
-
-        std::string error_name = get_vm_error_name(static_cast<other::vm_error>(error_code));
-        size_t bytes_to_write = std::min(error_name.size(), static_cast<size_t>(dst_cap));
-        CORE_LOG_TRACE("Writing '{}' ({} bytes) to memory at address {:#010x} with capacity {}", error_name, bytes_to_write, dst_ptr, dst_cap);
-        if (bytes_to_write > 0) {
-          device->write_current_program_memory(dst_ptr, reinterpret_cast<const uint8_t*>(error_name.data()), bytes_to_write);
-        }
-        device->write_return_register(bytes_to_write);
-      } break;
-
-      /// for a program that waits on something only a later frame can change: asking again
-      ///  in the same frame gets the same answer
-      case YIELD: vm::add_flag(device, other_command_device::YIELDED); break;
-      default:
-        OTHER_ASSERT(false, "Invalid function ID for core_device: {:#04x}", function_id);
-    }
   }
 
 }  // namespace other

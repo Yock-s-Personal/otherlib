@@ -34,6 +34,12 @@ namespace other {
     ///  then in neither the description nor a stream
     behavior_field_kind kind_of(const field_binding_descriptor& field);
 
+    /// a whole number of any width the field has, as 64 bits, with its sign kept. at is
+    ///  where the field is
+    int64_t read_whole(const field_binding_descriptor& field, const void* at);
+    /// the low bytes of a number into a field of the width it has
+    void store_whole(const field_binding_descriptor& field, void* at, int64_t value);
+
     /// what the fields are, as a behaviour's runtime says its own. beside what
     ///  behavior_field_description reads, a field may say: "shown" (the names an enum's
     ///  members are shown by, a line each, in the members' order), "flags" (an enum whose

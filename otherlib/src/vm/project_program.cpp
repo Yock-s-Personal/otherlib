@@ -16,6 +16,7 @@
 #include "project/scene_transitions.hpp"
 #include "vm/command_files/ocmd_toolchain.hpp"
 #include "vm/command_language/command_lowering.hpp"
+#include "vm/device_utils.hpp"
 #include "vm/diagnostics/diagnostic_engine.hpp"
 #include "vm/opcode.hpp"
 
@@ -152,9 +153,9 @@ namespace other {
     std::string text = "; generated: the entry of a project's boot program\n/entry: __boot_main\n\n";
     text += "#__boot_project {\n";
     text += std::format("{}\n", command_lowering::text_field("path", path));
-    text += std::format("  .path_length : = {}\n", path.size());
+    text += std::format("  .path_length : = {}\n", uint64_t{ path.size() } << detail::kTextLengthShift);
     text += std::format("{}\n", command_lowering::text_field("refused", refused));
-    text += std::format("  .refused_length : = {}\n", refused.size());
+    text += std::format("  .refused_length : = {}\n", uint64_t{ refused.size() } << detail::kTextLengthShift);
     text += "}\n\n";
 
     const auto call_handlers = [&text, hooks](const hook_id hook) {
@@ -167,11 +168,11 @@ namespace other {
 
     text += "$__boot_main:\n";
     call_handlers(hook_id::PRE_LOAD);
-    /// a hook may leave anything in rflag, and the devices read it as well as write it, so it
-    ///  is cleared before each syscall. project.load leaves it set when nothing started loading
+    /// a text is one value: its length, kept shifted in a field, above its address.
+    ///  project.load leaves rflag set when nothing started loading
     text += "  set r0, __boot_project.path\n";
-    text += "  set r1, [__boot_project.path_length]\n";
-    text += "  set rflag, 0\n";
+    text += "  set re, [__boot_project.path_length]\n";
+    text += "  or r0, re, r0\n";
     text += "  syscall project.load\n";
     text += "  jne __boot_refused\n";
     /// the load runs over many frames, and only a post_load handler has to see it finish. the
@@ -179,7 +180,6 @@ namespace other {
     if (std::ranges::any_of(hooks, [](const project_hook_handler& handler) -> bool { return handler.hook == hook_id::POST_LOAD; })) {
       text += "@__boot_wait:\n";
       text += "  syscall core.yield\n";
-      text += "  set rflag, 0\n";
       text += "  syscall project.loaded\n";
       text += "  mov rf, rflag\n";
       text += "  je __boot_wait\n";
@@ -190,9 +190,9 @@ namespace other {
     ///  a driver takes as a failed boot
     text += "@__boot_refused:\n";
     text += "  set r0, __boot_project.refused\n";
-    text += "  set r1, [__boot_project.refused_length]\n";
-    text += "  set r2, 4\n";
-    text += "  set rflag, 0\n";
+    text += "  set re, [__boot_project.refused_length]\n";
+    text += "  or r0, re, r0\n";
+    text += "  set r1, 4\n";
     text += "  syscall core.log\n";
     text += "  stopdev\n";
     text += "end\n";

@@ -150,15 +150,8 @@ namespace other {
       size_t param_count = 0;
     };
 
-    enum argument_part : uint8_t {
-      ARGUMENT_VALUE,
-      ARGUMENT_TEXT_POINTER,
-      ARGUMENT_TEXT_LENGTH,
-    };
-
     struct machine_argument {
       const command_expr* source = nullptr;
-      argument_part part = ARGUMENT_VALUE;
       /// the field its value waits in when another argument makes a call
       std::string spill;
     };

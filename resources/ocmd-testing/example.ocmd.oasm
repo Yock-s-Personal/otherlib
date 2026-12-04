@@ -7,8 +7,11 @@
   .l_0_a : = 0
   .l_1_b : = 0
   .s_0 : string = "hello"
+  .s_0_hi : = 21474836480
   .s_1 : string = "test-project"
+  .s_1_hi : = 51539607552
   .s_2 : string = "load failed"
+  .s_2_hi : = 47244640256
 }
 
 $f_larger:
@@ -35,9 +38,9 @@ end
 
 $m_example:
   set r0, d_example.s_0
-  set r1, 5
-  set r2, 2
-  set rflag, 0
+  set re, [d_example.s_0_hi]
+  or r0, re, r0
+  set r1, 2
   syscall core.log
   set r0, 0
   add r0, 300
@@ -46,14 +49,14 @@ $m_example:
   mov rf, r8
   write r8, d_example.v_best
   set r0, d_example.s_1
-  set r1, 12
-  set rflag, 0
+  set re, [d_example.s_1_hi]
+  or r0, re, r0
   syscall project.load
   je l_1
   set r0, d_example.s_2
-  set r1, 11
-  set r2, 4
-  set rflag, 0
+  set re, [d_example.s_2_hi]
+  or r0, re, r0
+  set r1, 4
   syscall core.log
 @l_1:
   stopdev

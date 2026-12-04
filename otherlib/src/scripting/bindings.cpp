@@ -38,11 +38,9 @@
 #include "scripting/dotnet_bindings/input_bindings.hpp"
 #include "scripting/dotnet_bindings/inspector_bindings.hpp"
 #include "scripting/dotnet_bindings/material_bindings.hpp"
-#include "scripting/dotnet_bindings/network_bindings.hpp"
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_object_bindings.hpp"
-#include "scripting/dotnet_bindings/steam_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_draw_list_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_node_canvas_bindings.hpp"
@@ -59,7 +57,6 @@ namespace other {
   namespace detail {
 
     void bind_native_types_lua(sol::state& lua_state);
-    void bind_native_types_dotnet(dotnet_host& dn_host);
     void bind_scene_interface(driver* drv);
     void bind_abi_functions(dotnet_host& dn_host);
 
@@ -119,7 +116,7 @@ namespace other {
     bindings::first_refused_bind.clear();
     dn_host.rediscover_binding_points();
 
-    detail::bind_native_types_dotnet(dn_host);
+    describe_native_components();
     detail::bind_abi_functions(dn_host);
 
     bindings::binding_context{ dn_host }
@@ -585,38 +582,6 @@ namespace other {
       .bind<bindings::native_config_get_float>("ConfigGetFloat")
       .bind<bindings::native_config_get_bool>("ConfigGetBool");
 
-    // bindings::binding_context{ dn_host }
-    /// Networking.
-    // .bind<bindings::native_network_is_connected>("NetworkIsConnected")
-    // .bind<bindings::native_network_get_role>("NetworkGetRole")
-    // .bind<bindings::native_network_local_peer_id>("NetworkLocalPeerId")
-    // .bind<bindings::native_network_host>("NetworkHost")
-    // .bind<bindings::native_network_join>("NetworkJoin")
-    // .bind<bindings::native_network_leave>("NetworkLeave")
-    // .bind<bindings::native_network_send_event>("NetworkSendEvent")
-    // .bind<bindings::native_network_broadcast_event>("NetworkBroadcastEvent")
-    // .bind<bindings::native_network_copy_event_payload>("NetworkCopyEventPayload")
-    // .bind<bindings::native_network_spawn>("NetworkSpawn")
-    // .bind<bindings::native_network_sync_component>("NetworkSyncComponent")
-    // .bind<bindings::native_network_is_mine>("NetworkIsMine")
-    // .bind<bindings::native_network_request_op>("NetworkRequestOp")
-    // .bind<bindings::native_network_stage_replicated>("NetworkStageReplicated")
-    // .bind<bindings::native_network_peer_count>("NetworkPeerCount")
-    // .bind<bindings::native_network_peer_id>("NetworkPeerId")
-    // .bind<bindings::native_network_peer_node>("NetworkPeerNode")
-    // .bind<bindings::native_network_peer_name>("NetworkPeerName")
-    // .bind<bindings::native_network_actor_stage_payload>("NetworkActorStagePayload")
-    // .bind<bindings::native_network_actor_send>("NetworkActorSend")
-    // .bind<bindings::native_network_actor_open_link>("NetworkActorOpenLink")
-    // .bind<bindings::native_network_actor_open_listener>("NetworkActorOpenListener")
-    // .bind<bindings::native_network_actor_close_link>("NetworkActorCloseLink")
-    // .bind<bindings::native_network_host_steam>("NetworkHostSteam")
-    // .bind<bindings::native_network_join_lobby>("NetworkJoinLobby")
-    // .bind<bindings::native_steam_is_available>("SteamIsAvailable")
-    // .bind<bindings::native_steam_player_id>("SteamPlayerId")
-    // .bind<bindings::native_steam_player_name>("SteamPlayerName")
-    // .bind<bindings::native_steam_open_invite_dialog>("SteamOpenInviteDialog");
-
     bindings::binding_context{ dn_host }
       /// OtherObject
       .bind<bindings::native_get_object_id>("GetObjectID");
@@ -727,6 +692,8 @@ namespace other {
       "__events", lua_state.create_table_with(),
       "__native_scene", lua_state.create_table_with(),
       "__scene_interface", lua_state.create_table_with(),
+      /// filled when a driver binds: the shims look in it as they are called
+      "__components", lua_state.create_table_with(),
       "__component_names", lua_state.create_table_with(),
       "__dotnet_types", lua_state.create_table_with());
 
@@ -762,6 +729,8 @@ namespace other {
     OTHER_ASSERT(drv != nullptr, "Driver pointer is null in do_script_interface_bindings.");
 
     detail::set_dotnet_native_driver(drv);
+    /// a driver that stopped took them with it, and one may start with no .NET at all
+    describe_native_components();
     abi::oe_init_abi(drv);
   }
 
@@ -805,8 +774,10 @@ namespace other {
 
     template <typename T>
       requires reflected_type<T>
-    void bind_dotnet_component(dotnet_host& dn_host, dotnet_object* managed_binder, const std::string_view display_name, const glm::vec4& color, bool removable = true) {
-      // CORE_LOG_DEBUG(" - binding to .NET: '{}'", get_native_type_name<T>());
+    void describe_component(const std::string_view display_name, const glm::vec4& color, bool removable = true) {
+      if (abi::oe_get_registry().find_component(FNV(get_native_type_name<T>())) != nullptr) {
+        return;
+      }
 
       auto desc = make_component_descriptor<T>(get_native_type_name<T>());
       desc.display_name = display_name;
@@ -885,40 +856,6 @@ namespace other {
       bind_lua_component<ui_button_component>(lua_state, "__native_ui_button_component");
     }
 
-    void bind_native_types_dotnet(dotnet_host& dn_host) {
-      PROFILE_SECTION("bind_native_types_dotnet");
-      CORE_LOG_DEBUG("Binding native types to .NET");
-
-      dotnet_object* obj = nullptr;
-      // dn_host.instantiate_managed_object("Other.TypeBinder", "Binder");
-
-      /// in the order a list of them shows, under the names an inspector uses. every object
-      ///  has a transform and its scripts, and keeps them
-      namespace tint = ui::colors::scene_object;
-      bind_dotnet_component<transform>(dn_host, obj, "Transform", tint::kComponentTransform, false);
-      bind_dotnet_component<script_component>(dn_host, obj, "Scripts", tint::kComponentScript, false);
-      bind_dotnet_component<render_component>(dn_host, obj, "Graphics Object", tint::kComponentRenderer);
-      bind_dotnet_component<physics_component>(dn_host, obj, "Physics Object", tint::kComponentPhysics);
-      bind_dotnet_component<physics_joint_component>(dn_host, obj, "Physics Joint", tint::kComponentPhysics);
-      bind_dotnet_component<character_controller_component>(dn_host, obj, "Character Controller", tint::kComponentPhysics);
-      bind_dotnet_component<camera_component>(dn_host, obj, "Camera", tint::kComponentCamera);
-      bind_dotnet_component<grid_component>(dn_host, obj, "Grid", tint::kComponentGrid);
-      bind_dotnet_component<point_light_component>(dn_host, obj, "Point Light", tint::kComponentPointLight);
-      bind_dotnet_component<direction_light_component>(dn_host, obj, "Directional Light", tint::kComponentDirectionLight);
-      bind_dotnet_component<animation_component>(dn_host, obj, "Animation", tint::kComponentAnimation);
-      bind_dotnet_component<audio_source_component>(dn_host, obj, "Audio Source", tint::kComponentAudio);
-      bind_dotnet_component<audio_listener_component>(dn_host, obj, "Audio Listener", tint::kComponentAudio);
-      bind_dotnet_component<network_component>(dn_host, obj, "Network", tint::kComponentCustom);
-      bind_dotnet_component<network_settings_component>(dn_host, obj, "Network Settings", tint::kComponentCustom);
-      bind_dotnet_component<ui_canvas_component>(dn_host, obj, "UI Canvas", tint::kComponentCustom);
-      bind_dotnet_component<ui_rect_component>(dn_host, obj, "UI Rectangle", tint::kComponentCustom);
-      bind_dotnet_component<ui_image_component>(dn_host, obj, "UI Image", tint::kComponentCustom);
-      bind_dotnet_component<ui_text_component>(dn_host, obj, "UI Text", tint::kComponentCustom);
-      bind_dotnet_component<ui_button_component>(dn_host, obj, "UI Button", tint::kComponentCustom);
-
-      // dn_host.destroy_managed_object(obj);
-    }
-
     void bind_scene_interface(driver* drv) {
       OTHER_ASSERT(drv != nullptr, "Driver pointer is null in bind_scene_interface.");
     }
@@ -979,4 +916,32 @@ namespace other {
     }
 
   }  // namespace detail
+
+  void describe_native_components() {
+    PROFILE_SECTION("describe_native_components");
+    /// in the order a list of them shows, under the names an inspector uses. every object
+    ///  has a transform and its scripts, and keeps them
+    namespace tint = ui::colors::scene_object;
+    detail::describe_component<transform>("Transform", tint::kComponentTransform, false);
+    detail::describe_component<script_component>("Scripts", tint::kComponentScript, false);
+    detail::describe_component<render_component>("Graphics Object", tint::kComponentRenderer);
+    detail::describe_component<physics_component>("Physics Object", tint::kComponentPhysics);
+    detail::describe_component<physics_joint_component>("Physics Joint", tint::kComponentPhysics);
+    detail::describe_component<character_controller_component>("Character Controller", tint::kComponentPhysics);
+    detail::describe_component<camera_component>("Camera", tint::kComponentCamera);
+    detail::describe_component<grid_component>("Grid", tint::kComponentGrid);
+    detail::describe_component<point_light_component>("Point Light", tint::kComponentPointLight);
+    detail::describe_component<direction_light_component>("Directional Light", tint::kComponentDirectionLight);
+    detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
+    detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);
+    detail::describe_component<audio_listener_component>("Audio Listener", tint::kComponentAudio);
+    detail::describe_component<network_component>("Network", tint::kComponentCustom);
+    detail::describe_component<network_settings_component>("Network Settings", tint::kComponentCustom);
+    detail::describe_component<ui_canvas_component>("UI Canvas", tint::kComponentCustom);
+    detail::describe_component<ui_rect_component>("UI Rectangle", tint::kComponentCustom);
+    detail::describe_component<ui_image_component>("UI Image", tint::kComponentCustom);
+    detail::describe_component<ui_text_component>("UI Text", tint::kComponentCustom);
+    detail::describe_component<ui_button_component>("UI Button", tint::kComponentCustom);
+  }
+
 }  // namespace other

@@ -122,13 +122,7 @@ end
 $f_report:
   write r0, d_pipeline.l_2_text
   set r0, [d_pipeline.l_2_text]
-  mov r0, r1
-  set re, 32
-  rshift r1, re
-  lshift r0, re
-  rshift r0, re
-  set r2, 2
-  set rflag, 0
+  set r1, 2
   syscall core.log
   set rf, 0
   set rflag, 0
@@ -146,27 +140,27 @@ $m_pipeline:
 end
 )";
 
-    /// where the linker puts things. the code is 41 instructions, then five 8-byte fields:
+    /// where the linker puts things. the code is 35 instructions, then five 8-byte fields:
     ///  v_limit, v_best, l_0_a, l_1_b, l_2_text
-    constexpr uint16_t kEntry = 0x007c;
-    constexpr uint16_t kDataStart = 0x00a4;
-    constexpr uint16_t kProgramSize = 0x00cc;
-    constexpr uint16_t kBestField = 0x00ac;
+    constexpr uint16_t kEntry = 0x0064;
+    constexpr uint16_t kDataStart = 0x008c;
+    constexpr uint16_t kProgramSize = 0x00b4;
+    constexpr uint16_t kBestField = 0x0094;
 
     constexpr uint32_t kCode[] = {
       /// f_larger: store a and b, compare, and leave by one of two returns
-      0x110000b4,  // 0000  write r0, l_0_a
-      0x110100bc,  // 0004  write r1, l_1_b
-      0x140800b4,  // 0008  set r8, [l_0_a]
-      0x140900bc,  // 000c  set r9, [l_1_b]
+      0x1100009c,  // 0000  write r0, l_0_a
+      0x110100a4,  // 0004  write r1, l_1_b
+      0x1408009c,  // 0008  set r8, [l_0_a]
+      0x140900a4,  // 000c  set r9, [l_1_b]
       0x41080908,  // 0010  cmpgt r8, r9, r8
       0x10081000,  // 0014  mov r8, rflag
       0x2100002c,  // 0018  je 0x002c
-      0x140800b4,  // 001c  set r8, [l_0_a]
+      0x1408009c,  // 001c  set r8, [l_0_a]
       0x10080f00,  // 0020  mov r8, rf
       0x15100000,  // 0024  set rflag, 0
       0x24000000,  // 0028  ret
-      0x140800bc,  // 002c  set r8, [l_1_b]
+      0x140800a4,  // 002c  set r8, [l_1_b]
       0x10080f00,  // 0030  mov r8, rf
       0x15100000,  // 0034  set rflag, 0
       0x24000000,  // 0038  ret
@@ -174,32 +168,26 @@ end
       0x15100000,  // 0040  set rflag, 0
       0x24000000,  // 0044  ret
 
-      /// f_report: split the text into its address and length, then the syscall
-      0x110000c4,  // 0048  write r0, l_2_text
-      0x140000c4,  // 004c  set r0, [l_2_text]
-      0x10000100,  // 0050  mov r0, r1
-      0x150e0020,  // 0054  set re, 32
-      0x48010e01,  // 0058  rshift r1, re
-      0x47000e00,  // 005c  lshift r0, re
-      0x48000e00,  // 0060  rshift r0, re
-      0x15020002,  // 0064  set r2, 2
-      0x15100000,  // 0068  set rflag, 0
-      0x26000000,  // 006c  syscall core.log
-      0x150f0000,  // 0070  set rf, 0
-      0x15100000,  // 0074  set rflag, 0
-      0x24000000,  // 0078  ret
+      /// f_report: the text is one value, in r0 as it was held, then the syscall
+      0x110000ac,  // 0048  write r0, l_2_text
+      0x140000ac,  // 004c  set r0, [l_2_text]
+      0x15010002,  // 0050  set r1, 2
+      0x26000000,  // 0054  syscall core.log
+      0x150f0000,  // 0058  set rf, 0
+      0x15100000,  // 005c  set rflag, 0
+      0x24000000,  // 0060  ret
 
       /// m_pipeline, the entry: 300 is too large for 'set', so it is 0 plus 300
-      0x15000000,  // 007c  set r0, 0
-      0x3500012c,  // 0080  add r0, 300
-      0x140100a4,  // 0084  set r1, [v_limit]
-      0x23000000,  // 0088  call 0x0000
-      0x100f0800,  // 008c  mov rf, r8
-      0x110800ac,  // 0090  write r8, v_best
-      0x00000000,  // 0094  stopdev, as the script's last line
-      0x00000000,  // 0098  stopdev, the block's closing ret turned into one
-      0x00000000,  // 009c  stopdev, added to every entry block
-      0x00000000,  // 00a0  stopdev, the guard the linker puts after the code
+      0x15000000,  // 0064  set r0, 0
+      0x3500012c,  // 0068  add r0, 300
+      0x1401008c,  // 006c  set r1, [v_limit]
+      0x23000000,  // 0070  call 0x0000
+      0x100f0800,  // 0074  mov rf, r8
+      0x11080094,  // 0078  write r8, v_best
+      0x00000000,  // 007c  stopdev, as the script's last line
+      0x00000000,  // 0080  stopdev, the block's closing ret turned into one
+      0x00000000,  // 0084  stopdev, added to every entry block
+      0x00000000,  // 0088  stopdev, the guard the linker puts after the code
     };
 
     /// v_limit holds 100000 from the start; the other four fields start at 0

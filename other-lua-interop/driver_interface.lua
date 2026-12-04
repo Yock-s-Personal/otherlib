@@ -328,7 +328,7 @@ local _Driver = {
     Paused = DriverState.PAUSED,
     ShuttingDown = DriverState.SHUTTING_DOWN,
 
-    NUM_DRIVER_STATES = DriverState.NUM_STATES,
+    NUM_DRIVER_STATES = DriverState.NUM_DRIVER_STATES,
   },
   Event = {
     Start = DriverEvent.START,
@@ -337,7 +337,7 @@ local _Driver = {
     Resume = DriverEvent.RESUME,
     Stop = DriverEvent.STOP,
 
-    NUM_DRIVER_EVENTS = DriverEvent.NUM_EVENTS,
+    NUM_DRIVER_EVENTS = DriverEvent.NUM_DRIVER_EVENTS,
   },
   TriggerEvent = function(event_name, event_data)
     _trigger_driver_event_impl(event_name, event_data)

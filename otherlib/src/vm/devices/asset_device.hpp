@@ -23,9 +23,9 @@ namespace other {
 
     std::string_view device_name() const override { return "asset"; }
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_ASSET; }
+    bool serves(driver* host) const override;
 
     std::span<const function_descriptor> functions() const override;
-    void dispatch(uint8_t function_id, other_command_device* device) override;
   };
   static_assert(is_command_device<asset_device>, "asset_device must be a command_device");
 

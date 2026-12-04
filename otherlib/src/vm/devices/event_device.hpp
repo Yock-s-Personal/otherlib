@@ -19,9 +19,9 @@ namespace other {
 
     std::string_view device_name() const override { return "event"; }
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_EVENT; }
+    bool serves(driver* host) const override;
 
     std::span<const function_descriptor> functions() const override;
-    void dispatch(uint8_t function_id, other_command_device* device) override;
   };
   static_assert(is_command_device<event_device>, "event_device must satisfy is_command_device concept");
 

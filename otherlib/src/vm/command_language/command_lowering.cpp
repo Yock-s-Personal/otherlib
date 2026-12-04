@@ -10,6 +10,7 @@
 
 #include "vm/command_bus.hpp"
 #include "vm/command_language/command_assets.hpp"
+#include "vm/device_utils.hpp"
 #include "vm/diagnostics/diagnostic_engine.hpp"
 #include "vm/diagnostics/ocmd_errors.hpp"
 #include "vm/hooks.hpp"
@@ -23,7 +24,7 @@ namespace other {
     constexpr uint8_t kTempCount = 6;
     constexpr size_t kMaxArguments = 8;
     /// a text value is its length above this bit and its address below it
-    constexpr uint64_t kTextLengthShift = 32;
+    constexpr uint64_t kTextLengthShift = detail::kTextLengthShift;
 
     std::string reg(const size_t index) {
       return std::format("r{:x}", index);
@@ -71,20 +72,23 @@ namespace other {
     std::string describe_parameters(const function_descriptor& function) {
       std::string result;
       size_t count = 0;
-      for (size_t p = 0; p < function.params.size(); ++p) {
-        if (function.params[p].kind == VM_TYPE_VOID) {
-          continue;
-        }
-        std::string name{ function.params[p].name };
-        if (function.params[p].kind == VM_TYPE_PTR && p + 1 < function.params.size() && function.params[p + 1].kind == VM_TYPE_U64) {
-          name = std::format("{} (text)", name.ends_with("-ptr") ? name.substr(0, name.size() - 4) : name);
-          ++p;
-        } else if (!function.params[p].enum_name.empty()) {
-          name = std::format("{} (a value of {})", name, function.params[p].enum_name);
+      for (const value_descriptor& param : function.params) {
+        std::string name{ param.name };
+        if (!param.enum_name.empty()) {
+          name = std::format("{} (a value of {})", name, param.enum_name);
+        } else if (param.kind != device_value_kind::INTEGER) {
+          name = std::format("{} ({})", name, device_value_kind_name(param.kind));
         }
         result += std::format("{}{}", count++ == 0 ? "" : ", ", name);
       }
       return std::format("{} argument(s){}{}", count, count == 0 ? "" : ": ", result);
+    }
+
+    /// what a program holds in one of its 64-bit values today. a text is one, as the address
+    ///  and length of its own; a text a device makes, a vector and a list are not yet
+    bool held_in_one_value(const device_value_kind kind) {
+      return kind == device_value_kind::INTEGER || kind == device_value_kind::DECIMAL || kind == device_value_kind::BOOLEAN || kind == device_value_kind::OBJECT ||
+        kind == device_value_kind::ASSET || kind == device_value_kind::TEXT;
     }
 
     std::string list_functions(const command_device& device) {
@@ -848,7 +852,7 @@ namespace other {
     return follow;
   }
 
-  /// one script argument per parameter, except that a text fills a pointer and the length after it
+  /// one script argument per parameter: a text is one value, as every other kind is
   ostd::vector<command_lowering::machine_argument> command_lowering::match_arguments(const command_expr& call, const call_target& target) const {
     const std::span<const command_expr> sources = std::span<const command_expr>{ call.operands }.subspan(target.first_argument);
     ostd::vector<machine_argument> arguments;
@@ -863,32 +867,21 @@ namespace other {
       return arguments;
     }
 
-    const std::span<const type_descriptor> params = target.syscall->params;
-    size_t used = 0;
-    bool fits = true;
-    for (size_t p = 0; p < params.size() && fits; ++p) {
-      if (params[p].kind == VM_TYPE_VOID) {
-        continue;
-      }
-      if (used == sources.size()) {
-        fits = false;
-      } else if (params[p].kind == VM_TYPE_PTR && p + 1 < params.size() && params[p + 1].kind == VM_TYPE_U64) {
-        arguments.push_back({ .source = &sources[used], .part = ARGUMENT_TEXT_POINTER });
-        arguments.push_back({ .source = &sources[used], .part = ARGUMENT_TEXT_LENGTH });
-        ++used;
-        ++p;
-      } else {
-        /// a value of one enum where another's is taken is a mistake a number would hide
-        const opt<enum_constant> named = enum_value(sources[used]);
-        if (named.has_value() && !params[p].enum_name.empty() && named->of != params[p].enum_name) {
-          fail(SEMA_BAD_CALL, sources[used].span,
-               std::format("'{}' takes a value of '{}' as its {}, and '{}.{}' is a value of '{}'", target.symbol, params[p].enum_name, params[p].name, named->of, sources[used].member, named->of));
-        }
-        arguments.push_back({ .source = &sources[used++] });
-      }
-    }
-    if (!fits || used != sources.size() || arguments.size() > kMaxArguments) {
+    const std::span<const value_descriptor> params = target.syscall->params;
+    if (params.size() != sources.size() || params.size() > kMaxArguments) {
       fail(SEMA_BAD_CALL, call.span, std::format("'{}' takes {} and was given {}", target.symbol, describe_parameters(*target.syscall), sources.size()));
+    }
+    for (size_t p = 0; p < params.size(); ++p) {
+      if (!held_in_one_value(params[p].kind)) {
+        fail(SEMA_NOT_SUPPORTED, sources[p].span, std::format("'{}' takes a {} as its {}, which a program cannot make yet", target.symbol, device_value_kind_name(params[p].kind), params[p].name));
+      }
+      /// a value of one enum where another's is taken is a mistake a number would hide
+      const opt<enum_constant> named = enum_value(sources[p]);
+      if (named.has_value() && !params[p].enum_name.empty() && named->of != params[p].enum_name) {
+        fail(SEMA_BAD_CALL, sources[p].span,
+             std::format("'{}' takes a value of '{}' as its {}, and '{}.{}' is a value of '{}'", target.symbol, params[p].enum_name, params[p].name, named->of, sources[p].member, named->of));
+      }
+      arguments.push_back({ .source = &sources[p] });
     }
     return arguments;
   }
@@ -928,7 +921,7 @@ namespace other {
     ///  when any argument makes a call each one is worked out in order and kept in a field
     if (std::ranges::any_of(arguments, [](const machine_argument& argument) { return contains_call(*argument.source); })) {
       for (machine_argument& argument : arguments) {
-        if (argument.part == ARGUMENT_TEXT_LENGTH || is_literal(*argument.source) || constant_text(*argument.source).has_value() || enum_value(*argument.source, true).has_value()) {
+        if (is_literal(*argument.source) || constant_text(*argument.source).has_value() || enum_value(*argument.source, true).has_value()) {
           continue;
         }
         const lowered value = lower_expression(*argument.source);
@@ -948,34 +941,11 @@ namespace other {
     }
 
     for (size_t i = 0; i < arguments.size(); ++i) {
-      const machine_argument& argument = arguments[i];
-      if (argument.part == ARGUMENT_TEXT_LENGTH) {
-        continue;
-      }
-      if (argument.part == ARGUMENT_VALUE) {
-        load_argument(reg(i), argument);
-        continue;
-      }
-
-      const std::string pointer = reg(i);
-      const std::string length = reg(i + 1);
-      if (const opt<size_t> text = argument.spill.empty() ? constant_text(*argument.source) : std::nullopt; text.has_value()) {
-        emit("set {}, {}.s_{}", pointer, data_block, *text);
-        load_integer(length, texts[*text].text.size(), argument.source->span);
-        continue;
-      }
-      /// a text held in a variable: split the one value back into its address and its length
-      load_argument(pointer, argument);
-      emit("mov {}, {}", pointer, length);
-      emit("set re, {}", kTextLengthShift);
-      emit("rshift {}, re", length);
-      emit("lshift {}, re", pointer);
-      emit("rshift {}, re", pointer);
+      load_argument(reg(i), arguments[i]);
     }
 
     if (target.syscall != nullptr) {
-      /// the devices read rflag as well as write it: a value left there makes a text argument fail
-      emit("set rflag, 0");
+      /// a device reads nothing out of rflag and always writes its status there
       emit("syscall {}", target.symbol);
     } else {
       emit("call {}", target.symbol);
@@ -991,8 +961,12 @@ namespace other {
     if (!want_result) {
       return std::nullopt;
     }
-    if (target.syscall != nullptr && target.syscall->returns.kind == VM_TYPE_VOID) {
+    if (target.syscall != nullptr && target.syscall->returns.kind == device_value_kind::NOTHING) {
       fail(SEMA_BAD_CALL, call.span, std::format("'{}' does not give back a value", target.symbol));
+    }
+    /// a text is one value only where the program wrote it: one a row makes is not yet
+    if (target.syscall != nullptr && (target.syscall->returns.kind == device_value_kind::TEXT || !held_in_one_value(target.syscall->returns.kind))) {
+      fail(SEMA_NOT_SUPPORTED, call.span, std::format("'{}' gives back a {}, which a program cannot hold yet", target.symbol, device_value_kind_name(target.syscall->returns.kind)));
     }
     const uint8_t result = take_temp(call.span);
     emit("mov rf, {}", reg(result));

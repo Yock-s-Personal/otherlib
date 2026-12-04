@@ -13,7 +13,7 @@ function _send_log_impl(level, message)
 end
 
 function _get_active_scene()
-  return __other_native.__driver.get_active_scene()
+  return __other_native.__driver.active_scene()
 end
 
 function _get_lua_bridge_metadata_table()
@@ -49,7 +49,7 @@ _NativeRenderComponent = __native_render_component
 _NativeCameraComponent = __native_camera_component
 
 PointLight = __native_point_light
-DirectionLight = __native_direction_light
+DirectionLight = __native_directional_light
 
 Vec2 = __native_vector2
 Vec3 = __native_vector3

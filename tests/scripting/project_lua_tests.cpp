@@ -15,7 +15,12 @@
 #include "project/project_lua.hpp"
 #include "scripting/interface_registry.hpp"
 #include "scripting/interfaces/rendering_interfaces.hpp"
+#include "scripting/lua_device_bindings.hpp"
 #include "scripting/lua_environment_info.hpp"
+#include "vm/builtin_command_devices.hpp"
+#include "vm/command_bus.hpp"
+#include "vm/command_device.hpp"
+#include "vm/vm_error.hpp"
 
 #include "other_test.hpp"
 
@@ -892,29 +897,55 @@ namespace other {
   TEST_F(project_lua_tests, a_file_asks_for_a_change_of_scene_and_is_told_whether_it_was_taken) {
     const filepath main = write("game/main.lua",
                                 "taken = Other:Scene():Change('Level')\n"
-                                "refused = Other:Scene():Change('Nowhere')\n"
-                                "not_a_name = Other:Scene():Change(5)\n");
+                                "refused, why = Other:Scene():Change('Nowhere')\n"
+                                "not_a_name = pcall(function() return Other:Scene():Change(5) end)\n");
 
-    /// what the driver gives a state, stood in for: it takes a change to one scene only
+    /// the scene device, stood in for: it takes a change to one scene only
+    class asked_scene_device : public command_device {
+     public:
+      explicit asked_scene_device(std::vector<std::string>* asked) : asked(asked) {}
+
+      std::string_view device_name() const override { return "scene"; }
+      uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_SCENE; }
+      std::span<const function_descriptor> functions() const override {
+        constexpr static value_descriptor kScene[] = { { device_value_kind::TEXT, "scene" } };
+        constexpr static function_descriptor kFunctions[] = {
+          { 0x08, "change", kScene, { device_value_kind::BOOLEAN, "taken" }, &change },
+        };
+        return kFunctions;
+      }
+
+     private:
+      static void change(command_device& self, device_call& call) {
+        static_cast<asked_scene_device&>(self).asked->push_back(std::string{ call.text(0) });
+        call.give_boolean(call.text(0) == "Level");
+        if (call.text(0) != "Level") {
+          call.fail(VM_BAD_ARGUMENT);
+        }
+      }
+
+      std::vector<std::string>* asked;
+    };
+
     std::vector<std::string> asked;
+    command_bus bus;
+    bus.register_device(make_scope<asked_scene_device>(&asked));
     project_lua lua(environment->config);
-    lua.add_binder([&asked](project_lua& made) {
-      sol::table driver_table = made.state()["__other_native"]["__driver"];
-      driver_table.set_function("change_scene", [&asked](const std::string& scene_name) -> bool {
-        asked.push_back(scene_name);
-        return scene_name == "Level";
-      });
+    lua.add_binder([&bus](project_lua& made) {
+      bind_command_devices_lua(made.state(), bus, nullptr);
     });
     ASSERT_TRUE(open(lua, { main })) << lua.error();
     EXPECT_TRUE(global(lua, "taken", false));
     EXPECT_FALSE(global(lua, "refused", true));
+    EXPECT_EQ(global(lua, "why", std::string{}), get_vm_error_name(VM_BAD_ARGUMENT));
+    /// what is no name is a mistake in the file, and says so there
     EXPECT_FALSE(global(lua, "not_a_name", true));
     EXPECT_EQ(asked, (std::vector<std::string>{ "Level", "Nowhere" }));
 
-    /// where nothing can take one, as in a state with no driver, it is refused
+    /// in a state no driver has bound, there is nothing to ask
     project_lua alone(environment->config);
-    ASSERT_TRUE(open(alone, { write("game/alone.lua", "taken = Other:Scene():Change('Level')\n") })) << alone.error();
-    EXPECT_FALSE(global(alone, "taken", true));
+    ASSERT_TRUE(open(alone, { write("game/alone.lua", "there = Other:Scene().Change ~= nil\n") })) << alone.error();
+    EXPECT_FALSE(global(alone, "there", true));
   }
 
 }  // namespace other

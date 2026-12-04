@@ -14,6 +14,7 @@
 #include "scene/scene.hpp"
 
 #include "driver/driver.hpp"
+#include "driver/systems/scene_system.hpp"
 #include "scripting/main_thread_only.hpp"
 #include "scripting/scene_for_bindings.hpp"
 
@@ -120,6 +121,7 @@ namespace other {
 
   void binding_registry::clear() {
     component_descriptors.clear();
+    component_order.clear();
     service_descriptors.clear();
     driver_ptr = nullptr;
   }
@@ -162,6 +164,17 @@ namespace other {
 
     binding_registry& oe_get_registry() {
       return detail::bindings();
+    }
+
+    scene* oe_scene_or_none() {
+      if (scene* bound = detail::get_scene_for_bindings(); bound != nullptr) {
+        return bound;
+      }
+      driver* native_driver = detail::bindings().get_driver();
+      if (native_driver == nullptr || !native_driver->get_kernel().has_core_system<scene_system>()) {
+        return nullptr;
+      }
+      return native_driver->get_active_scene();
     }
 
     nbool32 oe_validate_handle(uint64_t obj_id, uint32_t generation, uint32_t scene_id) {

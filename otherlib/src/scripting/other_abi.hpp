@@ -45,6 +45,9 @@ namespace other {
     void oe_init_abi(driver* drv);
     void oe_cleanup_abi();
     binding_registry& oe_get_registry();
+    /// the scene a script's object ids are of: the active one, or null when none is. what
+    ///  is below asks for it too, and takes there being one for granted
+    scene* oe_scene_or_none();
 
     nbool32 oe_validate_handle(uint64_t obj_id, uint32_t generation, uint32_t scene_id);
 

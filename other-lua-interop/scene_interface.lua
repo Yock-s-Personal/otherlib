@@ -40,16 +40,6 @@ local function _remove_tag_from_object(scene_handle, native_id, tag)
   return __other_native.__scene_interface.remove_tag_from_object(scene_handle, native_id, tag)
 end
 
-local function _add_component_to_object(scene_handle, native_id, component_name)
-  return __other_native.__scene_interface.add_component_to_object(scene_handle, native_id, component_name)
-end
-local function _remove_component_from_object(scene_handle, native_id, component_name)
-  return __other_native.__scene_interface.remove_component_from_object(scene_handle, native_id, component_name)
-end
-local function _check_if_object_has_component(scene_handle, native_id, component_name)
-  return __other_native.__scene_interface.check_if_object_has_component(scene_handle, native_id, component_name)
-end
-
 local function _attach_dotnet_behavior_to_object(scene_handle, native_id, behavior_type_name)
   return __other_native.__scene_interface.attach_dotnet_behavior_to_object(scene_handle, native_id, behavior_type_name)
 end
@@ -164,30 +154,8 @@ function _SceneInterface:IdOf(name)
   return read(name)
 end
 
---- asks for the project's scene of that name (what the project calls it) to become the
---- active one. false when it was refused, and the log says why: there is no way there
---- from the scene that is active, there is no such scene, or a change is already waiting.
---- one that is taken happens after the frame, with the functions on the way out and in
-function _SceneInterface:Change(name)
-  local change = __other_native.__driver.change_scene
-  if change == nil or type(name) ~= "string"
-  then
-    return false
-  end
-  return change(name)
-end
-
---- asks for a scene an edge leads to from the active scene to be loaded, which an edge
---- that loads only when asked needs. false when it was refused, and the log says why: the
---- project has no such scene, or no edge leads to it
-function _SceneInterface:Load(name)
-  local load = __other_native.__driver.load_scene_named
-  if load == nil or type(name) ~= "string"
-  then
-    return false
-  end
-  return load(name)
-end
+--- Change, Follow, Load, FindObject and the rest of what the command language's scene
+--- device does are put in this table by the engine, from the device's own list
 
 --- where the project's scene of that name is: "not-loaded", "loading", "loaded",
 --- "unloading", "failed", or "unknown" when the project has no scene of that name
@@ -252,14 +220,15 @@ function _SceneInterface:RemoveObjectTag(native_id, tag)
   return self:CallInterfaceFunction(_remove_tag_from_object, native_id, tag)
 end
 
+--- by the name the code has for the component, for any the engine describes
 function _SceneInterface:AddComponentToObject(native_id, component_name)
-  return self:CallInterfaceFunction(_add_component_to_object, native_id, component_name)
+  return __other_native.__components.add(native_id, component_name)
 end
 function _SceneInterface:RemoveComponentFromObject(native_id, component_name)
-  return self:CallInterfaceFunction(_remove_component_from_object, native_id, component_name)
+  return __other_native.__components.remove(native_id, component_name)
 end
 function _SceneInterface:CheckIfObjectHasComponent(native_id, component_name)
-  return self:CallInterfaceFunction(_check_if_object_has_component, native_id, component_name)
+  return __other_native.__components.has(native_id, component_name)
 end
 
 function _SceneInterface:AttachModelToObject(native_id, model_path)

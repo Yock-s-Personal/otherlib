@@ -9,6 +9,7 @@
 
 #include "core/profiler.hpp"
 #include "math/definitions.hpp"
+#include "math/euler.hpp"
 
 #include "scripting/lua_bindings/bind_glm_matrices.hpp"
 #include "scripting/lua_bindings/bind_glm_vectors.hpp"
@@ -22,12 +23,14 @@ namespace other {
 
     auto quat_type = lua_state.new_usertype<glm::quat>(
       "__native_quaternion",
-      sol::constructors<
-        glm::quat(),
-        glm::quat(float, float, float, float),
-        glm::quat(float, const glm::vec3&),
-        glm::quat(const glm::vec3&),
-        glm::quat(const glm::vec3&, const glm::vec3&)>(),
+      /// glm's own, but for the one given three angles: degrees in the engine's order, as
+      ///  everything else that takes angles from a script
+      sol::factories(
+        []() -> glm::quat { return glm::quat(); },
+        [](float w, float x, float y, float z) -> glm::quat { return glm::quat(w, x, y, z); },
+        [](float w, const glm::vec3& v) -> glm::quat { return glm::quat(w, v); },
+        [](const glm::vec3& degrees) -> glm::quat { return quat_from_euler(degrees); },
+        [](const glm::vec3& from, const glm::vec3& to) -> glm::quat { return glm::quat(from, to); }),
       sol::meta_function::addition, [](const glm::quat& self, const glm::quat& other) { return self + other; },
       sol::meta_function::subtraction, [](const glm::quat& self, const glm::quat& other) { return self - other; },
       sol::meta_function::unary_minus, [](const glm::quat& self) { return -self; },

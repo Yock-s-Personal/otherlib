@@ -48,29 +48,6 @@ namespace other {
         return type == value_type::INT8 || type == value_type::INT16 || type == value_type::INT32 || type == value_type::INT64;
       }
 
-      /// a whole number of any width the field has, as 64 bits, with its sign kept
-      int64_t read_whole(const field_binding_descriptor& field, const void* at) {
-        if (is_signed_type(field.type)) {
-          switch (field.size) {
-            case 1: return *static_cast<const int8_t*>(at);
-            case 2: return *static_cast<const int16_t*>(at);
-            case 4: return *static_cast<const int32_t*>(at);
-            default: return *static_cast<const int64_t*>(at);
-          }
-        }
-        switch (field.size) {
-          case 1: return *static_cast<const uint8_t*>(at);
-          case 2: return *static_cast<const uint16_t*>(at);
-          case 4: return *static_cast<const uint32_t*>(at);
-          default: return static_cast<int64_t>(*static_cast<const uint64_t*>(at));
-        }
-      }
-
-      /// the low bytes of a number into a field of the width it has
-      void store_whole(const field_binding_descriptor& field, void* at, int64_t value) {
-        std::memcpy(at, &value, std::min<size_t>(field.size, sizeof(value)));
-      }
-
       template <typename T>
       T held_to_range(const field_binding_descriptor& field, T value) {
         if (!field.has_range) {
@@ -426,6 +403,27 @@ namespace other {
       }
 
     }  // namespace
+
+    int64_t read_whole(const field_binding_descriptor& field, const void* at) {
+      if (is_signed_type(field.type)) {
+        switch (field.size) {
+          case 1: return *static_cast<const int8_t*>(at);
+          case 2: return *static_cast<const int16_t*>(at);
+          case 4: return *static_cast<const int32_t*>(at);
+          default: return *static_cast<const int64_t*>(at);
+        }
+      }
+      switch (field.size) {
+        case 1: return *static_cast<const uint8_t*>(at);
+        case 2: return *static_cast<const uint16_t*>(at);
+        case 4: return *static_cast<const uint32_t*>(at);
+        default: return static_cast<int64_t>(*static_cast<const uint64_t*>(at));
+      }
+    }
+
+    void store_whole(const field_binding_descriptor& field, void* at, int64_t value) {
+      std::memcpy(at, &value, std::min<size_t>(field.size, sizeof(value)));
+    }
 
     behavior_field_kind kind_of(const field_binding_descriptor& field) {
       if (field.is_list) {

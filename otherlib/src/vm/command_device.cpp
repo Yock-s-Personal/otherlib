@@ -1,0 +1,128 @@
+/**
+ * \file vm/command_device.cpp
+ **/
+#include "vm/command_device.hpp"
+
+#include <array>
+#include <bit>
+
+#include "core/logger.hpp"
+#include "core/profiler.hpp"
+
+#include "vm/device_utils.hpp"
+#include "vm/other_device.hpp"
+
+namespace other {
+  namespace {
+
+    /// false for what a program cannot hand over: a text that is not inside its memory, or a
+    ///  kind it has no way to make yet
+    bool read_argument(other_command_device* device, const uint8_t reg, const value_descriptor& param, device_value& value) {
+      const uint64_t bits = device->read_register_as_u64(reg);
+      value.kind = param.kind;
+      switch (param.kind) {
+        case device_value_kind::INTEGER:
+        case device_value_kind::OBJECT:
+        case device_value_kind::ASSET: value.integer = static_cast<int64_t>(bits); break;
+        case device_value_kind::BOOLEAN: value.integer = bits != 0 ? 1 : 0; break;
+        case device_value_kind::DECIMAL: value.decimal = std::bit_cast<double>(bits); break;
+        case device_value_kind::TEXT: {
+          const opt<std::string_view> text = detail::read_device_text(device, bits);
+          if (!text.has_value()) {
+            return false;
+          }
+          value.text = *text;
+        } break;
+
+        default: return false;
+      }
+      return true;
+    }
+
+  }  // namespace
+
+  std::string_view device_value_kind_name(const device_value_kind kind) {
+    switch (kind) {
+      case device_value_kind::NOTHING: return "nothing";
+      case device_value_kind::INTEGER: return "whole number";
+      case device_value_kind::DECIMAL: return "number";
+      case device_value_kind::BOOLEAN: return "yes or no";
+      case device_value_kind::TEXT: return "text";
+      case device_value_kind::VEC2: return "vec2";
+      case device_value_kind::VEC3: return "vec3";
+      case device_value_kind::VEC4: return "vec4";
+      case device_value_kind::QUAT: return "quaternion";
+      case device_value_kind::OBJECT: return "object";
+      case device_value_kind::ASSET: return "asset";
+      case device_value_kind::OBJECT_LIST: return "list of objects";
+      default: return "unknown";
+    }
+  }
+
+  const function_descriptor* command_device::find_function(const uint8_t function_id) const {
+    for (const function_descriptor& row : functions()) {
+      if (row.id == function_id) {
+        return &row;
+      }
+    }
+    return nullptr;
+  }
+
+  const function_descriptor* command_device::find_function(const std::string_view name) const {
+    for (const function_descriptor& row : functions()) {
+      if (row.name == name) {
+        return &row;
+      }
+    }
+    return nullptr;
+  }
+
+  void command_device::dispatch(const uint8_t function_id, other_command_device* device) {
+    OTHER_ASSERT(device != nullptr, "Device cannot be null for dispatch");
+    PROFILE_SECTION("command_device::dispatch");
+
+    const function_descriptor* row = find_function(function_id);
+    if (row == nullptr || row->run == nullptr) {
+      CORE_LOG_ERROR("[VM] device '{}' has no function {:#04x}", device_name(), function_id);
+      device->write_flag_register(VM_BAD_FUNCTION);
+      return;
+    }
+    OTHER_ASSERT(row->params.size() <= kMaxArguments, "'{}.{}' has {} parameters; a row can have {}", device_name(), row->name, row->params.size(), kMaxArguments);
+
+    std::array<device_value, kMaxArguments> values;
+    for (size_t p = 0; p < row->params.size(); ++p) {
+      if (!read_argument(device, static_cast<uint8_t>(p), row->params[p], values[p])) {
+        CORE_LOG_ERROR("[VM] '{}.{}' was not given a {} as its {}", device_name(), row->name, device_value_kind_name(row->params[p].kind), row->params[p].name);
+        device->write_flag_register(row->params[p].kind == device_value_kind::TEXT ? VM_INVALID_MEMORY_ACCESS : VM_BAD_ARGUMENT);
+        device->write_return_register(0);
+        return;
+      }
+    }
+
+    device_call call{
+      .host = device->host_driver,
+      .program = device,
+      .arguments = { values.data(), row->params.size() },
+    };
+    row->run(*this, call);
+
+    /// a text, a vector or a list has nowhere to go in a program yet: it reads 0
+    if (row->returns.kind != device_value_kind::NOTHING) {
+      const bool decimal = call.result.kind == device_value_kind::DECIMAL;
+      device->write_return_register(decimal ? std::bit_cast<uint64_t>(call.result.decimal) : static_cast<uint64_t>(call.result.integer));
+    }
+    device->write_flag_register(call.status);
+  }
+
+  void command_device::call(const function_descriptor& row, device_call& call) {
+    OTHER_ASSERT(row.run != nullptr, "'{}.{}' has no function under it", device_name(), row.name);
+    OTHER_ASSERT(call.arguments.size() == row.params.size(), "'{}.{}' takes {} arguments and was given {}", device_name(), row.name, row.params.size(), call.arguments.size());
+    PROFILE_SECTION("command_device::call");
+    if (!serves(call.host)) {
+      call.fail(VM_DEVICE_UNAVAILABLE);
+      return;
+    }
+    row.run(*this, call);
+  }
+
+}  // namespace other

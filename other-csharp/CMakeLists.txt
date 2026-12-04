@@ -39,10 +39,6 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/driver.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/project.cs
 
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/network/network.cs
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/network/steam.cs
-  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/network-component.cs
-
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/raw-vertex.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/vertex.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/raw-index.cs

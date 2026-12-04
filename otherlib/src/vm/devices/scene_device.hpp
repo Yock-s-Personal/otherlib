@@ -35,9 +35,9 @@ namespace other {
     /// SceneState: what 'scene state' answers
     std::span<const enum_descriptor> enums() const override;
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_SCENE; };
+    bool serves(driver* host) const override;
 
     std::span<const function_descriptor> functions() const override;
-    void dispatch(uint8_t function_id, other_command_device* device) override;
   };
   static_assert(is_command_device<scene_device>, "scene_device must be a command_device");
 

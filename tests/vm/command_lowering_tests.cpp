@@ -99,11 +99,15 @@ namespace other {
     filepath sandbox;
   };
 
-  TEST_F(command_lowering_tests, a_command_with_a_text_fills_pointer_and_length) {
+  TEST_F(command_lowering_tests, a_command_is_given_a_text_as_one_value) {
     const std::string oasm = lower("project load \"test-project\"\n");
     EXPECT_TRUE(oasm.contains("/entry: m_test"));
     EXPECT_TRUE(oasm.contains(".s_0 : string = \"test-project\""));
-    EXPECT_TRUE(oasm.contains("set r0, d_test.s_0\n  set r1, 12\n  set rflag, 0\n  syscall project.load"));
+    /// its length, 12, above bit 32 and its address below
+    EXPECT_TRUE(oasm.contains(".s_0_hi : = 51539607552"));
+    EXPECT_TRUE(oasm.contains("set r0, d_test.s_0\n  set re, [d_test.s_0_hi]\n  or r0, re, r0\n  syscall project.load"));
+    /// a device reads nothing out of the flag, so nothing clears it for one
+    EXPECT_FALSE(oasm.contains("set rflag, 0\n  syscall"));
   }
 
   TEST_F(command_lowering_tests, every_spelling_of_a_command_lowers_the_same) {
@@ -195,7 +199,9 @@ namespace other {
   TEST_F(command_lowering_tests, a_text_in_a_variable_carries_its_length) {
     const std::string oasm = lower("fn say(text) { core log text 2 }\nsay \"hi\"\n");
     EXPECT_TRUE(oasm.contains(".s_0_hi : = 8589934592"));
-    EXPECT_TRUE(oasm.contains("rshift r1, re\n  lshift r0, re\n  rshift r0, re"));
+    /// and goes to the device as the one value it is held as
+    EXPECT_TRUE(oasm.contains("set r0, [d_test.l_0_text]\n  set r1, 2\n  syscall core.log"));
+    EXPECT_FALSE(oasm.contains("rshift"));
   }
 
   TEST_F(command_lowering_tests, a_text_the_assembler_cannot_quote_goes_out_as_bytes) {
@@ -444,9 +450,9 @@ namespace other {
     /// the engine's own: the levels of the log, by the numbers the logger has for them
     const std::string oasm = lower("core log \"x\" Log.DEBUG\ncore.log(\"y\", Log.CRITICAL)\ncore log_u64 7 Log.ERROR\n");
     ASSERT_FALSE(oasm.empty());
-    EXPECT_TRUE(oasm.contains("set r2, 1\n"));
-    EXPECT_TRUE(oasm.contains("set r2, 5\n"));
-    EXPECT_TRUE(oasm.contains("set r1, 4\n"));
+    EXPECT_TRUE(oasm.contains("set r1, 1\n"));
+    EXPECT_TRUE(oasm.contains("set r1, 5\n"));
+    EXPECT_TRUE(oasm.contains("set r0, 7\n  set r1, 4\n"));
     EXPECT_EQ(run("out(Log.TRACE)\n"), 0);
     EXPECT_EQ(run("out(Log.ERROR + 1)\n"), 5);
 

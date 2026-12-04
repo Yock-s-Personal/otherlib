@@ -84,6 +84,9 @@ namespace other {
           if (word == "pipeline") {
             return asset::RENDERING_PIPELINE;
           }
+          if (word == "input-map") {
+            return asset::INPUT_MAP;
+          }
         }
         for (const char c : line) {
           depth += c == '{' ? 1 : c == '}' ? -1 :

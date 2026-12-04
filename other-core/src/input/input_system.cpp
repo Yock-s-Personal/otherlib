@@ -507,6 +507,17 @@ namespace other {
     return true;
   }
 
+  bool input_system::add_script_context(input_context context) {
+    PROFILE_SECTION("input_system::add_script_context");
+    if (context.name.empty() || map.find_context(context.name) != nullptr) {
+      CORE_LOG_ERROR("The input context '{}' is there already, or has no name; a context is made once.", context.name);
+      return false;
+    }
+    context.from_script = true;
+    map.contexts.push_back(std::move(context));
+    return true;
+  }
+
   bool input_system::push_script_context(const std::string_view name) {
     const input_context* context = map.find_context(name);
     if (context == nullptr || !context->from_script) {

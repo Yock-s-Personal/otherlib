@@ -214,7 +214,7 @@ public static class EditorProbe
     if (Compile.Scenes.Count != 0 || Compile.Problems.Count != 0 || Compile.Package.Length != 0 || Compile.StageLabel.Length != 0) { return 3; }
     /// what a name may be is the engine's to say, project or none
     if (Compile.NameProblem("Sandbox Game").Length != 0 || Compile.NameProblem("a/b").Length == 0) { return 4; }
-    return Compile.Start("Game", "somewhere", "Main", "", false, out string error) || error.Length == 0 ? 5 : 1;
+    return Compile.Start("Game", "somewhere", "Main", "", PackageKind.Release, CompileScripts.AsThePackage, out string error) || error.Length == 0 ? 5 : 1;
   }
 
   private static string picked = "";

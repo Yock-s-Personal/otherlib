@@ -5,6 +5,9 @@
  * command language in one frame, with SDL's events made by the test, and the three given
  * the same
  **/
+#include <filesystem>
+#include <fstream>
+
 #include <SDL3/SDL.h>
 
 #include "input/input_system.hpp"
@@ -34,6 +37,10 @@ namespace other {
       in->release_all();
       in->update();
       in->finalize_frame();
+      if (!map_folder.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(map_folder, ec);
+      }
       script_api_test::TearDown();
     }
 
@@ -44,6 +51,19 @@ namespace other {
     void whole_frame() {
       begin_frame();
       end_frame();
+    }
+
+    /// a file of declarations in a folder of this test's own
+    filepath map_file(const std::string_view name, const std::string_view text) {
+      if (map_folder.empty()) {
+        map_folder = std::filesystem::temp_directory_path() / "other-script-input-tests" / ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::filesystem::remove_all(map_folder);
+        std::filesystem::create_directories(map_folder);
+      }
+      const filepath path = map_folder / name;
+      std::ofstream file(path, std::ios::binary | std::ios::trunc);
+      file << text;
+      return path;
     }
 
     void key(const SDL_Keycode which, const bool down, const SDL_Keymod held = SDL_KMOD_NONE) {
@@ -206,6 +226,7 @@ namespace other {
 
     input_system* in = nullptr;
     std::vector<SDL_JoystickID> pads;
+    filepath map_folder;
   };
 
   TEST_F(script_input_tests, every_key_has_a_name_in_each_language_and_one_number) {
@@ -572,6 +593,59 @@ namespace other {
     EXPECT_FALSE(in->pointer_relative());
     /// and the next play makes them again
     EXPECT_EQ(csharp<int32_t>("InputProbe", "MakeActions"), 1);
+  }
+
+  TEST_F(script_input_tests, a_projects_input_maps_are_made_at_play_and_their_actions_read_in_each_language) {
+    const filepath player = map_file("a-player.oass", "input-map player {\n  context walking {\n    active = true\n    action jump { key = SPACE }\n  }\n}\n");
+    const filepath fishing = map_file("b-fishing.oass", "input-map fishing {\n  context fishing {\n    action menu-back { key = ESCAPE }\n  }\n}\n");
+    game_input::make_input_maps({ player, fishing });
+
+    /// both maps' actions are there, and only the context its file marks is on
+    EXPECT_EQ(three_say(csharp<int32_t>("InputProbe", "HasAction", 0), "Other:Input():HasAction('jump')", "input.has_action(\"jump\")"), all(true));
+    EXPECT_EQ(three_say(csharp<int32_t>("InputProbe", "HasAction", 4), "Other:Input():HasAction('menu-back')", "input.has_action(\"menu-back\")"), all(true));
+    EXPECT_EQ(game_input::context(), "walking");
+
+    key(SDLK_SPACE, true);
+    key(SDLK_ESCAPE, true);
+    begin_frame();
+    EXPECT_EQ(action_down_in_three(0, "jump"), all(true));
+    EXPECT_EQ(action_down_in_three(4, "menu-back"), all(false));
+    end_frame();
+
+    /// a script pushes the other map's context by its name, and the first is read under it
+    ASSERT_TRUE(run_program("input push_context \"fishing\"\n").has_value()) << said;
+    EXPECT_EQ(game_input::context(), "fishing");
+    begin_frame();
+    EXPECT_EQ(action_down_in_three(4, "menu-back"), all(true));
+    EXPECT_EQ(action_down_in_three(0, "jump"), all(true));
+    end_frame();
+
+    /// they go with the play, and the next play makes them again
+    game_input::end_play();
+    EXPECT_FALSE(game_input::has_action("jump"));
+    EXPECT_FALSE(game_input::has_action("menu-back"));
+    EXPECT_EQ(game_input::context(), "");
+    game_input::make_input_maps({ player, fishing });
+    EXPECT_TRUE(game_input::has_action("jump"));
+    EXPECT_EQ(game_input::context(), "walking");
+
+    key(SDLK_SPACE, false);
+    key(SDLK_ESCAPE, false);
+    whole_frame();
+  }
+
+  TEST_F(script_input_tests, two_contexts_of_one_name_in_a_projects_maps_are_neither_made) {
+    const filepath first = map_file("a.oass", "input-map first {\n  context walking {\n    active = true\n    action jump { key = SPACE }\n  }\n}\n");
+    const filepath second = map_file("b.oass", "input-map second {\n  context walking {\n    active = true\n    action fire { key = F }\n  }\n  context menu {\n    active = true\n    action menu-back { key = ESCAPE }\n  }\n}\n");
+    /// a map with a mistake fails nothing but itself
+    const filepath faulty = map_file("c.oass", "input-map third {\n  context swimming {\n    action dive { }\n  }\n}\n");
+    game_input::make_input_maps({ first, second, faulty });
+    EXPECT_FALSE(game_input::has_action("jump"));
+    EXPECT_FALSE(game_input::has_action("fire"));
+    EXPECT_FALSE(game_input::has_action("dive"));
+    /// the second file's other context is its own and is made
+    EXPECT_TRUE(game_input::has_action("menu-back"));
+    EXPECT_EQ(game_input::context(), "menu");
   }
 
   TEST_F(script_input_tests, a_locked_pointer_tells_the_mouses_move_and_the_editors_hold_is_the_same_hold) {

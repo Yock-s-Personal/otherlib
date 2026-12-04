@@ -40,6 +40,8 @@ target_sources(otherlib
     src/driver/driver.cpp
     src/driver/frame_statistics.cpp
 
+    src/input/input_map_declarations.cpp
+
     # src/object/...
 
     src/project/project.cpp

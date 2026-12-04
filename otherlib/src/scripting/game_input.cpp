@@ -7,6 +7,7 @@
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "input/input_map_declarations.hpp"
 #include "input/input_system.hpp"
 
 #include "renderer/renderer_backend.hpp"
@@ -14,7 +15,9 @@
 #include "scene/scene.hpp"
 
 #include "driver/driver.hpp"
+#include "driver/systems/project_system.hpp"
 #include "driver/systems/rendering_system.hpp"
+#include "project/project.hpp"
 
 namespace other {
   namespace game_input {
@@ -27,6 +30,8 @@ namespace other {
         /// what the window was last told
         bool window_held = false;
         bool was_playing = false;
+        /// the project's maps are made once a play, however many scenes it crosses
+        bool maps_made = false;
       };
 
       pointer_hold& pointer() {
@@ -374,9 +379,84 @@ namespace other {
       }
     }
 
+    void begin_play(driver& host) {
+      PROFILE_SECTION("game_input::begin_play");
+      input_system* in = input();
+      driver_kernel& held = host.get_kernel();
+      if (in == nullptr || pointer().maps_made || !held.has_core_system<project_system>() || !held.get_core_system<project_system>().has_project()) {
+        return;
+      }
+      pointer().maps_made = true;
+      make_input_maps(held.get_core_system<project_system>().get_project().input_map_files());
+    }
+
+    void make_input_maps(const ostd::vector<filepath>& files) {
+      PROFILE_SECTION("game_input::make_input_maps");
+      input_system* in = input();
+      if (in == nullptr) {
+        return;
+      }
+      struct from_file {
+        filepath file;
+        declared_input_map declared;
+      };
+      ostd::vector<from_file> maps;
+      for (const filepath& file : files) {
+        for (declared_input_map& declared : read_input_map_declarations(file)) {
+          maps.push_back({ .file = file, .declared = std::move(declared) });
+        }
+      }
+
+      /// a context is pushed by its name alone, so two of one name in a project are a
+      ///  fault of both files and neither is made
+      ostd::unordered_map<std::string, filepath> first_in;
+      ostd::unordered_set<std::string> twice;
+      for (const from_file& map : maps) {
+        for (const input_context& context : map.declared.map.contexts) {
+          const auto [at, is_new] = first_in.try_emplace(context.name, map.file);
+          if (!is_new) {
+            CORE_LOG_ERROR("[INPUT] : the input context '{}' is declared in '{}' and in '{}'; a project has one context of a name, and neither is used.", context.name, at->second.generic_string(), map.file.generic_string());
+            twice.insert(context.name);
+          }
+        }
+      }
+
+      size_t made = 0;
+      std::string on;
+      for (from_file& map : maps) {
+        /// where two maps say a dead zone, the later file's is the one kept
+        for (int32_t pad = 0; pad < static_cast<int32_t>(kMaxGamepads); ++pad) {
+          if (map.declared.stick_dead_zone.has_value()) {
+            in->set_deadzone(gamepad_axis::LEFT_STICK_X, *map.declared.stick_dead_zone, pad);
+          }
+          if (map.declared.trigger_dead_zone.has_value()) {
+            in->set_deadzone(gamepad_axis::LEFT_TRIGGER, *map.declared.trigger_dead_zone, pad);
+          }
+        }
+        for (input_context& context : map.declared.map.contexts) {
+          if (twice.contains(context.name)) {
+            continue;
+          }
+          const std::string name = context.name;
+          const bool starts = context.starts_active;
+          if (!in->add_script_context(std::move(context))) {
+            continue;
+          }
+          ++made;
+          if (starts && in->push_script_context(name)) {
+            on += on.empty() ? name : ", " + name;
+          }
+        }
+      }
+      if (!maps.empty()) {
+        CORE_LOG_INFO("[INPUT] : {} input contexts of {} input maps made for this play; on: {}.", made, maps.size(), on.empty() ? "none" : on);
+      }
+    }
+
     void end_play() {
       PROFILE_SECTION("game_input::end_play");
       pointer_hold& hold = pointer();
+      hold.maps_made = false;
       hold.game_locked = false;
       hold.game_hidden = false;
       apply_hold();

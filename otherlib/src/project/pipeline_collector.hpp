@@ -16,8 +16,9 @@
 
 namespace other {
 
-  /// what a project draws with when its file lists no pipeline
-  constexpr inline std::string_view kDefaultProjectPipeline = "engine://resources/editor-assets/default-pipeline.toml";
+  /// what a project draws with when its file lists no pipeline: the one the editor draws
+  ///  with, so a package looks as the editor showed it
+  constexpr inline std::string_view kDefaultProjectPipeline = "engine://resources/editor-assets/default-pipeline.oass";
 
   /// the [rendering] table of a project file
   struct project_rendering_settings {

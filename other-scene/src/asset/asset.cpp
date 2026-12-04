@@ -77,6 +77,7 @@ namespace other {
       switch (FNV(found->kind)) {
         case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
         case FNV("material"): return asset::type::MATERIAL;
+        case FNV("input-map"): return asset::type::INPUT_MAP;
         default:
           CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
           return asset::type::EMPTY;

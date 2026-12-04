@@ -13,6 +13,7 @@
 #include "core/weak_ref.hpp"
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
+#include "input/input_map_declarations.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "physics/physics_environment.hpp"
@@ -86,6 +87,7 @@ namespace other {
     OTHER_ASSERT(project_mount != nullptr, "Failed to mount project root '{}'", project_root.string());
     OTHER_ASSERT(project_mount->get_scope() == mount_scope::PROJECT, "Mount '{}' already exists with non-project scope", project_mount_name);
 
+    project_folder = project_root;
     project_file_handle = fs->register_local_file(path.string());
     OTHER_ASSERT(project_file_handle != nullptr, "Failed to open project file '{}'", path.string());
     current_state = LOADING;
@@ -409,6 +411,7 @@ namespace other {
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
+    input_maps_listed = read_project_input_maps(table);
     /// and its physics layers, which every body is given again
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
       physics->set_layers(read_project_physics_layers(table));
@@ -795,6 +798,13 @@ namespace other {
         continue;
       }
 
+      /// a plugin for the editor's own windows is no part of a game: only a driver that
+      ///  edits the project loads it
+      if (plugin_table->at_path("editor-only").value_or(false) && !load_every_scene) {
+        CORE_LOG_DEBUG("Project plugin '{}' is for the editor only and is not loaded.", name_node.as_string()->get());
+        continue;
+      }
+
       std::string plugin_name = name_node.as_string()->get();
       filepath plugin_path = perform_tag_replacement(path_node.as_string()->get());
       CORE_LOG_DEBUG("Project plugin specified in project file: '{}' at path '{}'", plugin_name, plugin_path.string());
@@ -885,6 +895,30 @@ namespace other {
     return files;
   }
 
+  ostd::vector<filepath> read_project_input_maps(const toml::table& project_file) {
+    ostd::vector<filepath> maps;
+    const toml::array* listed = project_file.at_path("input.maps").as_array();
+    if (listed == nullptr) {
+      return maps;
+    }
+    for (const toml::node& entry : *listed) {
+      const opt<std::string> path = entry.value<std::string>();
+      if (!path.has_value() || path->empty()) {
+        CORE_LOG_ERROR("[PROJECT] An entry of '[input] maps' is not a file and is left out.");
+        continue;
+      }
+      maps.emplace_back(*path);
+    }
+    return maps;
+  }
+
+  ostd::vector<filepath> project::input_map_files() const {
+    if (!input_maps_listed.empty() || project_folder.empty()) {
+      return input_maps_listed;
+    }
+    return find_input_map_files(project_folder);
+  }
+
   ostd::vector<filepath> read_project_lua_behavior_folders(const toml::table& project_file) {
     ostd::vector<filepath> folders;
     const toml::node_view listed = project_file.at_path("scripting.lua-behaviors");
@@ -918,6 +952,7 @@ namespace other {
     PROFILE_SECTION("project::process_scripting_sections");
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
+    input_maps_listed = read_project_input_maps(table);
     CORE_LOG_DEBUG("The project names {} Lua file(s) and {} folder(s) of Lua behaviors", lua_files.size(), lua_behavior_folders.size());
     /// a scene may be loaded before the project's Lua has run: a behaviour nobody has
     ///  yet is then kept by its name

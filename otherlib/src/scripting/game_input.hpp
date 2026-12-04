@@ -13,6 +13,7 @@
 #include <glm/glm.hpp>
 
 #include "core/defines.hpp"
+#include "data-structures/std_container.hpp"
 #include "input/input_action.hpp"
 #include "input/input_types.hpp"
 
@@ -96,6 +97,11 @@ namespace other {
     /// whether the pointer is to be drawn this frame: not while a game hides it and has it
     bool pointer_hidden_now(const driver* host);
 
+    /// as a play begins: every context of the project's input maps is made as a script's
+    ///  is, and those their file marks active are pushed, in the order of the files' names
+    void begin_play(driver& host);
+    /// what begin_play does with the project's files, for any files
+    void make_input_maps(const ostd::vector<filepath>& files);
     /// each frame, after the input is read: Escape gives a locked pointer back to the
     ///  editor, and a play that ended is cleaned up after
     void tick(driver& host);

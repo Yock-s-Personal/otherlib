@@ -77,6 +77,8 @@ namespace other {
     bool transparent = false;
     /// made by a game's script while it plays, and gone when the play ends
     bool from_script = false;
+    /// of a project's map: pushed when a play begins, where the others wait for a script
+    bool starts_active = false;
 
     context_transition_callback on_enter = nullptr;
     context_transition_callback on_exit = nullptr;

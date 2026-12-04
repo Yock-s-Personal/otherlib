@@ -148,8 +148,8 @@ namespace other {
     /// asks for that scene to be the active one; it is, after the frame
     void native_editor_scenes_activate(natural_t scene_id);
 
-    /// what EditorCompileText and EditorCompileCount are asked for: the first five and the
-    ///  two sizes are one text each, the rest are lists.
+    /// what EditorCompileText and EditorCompileCount are asked for: the first five, the
+    ///  two sizes and the scripts' configuration are one text each, the rest are lists.
     ///  \note CompileText in C# is the same list in the same order
     enum class compile_text : int32_t {
       PROJECT_FILE,
@@ -169,6 +169,7 @@ namespace other {
       REPORT_WARNINGS,
       REPORT_LEFT_OUT,
       REPORT_LEFT_OUT_SIZE,
+      SCRIPTS_CONFIGURATION,
     };
 
     /// once a frame by the window that shows a compile: a compile_service::state, and the
@@ -180,8 +181,9 @@ namespace other {
     const char* native_editor_compile_text(int32_t what, int32_t index);
     /// why a public name cannot be used; empty when it can
     const char* native_editor_compile_name_problem(const char* public_name);
-    /// empty when the compile started, otherwise why it did not
-    const char* native_editor_compile_start(const char* public_name, const char* output_folder, const char* starting_scene, const char* main_pipeline, nbool32 debug);
+    /// kind is a package_config and scripts a compile_service::scripts_choice. empty when
+    ///  the compile started, otherwise why it did not
+    const char* native_editor_compile_start(const char* public_name, const char* output_folder, const char* starting_scene, const char* main_pipeline, int32_t kind, int32_t scripts);
     /// true while a compile runs: how many of its stages are done, and whether it was told to stop
     nbool32 native_editor_compile_progress(int32_t* out_stage, int32_t* out_stages, nbool32* out_cancelling);
     const char* native_editor_compile_stage_label();

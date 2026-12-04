@@ -31,6 +31,7 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/rendering_system.hpp"
 #include "driver/systems/vm_system.hpp"
+#include "scripting/game_input.hpp"
 #include "scripting/scene_interface.hpp"
 #include "scripting/script_storage.hpp"
 #include "scripting/script_waits.hpp"
@@ -358,6 +359,7 @@ namespace other {
     if (get_driver().should_auto_play_scenes()) {
       CORE_LOG_DEBUG("Auto-playing scene [{}:{}] on activation.", active_scene->id, active_scene->name);
       script_waits::begin_play();
+      game_input::begin_play(get_driver());
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
     }
@@ -1177,6 +1179,7 @@ namespace other {
         /// what a script loads and holds from here on is this play's
         get_driver().get_kernel().get_core_system<asset_system>().get_asset_manager()->begin_play_holds();
         script_waits::begin_play();
+        game_input::begin_play(get_driver());
       }
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);

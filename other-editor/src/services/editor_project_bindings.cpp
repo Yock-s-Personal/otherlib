@@ -111,6 +111,7 @@ namespace other {
         case compile_text::REPORT_WARNINGS: return returned_string(at(report.has_value() ? report->warnings : kNone, index));
         case compile_text::REPORT_LEFT_OUT: return returned_string(at(report.has_value() ? report->left_out : kNone, index));
         case compile_text::REPORT_LEFT_OUT_SIZE: return returned_string(readable_size(report.has_value() ? report->left_out_bytes : 0));
+        case compile_text::SCRIPTS_CONFIGURATION: return returned_string(preview.scripts_configuration);
         default: return returned_string({});
       }
     }
@@ -120,13 +121,13 @@ namespace other {
       return returned_string(reason.has_value() ? std::string_view{ *reason } : std::string_view{});
     }
 
-    const char* native_editor_compile_start(const char* public_name, const char* output_folder, const char* starting_scene, const char* main_pipeline, nbool32 debug) {
+    const char* native_editor_compile_start(const char* public_name, const char* output_folder, const char* starting_scene, const char* main_pipeline, const int32_t kind, const int32_t scripts) {
       PROFILE_SECTION("bindings::native_editor_compile_start");
       editor_services* editor = get_editor_services();
       if (editor == nullptr) {
         return returned_string("There is no editor to compile with.");
       }
-      return returned_string(editor->compile.start(editor->driver_ptr, text_or_empty(public_name), text_or_empty(output_folder), text_or_empty(starting_scene), text_or_empty(main_pipeline), debug != 0));
+      return returned_string(editor->compile.start(editor->driver_ptr, text_or_empty(public_name), text_or_empty(output_folder), text_or_empty(starting_scene), text_or_empty(main_pipeline), kind, scripts));
     }
 
     nbool32 native_editor_compile_progress(int32_t* out_stage, int32_t* out_stages, nbool32* out_cancelling) {

@@ -35,6 +35,14 @@ namespace other {
       FAILED,
     };
 
+    /// what the project's C# is built as.
+    ///  \note CompileScripts in C# is the same list in the same order
+    enum class scripts_choice : int32_t {
+      AS_THE_PACKAGE,
+      DEBUG,
+      RELEASE,
+    };
+
     /// the one compile. it is here so that the driver can wait for it at shutdown, before
     ///  the VM whose devices it links against is gone
     compile_session session;
@@ -58,9 +66,10 @@ namespace other {
     void refresh();
 
     /// starts a compile of the shown project with those choices, which are written to the
-    ///  project file first. empty when it started, otherwise why it did not
+    ///  project file first. kind is a package_config and scripts a scripts_choice, as the
+    ///  numbers a window has them. empty when it started, otherwise why it did not
     std::string start(driver* drvr, const std::string_view public_name, const std::string_view output_folder, const std::string_view starting_scene,
-                      const std::string_view main_pipeline, bool debug);
+                      const std::string_view main_pipeline, int32_t kind, int32_t scripts);
 
     result last_result() const;
   };

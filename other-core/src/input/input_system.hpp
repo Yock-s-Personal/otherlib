@@ -115,6 +115,9 @@ namespace other {
     ///  a name the driver's map has or an action there is already
     bool define_script_action(const std::string_view context, const std::string_view name, action_value_type type);
     bool bind_script_action(const std::string_view name, const input_source& source, float scale = 1.f, uint8_t component = 0);
+    /// a whole context of a project's map, with its actions bound: a game's as a script's
+    ///  is, and gone with them. false, with why in the log, for a name there is already
+    bool add_script_context(input_context context);
     /// only a context a script made is pushed, popped or switched to by one: the
     ///  driver's own stay under whatever a game does
     bool push_script_context(const std::string_view name);

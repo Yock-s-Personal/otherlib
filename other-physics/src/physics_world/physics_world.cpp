@@ -77,13 +77,133 @@ namespace other {
     }
   }
 
-  raycast_hit physics_world::cast_ray(const glm::vec3& origin, const glm::vec3& direction, float max_distance) {
-    raycast_hit hit = physics_api()->cast_ray(world_id, this, origin, direction, max_distance);
-    if (hit.hit) {
-      physics_body* body = body_by_id(hit.body_id);
+  namespace {
+
+    /// a query along a line needs one: a length, and a direction to go in
+    bool is_a_line(const glm::vec3& direction, const float max_distance) {
+      return max_distance > 0.f && glm::dot(direction, direction) > 0.f;
+    }
+
+  }  // namespace
+
+  void physics_world::name_owners(std::span<raycast_hit> hits) {
+    for (raycast_hit& hit : hits) {
+      const physics_body* body = hit.hit ? body_by_id(hit.body_id) : nullptr;
       hit.owner_object_id = body != nullptr ? body->owner_object_id : 0;
     }
+  }
+
+  raycast_hit physics_world::cast_ray(const glm::vec3& origin, const glm::vec3& direction, float max_distance, const query_filter& filter) {
+    PROFILE_SECTION("physics_world::cast_ray");
+    if (!is_a_line(direction, max_distance)) {
+      return {};
+    }
+    raycast_hit hit = physics_api()->cast_ray(world_id, this, origin, direction, max_distance, filter);
+    name_owners({ &hit, 1 });
     return hit;
+  }
+
+  void physics_world::cast_ray_all(const glm::vec3& origin, const glm::vec3& direction, float max_distance, const query_filter& filter,
+                                   ostd::vector<raycast_hit>& out) {
+    PROFILE_SECTION("physics_world::cast_ray_all");
+    out.clear();
+    if (!is_a_line(direction, max_distance)) {
+      return;
+    }
+    physics_api()->cast_ray_all(world_id, this, origin, direction, max_distance, filter, out);
+    name_owners(out);
+  }
+
+  raycast_hit physics_world::cast_shape(const query_shape& shape, const glm::vec3& origin, const glm::vec3& direction, float max_distance,
+                                        const query_filter& filter) {
+    PROFILE_SECTION("physics_world::cast_shape");
+    if (!is_a_line(direction, max_distance)) {
+      return {};
+    }
+    /// a point swept along a line is a ray
+    raycast_hit hit = shape.shape_kind == query_shape::POINT ?
+      physics_api()->cast_ray(world_id, this, origin, direction, max_distance, filter) :
+      physics_api()->cast_shape(world_id, this, shape, origin, direction, max_distance, filter);
+    name_owners({ &hit, 1 });
+    return hit;
+  }
+
+  void physics_world::cast_shape_all(const query_shape& shape, const glm::vec3& origin, const glm::vec3& direction, float max_distance,
+                                     const query_filter& filter, ostd::vector<raycast_hit>& out) {
+    PROFILE_SECTION("physics_world::cast_shape_all");
+    out.clear();
+    if (!is_a_line(direction, max_distance)) {
+      return;
+    }
+    if (shape.shape_kind == query_shape::POINT) {
+      physics_api()->cast_ray_all(world_id, this, origin, direction, max_distance, filter, out);
+    } else {
+      physics_api()->cast_shape_all(world_id, this, shape, origin, direction, max_distance, filter, out);
+    }
+    name_owners(out);
+  }
+
+  void physics_world::overlap_shape(const query_shape& shape, const glm::vec3& at, const query_filter& filter, ostd::vector<natural_t>& out) {
+    PROFILE_SECTION("physics_world::overlap_shape");
+    out.clear();
+    ostd::vector<integer_t> bodies;
+    physics_api()->overlap_shape(world_id, this, shape, at, filter, bodies);
+    for (const integer_t id : bodies) {
+      const physics_body* body = body_by_id(id);
+      if (body != nullptr && body->owner_object_id != 0 && !std::ranges::contains(out, body->owner_object_id)) {
+        out.push_back(body->owner_object_id);
+      }
+    }
+  }
+
+  void physics_world::resolve_layers(physics_body* body) const {
+    const physics_layers& layers = subsystem<physics_environment>::get()->layers();
+    const physics_body::settings& authored = body->applied_settings;
+    body->layers_in = authored.layers;
+    body->layers_collide = authored.own_collides_with ? authored.collides_with : layers.collides_of(authored.layers);
+  }
+
+  void physics_world::apply_settings(physics_body* body, const physics_body::settings& settings) {
+    OTHER_ASSERT(body != nullptr, "Cannot give settings to a null physics body.");
+    OTHER_ASSERT(static_cast<physics_body::type>(settings.body_type) == body->body_type, "A physics body of another type is made again, and not given settings.");
+    PROFILE_SECTION("physics_world::apply_settings");
+    body->applied_settings = settings;
+    body->mass = settings.mass;
+    resolve_layers(body);
+    give_settings(body);
+  }
+
+  void physics_world::give_settings(physics_body* body) {
+    if (physics_api()->apply_body_settings(world_id, this, body)) {
+      return;
+    }
+    /// the never-built mark: whoever keeps the shape as it is authored sets it again
+    if (physics_shape* shape = live_objects[static_cast<size_t>(body->id)].shape; shape != nullptr) {
+      shape->applied.shape_kind = NUM_PHYSICS_SHAPE_KINDS;
+    }
+  }
+
+  void physics_world::refresh_layers() {
+    PROFILE_SECTION("physics_world::refresh_layers");
+    for (live_body& live : live_objects) {
+      if (live.object == nullptr) {
+        continue;
+      }
+      const uint32_t in = live.object->layers_in;
+      const uint32_t collide = live.object->layers_collide;
+      resolve_layers(live.object);
+      if (in != live.object->layers_in || collide != live.object->layers_collide) {
+        give_settings(live.object);
+      }
+    }
+  }
+
+  void physics_world::set_gravity(const glm::vec3& gravity) {
+    physics_api()->set_gravity(world_id, this, gravity);
+  }
+
+  glm::vec3 physics_world::get_gravity() const {
+    return physics_api()->get_gravity(world_id, this);
   }
 
   integer_t physics_world::create_fixed_joint(physics_body* body_a, physics_body* body_b) {
@@ -101,6 +221,9 @@ namespace other {
 
   void physics_world::set_linear_velocity(physics_body* body, const glm::vec3& velocity) {
     OTHER_ASSERT(body != nullptr, "Cannot set velocity on a null physics body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->set_linear_velocity(world_id, this, body, velocity);
   }
 
@@ -111,6 +234,9 @@ namespace other {
 
   void physics_world::set_angular_velocity(physics_body* body, const glm::vec3& velocity) {
     OTHER_ASSERT(body != nullptr, "Cannot set velocity on a null physics body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->set_angular_velocity(world_id, this, body, velocity);
   }
 
@@ -121,16 +247,25 @@ namespace other {
 
   void physics_world::add_force(physics_body* body, const glm::vec3& force) {
     OTHER_ASSERT(body != nullptr, "Cannot apply force to a null physics body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->add_force(world_id, this, body, force);
   }
 
   void physics_world::add_impulse(physics_body* body, const glm::vec3& impulse) {
     OTHER_ASSERT(body != nullptr, "Cannot apply impulse to a null physics body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->add_impulse(world_id, this, body, impulse);
   }
 
   void physics_world::add_torque(physics_body* body, const glm::vec3& torque) {
     OTHER_ASSERT(body != nullptr, "Cannot apply torque to a null physics body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->add_torque(world_id, this, body, torque);
   }
 
@@ -140,14 +275,17 @@ namespace other {
     return physics_api()->walk_character(world_id, this, body, shape, from, velocity, step);
   }
 
-  void physics_world::teleport_body(physics_body* body, const glm::mat4& world_transform) {
+  void physics_world::teleport_body(physics_body* body, const glm::mat4& world_transform, const teleport_options& how) {
     OTHER_ASSERT(body != nullptr, "Cannot teleport a null physics body.");
-    physics_api()->teleport_body(world_id, this, body, world_transform);
+    physics_api()->teleport_body(world_id, this, body, world_transform, how);
   }
 
   void physics_world::move_kinematic(physics_body* body, const glm::mat4& world_transform, double step) {
     OTHER_ASSERT(body != nullptr, "Cannot move a null physics body.");
     OTHER_ASSERT(body->body_type == physics_body::KINEMATIC, "move_kinematic requires a KINEMATIC body.");
+    if (!body->in_world) {
+      return;
+    }
     physics_api()->move_kinematic(world_id, this, body, world_transform, step);
   }
 
@@ -180,6 +318,8 @@ namespace other {
     live_obj.object->body_type = static_cast<physics_body::type>(settings.body_type);
     live_obj.object->mass = settings.mass;
     live_obj.object->applied_settings = settings;
+    live_obj.object->in_world = true;
+    resolve_layers(live_obj.object);
 
     live_obj.object->previous_transform = world_transform;
     live_obj.object->current_transform = world_transform;
@@ -189,6 +329,16 @@ namespace other {
 
     CORE_LOG_DEBUG("Created physics body [{}:{}] with ID {}", name, idx, idx);
     return live_obj.object;
+  }
+
+  void physics_world::set_body_in_world(physics_body* body, const bool in_world) {
+    OTHER_ASSERT(body != nullptr, "Cannot take a null physics body out of the world.");
+    PROFILE_SECTION("physics_world::set_body_in_world");
+    if (body->in_world == in_world) {
+      return;
+    }
+    physics_api()->set_body_in_world(world_id, this, body, in_world);
+    body->in_world = in_world;
   }
 
   void physics_world::destroy_physics_body(physics_body* body) {

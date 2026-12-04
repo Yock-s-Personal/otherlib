@@ -425,4 +425,13 @@ namespace other {
     EXPECT_FALSE(run_vm_tool("vm view main.oasm").success());
   }
 
+  TEST_F(vm_tool_tests, devices_prints_every_device_with_its_rows_and_enums) {
+    output.clear();
+    ASSERT_TRUE(run_vm_tool("vm devices").success()) << errors;
+    EXPECT_NE(output.find("device time\n"), std::string::npos) << output;
+    EXPECT_NE(output.find("  row set_scale\n"), std::string::npos) << output;
+    EXPECT_NE(output.find("  enum SceneState "), std::string::npos) << output;
+    EXPECT_FALSE(run_vm_tool("vm devices main.oasm").success());
+  }
+
 }  // namespace other

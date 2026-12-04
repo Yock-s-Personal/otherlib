@@ -11,6 +11,7 @@
 #include "file/file_handle.hpp"
 
 #include "dotnet/dotnet_assembly.hpp"
+#include "physics/physics_layers.hpp"
 
 #include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
@@ -31,6 +32,19 @@ namespace other {
   ///  the one file of projectrc-path, which is how a project named it before it could name
   ///  several
   ostd::vector<filepath> read_project_lua_files(const toml::table& project_file);
+  /// the folders a project file says its Lua behaviours are in: [scripting] lua-behaviors,
+  ///  one path or a list of them
+  ostd::vector<filepath> read_project_lua_behavior_folders(const toml::table& project_file);
+  /// the input maps a packaged project's file names: [input] maps, which the project
+  ///  compiler writes for a game, since a game looks through no folders. a project in work
+  ///  names none
+  ostd::vector<filepath> read_project_input_maps(const toml::table& project_file);
+
+  /// the physics layers a project file names, in the order it names them, and what each
+  ///  collides with: [physics] layers = [ { name = "walls" }, { name = "shots", collides =
+  ///  ["walls"] } ]. a layer that says nothing collides with every layer. one layer,
+  ///  default, for a file that names none
+  physics_layers read_project_physics_layers(const toml::table& project_file);
 
   struct load_error {
     /// scene name, csproj path or assembly path
@@ -147,6 +161,10 @@ namespace other {
     inline const opt<script_failure>& get_script_failure() const { return script_project_failure; }
 
     inline const ostd::vector<filepath>& get_lua_files() const { return lua_files; }
+    inline const ostd::vector<filepath>& get_lua_behavior_folders() const { return lua_behavior_folders; }
+    /// the files of the project's input maps: those its file names, or every file under
+    ///  its folder that declares one, looked for as this is asked
+    ostd::vector<filepath> input_map_files() const;
     inline const filepath get_csproj_path() const { return project_scripts.csproject_path; }
 
     inline void set_dotnet_assembly(ref<assembly> a) { project_assembly = a; }
@@ -216,6 +234,10 @@ namespace other {
     std::string project_mount_name;
 
     ostd::vector<filepath> lua_files;
+    ostd::vector<filepath> lua_behavior_folders;
+    ostd::vector<filepath> input_maps_listed;
+    /// the folder the project file is in
+    filepath project_folder;
     ref<file_handle> project_file_handle;
     ref<assembly> project_assembly;
     script_data project_scripts;

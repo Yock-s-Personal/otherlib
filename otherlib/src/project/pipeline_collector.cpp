@@ -16,6 +16,8 @@
 
 #include "renderer/pipeline_definition.hpp"
 
+#include "render/pipeline_declarations.hpp"
+
 namespace other {
   namespace {
 
@@ -110,17 +112,9 @@ namespace other {
       return {};
     }
 
-    opt<collected_pipeline> collect_one(const filepath& pipeline_file, ostd::vector<std::string>& errors) {
+    /// a pipeline written as TOML, or nothing with the reason in errors
+    opt<pipeline_definition> read_toml_pipeline(const filepath& pipeline_file, ostd::vector<std::string>& errors) {
       /// the reader asserts on the things checked here, and a build must report them
-      std::error_code ec;
-      if (!std::filesystem::is_regular_file(pipeline_file, ec)) {
-        errors.push_back(std::format("pipeline file '{}' does not exist", pipeline_file.string()));
-        return std::nullopt;
-      }
-      if (pipeline_file.extension() != ".toml") {
-        errors.push_back(std::format("pipeline file '{}' is not a .toml file", pipeline_file.string()));
-        return std::nullopt;
-      }
       const opt<toml::table> table = parse_toml(pipeline_file);
       if (!table.has_value()) {
         errors.push_back(std::format("pipeline file '{}' cannot be read as TOML", pipeline_file.string()));
@@ -131,11 +125,37 @@ namespace other {
         return std::nullopt;
       }
 
-      const pipeline_definition definition = read_pipeline_definition_from_file(pipeline_file);
+      pipeline_definition definition = read_pipeline_definition_from_file(pipeline_file);
       if (definition.source_path.empty()) {
         errors.push_back(std::format("pipeline file '{}' is not a valid pipeline; the log says what is wrong with it", pipeline_file.string()));
         return std::nullopt;
       }
+      return definition;
+    }
+
+    opt<collected_pipeline> collect_one(const filepath& pipeline_file, ostd::vector<std::string>& errors) {
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(pipeline_file, ec)) {
+        errors.push_back(std::format("pipeline file '{}' does not exist", pipeline_file.string()));
+        return std::nullopt;
+      }
+      opt<pipeline_definition> read;
+      if (pipeline_file.extension() == ".toml") {
+        read = read_toml_pipeline(pipeline_file, errors);
+      } else if (pipeline_file.extension() == ".oass") {
+        /// a declaration is asked of its own reader, whether or not this program has made
+        ///  it the one a pipeline's file goes to
+        read = read_pipeline_declarations(pipeline_file);
+        if (!read.has_value()) {
+          errors.push_back(std::format("'{}' declares no pipeline that can be read; the log says what is wrong with it", pipeline_file.string()));
+        }
+      } else {
+        errors.push_back(std::format("pipeline file '{}' is neither a .toml nor a .oass file", pipeline_file.string()));
+      }
+      if (!read.has_value()) {
+        return std::nullopt;
+      }
+      const pipeline_definition& definition = *read;
 
       collected_pipeline collected = { .name = definition.name, .source = definition.source_path, .depends_on = pipeline_dependencies(definition) };
       const std::string owner = std::format("pipeline '{}'", definition.name);

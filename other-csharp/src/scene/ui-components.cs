@@ -139,6 +139,10 @@ namespace Other
       }
     }
 
+    /// the texture, from one a script holds; null for none
+    [NativeField("texture_asset_id")]
+    public AssetHold? TextureAsset { set => SetAsset(value); }
+
     [NativeField("tint")]
     public Vec4 Tint { get => GetVec4(); set => SetVec4(value); }
     [NativeField("visible")]
@@ -181,6 +185,10 @@ namespace Other
         }
       }
     }
+
+    /// the font, from one a script holds; null for the engine's own
+    [NativeField("font_asset_id")]
+    public AssetHold? FontAsset { set => SetAsset(value); }
 
     /// the height of an em, in the canvas's units
     [NativeField("size")]

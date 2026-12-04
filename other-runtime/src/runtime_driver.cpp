@@ -25,6 +25,10 @@ namespace other {
 
   void runtime_driver::on_initialize() {
     PROFILE_SECTION("runtime_driver::on_initialize");
+    /// which kind of package this is, as the project compiler wrote it, for whoever reads the log
+    if (const std::string kind = get_config_value<std::string>("application.package-kind"); !kind.empty()) {
+      CORE_LOG_INFO("[RUNTIME] : this is a {} package.", kind);
+    }
     const bool has_boot_file = !get_config_value<std::string>("driver.boot-file").empty();
     if (!has_boot_file && !configuration().project_file.has_value()) {
       fail("the config has neither driver.boot-file nor application.project-file, so no project can load");

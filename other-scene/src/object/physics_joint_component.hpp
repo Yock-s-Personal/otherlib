@@ -25,6 +25,8 @@ namespace other {
     /// runtime (unreflected)
     integer_t joint_id = -1;
     bool broken = false;
+    /// what the weld held through the last step, in newtons
+    float force = 0.f;
   };
 
   /// a weld holds a body to another's

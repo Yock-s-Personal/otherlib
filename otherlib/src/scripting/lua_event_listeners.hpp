@@ -34,6 +34,10 @@ namespace other {
     /// registers the event if nobody has. 0 when there is nothing to listen on
     natural_t listen(const std::string_view event_name, sol::protected_function handler);
     bool stop(natural_t listener);
+    /// raises the event with what Lua gave: nothing, a yes or no, a number, a text, a
+    ///  vector, a quaternion, or a table of such values by name. false when there is
+    ///  nothing to raise it on
+    bool trigger(const std::string_view event_name, const sol::object& data);
     /// every listener is taken off and its function let go: before the Lua state goes
     void clear();
 
@@ -68,7 +72,13 @@ namespace other {
     void deliver(natural_t listener_id, const value& data);
   };
 
-  /// what a Lua state calls: __other_native.__events.listen and .stop
+  /// what Lua gave as an event's data, as an event carries it. a table is a list of named
+  ///  values, and what in it an event does not carry is left out and said
+  value lua_event_value(const std::string_view event_name, const sol::object& data);
+  /// a value as Lua holds one: what a listener is handed, for whoever else hands Lua one
+  sol::object lua_value_of(lua_State* lua_state, const value& data);
+
+  /// what a Lua state calls: __other_native.__events.listen, .stop and .trigger
   void bind_lua_event_functions(sol::state& lua_state, lua_event_listeners& listeners);
 
 }  // namespace other

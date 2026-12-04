@@ -20,7 +20,14 @@ namespace other {
     // incremented on reuse, helps detect stale references
     uint32_t generation = 0;
     std::string name = "SceneObject";
+    /// off: it and what is under it are not drawn
     bool visible = true;
+    /// off: nothing of it or of what is under it runs, is drawn, is heard or is in the
+    ///  physics world. it is still found, or nothing could switch it on again
+    bool active = true;
+    /// worked out by the scene and not saved: it and everything above it are on
+    bool active_in_scene = true;
+    bool visible_in_scene = true;
 
     /// for the top of a prefab's instance: the prefab, as the path an asset is saved by.
     ///  empty for any other object
@@ -51,6 +58,7 @@ OTHER_REFLECT(
   field(id, other::attr::serializable()),
   field(registry_id, other::attr::serializable()),
   field(name, other::attr::serializable()),
-  field(visible, other::attr::serializable()))
+  field(visible, other::attr::serializable()),
+  field(active, other::attr::serializable()))
 
 #endif  // OTHER_SCENE_OBJECT_SCENE_OBJECT_HPP

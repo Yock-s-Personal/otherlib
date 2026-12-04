@@ -109,6 +109,18 @@ namespace other {
     /// where the pointer is from that picture's top left, in its pixels, over it or not:
     ///  what a script is told the mouse's place is
     glm::vec2 game_pointer_position() const;
+    /// the driver shows the game in a view among others, as the editor does, and not in
+    ///  the window itself
+    bool has_views() const { return !viewports.empty(); }
+    /// what a game's scripts are given. the keys: always where the game has the window,
+    ///  and among views while the game's own was the last thing clicked and no field is
+    ///  typed into. the pointer: while it is over the game's picture
+    bool game_has_keyboard() const;
+    bool game_has_pointer() const;
+    /// the size of the picture the game's UI is laid out for, and the one a script's
+    ///  points of the screen are in: the window's with no views, else that of the first
+    ///  view shown that draws it. nothing when none does
+    opt<glm::vec2> game_picture_size() const;
 
    private:
     /// `[rendering] game-ui-font`: what a text that names no font is drawn in
@@ -118,9 +130,6 @@ namespace other {
     /// the asset of that font, asked to load the first time it is wanted. 0 when the
     ///  file is not there
     natural_t engine_font(asset_handler& assets);
-    /// the size of the picture the game's UI is laid out for: the window's with no views,
-    ///  else that of the first view shown that draws it. nothing when none does
-    opt<glm::vec2> game_picture_size() const;
 
     /// the window's size the pipelines' textures were made at, the size it has been since,
     ///  and for how many frames it has been that

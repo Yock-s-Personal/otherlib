@@ -1,8 +1,9 @@
 local _Events = {}
 
 --- handler is called with the event's data each time the event is raised: a number, a
---- yes or no, a text, a vector, or nil for an event that carries nothing Lua has a value
---- for. what comes back stops the listening, and is 0 when nothing listens
+--- yes or no, a text, a vector, a quaternion, a table of such values by their names, or
+--- nil for an event that carries nothing Lua has a value for. in a table an object and an
+--- asset are their ids. what comes back stops the listening, and is 0 when nothing listens
 function _Events:On(event_name, handler)
   if type(event_name) ~= "string" or event_name == "" or type(handler) ~= "function"
   then
@@ -28,8 +29,14 @@ function _Events:Off(listener)
   return stop(listener)
 end
 
---- raises an event, with a yes or no, a number or a text for its data
+--- raises an event. its data is nothing, a yes or no, a number, a text, a vector, a
+--- quaternion, or a table of such values by name, which each listener is given as one
 function _Events:Trigger(event_name, data)
+  local trigger = __other_native.__events.trigger
+  if trigger ~= nil
+  then
+    return trigger(event_name, data)
+  end
   _Meta:Driver().TriggerEvent(event_name, data)
 end
 

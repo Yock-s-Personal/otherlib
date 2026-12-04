@@ -495,6 +495,30 @@ namespace other {
         });
       }
 
+    }  // namespace
+
+    bool script_payload_names_behavior(std::span<const uint8_t> payload, std::string_view name) {
+      return !payload.empty() && std::ranges::contains(decode_script_payload(payload).behaviors, name);
+    }
+
+    ostd::vector<uint8_t> rename_script_behavior(std::span<const uint8_t> payload, std::string_view from, std::string_view to) {
+      if (!script_payload_names_behavior(payload, from)) {
+        return ostd::vector<uint8_t>{ payload.begin(), payload.end() };
+      }
+
+      script_payload contents = decode_script_payload(payload);
+      std::ranges::replace(contents.behaviors, std::string{ from }, std::string{ to });
+      std::ranges::replace(contents.disabled, std::string{ from }, std::string{ to });
+      for (auto& [name, stream] : contents.fields) {
+        if (name == from) {
+          name = std::string{ to };
+        }
+      }
+      return encode_script_payload(contents);
+    }
+
+    namespace {
+
       /// script_component's persistent state (which behaviors it has, which are switched off
       ///  and what their fields hold) lives in the scripting environment's script_object, not
       ///  the component struct - hence a custom codec, same payload discipline
@@ -855,6 +879,25 @@ namespace other {
       /// leaked on purpose: a static's destructor runs after arena shutdown (UAF)
       static const auto* codecs = new ostd::vector<component_codec>(build_builtin_codecs());
       return *codecs;
+    }
+
+    bool scene_names_asset(const scene& s, const natural_t asset_id) {
+      PROFILE_SECTION("scene_names_asset");
+      if (asset_id == 0) {
+        return false;
+      }
+      for (const natural_t id : s.get_all_object_ids()) {
+        const scene_object* object = s.find_object(id);
+        if (object == nullptr) {
+          continue;
+        }
+        for (const component_codec& codec : component_codecs()) {
+          if (codec.names_asset != nullptr && codec.names_asset(s, object, asset_id)) {
+            return true;
+          }
+        }
+      }
+      return false;
     }
 
     const component_codec* find_component_codec(natural_t key_hash) {

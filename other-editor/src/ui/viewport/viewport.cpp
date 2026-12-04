@@ -48,6 +48,8 @@ namespace other {
       /// folded, or a tab behind another: the scene is not drawn for it until it shows again
       vp.visible = begin;
       vp.hovered = false;
+      /// a view that is not shown was not the thing clicked
+      vp.keyboard = vp.keyboard && begin;
       const bool scene_view = vp.cam == &editor_ctx.editor_camera;
       if (scene_view) {
         editor_ctx.view.shown = false;
@@ -89,6 +91,11 @@ namespace other {
         ImGui::SetNextItemAllowOverlap();
         ImGui::InvisibleButton("##picture", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
         vp.hovered = ImGui::IsItemHovered();
+        /// a game shown here has the keys from a click on its picture until a click
+        ///  anywhere else
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+          vp.keyboard = vp.hovered;
+        }
         if (scene_view) {
           /// the item a drop is asked of is the button over the picture
           take_dropped_model();

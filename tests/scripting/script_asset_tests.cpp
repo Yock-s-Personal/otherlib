@@ -1,0 +1,338 @@
+/**
+ * \file tests/scripting/script_asset_tests.cpp
+ *
+ * an asset a script loads and holds, asked from C#, from Lua and from a program and put
+ * side by side: a load asked until it is done and let go, what is refused, each spelling
+ * of a path, a component's asset put from a hold, and a material's value set from each
+ * language and read from the others
+ **/
+#include <glm/glm.hpp>
+
+#include "serialization/component_codec.hpp"
+
+#include "object/animation_component.hpp"
+#include "object/audio_source_component.hpp"
+#include "object/render_component.hpp"
+#include "object/ui_image_component.hpp"
+#include "object/ui_text_component.hpp"
+#include "scene/asset_hold_tests.hpp"
+
+#include "scripting/script_assets.hpp"
+
+#include "script_api_tests.hpp"
+
+namespace other {
+  namespace {
+
+    constexpr std::string_view kWalk = "heldassets://walk.oanim";
+    constexpr std::string_view kHull = "heldassets://hull.omat";
+
+    constexpr std::string_view kLuaNames =
+      "local a, m, o, T, K = Other:Assets(), Other:Material(), Other:Object(), Other:Tell(), Other.Enums.AssetKind\n"
+      "local walker = o:WithTagAt('walker', 0)\n"
+      "local parts = __other_native.__components.object(walker.native_id)\n";
+    /// a program keeps nothing from one run to the next: it finds what an earlier one loaded
+    constexpr std::string_view kProgramNames =
+      "let walker = object.with_tag_at(\"walker\", 0)\n"
+      "let walk = asset.id(\"heldassets://walk.oanim\")\n"
+      "let hull = asset.id(\"heldassets://hull.omat\")\n";
+
+    bool has(const std::string& text, const std::string_view part) {
+      return text.find(part) != std::string::npos;
+    }
+
+  }  // namespace
+
+  class script_asset_tests : public script_api_test {
+   protected:
+    void SetUp() override {
+      script_api_test::SetUp();
+      rig.emplace();
+      rig->clip("walk");
+      rig->material("hull", 0.35f);
+      detail::set_assets_for_bindings(rig->handler.get());
+    }
+
+    void TearDown() override {
+      detail::set_assets_for_bindings(nullptr);
+      rig.reset();
+      script_api_test::TearDown();
+    }
+
+    /// an object with a component of each kind that has an asset, tagged "walker"
+    struct walker_scene : bound_scene {
+      natural_t walker = 0;
+
+      walker_scene() {
+        scene_object& made = s.create_object("Walker");
+        walker = made.id;
+        s.add_component<animation_component>(&made);
+        s.add_component<render_component>(&made);
+        s.add_component<audio_source_component>(&made);
+        s.add_component<ui_image_component>(&made);
+        s.add_component<ui_text_component>(&made);
+        EXPECT_TRUE(s.add_object_tag(walker, "walker"));
+      }
+
+      natural_t& clip() { return s.get_component<animation_component>(walker)->animation_asset_id; }
+      natural_t& material() { return s.get_component<render_component>(walker)->material_asset_id; }
+      natural_t& model() { return s.get_component<render_component>(walker)->model_asset_id; }
+      natural_t& sound() { return s.get_component<audio_source_component>(walker)->clip_asset_id; }
+      natural_t& texture() { return s.get_component<ui_image_component>(walker)->texture_asset_id; }
+      natural_t& font() { return s.get_component<ui_text_component>(walker)->font_asset_id; }
+
+      /// no field has anything but the two a test may have put
+      bool nothing_refused_was_put() { return model() == 0 && sound() == 0 && texture() == 0 && font() == 0; }
+    };
+
+    std::vector<std::string> lua_says(const std::string_view code) {
+      return lua_tells(std::format("{}{}", kLuaNames, code));
+    }
+    std::vector<std::string> program_says(const std::string_view text) {
+      return program_tells(std::format("{}{}", kProgramNames, text));
+    }
+
+    /// the asset of a file of the folder, when the handler has one
+    natural_t asset_of(const std::string_view file) {
+      return rig->handler->get_asset_id_from_path(rig->folder / file);
+    }
+
+    opt<asset_rig> rig;
+  };
+
+  TEST_F(script_asset_tests, a_load_is_asked_and_let_go_from_each_language) {
+    walker_scene scene;
+    using told = std::vector<std::string>;
+
+    /// each takes a hold of its own on the one asset, and none has it loaded yet
+    EXPECT_EQ(lua_says("held = a:Load('heldassets://walk.oanim', K.ANIMATION)\nT:Flag(a:Loaded(held))\nT:Flag(a:Failed(held))\nT:Flag(a:State(held) == Other.Enums.AssetState.LOADING)\n"),
+              (told{ "false", "false", "true" }));
+    EXPECT_EQ(program_tells("let clip = asset.load(\"heldassets://walk.oanim\", AssetKind.ANIMATION)\ntell flag asset.loaded(clip)\ntell flag asset.failed(clip)\n"
+                            "tell flag (asset.state(clip) == AssetState.LOADING)\n"),
+              (told{ "false", "false", "true" }));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 0 }), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Loaded", int32_t{ 0 }), 0);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "State", int32_t{ 0 }), static_cast<int32_t>(asset_state::LOADING));
+
+    const natural_t walk = asset_of("walk.oanim");
+    ASSERT_NE(walk, 0u);
+    EXPECT_EQ(rig->handler->holds_on(walk), 3u);
+    ASSERT_TRUE(rig->loaded(walk));
+    EXPECT_EQ(script_assets::path(walk), kWalk);
+
+    EXPECT_EQ(lua_says("T:Flag(a:Loaded(held))\nT:Flag(a:Failed(held))\nT:Text(a:Path(held))\nT:Flag(a:Id('heldassets://walk.oanim') == held)\n"),
+              (told{ "true", "false", std::string{ kWalk }, "true" }));
+    EXPECT_EQ(program_says("tell flag asset.loaded(walk)\ntell flag asset.failed(walk)\ntell text asset.path(walk)\ntell flag (asset.state(walk) == AssetState.LOADED)\n"),
+              (told{ "true", "false", std::string{ kWalk }, "true" }));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Loaded", int32_t{ 0 }), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Failed", int32_t{ 0 }), 0);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "PathIs", int32_t{ 0 }), 1);
+
+    /// it is loaded until the last of the three has let go
+    EXPECT_EQ(lua_says("T:Flag(a:Release(held))\n"), (told{ "true" }));
+    EXPECT_EQ(program_says("asset release walk\ntell flag asset.loaded(walk)\n"), (told{ "true" }));
+    EXPECT_EQ(rig->handler->holds_on(walk), 1u);
+    rig->step();
+    EXPECT_TRUE(rig->handler->asset_loaded(walk));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Release", int32_t{ 0 }), 1);
+    ASSERT_TRUE(rig->unloaded(walk));
+
+    /// there is nothing left to let go, and each is told so
+    EXPECT_EQ(lua_says("T:Flag((a:Release(held)))\nT:Flag(a:Loaded(held))\n"), (told{ "false", "false" }));
+    const opt<program_end> again = run_program(std::format("let clip = asset.load(\"{}\", AssetKind.ANIMATION)\nasset release clip\nasset release clip\n", kWalk));
+    ASSERT_TRUE(again.has_value()) << said;
+    EXPECT_EQ(rig->handler->holds_on(asset_of("walk.oanim")), 0u);
+  }
+
+  TEST_F(script_asset_tests, a_file_of_another_kind_and_a_path_to_nothing_are_refused_in_each) {
+    walker_scene scene;
+
+    /// the reason has both kinds in it, and is what the log is given
+    std::string why;
+    EXPECT_EQ(script_assets::load(kWalk, asset::TEXTURE, &why), 0u);
+    EXPECT_TRUE(has(why, "an animation") && has(why, "a texture")) << why;
+    why.clear();
+    EXPECT_EQ(script_assets::load("heldassets://nothing.oanim", asset::ANIMATION, &why), 0u);
+    EXPECT_TRUE(has(why, "nothing.oanim")) << why;
+    /// a scene is an asset, and none a script loads
+    why.clear();
+    EXPECT_EQ(script_assets::load(kWalk, asset::SCENE, &why), 0u);
+    EXPECT_TRUE(has(why, "no script loads")) << why;
+
+    EXPECT_EQ(lua_says("local got = a:Load('heldassets://walk.oanim', K.TEXTURE)\nT:Flag(got == nil or got == 0)\n"
+                       "got = a:Load('heldassets://nothing.oanim', K.ANIMATION)\nT:Flag(got == nil or got == 0)\n"),
+              (std::vector<std::string>{ "true", "true" }));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 2 }), 0);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 3 }), 0);
+    /// a program is given no asset, and goes on
+    EXPECT_EQ(program_tells(std::format("let wrong = asset.load(\"{}\", AssetKind.TEXTURE)\ntell flag asset.loaded(wrong)\ntell flag asset.failed(wrong)\n", kWalk)), (std::vector<std::string>{ "false", "true" }));
+
+    EXPECT_EQ(rig->handler->get_num_assets_in_flight(), 0u) << "nothing was loaded to find any of it out";
+  }
+
+  TEST_F(script_asset_tests, each_spelling_of_a_path_leads_to_the_same_asset) {
+    walker_scene scene;
+    const std::string whole = (rig->folder / "walk.oanim").generic_string();
+
+    /// through its mount, and as it is on the disk
+    const natural_t by_mount = script_assets::load(kWalk, asset::ANIMATION);
+    ASSERT_NE(by_mount, 0u);
+    EXPECT_EQ(script_assets::load(whole, asset::ANIMATION), by_mount);
+    EXPECT_EQ(script_assets::of_path(kWalk), by_mount);
+    EXPECT_EQ(script_assets::of_path(whole), by_mount);
+    EXPECT_EQ(rig->handler->holds_on(by_mount), 2u);
+    /// and it is saved by the one that is the same on every machine
+    EXPECT_EQ(script_assets::path(by_mount), kWalk);
+
+    EXPECT_EQ(lua_says(std::format("local one, two = a:Load('{}', K.ANIMATION), a:Load('{}', K.ANIMATION)\nT:Flag(one == two)\nT:Text(a:Path(two))\na:Release(one)\na:Release(two)\n", kWalk, whole)),
+              (std::vector<std::string>{ "true", std::string{ kWalk } }));
+    EXPECT_EQ(program_tells(std::format("let one = asset.load(\"{}\", AssetKind.ANIMATION)\nlet two = asset.load(\"{}\", AssetKind.ANIMATION)\ntell text asset.path(two)\n"
+                                        "asset release one\nasset release two\n",
+                                        kWalk, whole)),
+              (std::vector<std::string>{ std::string{ kWalk } }));
+    EXPECT_EQ(rig->handler->holds_on(by_mount), 2u);
+
+    /// C#'s setters that take a path read it the same way
+    ASSERT_TRUE(rig->loaded(by_mount));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "PutPath", int32_t{ 0 }), 1);
+    EXPECT_EQ(scene.clip(), by_mount);
+  }
+
+  TEST_F(script_asset_tests, a_component_takes_what_is_held_and_refuses_another_kind) {
+    walker_scene scene;
+    const natural_t walk = script_assets::load(kWalk, asset::ANIMATION);
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(walk));
+    ASSERT_TRUE(rig->loaded(hull));
+
+    /// Lua: a hold, nothing, and a path as before
+    EXPECT_EQ(lua_error(std::format("{}parts:Get('animation_component').animation_asset_id = a:Id('{}')\nparts:Get('render_component').material_asset_id = a:Id('{}')\n", kLuaNames, kWalk, kHull)), "");
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_EQ(scene.material(), hull);
+    EXPECT_EQ(lua_says("T:Text(parts:Get('animation_component').animation_asset_id)\n"), (std::vector<std::string>{ std::string{ kWalk } }));
+    EXPECT_EQ(lua_error(std::format("{}parts:Get('animation_component').animation_asset_id = nil\n", kLuaNames)), "");
+    EXPECT_EQ(scene.clip(), 0u);
+    EXPECT_EQ(lua_error(std::format("{}parts:Get('animation_component').animation_asset_id = '{}'\n", kLuaNames, kWalk)), "");
+    EXPECT_EQ(scene.clip(), walk);
+    for (const auto& [component, field, takes] : { std::tuple{ "render_component", "model_asset_id", "a model" },
+                                                   std::tuple{ "audio_source_component", "clip_asset_id", "a sound" },
+                                                   std::tuple{ "ui_image_component", "texture_asset_id", "a texture" },
+                                                   std::tuple{ "ui_text_component", "font_asset_id", "a font" },
+                                                   std::tuple{ "render_component", "material_asset_id", "a material" } }) {
+      const std::string refused = lua_error(std::format("{}parts:Get('{}').{} = a:Id('{}')\n", kLuaNames, component, field, kWalk));
+      EXPECT_TRUE(has(refused, "an animation") && has(refused, takes)) << component << "." << field << ": " << refused;
+    }
+    /// a path is of the field's kind before anything is loaded for it
+    const std::string wrong_path = lua_error(std::format("{}parts:Get('render_component').model_asset_id = '{}'\n", kLuaNames, kWalk));
+    EXPECT_TRUE(has(wrong_path, "an animation") && has(wrong_path, "a model")) << wrong_path;
+    EXPECT_TRUE(has(lua_error(std::format("{}parts:Get('animation_component').animation_asset_id = 'heldassets://nothing.oanim'\n", kLuaNames)), "nothing.oanim"));
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_TRUE(scene.nothing_refused_was_put());
+    EXPECT_EQ(scene.material(), hull);
+
+    /// a program: the compiler knows the value is an asset, and the row what kind of one
+    scene.clip() = 0;
+    scene.material() = 0;
+    ASSERT_TRUE(run_program(std::format("{}walker.animation.animation_asset_id = walk\nwalker.render.material_asset_id = hull\n", kProgramNames)).has_value()) << said;
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_EQ(scene.material(), hull);
+    EXPECT_EQ(program_says("tell flag (walker.animation.animation_asset_id == walk)\ntell flag (walker.render.material_asset_id == walk)\n"), (std::vector<std::string>{ "true", "false" }));
+    for (const std::string_view field : { "render.model_asset_id", "audio_source.clip_asset_id", "ui_image.texture_asset_id", "ui_text.font_asset_id", "render.material_asset_id" }) {
+      ASSERT_TRUE(run_program(std::format("{}walker.{} = walk\n", kProgramNames, field)).has_value()) << field << ": " << said;
+    }
+    ASSERT_TRUE(run_program(std::format("{}walker.animation.animation_asset_id = hull\n", kProgramNames)).has_value()) << said;
+    EXPECT_TRUE(scene.nothing_refused_was_put());
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_EQ(scene.material(), hull);
+    /// and that what takes a number is not given an asset
+    EXPECT_TRUE(refused(std::format("{}walker.animation.speed = walk\n", kProgramNames), "asset"));
+
+    /// C#, from holds of its own
+    scene.clip() = 0;
+    scene.material() = 0;
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 0 }), 1);
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 1 }), 1);
+    csharp<void>("AssetApiProbe", "Put", int32_t{ 0 });
+    csharp<void>("AssetApiProbe", "Put", int32_t{ 1 });
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_EQ(scene.material(), hull);
+    for (int32_t refused = 4; refused <= 9; ++refused) {
+      csharp<void>("AssetApiProbe", "Put", refused);
+    }
+    EXPECT_TRUE(scene.nothing_refused_was_put());
+    EXPECT_EQ(scene.clip(), walk);
+    EXPECT_EQ(scene.material(), hull);
+    csharp<void>("AssetApiProbe", "Put", int32_t{ 2 });
+    csharp<void>("AssetApiProbe", "Put", int32_t{ 3 });
+    EXPECT_EQ(scene.clip(), 0u);
+    EXPECT_EQ(scene.material(), 0u);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "PutPath", int32_t{ 1 }), 1);
+    EXPECT_EQ(scene.material(), hull);
+  }
+
+  TEST_F(script_asset_tests, what_a_script_let_go_stays_while_a_component_has_it) {
+    walker_scene scene;
+    rig->handler->set_named_check([&scene](natural_t asset_id) -> bool { return serialization::scene_names_asset(scene.s, asset_id); });
+
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 0 }), 1);
+    const natural_t walk = asset_of("walk.oanim");
+    ASSERT_TRUE(rig->loaded(walk));
+    csharp<void>("AssetApiProbe", "Put", int32_t{ 0 });
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Release", int32_t{ 0 }), 1);
+    rig->handler->sweep_released();
+    rig->step();
+    EXPECT_TRUE(rig->handler->asset_loaded(walk)) << "the walker still has the clip";
+    EXPECT_EQ(lua_says("T:Flag(a:Loaded(a:Id('heldassets://walk.oanim')))\n"), (std::vector<std::string>{ "true" }));
+
+    /// the field is cleared, and at the next look the clip goes
+    ASSERT_TRUE(run_program(std::format("{}walker.animation.animation_asset_id = asset.id(\"\")\n", kProgramNames)).has_value()) << said;
+    EXPECT_EQ(scene.clip(), 0u);
+    rig->handler->sweep_released();
+    ASSERT_TRUE(rig->unloaded(walk));
+    EXPECT_EQ(script_assets::state(walk), asset_state::UNLOADED);
+  }
+
+  TEST_F(script_asset_tests, a_materials_value_is_set_from_each_and_read_from_the_others) {
+    walker_scene scene;
+    using told = std::vector<std::string>;
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(hull));
+    scene.material() = hull;
+
+    /// as the file has it, by each
+    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nT:Flag(hull == a:Id('heldassets://hull.omat'))\nT:Number(m:Number(hull, 'roughness'))\nT:Flag(m:Has(hull, 'roughness'))\nT:Flag(m:Has(hull, 'shine'))\n"),
+              (told{ "true", "0.3500", "true", "false" }));
+    EXPECT_EQ(program_says("tell flag (material.of(walker) == hull)\ntell number material.number(hull, \"roughness\")\ntell flag material.has(hull, \"roughness\")\ntell flag material.has(hull, \"shine\")\n"),
+              (told{ "true", "0.3500", "true", "false" }));
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "Roughness"), 0.35f, 1e-6f);
+
+    /// set from Lua
+    EXPECT_EQ(lua_says("T:Flag(m:SetNumber(m:Of(walker), 'roughness', 0.5))\n"), (told{ "true" }));
+    EXPECT_EQ(program_says("tell number material.number(hull, \"roughness\")\n"), (told{ "0.5000" }));
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "Roughness"), 0.5f, 1e-6f);
+
+    /// set from a program
+    ASSERT_TRUE(run_program(std::format("{}material set_number hull \"roughness\" 0.25\nmaterial set_vector hull \"base_color\" [1.0, 0.5, 0.25, 1.0]\n", kProgramNames)).has_value()) << said;
+    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nT:Number(m:Number(hull, 'roughness'))\nT:Vec4(m:Vector(hull, 'base_color'))\n"), (told{ "0.2500", "[1.0000, 0.5000, 0.2500, 1.0000]" }));
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "Roughness"), 0.25f, 1e-6f);
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "Colour", int32_t{ 1 }), 0.5f, 1e-6f);
+
+    /// set from C#, of the object's material and read of the same one by a hold
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "SetRoughness", 0.75f), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "SetColour", 0.f, 1.f, 0.f, 0.5f), 1);
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 1 }), 1);
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "HeldRoughness"), 0.75f, 1e-6f);
+    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nT:Number(m:Number(hull, 'roughness'))\nT:Vec4(m:Vector(hull, 'base_color'))\n"), (told{ "0.7500", "[0.0000, 1.0000, 0.0000, 0.5000]" }));
+    EXPECT_EQ(program_says("tell number material.number(hull, \"roughness\")\ntell vec4 material.vector(hull, \"base_color\")\n"), (told{ "0.7500", "[0.0000, 1.0000, 0.0000, 0.5000]" }));
+
+    /// a value the material did not say is one it says from then on
+    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nm:SetVector(hull, 'glow', Vec4.new(1, 2, 3, 4))\nT:Flag(m:Has(hull, 'glow'))\nT:Vec4(m:Vector(hull, 'glow'))\n"), (told{ "true", "[1.0000, 2.0000, 3.0000, 4.0000]" }));
+
+    /// an asset that is no material is refused, and so is one that is not loaded
+    const natural_t walk = script_assets::load(kWalk, asset::ANIMATION);
+    ASSERT_TRUE(rig->loaded(walk));
+    EXPECT_EQ(lua_says("T:Flag((m:SetNumber(a:Id('heldassets://walk.oanim'), 'roughness', 1.0)))\n"), (told{ "false" }));
+    EXPECT_EQ(program_says("material set_number walk \"roughness\" 1.0\ntell flag material.has(walk, \"roughness\")\n"), (told{ "false" }));
+  }
+
+}  // namespace other

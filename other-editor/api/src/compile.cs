@@ -22,6 +22,25 @@ namespace Other.Editor
     Failed = 3,
   }
 
+  /// the build of the engine a package is made from, which is its kind.
+  ///  \note package_config natively is the same list in the same order
+  public enum PackageKind
+  {
+    Release = 0,
+    Debug = 1,
+    Profile = 2,
+    DebugProfile = 3,
+  }
+
+  /// what the project's C# is built as, which is not the package's kind unless it says so.
+  ///  \note compile_service::scripts_choice natively is the same list in the same order
+  public enum CompileScripts
+  {
+    AsThePackage = 0,
+    Debug = 1,
+    Release = 2,
+  }
+
   /// packaging the open project: what a compile would build from, the one compile that can
   ///  run, and what came of the last. the engine keeps all of it; what is text here is read
   ///  again only when the engine says it changed (Revision). Poll is called once a frame by
@@ -39,7 +58,7 @@ namespace Other.Editor
     [NativeFunction("EditorCompileNameProblem")]
     internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeNameProblem;
     [NativeFunction("EditorCompileStart")]
-    internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*, byte*, NativeBool32, byte*> NativeStart;
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*, byte*, int, int, byte*> NativeStart;
     [NativeFunction("EditorCompileProgress")]
     internal static delegate* unmanaged[Cdecl]<int*, int*, NativeBool32*, NativeBool32> NativeProgress;
     [NativeFunction("EditorCompileStageLabel")]
@@ -69,6 +88,7 @@ namespace Other.Editor
       ReportWarnings,
       ReportLeftOut,
       ReportLeftOutSize,
+      ScriptsConfiguration,
     }
 
     private static ulong revision;
@@ -80,6 +100,7 @@ namespace Other.Editor
     private static string output_folder = "";
     private static string starting_scene = "";
     private static string main_pipeline = "";
+    private static CompileScripts scripts;
     private static string left_out_size = "";
     private static readonly List<string> scenes = new();
     private static readonly List<string> pipelines = new();
@@ -123,6 +144,8 @@ namespace Other.Editor
     public static string PublicName { get { Read(); return public_name; } }
     public static string StartingScene { get { Read(); return starting_scene; } }
     public static string MainPipeline { get { Read(); return main_pipeline; } }
+    /// what the project file says its C# is built as; as the package is when it does not say
+    public static CompileScripts Scripts { get { Read(); return scripts; } }
     /// where a package of this project goes unless another folder is chosen
     public static string DefaultOutputFolder { get { Read(); return output_folder; } }
 
@@ -157,13 +180,13 @@ namespace Other.Editor
     /// starts a compile with those choices, which become the project file's own. it is
     ///  made from the files on disk: a scene with changes that are only in the editor is
     ///  saved first by whoever calls this. false when it did not start, and error says why
-    public static bool Start(string public_name, string output_folder, string starting_scene, string main_pipeline, bool debug, out string error)
+    public static bool Start(string public_name, string output_folder, string starting_scene, string main_pipeline, PackageKind kind, CompileScripts scripts, out string error)
     {
       using var name_utf8 = new Utf8Arg(public_name, stackalloc byte[Utf8Arg.StackSize]);
       using var folder_utf8 = new Utf8Arg(output_folder, stackalloc byte[Utf8Arg.StackSize]);
       using var scene_utf8 = new Utf8Arg(starting_scene, stackalloc byte[Utf8Arg.StackSize]);
       using var pipeline_utf8 = new Utf8Arg(main_pipeline, stackalloc byte[Utf8Arg.StackSize]);
-      error = Utf8Arg.Read(NativeStart(name_utf8.Pointer, folder_utf8.Pointer, scene_utf8.Pointer, pipeline_utf8.Pointer, debug));
+      error = Utf8Arg.Read(NativeStart(name_utf8.Pointer, folder_utf8.Pointer, scene_utf8.Pointer, pipeline_utf8.Pointer, (int)kind, (int)scripts));
       return error.Length == 0;
     }
 
@@ -258,6 +281,12 @@ namespace Other.Editor
       output_folder = One(CompileText.OutputFolder);
       starting_scene = One(CompileText.StartingScene);
       main_pipeline = One(CompileText.MainPipeline);
+      scripts = One(CompileText.ScriptsConfiguration) switch
+      {
+        "debug" => CompileScripts.Debug,
+        "release" => CompileScripts.Release,
+        _ => CompileScripts.AsThePackage,
+      };
       left_out_size = One(CompileText.LeftOutSize);
       Many(CompileText.Scenes, scenes);
       Many(CompileText.Pipelines, pipelines);

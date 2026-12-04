@@ -4,6 +4,9 @@
 #ifndef OTHER_PHYSICS_PHYSICS_PHYSICS_API_HPP
 #define OTHER_PHYSICS_PHYSICS_PHYSICS_API_HPP
 
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include "core/config_table.hpp"
 
 namespace other {
@@ -43,6 +46,39 @@ namespace other {
     glm::vec3 point = {};
     glm::vec3 normal = {};
     float distance = 0.f;
+  };
+
+  /// what a query looks at: the layers it asks for, and whether a trigger is a thing to
+  ///  find. as it stands it is everything that is a surface
+  struct query_filter {
+    uint32_t layers = ~0u;
+    bool triggers = false;
+  };
+
+  /// what is swept along a line, or asked what it is in
+  struct query_shape {
+    enum kind : uint32_t {
+      POINT = 0,
+      SPHERE,
+      BOX,
+      CAPSULE,
+    };
+    kind shape_kind = SPHERE;
+    /// a box's
+    glm::vec3 half_extents = glm::vec3(0.5f);
+    /// a sphere's and a capsule's
+    float radius = 0.5f;
+    /// of a capsule's straight part, which lies along its own y
+    float half_height = 0.5f;
+    /// how a box or a capsule is turned
+    glm::quat rotation = glm::quat(1.f, 0.f, 0.f, 0.f);
+  };
+
+  /// how a body is put somewhere. as it stands it is put there asleep or awake as it
+  ///  was, and stopped
+  struct teleport_options {
+    bool wake = false;
+    bool keep_velocity = false;
   };
 
   /// what walks, for a backend: an upright capsule that is a body's own, and what it can
@@ -118,9 +154,24 @@ namespace other {
     virtual void register_physics_body(natural_t world_id, physics_world* world, physics_body* body) = 0;
     virtual void unregister_physics_body(natural_t world_id, physics_world* world, physics_body* body) = 0;
 
-    /// hard-set a body's pose and zero its velocities, without waking it
-    /// (edit-mode moves, play-time reseeding, restores)
-    virtual void teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform) = 0;
+    /// out of the world a body is still there and meets nothing, is met by nothing and
+    ///  does not move; what rested on it is woken. put back, it is where it was left
+    virtual void set_body_in_world(natural_t world_id, physics_world* world, physics_body* body, bool in_world) = 0;
+
+    /// hard-set a body's pose. as the options stand its velocities are zeroed and it is
+    ///  not woken (edit-mode moves, play-time reseeding, restores)
+    virtual void teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
+                               const teleport_options& how) = 0;
+
+    /// what a live body takes without being made again, from its applied settings: friction,
+    ///  restitution, the dampings, the gravity factor, mass, trigger, continuous detection
+    ///  and its layers. its speed is as it was, and it is woken. false: the backend takes
+    ///  some of it only when the shape is set, so the shape is to be set again
+    virtual bool apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) = 0;
+
+    /// what is asleep is woken: it may have somewhere to fall now
+    virtual void set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) = 0;
+    virtual glm::vec3 get_gravity(natural_t world_id, const physics_world* world) const = 0;
 
     /// sweep a kinematic body toward the target pose over one fixed step, with contact response
     virtual void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) = 0;
@@ -137,9 +188,26 @@ namespace other {
     /// pull the contact transitions recorded during the last step; engine body ids on return
     virtual void drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) = 0;
 
-    /// closest-hit ray query; sensors are not surfaces and never hit
+    /// closest-hit ray query; a sensor is hit only when the filter asks for triggers
     virtual raycast_hit cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
-                                 const glm::vec3& direction, float max_distance) = 0;
+                                 const glm::vec3& direction, float max_distance, const query_filter& filter) = 0;
+    /// every body the ray goes through, once each, nearest first
+    virtual void cast_ray_all(natural_t world_id, physics_world* world, const glm::vec3& origin, const glm::vec3& direction,
+                              float max_distance, const query_filter& filter, ostd::vector<raycast_hit>& out) = 0;
+
+    /// a shape moved along a line from a place: the first thing it meets. the point is on
+    ///  what was met, the normal points back at the shape, and the distance is how far the
+    ///  shape's middle went. what it is in where it starts is met at no distance
+    virtual raycast_hit cast_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                   const glm::vec3& direction, float max_distance, const query_filter& filter) = 0;
+    /// everything it meets on the way, once each, nearest first
+    virtual void cast_shape_all(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                const glm::vec3& direction, float max_distance, const query_filter& filter,
+                                ostd::vector<raycast_hit>& out) = 0;
+
+    /// the bodies a shape at a place is in, once each, lowest id first
+    virtual void overlap_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& at,
+                               const query_filter& filter, ostd::vector<integer_t>& out) = 0;
 
     /// walks a kinematic body's capsule from a place at a speed for one step: it stops at
     ///  what is in its way and slides along it, goes up a step and a slope it can, keeps to

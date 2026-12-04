@@ -59,11 +59,12 @@ namespace other {
     /entry: main
     $main:
       set r0, project_folder.path
-      set r1, [project_folder.length]
+      set re, [project_folder.length]
+      or r0, re, r0
       syscall project.load
     end
     #project_folder {
-      .length: int32 = 12
+      .length: = 51539607552
       .path: string = "test-project"
     }
     )";
@@ -358,9 +359,9 @@ namespace other {
     const obin_build_result built = build(kLoadsProject);
     ASSERT_TRUE(built.success);
 
-    /// main is two sets and then the syscall
+    /// main makes the text's one value in three instructions, and then the syscall
     const ocmd_file_header header = read_header(built.bytes);
-    const size_t syscall_offset = sizeof(ocmd_file_header) + header.prog_header.entry_point_address + 2 * sizeof(instruction);
+    const size_t syscall_offset = sizeof(ocmd_file_header) + header.prog_header.entry_point_address + 3 * sizeof(instruction);
     ASSERT_LE(syscall_offset + sizeof(instruction), built.bytes.size());
 
     instruction syscall_instruction = { 0 };

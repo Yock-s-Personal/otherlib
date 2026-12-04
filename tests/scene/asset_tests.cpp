@@ -14,6 +14,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "core/named_values.hpp"
 #include "file/filesystem.hpp"
 #include "serialization/animation_serializer.hpp"
 
@@ -27,6 +28,9 @@
 #include "scene/scene.hpp"
 
 #include "driver/driver_mounts.hpp"
+#include "driver/systems/scene_system.hpp"
+#include "scripting/scene_for_bindings.hpp"
+#include "scripting/script_audio.hpp"
 
 #include "asset/asset.hpp"
 #include "asset/asset_handler.hpp"
@@ -916,6 +920,48 @@ worker_count = {}
     std::filesystem::remove_all(rig_dir, ec);
   }
 
+  /// a model taken off a component stays off: the draw used to put the old one back with an
+  ///  error, so the asset was named for good and a script could never let it go
+  TEST_F(animation_draw_tests, a_model_taken_off_a_component_stays_off_and_is_put_back_by_its_id) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const natural_t model_id = handler->load_asset(filepath{ "tests/resources/models/suzanne3.fbx" });
+    ASSERT_NE(model_id, 0);
+    pump_until(io_context, jobs, *handler, [&] {
+      return handler->asset_loaded(model_id);
+    });
+
+    scene s("Cleared Model Scene");
+    scene_object& obj = s.create_object("Shown");
+    const natural_t object_id = obj.id;
+    render_component made = {};
+    made.model_asset_id = model_id;
+    s.add_component<render_component>(&obj, std::move(made));
+
+    const size_t drawn = s.prepare_render_data(handler).draw_calls.size();
+    ASSERT_GT(drawn, 0u);
+
+    render_component* render = s.try_get_component<render_component>(object_id);
+    ASSERT_NE(render, nullptr);
+    render->model_asset_id = 0;
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), 0u);
+    EXPECT_EQ(render->model_asset_id, 0u);
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), 0u);
+
+    render->model_asset_id = model_id;
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), drawn);
+
+    handler = nullptr;
+  }
+
   /// a draw holds gpu::kMaxMaterials instances; the rest roll over into further draws for the
   ///  same mesh instead of being dropped
   TEST_F(animation_draw_tests, instances_past_the_per_draw_cap_roll_into_more_draws) {
@@ -1056,6 +1102,131 @@ worker_count = {}
     EXPECT_FLOAT_EQ(restored->time, 0.4f);
     EXPECT_EQ(restored->clip, nullptr);
 
+    handler = nullptr;
+  }
+
+  /// a clip that does not loop stops at its end in the pose it ended in, and is told once
+  TEST_F(animation_draw_tests, a_clip_that_does_not_loop_stops_at_its_end_and_is_told_once) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const filepath rig_path = "tests/resources/models/bone-test-2-1.glb";
+    const natural_t rig_id = handler->load_asset(rig_path);
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    events.register_event(kAnimationFinishedEvent);
+    std::vector<std::pair<natural_t, std::string>> told;
+    events.add_listener(kAnimationFinishedEvent, [&told](const value& data) {
+      const named_values& values = data;
+      const named_value* object = values.find("object");
+      const named_value* clip = values.find("clip");
+      ASSERT_NE(object, nullptr);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(object->kind, value_type::ENTITY);
+      EXPECT_EQ(clip->kind, value_type::STRING);
+      told.emplace_back(static_cast<natural_t>(object->integer), clip->text);
+    });
+
+    scene s("Animation End Scene");
+    scene_object& dancer = s.create_object("Dancer");
+    const natural_t id = dancer.id;
+    {
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      s.add_component<render_component>(&dancer, std::move(render));
+
+      animation_component anim = {};
+      anim.clip_name = "ArmatureAction";
+      anim.looping = false;
+      s.add_component<animation_component>(&dancer, std::move(anim));
+    }
+    s.prepare_render_data(handler);
+    s.play();
+    s.update(0.01, handler);
+
+    render_component* render = s.try_get_component<render_component>(id);
+    animation_component* anim = s.try_get_component<animation_component>(id);
+    ASSERT_NE(anim, nullptr);
+    ASSERT_NE(anim->clip, nullptr);
+    const float length = anim->clip->duration;
+    ASSERT_GT(length, 0.05f);
+    EXPECT_TRUE(anim->playing);
+    EXPECT_TRUE(s.animation_ends().empty());
+    raise_animation_ends(events, s);
+    EXPECT_TRUE(told.empty());
+
+    s.update(static_cast<double>(length), handler);
+    EXPECT_FALSE(anim->playing);
+    EXPECT_FLOAT_EQ(anim->time, length);
+    ASSERT_EQ(s.animation_ends().size(), 1u);
+    raise_animation_ends(events, s);
+    ASSERT_EQ(told.size(), 1u);
+    EXPECT_EQ(told[0].first, id);
+    EXPECT_EQ(told[0].second, "ArmatureAction");
+    const ostd::vector<glm::mat4> ended_in = render->obj_model.bone_matrices;
+    ASSERT_FALSE(ended_in.empty());
+
+    /// it stays as it ended, and nothing more is told
+    s.update(0.5, handler);
+    EXPECT_TRUE(s.animation_ends().empty());
+    raise_animation_ends(events, s);
+    EXPECT_EQ(told.size(), 1u);
+    EXPECT_FLOAT_EQ(anim->time, length);
+    EXPECT_EQ(render->obj_model.bone_matrices, ended_in);
+
+    /// what a script asks of it: its length, played from its start, stopped where it is
+    detail::set_scene_for_bindings(&s);
+    EXPECT_FLOAT_EQ(script_animation::length(id), length);
+    ASSERT_TRUE(script_animation::play(id, ""));
+    EXPECT_FLOAT_EQ(anim->time, 0.f);
+    s.update(0.01, handler);
+    EXPECT_TRUE(anim->playing);
+    EXPECT_NEAR(anim->time, 0.01f, 1e-4f);
+    ASSERT_TRUE(script_animation::stop(id));
+    s.update(static_cast<double>(length) * 2.0, handler);
+    EXPECT_NEAR(anim->time, 0.01f, 1e-4f);
+    EXPECT_TRUE(s.animation_ends().empty()) << "one a script stopped has not come to its end";
+
+    /// a clip named is that clip from its start, and one the model has not is no length
+    anim->time = 0.02f;
+    ASSERT_TRUE(script_animation::play(id, "ArmatureAction"));
+    EXPECT_FLOAT_EQ(anim->time, 0.f);
+    EXPECT_FLOAT_EQ(script_animation::length(id), length);
+    anim->clip_name = "NoSuchClip";
+    EXPECT_FLOAT_EQ(script_animation::length(id), 0.f);
+    anim->clip_name = "ArmatureAction";
+    EXPECT_FALSE(script_animation::play(987654, ""));
+    EXPECT_FALSE(script_animation::stop(987654));
+    EXPECT_FLOAT_EQ(script_animation::length(987654), 0.f);
+    detail::set_scene_for_bindings(nullptr);
+
+    /// played backwards its end is its start
+    anim->speed = -1.f;
+    anim->time = 0.02f;
+    anim->playing = true;
+    s.update(0.1, handler);
+    EXPECT_FALSE(anim->playing);
+    EXPECT_FLOAT_EQ(anim->time, 0.f);
+    EXPECT_EQ(s.animation_ends().size(), 1u);
+
+    /// and one that loops goes round and never ends
+    anim->speed = 1.f;
+    anim->looping = true;
+    anim->playing = true;
+    s.update(static_cast<double>(length) * 2.5, handler);
+    EXPECT_TRUE(anim->playing);
+    EXPECT_TRUE(s.animation_ends().empty());
+    EXPECT_LT(anim->time, length);
+
+    s.stop();
     handler = nullptr;
   }
 

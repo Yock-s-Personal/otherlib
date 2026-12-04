@@ -131,6 +131,28 @@ namespace other {
 
     void reload_asset(natural_t asset_id);
 
+    /// -- a script's hold: what a script loads is kept for as long as it holds it
+
+    /// the file's asset, held once more, its load begun if nothing has begun it. 0 with
+    ///  why when there is no such file or it is of another kind than the one asked for
+    natural_t hold_asset(const filepath& file_path, asset::type kind, std::string* why = nullptr);
+    /// one hold fewer; false when there was none. when the last goes, an asset whose load
+    ///  a hold began is unloaded, unless a root reaches it or a component still has it:
+    ///  then it goes when no component has (sweep_released). an asset that was loaded
+    ///  before it was held is left to whatever loaded it
+    bool release_hold(natural_t asset_id);
+    size_t holds_on(natural_t asset_id) const;
+    /// holds taken from now until drop_play_holds are a play's
+    void begin_play_holds();
+    /// the play ended: the holds its scripts left are let go. what they were on
+    ostd::vector<natural_t> drop_play_holds();
+    /// asked of an asset that was let go: whether a component of a loaded scene has it
+    void set_named_check(std::function<bool(natural_t)> named) { still_named = std::move(named); }
+    /// unloads what was let go and no component has any more. nothing to do when nothing
+    ///  was let go while a component had it
+    void sweep_released();
+    bool has_released() const { return !released.empty(); }
+
     asset* get_asset(natural_t asset_id);
     asset* get_asset_by_virtual_path(const filepath& virtual_path);
     ostd::vector<asset*> get_assets_of_type(asset::type type);
@@ -246,6 +268,19 @@ namespace other {
     ostd::queue<natural_t> pending_unloads;
 
     std::string default_mount = "assets";
+
+    struct script_hold {
+      uint32_t count = 0;
+      /// how many of them were taken while a scene played
+      uint32_t in_play = 0;
+      /// the first hold began the load: only then does the last one end it
+      bool began_load = false;
+    };
+    ostd::unordered_map<natural_t, script_hold> holds;
+    /// let go by the last that held them, and kept while a component has them
+    ostd::vector<natural_t> released;
+    bool play_holds = false;
+    std::function<bool(natural_t)> still_named = nullptr;
 
     static inline natural_t next_asset_id = 1;
     static inline natural_t get_next_asset_id() {

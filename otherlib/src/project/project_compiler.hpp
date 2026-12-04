@@ -8,6 +8,7 @@
 #define OTHERLIB_PROJECT_PROJECT_COMPILER_HPP
 
 #include <atomic>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -20,10 +21,50 @@ namespace other {
 
   class command_bus;
 
+  /// the kind of a package, which is the build of the engine it is made from. the editor
+  ///  passes one as a number, so the order is kept
   enum class package_config : uint8_t {
     RELEASE,
     DEBUG,
+    PROFILE,
+    DEBUG_PROFILE,
+    NUM_CONFIGS,
   };
+
+  /// the kind as a package says it of itself: "release", "debug", "profile", "debug-profile"
+  constexpr std::string_view package_kind_name(const package_config config) {
+    switch (config) {
+      case package_config::RELEASE: return "release";
+      case package_config::DEBUG: return "debug";
+      case package_config::PROFILE: return "profile";
+      case package_config::DEBUG_PROFILE: return "debug-profile";
+      default: return "release";
+    }
+  }
+
+  /// the engine build a kind is made from, as CMake names it: Release, Debug, Profile, ProfileD
+  constexpr std::string_view package_build_name(const package_config config) {
+    switch (config) {
+      case package_config::RELEASE: return "Release";
+      case package_config::DEBUG: return "Debug";
+      case package_config::PROFILE: return "Profile";
+      case package_config::DEBUG_PROFILE: return "ProfileD";
+      default: return "Release";
+    }
+  }
+
+  /// the kind a build name is, whatever its case; empty when it names none of the four
+  opt<package_config> package_config_of_build(std::string_view build);
+
+  /// the two kinds that keep symbols, the louder log and the console
+  constexpr bool is_debug_package(const package_config config) {
+    return config == package_config::DEBUG || config == package_config::DEBUG_PROFILE;
+  }
+
+  /// the two kinds whose runtime has Tracy in it
+  constexpr bool is_profile_package(const package_config config) {
+    return config == package_config::PROFILE || config == package_config::DEBUG_PROFILE;
+  }
 
   /// where the pieces of the engine that go into a package are taken from
   struct engine_sources {
@@ -75,6 +116,9 @@ namespace other {
     opt<std::string> starting_scene;
     opt<std::string> main_pipeline;
     package_config config = package_config::RELEASE;
+    /// "Debug" or "Release" for the project's C#. empty means [package] scripts in the project
+    ///  file, and without that Debug for the two debug kinds and Release for the others
+    opt<std::string> scripts_configuration;
     /// empty means the engine this code is running from, as locate_engine_sources finds it
     opt<engine_sources> engine;
     /// null when nobody watches. it has to outlive the compile
@@ -94,16 +138,24 @@ namespace other {
     uint64_t left_out_bytes = 0;
     /// stopped through compile_progress::cancel_requested; nothing was packaged
     bool cancelled = false;
+    /// what the project's C# is built as, "Debug" or "Release"; empty until the checks reach it
+    std::string scripts_configuration;
   };
 
   /// a number of bytes as a person reads it: "182 bytes", "41.2 KB", "3.4 MB"
   std::string readable_size(uint64_t bytes);
 
-  /// marks a folder as one compile made, so compile will replace it and nothing else
+  /// marks a folder as one compile made, so compile will replace it and nothing else. its
+  ///  second line says the package's kind
   constexpr inline std::string_view kPackageMarker = ".other-package";
 
-  /// a source tree has the runtime under build/, an installed SDK under bin/<family>. empty,
-  ///  with the reason in errors, when the runtime of that family has not been built
+  /// written at a package's root: every library the package carries, with its licence
+  constexpr inline std::string_view kNoticesFile = "third-party-notices.txt";
+  /// the list the notices are written from, with each licence's text beside it
+  constexpr inline std::string_view kNoticesList = "resources/notices/third-party.toml";
+
+  /// a source tree has the runtime under build/, an installed SDK under bin/<kind>. empty,
+  ///  with the reason in errors, when the runtime of that kind has not been built
   opt<engine_sources> locate_engine_sources(package_config config, ostd::vector<std::string>& errors);
 
   /// why name cannot be a game's public name; empty when it can. the name becomes the
@@ -114,6 +166,8 @@ namespace other {
   ///  the table's header when it is not, and the table is added at the end when that is
   ///  missing. every other line, comments included, is left as it was
   std::string set_toml_string(std::string_view text, std::string_view table, std::string_view key, std::string_view value);
+  /// as set_toml_string, with the value an array of strings on one line
+  std::string set_toml_string_array(std::string_view text, std::string_view table, std::string_view key, std::span<const std::string> values);
   /// text without key's line in [table]; unchanged when there is none
   std::string remove_toml_key(std::string_view text, std::string_view table, std::string_view key);
 
@@ -128,6 +182,9 @@ namespace other {
     ostd::vector<std::string> pipelines;
     /// empty when the project has several and does not say which
     std::string main_pipeline;
+    /// [package] scripts as the project file has it, "debug" or "release"; empty when it
+    ///  does not say, and the scripts are built as the package's kind has them
+    std::string scripts_configuration;
     /// the VM sources that are linked, as paths from the project's folder
     ostd::vector<std::string> vm_sources;
     ostd::vector<project_hook_handler> hooks;
@@ -145,13 +202,18 @@ namespace other {
   ///  written anywhere
   compile_preview preview_project_compile(const command_bus& bus, const filepath& project_file);
 
-  /// the three things a compile can be told that a project file can also hold. an empty one
-  ///  is left as the file has it
+  /// the things a compile can be told that a project file can also hold. an empty one is
+  ///  left as the file has it
   struct compile_choices {
     std::string public_name;
     std::string starting_scene;
     std::string main_pipeline;
+    /// "debug" or "release", or kScriptsAsThePackage, which takes the key out of the file
+    std::string scripts_configuration;
   };
+
+  /// the scripts built as the package's kind has them, which is what a file that does not say gets
+  constexpr inline std::string_view kScriptsAsThePackage = "package";
 
   /// writes into the project file each choice that differs from what the file gives, as a
   ///  text edit that keeps everything else. the file is not touched when nothing differs.

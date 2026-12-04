@@ -19,6 +19,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/interfaces/networking_interfaces.hpp"
 #include "scripting/interfaces/rendering_interfaces.hpp"
+#include "scripting/lua_device_bindings.hpp"
 #include "scripting/lua_environment_info.hpp"
 #include "tools/environment_console_sink.hpp"
 #include "tools/scene_cli_tool.hpp"
@@ -922,9 +923,6 @@ namespace other {
     scene_table.set_function("attach_camera_to_object", &scene_interface::attach_camera_to_object);
     scene_table.set_function("attach_point_light_to_object", &scene_interface::attach_point_light_to_object);
     scene_table.set_function("attach_direction_light_to_object", &scene_interface::attach_direction_light_to_object);
-    scene_table.set_function("draw_line", &scene_interface::draw_line);
-    scene_table.set_function("draw_triangle", &scene_interface::draw_triangle);
-    scene_table.set_function("draw_point", &scene_interface::draw_point);
 
     driver_table["__native_pointer"] = reinterpret_cast<std::uintptr_t>(host_driver);
     driver_table.set_function("trigger_driver_event", [host_driver](const std::string& event, sol::object data) {
@@ -964,14 +962,6 @@ namespace other {
     driver_table.set_function("scene_id", [host_driver](const std::string& name) -> int64_t {
       auto& kernel = host_driver->get_kernel();
       return kernel.has_core_system<scene_system>() ? lua_id(kernel.get_core_system<scene_system>().id_of_project_scene(name)) : 0;
-    });
-    driver_table.set_function("change_scene", [host_driver](const std::string& name) -> bool {
-      auto& kernel = host_driver->get_kernel();
-      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_change(name) == scene_change_answer::ACCEPTED;
-    });
-    driver_table.set_function("load_scene_named", [host_driver](const std::string& name) -> bool {
-      auto& kernel = host_driver->get_kernel();
-      return kernel.has_core_system<scene_system>() && kernel.get_core_system<scene_system>().request_scene_load(name);
     });
     driver_table.set_function("scene_state", [host_driver](const std::string& name) -> std::string {
       auto& kernel = host_driver->get_kernel();
@@ -1028,6 +1018,10 @@ namespace other {
 
     //   lua_state["__other_native"]["__dotnet_types"][dotnet_type_ptr.full_name()] = type_table;
     // }
+
+    /// last: what they add to is the tables Lua's own files have made by now
+    bind_component_fields_lua(lua_state, host_driver);
+    bind_command_devices_lua(lua_state, lua_command_bus_of(*host_driver), host_driver);
   }
 
 }  // namespace other

@@ -25,13 +25,6 @@ namespace other {
     VM_TYPE_HANDLE,  // opaque u64 returned by another syscall
   };
 
-  struct type_descriptor {
-    vm_type kind;
-    std::string_view name;
-    /// the enum whose values the parameter takes, when it takes those of one: "Log"
-    std::string_view enum_name = {};
-  };
-
   value_type vm_type_to_value(vm_type t);
   vm_type value_to_vm_type(value_type v);
 

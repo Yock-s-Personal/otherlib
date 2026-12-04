@@ -1,0 +1,93 @@
+using System;
+using Other;
+using Other.Core;
+
+/// an asset a script loads and holds as C# has it, for the suite to put beside what Lua and
+///  a program were given. the scene it is asked in has a "Walker" with a component of each
+///  kind that has an asset, and the suite has mounted a folder with a clip and a material
+public static class AssetApiProbe
+{
+  public const string kWalk = "heldassets://walk.oanim";
+  public const string kHull = "heldassets://hull.omat";
+
+  private static AssetHold walk;
+  private static AssetHold hull;
+
+  private static SceneObject Walker => SceneObject.Find("Walker");
+  private static AssetHold Held(int which) => which == 0 ? walk : hull;
+
+  /// 0 the clip, 1 the material; 2 the clip asked for as a texture and 3 a path that leads
+  ///  nowhere, which are both refused. 1 when it is held
+  public static int Load(int which)
+  {
+    switch (which)
+    {
+      case 0: walk = AssetHold.Load(kWalk, AssetKind.Animation); return walk != null ? 1 : 0;
+      case 1: hull = AssetHold.Load(kHull, AssetKind.Material); return hull != null ? 1 : 0;
+      case 2: return AssetHold.Load(kWalk, AssetKind.Texture) != null ? 1 : 0;
+      default: return AssetHold.Load("heldassets://nothing.oanim", AssetKind.Animation) != null ? 1 : 0;
+    }
+  }
+
+  public static int State(int which) => (int)Held(which).State;
+  public static int Loaded(int which) => Held(which).Loaded ? 1 : 0;
+  public static int Failed(int which) => Held(which).Failed ? 1 : 0;
+  public static int PathIs(int which) => Held(which).Path == (which == 0 ? kWalk : kHull) ? 1 : 0;
+
+  /// lets go, twice: the second does nothing. 1 when the hold then says it has nothing
+  public static int Release(int which)
+  {
+    AssetHold held = Held(which);
+    held.Release();
+    held.Dispose();
+    return held.Id == 0 && !held.Loaded && held.Path == "" ? 1 : 0;
+  }
+
+  /// 0 the clip on the animation, 1 the material on what is drawn, 2 and 3 those taken off
+  ///  again; then what is refused: 4 the clip as the model, 5 as the sound, 6 as the texture,
+  ///  7 as the font, 8 as the material, and 9 the material as the clip
+  public static void Put(int what)
+  {
+    SceneObject walker = Walker;
+    switch (what)
+    {
+      case 0: walker.GetComponent<AnimationComponent>().ClipAsset = walk; break;
+      case 1: walker.GetComponent<RenderComponent>().MaterialAsset = hull; break;
+      case 2: walker.GetComponent<AnimationComponent>().ClipAsset = null; break;
+      case 3: walker.GetComponent<RenderComponent>().MaterialAsset = null; break;
+      case 4: walker.GetComponent<RenderComponent>().ModelAsset = walk; break;
+      case 5: walker.GetComponent<AudioSourceComponent>().ClipAsset = walk; break;
+      case 6: walker.GetComponent<UIImage>().TextureAsset = walk; break;
+      case 7: walker.GetComponent<UIText>().FontAsset = walk; break;
+      case 8: walker.GetComponent<RenderComponent>().MaterialAsset = walk; break;
+      default: walker.GetComponent<AnimationComponent>().ClipAsset = hull; break;
+    }
+  }
+
+  /// the same two by their paths, as a script could before there was a hold. 1 when the
+  ///  component then says the path it was given
+  public static int PutPath(int what)
+  {
+    SceneObject walker = Walker;
+    if (what == 0)
+    {
+      walker.GetComponent<AnimationComponent>().Clip = kWalk;
+      return walker.GetComponent<AnimationComponent>().Clip == kWalk ? 1 : 0;
+    }
+    walker.GetComponent<RenderComponent>().Material = kHull;
+    return walker.GetComponent<RenderComponent>().Material == kHull ? 1 : 0;
+  }
+
+  /// the material of what the Walker is drawn with, and the same one by its hold
+  public static float Roughness() => Material.Of(Walker)?.GetFloat("roughness", -1f) ?? -2f;
+  public static float HeldRoughness() => Material.Of(hull)?.GetFloat("roughness", -1f) ?? -2f;
+  public static int SetRoughness(float value) => Material.Of(Walker)?.Set("roughness", value) == true ? 1 : 0;
+
+  public static float Colour(int part)
+  {
+    Vec4 colour = Material.Of(Walker)?.GetVector("base_color", new Vec4(-1f, -1f, -1f, -1f)) ?? new Vec4(-2f, -2f, -2f, -2f);
+    return part switch { 0 => colour.X, 1 => colour.Y, 2 => colour.Z, _ => colour.W };
+  }
+
+  public static int SetColour(float r, float g, float b, float a) => Material.Of(Walker)?.Set("base_color", new Vec4(r, g, b, a)) == true ? 1 : 0;
+}

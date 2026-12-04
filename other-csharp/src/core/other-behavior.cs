@@ -72,6 +72,36 @@ namespace Other.Core
       parent_object = obj;
     }
 
+    /// a timer that is this behaviour's: it ends when the behaviour is switched off or goes
+    public TimerHandle After(float seconds, Action action, bool unscaled = false)
+    {
+      return Timers.Add(seconds, false, unscaled, action, this, Timers.OwnerOf(action));
+    }
+
+    public TimerHandle Every(float seconds, Action action, bool unscaled = false)
+    {
+      return Timers.Add(seconds, true, unscaled, action, this, Timers.OwnerOf(action));
+    }
+
+    /// runs a routine as far as its first yield and then a step each frame: 'yield return
+    ///  null' is the next frame, a WaitForSeconds that long, an AssetHold until it is loaded
+    ///  or has failed, another routine or coroutine until that is over. it stops when this
+    ///  behaviour is switched off or goes
+    public Coroutine StartCoroutine(System.Collections.IEnumerator routine)
+    {
+      return Timers.Start(routine, this);
+    }
+
+    public void StopCoroutine(Coroutine coroutine)
+    {
+      coroutine?.Stop();
+    }
+
+    public void StopAllCoroutines()
+    {
+      Timers.StopCoroutinesOf(this);
+    }
+
     /// the host's way in: the callbacks themselves are for the behaviour's own class
     internal void CallAwake() { Awake(); }
     internal void CallEnable() { Enable(); }

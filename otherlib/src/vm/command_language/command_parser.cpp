@@ -49,7 +49,8 @@ namespace other {
         case CMD_TOKEN_STRING:
         case CMD_TOKEN_KW_TRUE:
         case CMD_TOKEN_KW_FALSE:
-        case CMD_TOKEN_KW_NULL: return true;
+        case CMD_TOKEN_KW_NULL:
+        case CMD_TOKEN_LEFT_BRACKET: return true;
         case CMD_TOKEN_LEFT_PAREN: return token.space_before;
         default: return false;
       }
@@ -175,23 +176,35 @@ namespace other {
   command_function command_parser::parse_function() {
     const command_token& keyword = expect(CMD_TOKEN_KW_FN, "'fn'");
     command_function function = { .name = expect(CMD_TOKEN_NAME, "a function name after 'fn'").text, .span = keyword.span };
+    /// two names: the first is the kind of what it gives back, as a struct's field is written
+    if (check(CMD_TOKEN_NAME)) {
+      function.kind = std::move(function.name);
+      function.name = tokens[cursor++].text;
+    }
 
     expect(CMD_TOKEN_LEFT_PAREN, "'(' after the function name");
-    if (!check(CMD_TOKEN_RIGHT_PAREN)) {
-      do {
-        function.params.push_back(expect(CMD_TOKEN_NAME, "a parameter name").text);
-      } while (match(CMD_TOKEN_COMMA));
-    }
-    expect(CMD_TOKEN_RIGHT_PAREN, "')' after the parameters");
+    parse_parameters(function.params, function.param_kinds);
 
-    /// the return type is read and ignored until the language has types
-    if (match(CMD_TOKEN_ARROW)) {
-      expect(CMD_TOKEN_NAME, "a type name after '->'");
+    if (check(CMD_TOKEN_ARROW)) {
+      fail(peek(), std::format("the kind of what a function gives back is written before its name: 'fn float {}(...)'", function.name));
     }
 
     function.body = parse_block();
     end_statement();
     return function;
+  }
+
+  /// 'name, kind name)', with the '(' already read
+  void command_parser::parse_parameters(ostd::vector<std::string>& params, ostd::vector<std::string>& kinds) {
+    if (!check(CMD_TOKEN_RIGHT_PAREN)) {
+      do {
+        std::string first = expect(CMD_TOKEN_NAME, "a parameter name").text;
+        const bool has_kind = check(CMD_TOKEN_NAME);
+        kinds.push_back(has_kind ? first : std::string{});
+        params.push_back(has_kind ? tokens[cursor++].text : std::move(first));
+      } while (match(CMD_TOKEN_COMMA));
+    }
+    expect(CMD_TOKEN_RIGHT_PAREN, "')' after the parameters");
   }
 
   command_hook command_parser::parse_hook() {
@@ -222,6 +235,9 @@ namespace other {
           fail(peek(), "an edge joins two scenes, and a handler is for one edge; write one handler for each");
         }
       }
+      if (match(CMD_TOKEN_LEFT_PAREN)) {
+        parse_parameters(hook.params, hook.param_kinds);
+      }
       hook.body = parse_block();
       end_statement();
       return hook;
@@ -233,6 +249,9 @@ namespace other {
       fail(peek(), std::format("expected a hook name or an event name in quotes after 'on', found {}", describe(peek())));
     }
     hook.name = tokens[cursor++].text;
+    if (match(CMD_TOKEN_LEFT_PAREN)) {
+      parse_parameters(hook.params, hook.param_kinds);
+    }
 
     hook.body = parse_block();
     end_statement();
@@ -573,21 +592,36 @@ namespace other {
 
       case CMD_TOKEN_KW_RESERVED: fail(first, std::format("'{}' is reserved for a later version of the language", first.text));
 
-      case CMD_TOKEN_NAME:
-        if (peek(1).type != CMD_TOKEN_ASSIGN) {
+      case CMD_TOKEN_NAME: {
+        /// 'name = ...', or 'name.part.part = ...'
+        const size_t parts = dotted_names(1);
+        if (peek(1 + parts * 2).type != CMD_TOKEN_ASSIGN) {
           return parse_commands();
         }
         stmt.kind = CMD_STMT_ASSIGN;
         stmt.name = first.text;
-        cursor += 2;
+        for (size_t i = 0; i < parts; ++i) {
+          stmt.path.push_back(peek(2 + i * 2).text);
+        }
+        cursor += 2 + parts * 2;
         stmt.exprs.push_back(parse_value());
-        break;
+      } break;
 
       default: fail(first, std::format("a statement cannot start with {}", describe(first)));
     }
 
     end_statement();
     return stmt;
+  }
+
+  /// how many '.name' are written from the token that far ahead on, with no space in them
+  size_t command_parser::dotted_names(const size_t ahead) const {
+    size_t count = 0;
+    while (peek(ahead + count * 2).type == CMD_TOKEN_DOT && !peek(ahead + count * 2).space_before && peek(ahead + count * 2 + 1).type == CMD_TOKEN_NAME &&
+           !peek(ahead + count * 2 + 1).space_before) {
+      ++count;
+    }
+    return count;
   }
 
   command_stmt command_parser::parse_if() {
@@ -645,6 +679,10 @@ namespace other {
       call.member = peek(1).text;
       cursor += 2;
     }
+    /// where a command stands, a field is not read: nothing would be done with it
+    if (has_member && dotted_names(0) != 0) {
+      fail(peek(), std::format("'{}.{}.{}' reads a field, and on a line of its own that does nothing; give the field a value with '=', or read it into a variable with 'let'", call.text, call.member, peek(1).text));
+    }
 
     if (check(CMD_TOKEN_LEFT_PAREN) && !peek().space_before) {
       parse_call_arguments(call);
@@ -653,7 +691,17 @@ namespace other {
 
     call.word_form = true;
     while (!at_statement_end() && !check(CMD_TOKEN_AND_AND) && !check(CMD_TOKEN_OR_OR) && !check(CMD_TOKEN_PIPE) && !check(CMD_TOKEN_PIPE_GREATER)) {
-      call.operands.push_back(parse_word());
+      command_expr word = parse_word();
+      /// 'core log "score: " + points': a word and what is added to it are one argument.
+      ///  no word begins with '+', so it is never the next argument's
+      while (match(CMD_TOKEN_PLUS)) {
+        command_expr added = parse_word();
+        command_expr sum = { .kind = CMD_EXPR_BINARY, .span = { word.span.start, added.span.end }, .op = CMD_TOKEN_PLUS };
+        sum.operands.push_back(std::move(word));
+        sum.operands.push_back(std::move(added));
+        word = std::move(sum);
+      }
+      call.operands.push_back(std::move(word));
       call.span.end = call.operands.back().span.end;
     }
     return call;
@@ -730,7 +778,21 @@ namespace other {
         ++cursor;
         return { .kind = CMD_EXPR_NULL, .span = token.span };
 
-      case CMD_TOKEN_DECIMAL: fail(token, std::format("'{}': a number with a point can be given in a declaration; what runs has whole numbers only for now", token.text));
+      case CMD_TOKEN_DECIMAL:
+        ++cursor;
+        return { .kind = CMD_EXPR_DECIMAL, .span = token.span, .decimal = token.decimal };
+
+      case CMD_TOKEN_LEFT_BRACKET: {
+        ++cursor;
+        command_expr vector = { .kind = CMD_EXPR_VECTOR, .span = token.span };
+        if (!check(CMD_TOKEN_RIGHT_BRACKET)) {
+          do {
+            vector.operands.push_back(parse_expression());
+          } while (match(CMD_TOKEN_COMMA));
+        }
+        vector.span.end = expect(CMD_TOKEN_RIGHT_BRACKET, "']' after a vector's numbers").span.end;
+        return vector;
+      }
 
       case CMD_TOKEN_LEFT_PAREN: {
         ++cursor;
@@ -746,9 +808,17 @@ namespace other {
         if (has_member) {
           name.member = peek(1).text;
           cursor += 2;
+          /// more names: a field of a component on an object, and a part of that
+          for (size_t more = dotted_names(0); more > 0; --more) {
+            name.path.push_back(peek(1).text);
+            cursor += 2;
+          }
         }
 
         if (check(CMD_TOKEN_LEFT_PAREN) && !peek().space_before) {
+          if (!name.path.empty()) {
+            fail(peek(), std::format("'{}.{}.{}' names a field, and a field is not called", name.text, name.member, name.path.front()));
+          }
           name.kind = CMD_EXPR_CALL;
           parse_call_arguments(name);
         } else if (has_member) {

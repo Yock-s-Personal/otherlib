@@ -54,6 +54,9 @@ namespace other {
 
     constexpr std::string_view kScene = "[scene]\nschema-version = 1\nname = \"main\"\n";
 
+    /// the engine's pipeline as it was written before it was a declaration
+    constexpr std::string_view kTomlPipeline = "engine://resources/editor-assets/default-pipeline.toml";
+
     /// a scene that uses a model, a material and a sound of the project
     constexpr std::string_view kSceneWithContent =
       "[scene]\n"
@@ -179,13 +182,15 @@ namespace other {
       return buffer.str();
     }
 
-    /// the engine's default pipeline under another name, as the collector's tests make one
+    /// the engine's default pipeline under another name, as the collector's tests make one:
+    ///  a declaration when the path is a .oass, the TOML one otherwise
     void write_pipeline(const filepath& path, const std::string_view name) {
-      std::string text = read(resolve_asset_path(kDefaultProjectPipeline).resolved);
-      const std::string_view old_name = "name = \"default-instancing\"";
+      const bool declared = path.extension() == ".oass";
+      std::string text = read(resolve_asset_path(declared ? kDefaultProjectPipeline : kTomlPipeline).resolved);
+      const std::string_view old_name = declared ? "pipeline default-instancing" : "name = \"default-instancing\"";
       const size_t at = text.find(old_name);
       ASSERT_NE(at, std::string::npos);
-      text.replace(at, old_name.size(), std::format("name = \"{}\"", name));
+      text.replace(at, old_name.size(), declared ? std::format("pipeline {}", name) : std::format("name = \"{}\"", name));
       write(path, text);
     }
 
@@ -211,6 +216,18 @@ namespace other {
 
     static bool any_holds(std::span<const std::string> errors, const std::string_view part) {
       return std::ranges::any_of(errors, [part](const std::string& error) { return error.contains(part); });
+    }
+
+    /// a compile's warnings without the one every package gets today: a library the
+    ///  notices name whose licence's text the engine does not have
+    static ostd::vector<std::string> own_warnings(const compile_report& report) {
+      ostd::vector<std::string> own;
+      for (const std::string& warning : report.warnings) {
+        if (!warning.contains("without its licence's text")) {
+          own.push_back(warning);
+        }
+      }
+      return own;
     }
 
     bool nothing_was_written() const {
@@ -263,17 +280,19 @@ namespace other {
     EXPECT_TRUE(config.contains("core-log-level = \"info\""));
     EXPECT_TRUE(config.contains("core-log-file = \"logs/Sandbox Game.log\""));
     EXPECT_TRUE(config.contains("main-pipeline = \"default-instancing\""));
-    EXPECT_TRUE(config.contains("pipelines = [ \"engine://resources/editor-assets/default-pipeline.toml\" ]"));
+    EXPECT_TRUE(config.contains("pipelines = [ \"engine://resources/editor-assets/default-pipeline.oass\" ]"));
     EXPECT_TRUE(config.contains("other-lua-directory = \"engine/lua\""));
     EXPECT_FALSE(config.contains("vm-debug-mode"));
 
     /// of the engine: the pipeline and what it reaches, the fonts, the scripts side
     const filepath engine = package / "engine";
-    EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/editor-assets/default-pipeline.toml"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/editor-assets/default-pipeline.oass"));
     EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/basic-shading.frag"));
     EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/shader-modules/camera.glsl"));
     EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/smaa-area-tex.bin"));
     EXPECT_FALSE(std::filesystem::is_empty(engine / "resources/fonts"));
+    /// the kinds a declaration is of: the game compiles a .oass it is given as text
+    EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/ocmd/kinds.oass"));
     /// and not what no pipeline of this project reaches
     EXPECT_FALSE(std::filesystem::exists(engine / "resources/editor.lua"));
     EXPECT_FALSE(std::filesystem::exists(engine / "resources/models"));
@@ -304,7 +323,7 @@ namespace other {
 
     EXPECT_TRUE(std::filesystem::exists(package / kPackageMarker));
     EXPECT_FALSE(std::filesystem::exists(output / ".staging"));
-    EXPECT_TRUE(report.warnings.empty());
+    EXPECT_TRUE(own_warnings(report).empty());
   }
 
   TEST_F(project_compiler_tests, a_package_has_its_fonts_baked_and_a_projects_font_file_is_left_out) {
@@ -620,7 +639,7 @@ namespace other {
 
   TEST_F(project_compiler_tests, a_projects_own_pipeline_is_listed_from_its_folder_and_the_main_one_has_to_be_known) {
     write_pipeline("game/assets/pipelines/mine.toml", "mine");
-    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kDefaultProjectPipeline);
+    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kTomlPipeline);
     write("game/game.toml", two);
 
     compile_report report = compile(settings());
@@ -718,7 +737,7 @@ namespace other {
 
     /// several pipelines and no word on which one reaches the window
     write_pipeline("game/assets/pipelines/mine.toml", "mine");
-    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kDefaultProjectPipeline);
+    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kTomlPipeline);
     write("game/game.toml", two);
     preview = preview_project_compile(bus, project_folder);
     EXPECT_EQ(preview.pipelines, (ostd::vector<std::string>{ "mine", "default-instancing" }));
@@ -870,7 +889,7 @@ namespace other {
     EXPECT_EQ(readable_size(1536), "1.5 KB");
     EXPECT_EQ(readable_size(5 * 1024 * 1024), "5.0 MB");
     /// leaving something out is not a warning; only the Release one about nothing is here
-    EXPECT_TRUE(report.warnings.empty()) << report.warnings.front();
+    EXPECT_TRUE(own_warnings(report).empty()) << own_warnings(report).front();
   }
 
   TEST_F(project_compiler_tests, an_instance_of_a_prefab_is_laid_down_in_the_package_and_a_prefab_brings_what_it_reaches) {
@@ -895,7 +914,7 @@ namespace other {
 
     const compile_report report = compile(settings());
     ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
-    EXPECT_TRUE(report.warnings.empty()) << report.warnings.front();
+    EXPECT_TRUE(own_warnings(report).empty());
     const filepath game = report.package_root / "game";
 
     /// the packaged scene is plain objects: every one the prefab has, and no link
@@ -952,7 +971,7 @@ namespace other {
     EXPECT_EQ(left_out, (ostd::vector<std::string>{ "assets/materials/old.omat", "assets/models/statue.fbx", "assets/scenes/cut.oscn" }));
     /// excluding something the package uses is allowed, and said
     EXPECT_TRUE(any_holds(report.warnings, "'assets/textures/paint.png' is left out by [package] exclude, and something in the package uses it"));
-    EXPECT_EQ(report.warnings.size(), 1);
+    EXPECT_EQ(own_warnings(report).size(), 1);
   }
 
   TEST_F(project_compiler_tests, an_id_written_through_the_working_directory_is_given_the_mount_of_its_file) {
@@ -1113,6 +1132,236 @@ namespace other {
     EXPECT_TRUE(report.errors.empty());
     EXPECT_EQ(std::filesystem::last_write_time(package / "Sandbox Game.toml"), made_at);
     EXPECT_FALSE(std::filesystem::exists(output / ".staging"));
+  }
+
+  TEST_F(project_compiler_tests, each_kind_of_package_has_its_own_folder_and_says_what_it_is) {
+    struct expected_kind {
+      package_config config;
+      std::string_view word;
+      std::string_view folder;
+      bool debug;
+    };
+    const expected_kind kinds[] = {
+      { package_config::RELEASE, "release", "Sandbox Game", false },
+      { package_config::DEBUG, "debug", "Sandbox Game-debug", true },
+      { package_config::PROFILE, "profile", "Sandbox Game-profile", false },
+      { package_config::DEBUG_PROFILE, "debug-profile", "Sandbox Game-debug-profile", true },
+    };
+    for (const expected_kind& kind : kinds) {
+      const compile_report report = compile(settings(kind.config));
+      ASSERT_TRUE(report.success) << kind.word << ": " << (report.errors.empty() ? "" : report.errors.front());
+      const filepath package = output / kind.folder;
+      EXPECT_EQ(report.package_root, package) << kind.word;
+      EXPECT_EQ(package_kind_name(kind.config), kind.word);
+
+      /// said where a person looks and where the game reads it
+      EXPECT_TRUE(read(package / kPackageMarker).ends_with(std::format("\nkind: {}\n", kind.word))) << kind.word;
+      const std::string config = read(package / "Sandbox Game.toml");
+      EXPECT_TRUE(config.contains(std::format("[application]\nname = \"Sandbox Game\"\npackage-kind = \"{}\"\n", kind.word))) << kind.word;
+
+      /// the two debug kinds keep what a Debug package keeps; a profile one is as a release one
+      EXPECT_EQ(config.contains("core-log-level = \"debug\""), kind.debug) << kind.word;
+      EXPECT_EQ(config.contains("vm-debug-mode = false"), kind.debug) << kind.word;
+      EXPECT_EQ(config.contains("console-key = true"), kind.debug) << kind.word;
+      EXPECT_EQ(std::filesystem::exists(package / "other_runtime.pdb"), kind.debug) << kind.word;
+      EXPECT_EQ(any_holds(report.warnings, "needs the debug C runtime"), kind.debug) << kind.word;
+    }
+    /// four packages beside each other, none on another
+    for (const expected_kind& kind : kinds) {
+      EXPECT_TRUE(std::filesystem::exists(output / kind.folder / "Sandbox Game.exe")) << kind.word;
+    }
+
+    /// a build is named as the engine names it, in any case
+    EXPECT_TRUE(package_config_of_build("ProfileD") == package_config::DEBUG_PROFILE);
+    EXPECT_TRUE(package_config_of_build("profile") == package_config::PROFILE);
+    EXPECT_TRUE(package_config_of_build("Release") == package_config::RELEASE);
+    EXPECT_FALSE(package_config_of_build("Shipping").has_value());
+    EXPECT_EQ(package_build_name(package_config::DEBUG_PROFILE), "ProfileD");
+  }
+
+  TEST_F(project_compiler_tests, a_kind_whose_runtime_is_not_built_is_refused_with_the_build_to_make) {
+    for (const package_config config : { package_config::RELEASE, package_config::DEBUG, package_config::PROFILE, package_config::DEBUG_PROFILE }) {
+      const std::string_view build = package_build_name(config);
+      compile_settings no_runtime = settings(config);
+      no_runtime.engine->runtime_executable = sandbox / "engine/not-built" / build / "other_runtime.exe";
+      const compile_report report = compile(no_runtime);
+      EXPECT_FALSE(report.success) << build;
+      EXPECT_TRUE(any_holds(report.errors, std::format("a {} package is made from the engine's {} build", package_kind_name(config), build))) << build;
+      EXPECT_TRUE(nothing_was_written()) << build;
+    }
+  }
+
+  TEST_F(project_compiler_tests, a_plugin_is_taken_from_the_build_the_packages_kind_is_made_from) {
+    write("build/game/Profile/systems.dll", "profile systems");
+    write("build/game/Profile/systems.pdb", "profile symbols");
+    write("build/game/ProfileD/systems.dll", "debug profile systems");
+    write("build/game/ProfileD/systems.pdb", "debug profile symbols");
+    const std::string_view rest = std::string_view{ kProject }.substr(std::string_view{ kProject }.find("metadata"));
+    write("game/game.toml", std::format("[project]\nplugins = [ {{ name = \"Game Systems\", path = \"build/game/${{build-config}}/systems.dll\" }} ]\n{}", rest));
+
+    compile_report report = compile(settings(package_config::PROFILE));
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_EQ(read(report.package_root / "game/bin/systems.dll"), "profile systems");
+    EXPECT_FALSE(std::filesystem::exists(report.package_root / "game/bin/systems.pdb"));
+
+    report = compile(settings(package_config::DEBUG_PROFILE));
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_EQ(read(report.package_root / "game/bin/systems.dll"), "debug profile systems");
+    EXPECT_EQ(read(report.package_root / "game/bin/systems.pdb"), "debug profile symbols");
+
+    report = compile(settings());
+    EXPECT_FALSE(report.success);
+    EXPECT_TRUE(any_holds(report.errors, "there is no Release build of it at 'build/game/Release/systems.dll'"));
+  }
+
+  TEST_F(project_compiler_tests, a_plugin_marked_for_the_editor_is_left_out_of_the_package) {
+    write("build/game/Release/systems.dll", "release systems");
+    /// the editor's plugin is not built at all: a package does not ask for it
+    const std::string with_plugins = std::format(
+      "[project]\nplugins = [\n"
+      "  {{ name = \"Game Systems\", path = \"build/game/${{build-config}}/systems.dll\" }},\n"
+      "  {{ name = \"Level Tools\", path = \"build/tools/${{build-config}}/level-tools.dll\", editor-only = true }},\n"
+      "]\n{}",
+      std::string_view{ kProject }.substr(std::string_view{ kProject }.find("metadata")));
+    write("game/game.toml", with_plugins);
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+    EXPECT_EQ(read(game / "bin/systems.dll"), "release systems");
+    EXPECT_FALSE(std::filesystem::exists(game / "bin/level-tools.dll"));
+    /// the game's row points at its copy; the editor's is as it was written, for a game to skip
+    const std::string packaged = read(game / "game.toml");
+    EXPECT_TRUE(packaged.contains("  { name = \"Game Systems\", path = \"game/bin/systems.dll\" },\n"));
+    EXPECT_TRUE(packaged.contains("  { name = \"Level Tools\", path = \"build/tools/${build-config}/level-tools.dll\", editor-only = true },\n"));
+    EXPECT_EQ(read(project_folder / "game.toml"), with_plugins);
+  }
+
+  TEST_F(project_compiler_tests, a_pipeline_written_as_a_declaration_is_packaged_with_what_it_draws_with) {
+    write_pipeline("game/assets/pipelines/mine.oass", "mine");
+    write("game/game.toml", std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.oass\" ]\n", kProject));
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const std::string config = read(report.package_root / "Sandbox Game.toml");
+    EXPECT_TRUE(config.contains("main-pipeline = \"mine\""));
+    EXPECT_TRUE(config.contains("pipelines = [ \"game/assets/pipelines/mine.oass\" ]"));
+    /// the declaration goes as its text, with the shaders and seeds it names and the kinds it is read against
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/pipelines/mine.oass"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/basic-shading.frag"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/shader-modules/camera.glsl"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/smaa-area-tex.bin"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/ocmd/kinds.oass"));
+
+    /// a declaration that cannot be read stops the compile as a TOML one does
+    write("game/assets/pipelines/mine.oass", "pipeline mine {");
+    EXPECT_FALSE(compile(settings()).success);
+  }
+
+  TEST_F(project_compiler_tests, the_scripts_are_built_as_the_caller_says_then_the_project_then_the_packages_kind) {
+    /// unsaid: as the package's kind has them
+    EXPECT_EQ(compile(settings()).scripts_configuration, "Release");
+    EXPECT_EQ(compile(settings(package_config::DEBUG)).scripts_configuration, "Debug");
+    EXPECT_EQ(compile(settings(package_config::PROFILE)).scripts_configuration, "Release");
+    EXPECT_EQ(compile(settings(package_config::DEBUG_PROFILE)).scripts_configuration, "Debug");
+
+    /// the project file's word, whatever the package is
+    write("game/game.toml", std::format("{}\n[package]\nscripts = \"debug\"\n", kProject));
+    EXPECT_EQ(compile(settings()).scripts_configuration, "Debug");
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    EXPECT_EQ(preview_project_compile(bus, project_folder).scripts_configuration, "debug");
+
+    /// and the caller's over that
+    compile_settings told = settings(package_config::DEBUG);
+    told.scripts_configuration = "Release";
+    compile_report report = compile(told);
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_EQ(report.scripts_configuration, "Release");
+
+    /// a word that is neither is refused before anything is written
+    std::filesystem::remove_all(output);
+    told.scripts_configuration = "Fast";
+    report = compile(told);
+    EXPECT_FALSE(report.success);
+    EXPECT_TRUE(any_holds(report.errors, "the scripts are built as Debug or Release, not 'Fast'"));
+    write("game/game.toml", std::format("{}\n[package]\nscripts = true\n", kProject));
+    report = compile(settings());
+    EXPECT_FALSE(report.success);
+    EXPECT_TRUE(any_holds(report.errors, "[package] scripts is \"debug\" or \"release\""));
+    EXPECT_TRUE(nothing_was_written());
+
+    /// the Compile window keeps it with its other choices, and takes it out again
+    const filepath file = project_folder / "game.toml";
+    write("game/game.toml", kProject);
+    EXPECT_FALSE(save_compile_choices(project_folder, { .scripts_configuration = "debug" }).has_value());
+    EXPECT_TRUE(read(file).ends_with("\n[package]\nscripts = \"debug\"\n"));
+    EXPECT_EQ(preview_project_compile(bus, project_folder).scripts_configuration, "debug");
+    const std::string kept = read(file);
+    EXPECT_FALSE(save_compile_choices(project_folder, { .scripts_configuration = "debug" }).has_value());
+    EXPECT_EQ(read(file), kept);
+    EXPECT_FALSE(save_compile_choices(project_folder, { .scripts_configuration = std::string{ kScriptsAsThePackage } }).has_value());
+    EXPECT_FALSE(read(file).contains("scripts = "));
+    EXPECT_TRUE(preview_project_compile(bus, project_folder).scripts_configuration.empty());
+  }
+
+  TEST_F(project_compiler_tests, a_package_names_the_libraries_it_carries_and_tracy_only_when_it_profiles) {
+    compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const std::string notices = read(report.package_root / kNoticesFile);
+    EXPECT_TRUE(notices.starts_with("Third-party notices\n"));
+    for (const std::string_view library : { "Dear ImGui", "Jolt Physics", "Lua", "Open Asset Import Library (Assimp)", "FreeType", "BlexMono Nerd Font" }) {
+      EXPECT_TRUE(notices.contains(std::format("\n{}\nlicence: ", library))) << library;
+    }
+    /// a licence's text follows its library, in the file's one line ending
+    EXPECT_TRUE(notices.contains("\nDear ImGui\nlicence: MIT\n"));
+    EXPECT_TRUE(notices.contains("Omar Cornut"));
+    EXPECT_TRUE(notices.contains("Permission is hereby granted, free of charge"));
+    EXPECT_FALSE(notices.contains('\r'));
+
+    /// a library the engine has no text for is named without one, and the report says so
+    EXPECT_TRUE(notices.contains("\nSteamworks SDK\nlicence: Valve's Steamworks SDK terms\n"));
+    EXPECT_TRUE(any_holds(report.warnings, "the notices name 'Steamworks SDK' without its licence's text"));
+    EXPECT_TRUE(own_warnings(report).empty());
+
+    /// Tracy is in a game only when its runtime is a profiling one
+    EXPECT_FALSE(notices.contains("Tracy Profiler"));
+    for (const package_config config : { package_config::PROFILE, package_config::DEBUG_PROFILE }) {
+      report = compile(settings(config));
+      ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+      EXPECT_TRUE(read(report.package_root / kNoticesFile).contains("\nTracy Profiler\nlicence: BSD 3-Clause\n")) << package_kind_name(config);
+    }
+  }
+
+  TEST_F(project_compiler_tests, the_projects_input_maps_are_named_in_the_packaged_project_file) {
+    /// a project with none has nothing written of them
+    compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_FALSE(read(report.package_root / "game/game.toml").contains("[input]"));
+
+    /// found wherever they are under the project's folder, with no key that names them
+    write("game/assets/input/game.oass", "input-map game { context play { active = true  action jump { key = SPACE } } }\n");
+    write("game/assets/minigame/minigame.oass", "input-map minigame { context fishing { action reel { key = SPACE } } }\n");
+    report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+    EXPECT_TRUE(read(game / "game.toml").contains("\n[input]\nmaps = [ \"game/assets/input/game.oass\", \"game/assets/minigame/minigame.oass\" ]\n"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(game / "assets/input/game.oass"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(game / "assets/minigame/minigame.oass"));
+    EXPECT_EQ(read(project_folder / "game.toml"), kProject);
+
+    /// a map the project keeps out of its packages is not named either
+    write("game/game.toml", std::format("{}\n[package]\nexclude = [ \"assets/minigame/**\" ]\n", kProject));
+    report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_TRUE(read(report.package_root / "game/game.toml").contains("\n[input]\nmaps = [ \"game/assets/input/game.oass\" ]\n"));
+    EXPECT_FALSE(std::filesystem::exists(report.package_root / "game/assets/minigame/minigame.oass"));
+
+    /// the list as a line of the file: replaced where it stands, added where it is not
+    const std::string maps[] = { "game/a.oass", "game/b.oass" };
+    EXPECT_EQ(set_toml_string_array("[input]\nmaps = []\n", "input", "maps", maps), "[input]\nmaps = [ \"game/a.oass\", \"game/b.oass\" ]\n");
+    EXPECT_EQ(set_toml_string_array("[vm]\n", "input", "maps", std::span{ maps, 1 }), "[vm]\n\n[input]\nmaps = [ \"game/a.oass\" ]\n");
+    EXPECT_EQ(set_toml_string_array("[input]\n", "input", "maps", {}), "[input]\nmaps = []\n");
   }
 
   /// the same project, compiled through a session on a real job system

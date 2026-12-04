@@ -14,16 +14,15 @@ namespace other {
     enum function : uint8_t {
       LOADED = 0x00,
       LOAD = 0x01,
-      UNLOAD = 0x02,
       NUM_FUNCTIONS
     };
     ~project_device() override = default;
 
     std::string_view device_name() const override { return "project"; }
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_PROJECT; }
+    bool serves(driver* host) const override;
 
     std::span<const function_descriptor> functions() const override;
-    void dispatch(uint8_t function_id, other_command_device* device) override;
   };
   static_assert(is_command_device<project_device>, "project_device must be a command_device");
 

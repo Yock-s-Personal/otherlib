@@ -1376,6 +1376,10 @@ namespace other {
         glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer_id);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, renderbuffer_id);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+        /// the depth made here is no attachment the framebuffer knows of, so its clear is asked
+        ///  for here: a clear of colour does not clear depth with it
+        itr->second.clear_mask |= framebuffer::DEPTH_BIT;
       }
     }
 
@@ -2289,13 +2293,13 @@ namespace other {
   int32_t opengl_api::get_gl_clear_bits(int32_t mask) const {
     int32_t gl_bits = 0;
 
+    /// each bit is its own: a pass that clears its colour and reads the depth another pass
+    ///  wrote, as the see-through pass does, keeps that depth
     if ((mask & framebuffer::COLOR_BIT) == framebuffer::COLOR_BIT) {
       gl_bits |= GL_COLOR_BUFFER_BIT;
+    }
+    if ((mask & framebuffer::DEPTH_BIT) == framebuffer::DEPTH_BIT) {
       gl_bits |= GL_DEPTH_BUFFER_BIT;
-    } else {
-      if ((mask & framebuffer::DEPTH_BIT) == framebuffer::DEPTH_BIT) {
-        gl_bits |= GL_DEPTH_BUFFER_BIT;
-      }
     }
 
     if ((mask & framebuffer::STENCIL_BIT) == framebuffer::STENCIL_BIT) {

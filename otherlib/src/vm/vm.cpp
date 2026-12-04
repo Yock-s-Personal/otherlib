@@ -70,6 +70,7 @@ namespace other {
     std::ranges::fill(data, 0);
 
     device->program_load_cursor = device->kProgramStartAddress;
+    device->scratch_used = 0;
     device->pc = device->kProgramStartAddress;
     device->index = 0;
 
@@ -148,6 +149,7 @@ namespace other {
       device->write_register_from_u64(i, 0);
     }
     device->program_load_cursor = other_command_device::kProgramStartAddress;
+    device->scratch_used = 0;
     device->pc = other_command_device::kProgramStartAddress;
     device->index = 0;
     device->sp = 0;
@@ -195,6 +197,7 @@ namespace other {
 
     device->pc = device->globalize_address(&device->current_program_metadata, device->current_program_metadata.entry_point());
     device->program_load_cursor += program_size;
+    device->scratch_used = 0;
     device->stopped = false;
     device->current_instruction = { opcode_read_program_counter(device) };
 
@@ -228,6 +231,8 @@ namespace other {
     PROFILE_SECTION("vm::run_frame");
     /// a yield lasts until the frame after the one it was made in
     remove_flag(device, other_command_device::YIELDED);
+    /// what the last frame's run made is done with
+    device->scratch_used = 0;
 
     uint32_t executed = 0;
     while (executed < max_instructions && !device->stopped && !has_flag(device, other_command_device::STOPPED) &&
@@ -283,6 +288,8 @@ namespace other {
     const other_command_device::state kept_state = device->current_state;
     const bool kept_stopped = device->stopped;
     const instruction kept_instruction = device->current_instruction;
+    /// what the block makes as it runs is given back with it; what its caller made stays
+    const uint16_t kept_scratch = device->scratch_used;
 
     for (size_t i = 0; i < arguments.size(); ++i) {
       device->write_register_from_u64(static_cast<uint8_t>(i), arguments[i]);
@@ -335,6 +342,7 @@ namespace other {
     device->current_state = kept_state;
     device->stopped = kept_stopped;
     device->current_instruction = kept_instruction;
+    device->scratch_used = kept_scratch;
     return result;
   }
 

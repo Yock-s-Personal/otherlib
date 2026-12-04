@@ -23,12 +23,15 @@ namespace other {
         "\n"
         "options:\n"
         "  -o, --out <dir>            where the package folder is made (default: 'packages' in the working directory)\n"
-        "  -c, --config <config>      Release (default) or Debug; a Debug package gets '-debug' on its name\n"
+        "  -c, --config <config>      Release (default), Debug, Profile or ProfileD: the build of the engine the package is\n"
+        "                             made from. all but Release say so on the folder's name: '-debug', '-profile', '-debug-profile'\n"
+        "      --scripts <config>     Debug or Release for the project's C#, whatever the package is; unsaid, the project file's\n"
+        "                             [package] scripts, and without that Debug for Debug and ProfileD and Release for the others\n"
         "      --public-name <name>   the game's name for this package: its folder, executable and window title\n"
         "      --starting-scene <s>   the scene the game starts in, when the project names none or another is wanted\n"
         "      --main-pipeline <p>    the pipeline whose image reaches the window, when the project has several\n"
         "\n"
-        "the three names override the project file for this package only; nothing is written back to it";
+        "the three names and --scripts override the project file for this package only; nothing is written back to it";
 
       struct parsed_arguments {
         opt<filepath> project = std::nullopt;
@@ -59,11 +62,16 @@ namespace other {
             if (!value(text)) {
               return parsed;
             }
-            if (*text != "Debug" && *text != "Release") {
-              parsed.error = std::format("a package is Debug or Release, not '{}'", *text);
+            const opt<package_config> config = package_config_of_build(*text);
+            if (!config.has_value()) {
+              parsed.error = std::format("a package is Release, Debug, Profile or ProfileD, not '{}'", *text);
               return parsed;
             }
-            parsed.settings.config = *text == "Debug" ? package_config::DEBUG : package_config::RELEASE;
+            parsed.settings.config = *config;
+          } else if (arg == "--scripts") {
+            if (!value(parsed.settings.scripts_configuration)) {
+              return parsed;
+            }
           } else if (arg == "--public-name") {
             if (!value(parsed.settings.public_name)) {
               return parsed;

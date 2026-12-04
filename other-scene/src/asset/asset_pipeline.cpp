@@ -270,6 +270,10 @@ namespace other {
     }
 
     get_events().trigger_event(get_asset_event_name(asset_ptr->asset_type, event_name), asset_ptr->id);
+    /// and one for a load of any kind, for a script that waits on what it asked for
+    if (pipeline_state.loading) {
+      get_events().trigger_event(kAssetLoadedEvent, asset_ptr->id);
+    }
 
     /// \todo remove this
     if (on_success_callback != nullptr) {
@@ -294,6 +298,9 @@ namespace other {
       on_failure_callback(asset_ptr, error_message);
     }
     get_events().trigger_event(get_asset_event_name(asset_ptr->asset_type, event_name), asset_ptr->id);
+    if (pipeline_state.loading) {
+      get_events().trigger_event(kAssetLoadFailedEvent, asset_ptr->id);
+    }
   }
 
   namespace detail {

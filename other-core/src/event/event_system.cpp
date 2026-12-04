@@ -229,6 +229,13 @@ namespace other {
     return std::ranges::find_if(registered_events, [event_id](const event_ctx& ctx) { return ctx.ev.id == event_id; }) != registered_events.end();
   }
 
+  bool event_system::has_listeners(const std::string_view name) const {
+    const natural_t event_id = FNV(name);
+    std::scoped_lock lock(events_mutex);
+    const auto itr = std::ranges::find_if(registered_events, [event_id](const event_ctx& ctx) -> bool { return ctx.ev.id == event_id; });
+    return itr != registered_events.end() && !itr->listeners.empty();
+  }
+
   void event_system::post_event_callback(natural_t event_id, microseconds duration) {
     PROFILE_SECTION("event_system::post_event_callback");
     {

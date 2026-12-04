@@ -88,7 +88,7 @@ namespace other {
       void fold(scene& s, const scene_tree::node* node, bool in_rectangle, const sources& from, folded& into, size_t& elements) {
         for (const scene_tree::node* child : node->children) {
           const scene_object* object = child->object;
-          if (object == nullptr || !object->visible || s.get_component<ui_canvas_component>(object) != nullptr) {
+          if (object == nullptr || !object->visible || !object->active || s.get_component<ui_canvas_component>(object) != nullptr) {
             continue;
           }
 
@@ -194,7 +194,7 @@ namespace other {
       void make(scene& s, const scene_tree::node* node, const rect& parent, bool in_rectangle, drawn_picture& parents_picture, const sources& from, made_canvas& made) {
         for (const scene_tree::node* child : node->children) {
           const scene_object* object = child->object;
-          if (object == nullptr || !object->visible || s.get_component<ui_canvas_component>(object) != nullptr) {
+          if (object == nullptr || !object->visible || !object->active || s.get_component<ui_canvas_component>(object) != nullptr) {
             continue;
           }
 
@@ -277,7 +277,7 @@ namespace other {
 
       s.each_component<ui_canvas_component>([&](const auto& handle, const ui_canvas_component& canvas) {
         const scene_object* object = handle.object;
-        if (object == nullptr || !object->visible || !canvas.visible || canvas.space >= canvas_space::NUM_CANVAS_SPACES) {
+        if (object == nullptr || !object->visible_in_scene || !object->active_in_scene || !canvas.visible || canvas.space >= canvas_space::NUM_CANVAS_SPACES) {
           return;
         }
         const bool in_world = canvas.space == canvas_space::WORLD;

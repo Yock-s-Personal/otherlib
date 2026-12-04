@@ -93,6 +93,10 @@ namespace other {
     ///  is put, and holds that object's name
     struct object_name : refl::attr::usage::field {};
 
+    /// the number is a mask of the project's physics layers, a bit for each: it is shown
+    ///  as the layers' names, each to be ticked
+    struct layer_mask : refl::attr::usage::field {};
+
   }  // namespace attr
 
   struct reflection_data {

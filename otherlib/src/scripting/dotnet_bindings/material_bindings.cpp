@@ -23,6 +23,7 @@
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 
 namespace other {
   namespace bindings {
@@ -77,31 +78,30 @@ namespace other {
     natural_t native_material_find(const char* path) {
       ASSERT_MAIN_THREAD();
       PROFILE_SECTION("bindings::native_material_find");
-      driver* host = detail::get_dotnet_native_driver_unchecked();
+      const asset_handler* assets = script_assets::handler();
       const std::string_view asked = text_of(path);
-      if (host == nullptr || asked.empty()) {
+      if (assets == nullptr || asked.empty()) {
         return 0;
       }
       /// read as any asset path is: it may name a mount
       const asset_path resolved = find_asset_path(asked);
-      const natural_t id = host->get_asset_id_from_path(resolved.found() ? resolved.resolved : filepath{ asked });
-      const natural_t handle = id != 0 ? host->get_asset_hash(id) : 0;
+      return native_material_of_asset(assets->get_asset_id_from_path(resolved.found() ? resolved.resolved : filepath{ asked }));
+    }
+
+    natural_t native_material_of_asset(natural_t asset_id) {
+      const asset_handler* assets = script_assets::handler();
+      const natural_t handle = assets != nullptr && asset_id != 0 ? assets->get_asset_hash(asset_id) : 0;
       return loaded(handle) != nullptr ? handle : 0;
     }
 
     natural_t native_material_of_object(natural_t object_id) {
       ASSERT_MAIN_THREAD();
       scene* active = detail::get_active_scene_checked();
-      driver* host = detail::get_dotnet_native_driver_unchecked();
-      if (active == nullptr || host == nullptr || !active->has_component<render_component>(object_id)) {
+      if (active == nullptr || !active->has_component<render_component>(object_id)) {
         return 0;
       }
       const render_component* drawn = active->get_component<render_component>(object_id);
-      if (drawn == nullptr || drawn->material_asset_id == 0) {
-        return 0;
-      }
-      const natural_t handle = host->get_asset_hash(drawn->material_asset_id);
-      return loaded(handle) != nullptr ? handle : 0;
+      return drawn != nullptr ? native_material_of_asset(drawn->material_asset_id) : 0;
     }
 
     const char* native_material_name(natural_t material) {

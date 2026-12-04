@@ -129,6 +129,7 @@ namespace other {
     OPCODE_CATEGORY_PROGRAM_FLOW = 0x2,
     OPCODE_CATEGORY_ARITHMETIC = 0x3,
     OPCODE_CATEGORY_SCENE_TABLE = 0x4,
+    OPCODE_CATEGORY_NUMBERS = 0x5,
 
     // ...
 
@@ -264,6 +265,37 @@ namespace other {
   uint32_t opcode_shift_left_x_by_y_set_z(uint8_t x, uint8_t y, uint8_t z);
   /// 48xxyy00 (rshift x, y, z?)
   uint32_t opcode_shift_right_x_by_y_set_z(uint8_t x, uint8_t y, uint8_t z);
+
+  /// 5 table (numbers): a register read as a decimal of 64 bits or as a signed whole number,
+  ///  and a read through a register. the type nibble is the value here
+  enum number_opcode : uint8_t {
+    /// 50xxyy00 (fadd x, y) to 53xxyy00 (fdiv x, y): R[x] = R[x] op R[y], as decimals
+    NUMBER_FADD = 0x0,
+    NUMBER_FSUB,
+    NUMBER_FMUL,
+    NUMBER_FDIV,
+    /// 54xxyyzz (fcmp x, y, z?), 55 (fcmpgt), 56 (fcmplt): R[z] = R[x] op R[y], as decimals
+    NUMBER_FCMP,
+    NUMBER_FCMPGT,
+    NUMBER_FCMPLT,
+    /// 57xxyy00 (itof x, y?): R[y] = R[x] as a decimal
+    NUMBER_ITOF,
+    /// 58xxyy00 (ftoi x, y?): R[y] = R[x] with what is after the point dropped
+    NUMBER_FTOI,
+    /// 59xxyy00 (fround x, y?): R[y] = the whole number nearest R[x]
+    NUMBER_FROUND,
+    /// 5Axxyyzz (scmpgt x, y, z?), 5B (scmplt): R[z] = R[x] op R[y], signed
+    NUMBER_SCMPGT,
+    NUMBER_SCMPLT,
+    /// 5Cxxyy00 (sdiv x, y), 5D (smod x, y): R[x] = R[x] op R[y], signed
+    NUMBER_SDIV,
+    NUMBER_SMOD,
+    /// 5Exxyy00 (peek x, y): R[y] = MEM[R[x]]
+    NUMBER_PEEK,
+
+    NUM_NUMBER_OPCODES,
+  };
+  uint32_t opcode_number(number_opcode type, uint8_t x, uint8_t y, uint8_t z = 0);
 
 }  // namespace other
 

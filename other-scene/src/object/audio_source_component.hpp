@@ -24,6 +24,8 @@ namespace other {
 
     bool playing = false;  /// desired state; true == autoplay on scene play; flipped back to false
                            ///  when a non-looping voice finishes (pollable completion signal for scripts)
+    /// held where it is and not heard, and goes on from there when this is taken off
+    bool paused = false;
     bool looping = false;
     float volume = 1.f;  /// multiplier over the clip's sidecar default gain
     float pitch = 1.f;
@@ -35,7 +37,12 @@ namespace other {
     float min_distance = 1.f;
     float max_distance = 500.f;
     float doppler_factor = 1.f;  /// 0 disables
+    /// it is not slowed, quickened or held with the scene's time: music, a menu's click
+    bool ignore_time_scale = false;
 
+    /// where a script asked it to go on from, in seconds, until the reconciler has moved
+    ///  the voice there. below 0 for nothing asked
+    float seek_to = -1.f;
     /// runtime state, never reflected: rebuilt by the reconciler whenever identity changes, so
     ///  codec restores/hot reloads need no ceremony; voice_id is a core alias (no audio include here)
     voice_id voice = 0;
@@ -51,6 +58,7 @@ OTHER_REFLECT(
   field(clip_asset_id, other::attr::serializable("Clip"),
         other::attr::asset_identifier_field(other::asset::AUDIO)),
   field(playing, other::attr::serializable("Playing"), other::attr::tooltip("On: it plays when the scene starts. It goes off by itself when a sound that does not loop ends.")),
+  field(paused, other::attr::serializable("Paused"), other::attr::tooltip("On: it is held where it is, and goes on from there when this is taken off.")),
   field(looping, other::attr::serializable("Looping")),
   field(volume, other::attr::serializable("Volume"), other::attr::tooltip("Multiplies the clip's own loudness.")),
   field(pitch, other::attr::serializable("Pitch"), other::attr::tooltip("1 is the clip as it was recorded.")),
@@ -58,6 +66,8 @@ OTHER_REFLECT(
   field(spatial, other::attr::serializable("Spatial"), other::attr::tooltip("On: it is heard from where its object is. Off: it is the same everywhere, as music and a menu's sounds are.")),
   field(min_distance, other::attr::serializable("Min Distance"), other::attr::tooltip("Nearer than this it gets no louder.")),
   field(max_distance, other::attr::serializable("Max Distance"), other::attr::tooltip("Farther than this it gets no quieter.")),
-  field(doppler_factor, other::attr::serializable("Doppler"), other::attr::tooltip("How much its pitch bends as it and the listener move. 0 is not at all.")))
+  field(doppler_factor, other::attr::serializable("Doppler"), other::attr::tooltip("How much its pitch bends as it and the listener move. 0 is not at all.")),
+  field(ignore_time_scale, other::attr::serializable("Ignore Time Scale"),
+        other::attr::tooltip("On: it plays at its own speed whatever the scene's time scale is, and is not held when the scene's time stands still. For music and a menu's sounds.")))
 
 #endif  // OTHER_SCENE_OBJECT_AUDIO_SOURCE_COMPONENT_HPP

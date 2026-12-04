@@ -17,6 +17,7 @@
 #include "file/filesystem.hpp"
 #include "file/glob.hpp"
 #include "file/path_helpers.hpp"
+#include "input/input_map_declarations.hpp"
 #include "serialization/prefab_library.hpp"
 #include "serialization/prefab_link.hpp"
 #include "serialization/scene_serializer.hpp"
@@ -38,6 +39,7 @@ namespace other {
 
     constexpr std::string_view kStagingFolder = ".staging";
     constexpr std::string_view kBootProgram = "boot.obin";
+    constexpr std::string_view kNoticeRule = "================================================================================";
     /// what a project folder holds that a package must not: build output, logs, source control
     /// .other is the editor's own working data for the project: where each graph's nodes
     ///  are drawn, and the fonts kept from being made again
@@ -329,6 +331,25 @@ namespace other {
       return table.at_path("project.public-name").value_or(name);
     }
 
+    /// a word whatever its case, as a person types "Debug" and a project file has "debug"
+    bool same_word(const std::string_view a, const std::string_view b) {
+      return std::ranges::equal(a, b, [](const char x, const char y) -> bool { return detail::fold_case(x) == detail::fold_case(y); });
+    }
+
+    /// whether the scripts' configuration, as a caller or a project file says it, is the
+    ///  debug one; empty when it is neither of the two
+    opt<bool> debug_scripts_named(const std::string_view word) {
+      if (same_word(word, "debug")) {
+        return true;
+      }
+      return same_word(word, "release") ? opt<bool>{ false } : std::nullopt;
+    }
+
+    /// what a kind adds to its package folder's name; a release package has the name alone
+    std::string package_folder_suffix(const package_config config) {
+      return config == package_config::RELEASE ? std::string{} : std::format("-{}", package_kind_name(config));
+    }
+
     struct plugin_entry {
       std::string name;
       /// the path as the project file has it, which is what is replaced in the packaged file
@@ -356,7 +377,10 @@ namespace other {
       filepath base;
       std::string project_text;
       toml::table table;
+      /// the two debug kinds: symbols, the louder log and the console
       bool debug = false;
+      /// what the project's C# is built as, which is its own choice and not the kind's
+      bool debug_scripts = false;
 
       std::string public_name;
       filepath output;
@@ -373,6 +397,8 @@ namespace other {
       ostd::vector<plugin_entry> plugins;
       ostd::vector<std::string> config_pipelines;
       std::string main_pipeline;
+      /// the project's input maps, as the packaged project file names them
+      ostd::vector<std::string> input_maps;
       /// engine files the package needs, absolute
       ostd::vector<filepath> engine_files;
       /// the project's files that something in the package uses, as file keys
@@ -509,6 +535,7 @@ namespace other {
       bool collect_rendering();
       void collect_scene_assets();
       void collect_model_files(const filepath& model);
+      void collect_input_maps();
       bool copy_runtime();
       bool copy_engine();
       bool copy_project();
@@ -517,6 +544,7 @@ namespace other {
       bool copy_plugins();
       bool write_project_file();
       bool write_runtime_config();
+      bool write_notices();
       bool swap_in();
     };
 
@@ -530,7 +558,7 @@ namespace other {
       project_folder = project_file.parent_path();
       project_name = project_folder.filename().string();
       base = project_folder.parent_path();
-      debug = settings.config == package_config::DEBUG;
+      debug = is_debug_package(settings.config);
 
       const opt<std::string> text = read_text(project_file);
       if (!text.has_value()) {
@@ -555,11 +583,12 @@ namespace other {
         return true;
       }
       if (!std::filesystem::is_regular_file(engine.runtime_executable, ec)) {
-        return fail(std::format("the runtime to package, '{}', does not exist", engine.runtime_executable.string()));
+        return fail(std::format("the runtime to package, '{}', does not exist; a {} package is made from the engine's {} build, which has to be built first",
+                                engine.runtime_executable.string(), package_kind_name(settings.config), package_build_name(settings.config)));
       }
 
       if (debug) {
-        warn("a Debug package needs the debug C runtime, so it starts only on a machine that has Visual Studio; ship the Release package");
+        warn(std::format("a {} package needs the debug C runtime, so it starts only on a machine that has Visual Studio; ship the Release package", package_build_name(settings.config)));
       }
       return true;
     }
@@ -589,6 +618,24 @@ namespace other {
       if (const toml::node_view console = table.at_path("package.console"); console && !console.is_boolean()) {
         return fail("[package] console is true or false: whether the packaged game has the engine's console");
       }
+
+      /// the caller's, then the project's, then as the package's kind has it
+      opt<std::string> scripts = settings.scripts_configuration;
+      if (const toml::node_view written = table.at_path("package.scripts"); !scripts.has_value() && written) {
+        scripts = written.value<std::string>();
+        if (!scripts.has_value()) {
+          return fail("[package] scripts is \"debug\" or \"release\": what the project's C# is built as");
+        }
+      }
+      debug_scripts = debug;
+      if (scripts.has_value()) {
+        const opt<bool> named = debug_scripts_named(*scripts);
+        if (!named.has_value()) {
+          return fail(std::format("the scripts are built as Debug or Release, not '{}'", *scripts));
+        }
+        debug_scripts = *named;
+      }
+      report.scripts_configuration = debug_scripts ? "Debug" : "Release";
       return read("keep", kept) && read("exclude", excluded);
     }
 
@@ -605,8 +652,8 @@ namespace other {
         return fail(std::format("the output folder '{}' is inside the project, which would put the package in its own copy; choose one outside it", output.string()));
       }
 
-      /// a Debug package never lands on a Release one
-      const std::string package_name = debug ? std::format("{}-debug", public_name) : public_name;
+      /// each kind has its own folder, so a package of one never lands on another's
+      const std::string package_name = std::format("{}{}", public_name, package_folder_suffix(settings.config));
       final_folder = output / package_name;
       staging = output / kStagingFolder / package_name;
       staged_project = staging / project_name;
@@ -719,9 +766,14 @@ namespace other {
       if (listed == nullptr) {
         return true;
       }
-      const std::string_view built = debug ? "Debug" : "Release";
+      const std::string_view built = package_build_name(settings.config);
       for (const toml::node& entry : *listed) {
         const toml::table* row = entry.as_table();
+        /// an editor's plugin is not the game's: it is not looked for and not copied. its row
+        ///  stays in the packaged file as it is, and a game does not load such a row
+        if (row != nullptr && row->at_path("editor-only").value_or(false)) {
+          continue;
+        }
         const opt<std::string> name = row == nullptr ? std::nullopt : row->at_path("name").value<std::string>();
         const opt<std::string> written = row == nullptr ? std::nullopt : row->at_path("path").value<std::string>();
         if (!name.has_value() || !written.has_value()) {
@@ -781,9 +833,9 @@ namespace other {
       if (const opt<std::string> csproj = table.at_path("scripting.cs_project").value<std::string>(); csproj.has_value()) {
         const script_assembly_result built = build_script_assembly({
           .csproj = project_path(*csproj),
-          .configuration = debug ? "Debug" : "Release",
+          .configuration = debug_scripts ? "Debug" : "Release",
           .destination = destination,
-          .copy_symbols = debug,
+          .copy_symbols = debug_scripts,
           .should_stop = [this]() -> bool { return cancelled(); },
         });
         if (cancelled()) {
@@ -994,6 +1046,24 @@ namespace other {
       }
     }
 
+    void compile_run::collect_input_maps() {
+      for (const filepath& file : find_input_map_files(project_folder)) {
+        const opt<filepath> relative = inside(project_folder, file);
+        if (!relative.has_value()) {
+          continue;
+        }
+        /// what copy_project never copies is not named: the folders it skips, and what the
+        ///  project keeps out of its packages
+        const std::string name = relative->generic_string();
+        const std::string top = relative->begin()->string();
+        if (std::ranges::find(kSkippedProjectFolders, top) != kSkippedProjectFolders.end() || name.starts_with("assets/vm/") || excluded.matches(name)) {
+          continue;
+        }
+        used.push_back(file_key(*relative));
+        input_maps.push_back(std::format("{}/{}", project_name, name));
+      }
+    }
+
     bool compile_run::copy_runtime() {
       if (!copy(engine.runtime_executable, staging / std::format("{}.exe", public_name))) {
         return false;
@@ -1024,6 +1094,11 @@ namespace other {
       }
       if (const filepath layout = resources / "ui" / "default_ui_layout.ini"; std::filesystem::is_regular_file(layout, ec)) {
         engine_files.push_back(layout);
+      }
+      /// a declaration (.oass) goes as its text and is compiled by the game, which then looks
+      ///  for the engine's kinds here: without them a material written as one is not read
+      if (const filepath kinds = resources / "ocmd" / "kinds.oass"; std::filesystem::is_regular_file(kinds, ec)) {
+        engine_files.push_back(kinds);
       }
 
       std::ranges::sort(engine_files);
@@ -1260,6 +1335,10 @@ namespace other {
         text = set_toml_string(text, "scripting", "assembly", packaged_assembly);
       }
       text = set_toml_string(text, "scene-graph", "starting-scene", starting_scene);
+      /// a game looks through no folders for its input maps, so the ones found are named here
+      if (!input_maps.empty()) {
+        text = set_toml_string_array(text, "input", "maps", input_maps);
+      }
       const filepath packaged = staged_project / project_file.filename();
       return write_text(packaged, text) ? true : fail(std::format("could not write '{}'", packaged.string()));
     }
@@ -1278,6 +1357,7 @@ namespace other {
       }
       text += "\n[application]\n";
       text += std::format("name = {}\n", toml_string(public_name));
+      text += std::format("package-kind = {}\n", toml_string(package_kind_name(settings.config)));
       text += std::format("core-log-level = {}\n", toml_string(debug ? "debug" : "info"));
       text += std::format("core-log-file = {}\n", toml_string(std::format("logs/{}.log", public_name)));
       text += "auto-play-loaded-scenes = true\n";
@@ -1303,9 +1383,64 @@ namespace other {
       if (!write_text(config, text)) {
         return fail(std::format("could not write '{}'", config.string()));
       }
-      return write_text(staging / kPackageMarker, "this folder was made by an Other Environment project compile, which replaces it when it runs again\n") ?
-        true :
-        fail(std::format("could not write '{}'", (staging / kPackageMarker).string()));
+      const std::string marker = std::format("this folder was made by an Other Environment project compile, which replaces it when it runs again\nkind: {}\n", package_kind_name(settings.config));
+      return write_text(staging / kPackageMarker, marker) ? true : fail(std::format("could not write '{}'", (staging / kPackageMarker).string()));
+    }
+
+    bool compile_run::write_notices() {
+      const filepath list = engine.root / kNoticesList;
+      const opt<std::string> list_text = read_text(list);
+      /// an engine without the list still packages, and says the package lacks its notices
+      if (!list_text.has_value()) {
+        warn(std::format("the engine has no list of third-party notices at '{}', so the package has no '{}'", list.string(), kNoticesFile));
+        return true;
+      }
+      toml::table listed;
+      try {
+        listed = toml::parse(*list_text);
+      } catch (const std::exception& e) {
+        return fail(std::format("the list of third-party notices, '{}', cannot be read: {}", list.string(), e.what()));
+      }
+      const toml::array* libraries = listed["library"].as_array();
+      if (libraries == nullptr) {
+        return fail(std::format("the list of third-party notices, '{}', has no [[library]] rows", list.string()));
+      }
+
+      std::string text = std::format("Third-party notices\n\n{} is made with Other Environment and carries the work of the libraries below.\nEach is named with its licence, and the licence's text follows it.\n", public_name);
+      for (const toml::node& entry : *libraries) {
+        const toml::table* row = entry.as_table();
+        const opt<std::string> name = row == nullptr ? std::nullopt : row->at_path("name").value<std::string>();
+        const opt<std::string> licence = row == nullptr ? std::nullopt : row->at_path("licence").value<std::string>();
+        if (!name.has_value() || !licence.has_value()) {
+          return fail(std::format("a library in '{}' has no name or no licence", list.string()));
+        }
+        const std::string when = row->at_path("when").value_or(std::string{ "always" });
+        if (when != "always" && when != "profile") {
+          return fail(std::format("'{}' in '{}' is carried \"always\" or in a \"profile\" package, not '{}'", *name, list.string(), when));
+        }
+        /// Tracy is in a game only when its runtime was built with it
+        if (when == "profile" && !is_profile_package(settings.config)) {
+          continue;
+        }
+
+        text += std::format("\n{}\n{}\nlicence: {}\n{}\n\n", kNoticeRule, *name, *licence, kNoticeRule);
+        const opt<std::string> file = row->at_path("file").value<std::string>();
+        opt<std::string> licence_text = file.has_value() ? read_text(list.parent_path() / *file) : std::nullopt;
+        if (!licence_text.has_value()) {
+          warn(std::format("the notices name '{}' without its licence's text, which the engine does not have", *name));
+          text += "the text of this licence is not with the engine\n";
+          continue;
+        }
+        /// the texts are kept as their libraries wrote them; the one file has one line ending
+        std::erase(*licence_text, '\r');
+        text += *licence_text;
+        if (!text.ends_with('\n')) {
+          text += '\n';
+        }
+      }
+
+      const filepath notices = staging / kNoticesFile;
+      return write_text(notices, text) ? true : fail(std::format("could not write '{}'", notices.string()));
     }
 
     bool compile_run::swap_in() {
@@ -1357,16 +1492,15 @@ namespace other {
 
   opt<engine_sources> locate_engine_sources(const package_config config, ostd::vector<std::string>& errors) {
     PROFILE_SECTION("locate_engine_sources");
-    const bool debug = config == package_config::DEBUG;
+    const std::string_view built = package_build_name(config);
     const filepath root = environment_root();
     engine_sources sources = { .root = root };
     if (is_installed_build()) {
-      sources.runtime_executable = root / "bin" / (debug ? "debug" : "release") / "other_runtime.exe";
+      sources.runtime_executable = root / "bin" / package_kind_name(config) / "other_runtime.exe";
       sources.assemblies = root / "dotnet-assemblies";
       sources.dotnet_runtime_config = sources.assemblies / "OtherCsBindings.runtimeconfig.json";
       sources.lua = root / "lua";
     } else {
-      const std::string_view built = debug ? "Debug" : "Release";
       sources.runtime_executable = root / "build" / "other-runtime" / built / "other_runtime.exe";
       sources.assemblies = root / "build" / "other-csharp" / built;
       sources.dotnet_runtime_config = root / "other-csharp-interop" / "resources" / "OtherCsBindings.runtimeconfig.json";
@@ -1375,11 +1509,20 @@ namespace other {
 
     std::error_code ec;
     if (!std::filesystem::is_regular_file(sources.runtime_executable, ec)) {
-      errors.push_back(std::format("there is no {} runtime at '{}'; that configuration of the engine has to be built before a package can be made from it",
-                                   debug ? "Debug" : "Release", sources.runtime_executable.string()));
+      errors.push_back(std::format("there is no {} runtime at '{}'; the engine has to be built as {} before a {} package can be made from it", built,
+                                   sources.runtime_executable.string(), built, package_kind_name(config)));
       return std::nullopt;
     }
     return sources;
+  }
+
+  opt<package_config> package_config_of_build(const std::string_view build) {
+    for (uint8_t at = 0; at < static_cast<uint8_t>(package_config::NUM_CONFIGS); ++at) {
+      if (const package_config config = static_cast<package_config>(at); same_word(build, package_build_name(config))) {
+        return config;
+      }
+    }
+    return std::nullopt;
   }
 
   opt<std::string> invalid_public_name_reason(const std::string_view name) {
@@ -1404,34 +1547,52 @@ namespace other {
     return std::nullopt;
   }
 
-  std::string set_toml_string(const std::string_view text, const std::string_view table, const std::string_view key, const std::string_view value) {
-    ostd::vector<std::string> lines = split_lines(text);
-    const std::string_view ending = line_ending_of(text);
-    const std::string entry = std::format("{} = {}", key, toml_string(value));
-    const table_position position = find_in_table(lines, table, key);
+  namespace {
 
-    if (position.key.has_value()) {
-      /// the line's own indent and ending stay
-      std::string& line = lines[*position.key];
-      const size_t indent = line.find_first_not_of(" \t");
-      const size_t body_end = line.find_last_not_of("\r\n");
-      line = std::format("{}{}{}", line.substr(0, indent), entry, line.substr(body_end + 1));
-    } else if (position.header < lines.size()) {
-      if (!lines[position.header].ends_with('\n')) {
-        lines[position.header] += ending;
+    /// key = written in [table], where written is the value as TOML spells it
+    std::string set_toml_value(const std::string_view text, const std::string_view table, const std::string_view key, const std::string_view written) {
+      ostd::vector<std::string> lines = split_lines(text);
+      const std::string_view ending = line_ending_of(text);
+      const std::string entry = std::format("{} = {}", key, written);
+      const table_position position = find_in_table(lines, table, key);
+
+      if (position.key.has_value()) {
+        /// the line's own indent and ending stay
+        std::string& line = lines[*position.key];
+        const size_t indent = line.find_first_not_of(" \t");
+        const size_t body_end = line.find_last_not_of("\r\n");
+        line = std::format("{}{}{}", line.substr(0, indent), entry, line.substr(body_end + 1));
+      } else if (position.header < lines.size()) {
+        if (!lines[position.header].ends_with('\n')) {
+          lines[position.header] += ending;
+        }
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(position.header) + 1, std::format("{}{}", entry, ending));
+      } else {
+        if (!lines.empty() && !lines.back().ends_with('\n')) {
+          lines.back() += ending;
+        }
+        if (!lines.empty()) {
+          lines.emplace_back(ending);
+        }
+        lines.push_back(std::format("[{}]{}", table, ending));
+        lines.push_back(std::format("{}{}", entry, ending));
       }
-      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(position.header) + 1, std::format("{}{}", entry, ending));
-    } else {
-      if (!lines.empty() && !lines.back().ends_with('\n')) {
-        lines.back() += ending;
-      }
-      if (!lines.empty()) {
-        lines.emplace_back(ending);
-      }
-      lines.push_back(std::format("[{}]{}", table, ending));
-      lines.push_back(std::format("{}{}", entry, ending));
+      return joined(lines);
     }
-    return joined(lines);
+
+  }  // namespace
+
+  std::string set_toml_string(const std::string_view text, const std::string_view table, const std::string_view key, const std::string_view value) {
+    return set_toml_value(text, table, key, toml_string(value));
+  }
+
+  std::string set_toml_string_array(const std::string_view text, const std::string_view table, const std::string_view key, const std::span<const std::string> values) {
+    std::string written = "[";
+    for (const std::string& value : values) {
+      written += std::format("{} {}", written.size() == 1 ? "" : ",", toml_string(value));
+    }
+    written += values.empty() ? "]" : " ]";
+    return set_toml_value(text, table, key, written);
   }
 
   std::string remove_toml_key(const std::string_view text, const std::string_view table, const std::string_view key) {
@@ -1463,6 +1624,9 @@ namespace other {
     std::error_code ec;
     const filepath file = std::filesystem::absolute(*found, ec);
     preview.public_name = default_public_name(table, file.parent_path().filename().string());
+    if (const opt<bool> scripts = debug_scripts_named(table.at_path("package.scripts").value_or(std::string{})); scripts.has_value()) {
+      preview.scripts_configuration = *scripts ? "debug" : "release";
+    }
 
     if (const toml::array* listed = table.at_path("scene-graph.scenes").as_array(); listed != nullptr) {
       for (const toml::node& entry : *listed) {
@@ -1511,6 +1675,7 @@ namespace other {
       const scoped_project_environment environment(run.engine.root, run.project_name, run.project_folder);
       if (run.read_package_rules() && run.check_scenes() && run.collect_rendering()) {
         run.collect_scene_assets();
+        run.collect_input_maps();
         run.vm_sources = preview.vm_sources;
         run.copy_project();
       }
@@ -1550,6 +1715,14 @@ namespace other {
     if (!choices.main_pipeline.empty() && choices.main_pipeline != table.at_path("rendering.main-pipeline").value_or(std::string{})) {
       text = set_toml_string(text, "rendering", "main-pipeline", choices.main_pipeline);
     }
+    /// the scripts built as the package's kind has them is the file saying nothing
+    if (choices.scripts_configuration == kScriptsAsThePackage) {
+      if (table.at_path("package.scripts")) {
+        text = remove_toml_key(text, "package", "scripts");
+      }
+    } else if (!choices.scripts_configuration.empty() && choices.scripts_configuration != table.at_path("package.scripts").value_or(std::string{})) {
+      text = set_toml_string(text, "package", "scripts", choices.scripts_configuration);
+    }
 
     if (text != *original && !write_text(*found, text)) {
       return std::format("could not write '{}'", found->string());
@@ -1582,10 +1755,11 @@ namespace other {
       run.collect_rendering() && run.enter(compile_stage::SCENE_ASSETS);
     if (built) {
       run.collect_scene_assets();
+      run.collect_input_maps();
       /// past the start of the last stage a compile is not stopped: the package is whole by then
       built = run.enter(compile_stage::RUNTIME) && run.copy_runtime() && run.enter(compile_stage::ENGINE) && run.copy_engine() && run.enter(compile_stage::PROJECT) &&
         run.copy_project() && run.enter(compile_stage::SCENES) && run.bake_fonts() && run.write_scenes() && run.enter(compile_stage::PLUGINS) && run.copy_plugins() &&
-        run.enter(compile_stage::FINISH) && run.write_project_file() && run.write_runtime_config() && run.swap_in();
+        run.enter(compile_stage::FINISH) && run.write_project_file() && run.write_runtime_config() && run.write_notices() && run.swap_in();
     }
     if (!built) {
       /// a failed compile leaves nothing half-made behind, and the package that was there stays

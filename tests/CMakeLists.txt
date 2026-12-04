@@ -57,6 +57,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/lua_script_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/project_lua_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/lua_environment_info_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/lua_device_bindings_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/main_thread_only_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_boundary_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_project_tests.cpp
@@ -64,6 +65,20 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/behavior_fields_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/scene_object_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_time_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_input_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_object_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_asset_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_physics_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_audio_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_view_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_storage_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_event_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_api_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_draw_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_wait_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_api_list_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/lua_behavior_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/transition_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_description_tests.cpp
@@ -76,7 +91,11 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/prefab_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/game_ui_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_hold_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/project_tool_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_time_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/object_transforms_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/object_active_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/simulation_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/shape_tests.cpp
@@ -84,6 +103,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/character_controller_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/debug_and_lifecycle_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/query_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_environment_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_import_tests.cpp
@@ -95,6 +115,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pipeline_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_declarations_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/input/input_map_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/text_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/glob_tests.cpp
@@ -120,6 +141,8 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_lexer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_parser_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_lowering_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_kinds_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_reach_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_declaration_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_block_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_footprint_tests.cpp
@@ -127,6 +150,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_pipeline_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/project_program_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/vm_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/vm_number_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/console_log_layout_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/window_registry_tests.cpp

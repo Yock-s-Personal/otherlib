@@ -33,7 +33,7 @@ namespace other {
   };
 
   TEST_F(command_parser_tests, a_command_keeps_its_words_in_order) {
-    const command_file file = parse("asset load_asset \"models/ship.obj\" 3\n");
+    const command_file file = parse("asset load \"models/ship.obj\" 3\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.statements.size(), 1);
 
@@ -50,12 +50,12 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, the_three_spellings_of_a_member_command) {
-    const command_file file = parse("asset.load_asset \"a\"\nasset:load_asset \"a\"\nasset.load_asset(\"a\")\n");
+    const command_file file = parse("asset.load \"a\"\nasset:load \"a\"\nasset.load(\"a\")\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.statements.size(), 3);
     for (const command_stmt& stmt : file.statements) {
       EXPECT_EQ(stmt.exprs[0].text, "asset");
-      EXPECT_EQ(stmt.exprs[0].member, "load_asset");
+      EXPECT_EQ(stmt.exprs[0].member, "load");
       EXPECT_EQ(stmt.exprs[0].operands.size(), 1);
     }
     EXPECT_TRUE(file.statements[0].exprs[0].word_form);
@@ -85,7 +85,7 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, the_right_side_of_let_can_be_a_command) {
-    const command_file file = parse("let id = scene load_scene \"main\"\nlet copy = id\nlet n = count()\nlet up = project.loaded\n");
+    const command_file file = parse("let id = scene load_file \"main\"\nlet copy = id\nlet n = count()\nlet up = project.loaded\n");
     ASSERT_TRUE(file.valid);
     EXPECT_EQ(file.statements[0].exprs[0].kind, CMD_EXPR_CALL);
     EXPECT_TRUE(file.statements[0].exprs[0].word_form);
@@ -123,12 +123,16 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, functions_hooks_and_uses_are_collected) {
-    const command_file file = parse("use \"lib/math.ocmd\"\nfn add(a, b) -> int { return a + b }\non pre_load { }\non \"asset.loaded\" { }\nadd 1 2\n");
+    const command_file file = parse("use \"lib/math.ocmd\"\nfn int add(a, int b) { return a + b }\non pre_load { }\non \"asset.loaded\" { }\nadd 1 2\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.uses.size(), 1);
     EXPECT_EQ(file.uses[0].path, "lib/math.ocmd");
     ASSERT_EQ(file.functions.size(), 1);
-    EXPECT_EQ(file.functions[0].params.size(), 2);
+    EXPECT_EQ(file.functions[0].name, "add");
+    /// a kind is the word before the name, of the function and of a parameter. none is none
+    EXPECT_EQ(file.functions[0].kind, "int");
+    EXPECT_EQ(file.functions[0].params, (ostd::vector<std::string>{ "a", "b" }));
+    EXPECT_EQ(file.functions[0].param_kinds, (ostd::vector<std::string>{ "", "int" }));
     EXPECT_EQ(file.functions[0].body[0].kind, CMD_STMT_RETURN);
     ASSERT_EQ(file.hooks.size(), 2);
     EXPECT_FALSE(file.hooks[0].engine_event);
@@ -233,7 +237,7 @@ namespace other {
 
   TEST_F(command_parser_tests, what_is_not_supported_yet_is_refused) {
     EXPECT_FALSE(parse("scene find_object \"a\" | core log_u64 2\n").valid);
-    EXPECT_FALSE(parse("asset load_asset \"a\" |> scene load_scene \"b\"\n").valid);
+    EXPECT_FALSE(parse("asset load \"a\" |> scene load_file \"b\"\n").valid);
     EXPECT_FALSE(parse("error \"boom\"\n").valid);
     EXPECT_FALSE(parse("if (true) { fn inner() { } }\n").valid);
     /// a field read parses, as a value of an enum does; the lowering refuses what is not one

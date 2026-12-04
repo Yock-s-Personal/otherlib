@@ -62,6 +62,23 @@ namespace other {
     DIV_OP,
     MOD_OP,
 
+    /// 5, in the order of number_opcode
+    FADD_OP,
+    FSUB_OP,
+    FMUL_OP,
+    FDIV_OP,
+    FCMP_OP,
+    FCMPGT_OP,
+    FCMPLT_OP,
+    ITOF_OP,
+    FTOI_OP,
+    FROUND_OP,
+    SCMPGT_OP,
+    SCMPLT_OP,
+    SDIV_OP,
+    SMOD_OP,
+    PEEK_OP,
+
     INVALID_OP = 0xFF,
   };
 

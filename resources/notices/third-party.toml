@@ -1,0 +1,195 @@
+# the libraries a packaged game carries, which the project compiler writes into each
+# package's third-party-notices.txt in this order: a library's name, its licence's name, and
+# the licence's text.
+#
+# file is the text, beside this list: a copy, byte for byte, of the library's own file under
+# extern/, so an installed SDK has it too. a row with no file is named in the notices without
+# a text, and every compile warns of it.
+# when is "always", or "profile" for what is only in a game made from a Profile or ProfileD
+# build of the engine.
+
+[[library]]
+name = "Dear ImGui"
+licence = "MIT"
+file = "dear-imgui.txt"
+when = "always"
+
+[[library]]
+name = "ImGuizmo"
+licence = "MIT"
+file = "imguizmo.txt"
+when = "always"
+
+[[library]]
+name = "ImReflect"
+licence = "MIT"
+file = "imreflect.txt"
+when = "always"
+
+[[library]]
+name = "Jolt Physics"
+licence = "MIT"
+file = "jolt-physics.txt"
+when = "always"
+
+[[library]]
+name = "box3d"
+licence = "MIT"
+file = "box3d.txt"
+when = "always"
+
+[[library]]
+name = "EnTT"
+licence = "MIT"
+file = "entt.txt"
+when = "always"
+
+[[library]]
+name = "JSON for Modern C++ (nlohmann json)"
+licence = "MIT"
+file = "nlohmann-json.txt"
+when = "always"
+
+[[library]]
+name = "magic_enum"
+licence = "MIT"
+file = "magic-enum.txt"
+when = "always"
+
+[[library]]
+name = "refl-cpp"
+licence = "MIT"
+file = "refl-cpp.txt"
+when = "always"
+
+[[library]]
+name = "sol2"
+licence = "MIT"
+file = "sol2.txt"
+when = "always"
+
+[[library]]
+name = "Lua"
+licence = "MIT"
+file = "lua.txt"
+when = "always"
+
+[[library]]
+name = "spdlog"
+licence = "MIT"
+file = "spdlog.txt"
+when = "always"
+
+[[library]]
+name = "fmt"
+licence = "MIT"
+file = "fmt.txt"
+when = "always"
+
+[[library]]
+name = "toml++"
+licence = "MIT"
+file = "tomlplusplus.txt"
+when = "always"
+
+[[library]]
+name = "args"
+licence = "MIT"
+file = "args.txt"
+when = "always"
+
+[[library]]
+name = ".NET hosting (nethost, hostfxr)"
+licence = "MIT for its headers, the Microsoft .NET Library licence for its libraries"
+file = "dotnet-hosting.txt"
+when = "always"
+
+[[library]]
+name = "OpenGL Mathematics (glm)"
+licence = "The Happy Bunny License or MIT"
+file = "glm.txt"
+when = "always"
+
+[[library]]
+name = "Open Asset Import Library (Assimp)"
+licence = "BSD 3-Clause"
+file = "assimp.txt"
+when = "always"
+
+[[library]]
+name = "xxHash"
+licence = "BSD 2-Clause"
+file = "xxhash.txt"
+when = "always"
+
+[[library]]
+name = "Tracy Profiler"
+licence = "BSD 3-Clause"
+file = "tracy.txt"
+when = "profile"
+
+[[library]]
+name = "Simple DirectMedia Layer (SDL 3)"
+licence = "zlib"
+file = "sdl.txt"
+when = "always"
+
+[[library]]
+name = "TinyXML-2"
+licence = "zlib"
+file = "tinyxml2.txt"
+when = "always"
+
+[[library]]
+name = "Asio"
+licence = "Boost Software License 1.0"
+file = "asio.txt"
+when = "always"
+
+[[library]]
+name = "stb"
+licence = "MIT or public domain"
+file = "stb.txt"
+when = "always"
+
+[[library]]
+name = "miniaudio"
+licence = "public domain or MIT No Attribution"
+file = "miniaudio.txt"
+when = "always"
+
+[[library]]
+name = "glad"
+licence = "MIT for glad, Apache 2.0 for what it generates from the Khronos specifications"
+file = "glad.txt"
+when = "always"
+
+[[library]]
+name = "FreeType"
+licence = "The FreeType Project License (FTL)"
+file = "freetype.txt"
+when = "always"
+
+[[library]]
+name = "msdfgen"
+licence = "MIT"
+file = "msdfgen.txt"
+when = "always"
+
+[[library]]
+name = "msdf-atlas-gen"
+licence = "MIT"
+file = "msdf-atlas-gen.txt"
+when = "always"
+
+[[library]]
+name = "BlexMono Nerd Font"
+licence = "SIL Open Font License 1.1"
+file = "blex-mono-nerd-font.txt"
+when = "always"
+
+# no text of its terms is in the repository
+[[library]]
+name = "Steamworks SDK"
+licence = "Valve's Steamworks SDK terms"
+when = "always"

@@ -20,6 +20,7 @@
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/scripting_system.hpp"
 #include "render/default_pass_executor_resolver.hpp"
+#include "scripting/game_input.hpp"
 #include "ui/field_ui.hpp"
 #include "ui/folder_dialog.hpp"
 #include "ui/inspector_widgets.hpp"
@@ -187,6 +188,33 @@ namespace other {
     return subsystem<input_system>::get()->get_mouse_position();
   }
 
+  bool rendering_system::game_has_keyboard() const {
+    if (viewports.empty()) {
+      return true;
+    }
+    if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantTextInput) {
+      return false;
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.keyboard;
+      }
+    }
+    return false;
+  }
+
+  bool rendering_system::game_has_pointer() const {
+    if (viewports.empty()) {
+      return true;
+    }
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.hovered;
+      }
+    }
+    return false;
+  }
+
   opt<gui::pointer> rendering_system::game_pointer() const {
     if (!game_ui_enabled) {
       return std::nullopt;
@@ -335,6 +363,10 @@ namespace other {
       if (ui_enabled) {
         PROFILE_SECTION("rendering_system::render--ui");
         renderer_ptr->begin_ui_frame();
+        /// ImGui draws the pointer anew each frame, so a hidden one is hidden each frame
+        if (game_input::pointer_hidden_now(&get_driver())) {
+          ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+        }
         driver_ui_ptr->render();
         get_driver().on_ui_render();
         renderer_ptr->end_ui_frame();

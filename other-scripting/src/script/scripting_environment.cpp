@@ -12,9 +12,14 @@
 namespace other {
   namespace {
 
-    /// what runs behaviours, once a script has handed it over
-    behavior_runtime runtime_in_use;
-    bool runtime_set = false;
+    /// what runs behaviours of a language, once it has been handed over
+    struct runtime_in_use {
+      behavior_runtime table;
+      behavior_maker maker;
+      bool set = false;
+      bool makes = false;
+    };
+    runtime_in_use runtimes[static_cast<size_t>(behavior_language::NUM_LANGUAGES)];
 
     /// the name a script gives each callback, for what is said when one throws
     constexpr std::string_view kCallbackNames[] = {
@@ -51,13 +56,36 @@ namespace other {
 
   }  // namespace
 
-  void set_behavior_runtime(const behavior_runtime* runtime) {
-    runtime_set = runtime != nullptr;
-    runtime_in_use = runtime != nullptr ? *runtime : behavior_runtime{};
+  behavior_name split_behavior_name(const std::string_view written) {
+    if (written.starts_with(kLuaBehaviorPrefix)) {
+      return { .language = behavior_language::LUA, .name = written.substr(kLuaBehaviorPrefix.size()) };
+    }
+    if (written.starts_with(kDotnetBehaviorPrefix)) {
+      return { .language = behavior_language::DOTNET, .name = written.substr(kDotnetBehaviorPrefix.size()) };
+    }
+    return { .language = std::nullopt, .name = written };
   }
 
-  const behavior_runtime* get_behavior_runtime() {
-    return runtime_set ? &runtime_in_use : nullptr;
+  void set_behavior_runtime(const behavior_runtime* runtime) {
+    set_behavior_runtime(behavior_language::DOTNET, runtime);
+  }
+
+  void set_behavior_runtime(behavior_language language, const behavior_runtime* runtime, const behavior_maker* maker) {
+    runtime_in_use& in_use = runtimes[static_cast<size_t>(language)];
+    in_use.set = runtime != nullptr;
+    in_use.table = runtime != nullptr ? *runtime : behavior_runtime{};
+    in_use.makes = runtime != nullptr && maker != nullptr;
+    in_use.maker = in_use.makes ? *maker : behavior_maker{};
+  }
+
+  const behavior_runtime* get_behavior_runtime(behavior_language language) {
+    const runtime_in_use& in_use = runtimes[static_cast<size_t>(language)];
+    return in_use.set ? &in_use.table : nullptr;
+  }
+
+  const behavior_maker* get_behavior_maker(behavior_language language) {
+    const runtime_in_use& in_use = runtimes[static_cast<size_t>(language)];
+    return in_use.makes ? &in_use.maker : nullptr;
   }
 
   void scripting_environment::initialize_script_environment(const config_table& configuration) {
@@ -343,7 +371,7 @@ namespace other {
     /// kept without an instance when the type is missing (the project assembly failed to
     ///  build): a saved scene still names the behavior, and the next assembly refresh retries it
     script_object::behavior_handle handle = { .type_name = std::string(behavior_name) };
-    const bool made = instantiate_dotnet_behavior(parent, handle);
+    const bool made = instantiate_behavior(parent, handle);
     parent->behavior_handles.push_back(std::move(handle));
     if (!made) {
       return;
@@ -357,7 +385,87 @@ namespace other {
     }
   }
 
-  bool scripting_environment::instantiate_dotnet_behavior(script_object* parent, script_object::behavior_handle& handle) {
+  void scripting_environment::set_object_owner(integer_t id, uint64_t owner) {
+    if (script_object* obj = get_object(id); obj != nullptr) {
+      obj->owner = owner;
+    }
+  }
+
+  void scripting_environment::expect_behavior_runtime(behavior_language language, bool expected) {
+    runtime_expected[static_cast<size_t>(language)] = expected;
+  }
+
+  void* scripting_environment::object_handle(const script_object* parent, behavior_language language) const {
+    if (language == behavior_language::DOTNET) {
+      return parent->dotnet_object != nullptr ? parent->dotnet_object->managed_object : nullptr;
+    }
+    /// a runtime with no object of its own knows a scene object by its id
+    return reinterpret_cast<void*>(static_cast<uintptr_t>(parent->owner));
+  }
+
+  bool scripting_environment::instantiate_behavior(script_object* parent, script_object::behavior_handle& handle) {
+    PROFILE_SECTION("scripting_environment::instantiate_behavior");
+    const behavior_name named = split_behavior_name(handle.type_name);
+    const std::string name{ named.name };
+    const behavior_maker* lua_maker = get_behavior_maker(behavior_language::LUA);
+    const bool in_dotnet = dotnet.get_type_cache() != nullptr && dotnet.get_type_cache()->get_type(name) != nullptr;
+    const bool in_lua = lua_maker != nullptr && lua_maker->has != nullptr && lua_maker->has(name.c_str());
+
+    /// a plain name is C#'s where C# has it
+    handle.language = named.language.value_or(in_dotnet || !in_lua ? behavior_language::DOTNET : behavior_language::LUA);
+    /// Lua's state may not be there yet: a scene is loaded before the project's Lua runs
+    handle.in_both = !named.language.has_value() && in_dotnet && (in_lua || (lua_maker == nullptr && runtime_expected[static_cast<size_t>(behavior_language::LUA)]));
+    if (!named.language.has_value() && in_dotnet && in_lua && names_said.insert(name).second) {
+      CORE_LOG_WARN("The behavior '{}' on '{}' is written in both C# and Lua, and C#'s is the one used. Write it as 'lua:{}' or 'C#:{}' to say which.", name, parent->name, name, name);
+    }
+
+    if (handle.language == behavior_language::LUA) {
+      return instantiate_made_behavior(parent, handle, name);
+    }
+    if (!in_dotnet && !named.language.has_value() && lua_maker == nullptr && runtime_expected[static_cast<size_t>(behavior_language::LUA)]) {
+      /// it may be Lua's, whose state is not there yet: tried again when it is
+      CORE_LOG_DEBUG("Behavior '{}' is kept by name for '{}' until the project's Lua has run.", name, parent->name);
+      return false;
+    }
+    return instantiate_dotnet_behavior(parent, handle, name);
+  }
+
+  bool scripting_environment::instantiate_made_behavior(script_object* parent, script_object::behavior_handle& handle, const std::string& name) {
+    const behavior_runtime* runtime = get_behavior_runtime(handle.language);
+    const behavior_maker* maker = get_behavior_maker(handle.language);
+    if (runtime == nullptr || maker == nullptr) {
+      if (runtime_expected[static_cast<size_t>(handle.language)]) {
+        CORE_LOG_DEBUG("Behavior '{}' is kept by name for '{}' until the project's Lua has run.", handle.type_name, parent->name);
+      } else {
+        CORE_LOG_ERROR("Behavior '{}' was not made for '{}': the project has no Lua behaviors.", handle.type_name, parent->name);
+      }
+      return false;
+    }
+
+    void* const instance = maker->create(name.c_str());
+    if (instance == nullptr) {
+      CORE_LOG_ERROR("The project's Lua has no behavior '{}': it was not made for '{}'.", name, parent->name);
+      return false;
+    }
+
+    uint32_t callbacks = 0;
+    if (!runtime->attach(object_handle(parent, handle.language), instance, handle.type_name.c_str(), &callbacks)) {
+      CORE_LOG_ERROR("'{}' is not a behavior: it was not attached to '{}'.", handle.type_name, parent->name);
+      maker->destroy(instance);
+      return false;
+    }
+
+    handle.managed = nullptr;
+    handle.instance = instance;
+    handle.callbacks = callbacks;
+    handle.awake = false;
+    handle.running = false;
+    handle.started = false;
+    runtime->set_enabled(handle.instance, handle.enabled);
+    return true;
+  }
+
+  bool scripting_environment::instantiate_dotnet_behavior(script_object* parent, script_object::behavior_handle& handle, const std::string& name) {
     PROFILE_SECTION("scripting_environment::instantiate_dotnet_behavior");
     const behavior_runtime* runtime = get_behavior_runtime();
     if (runtime == nullptr) {
@@ -365,7 +473,7 @@ namespace other {
       return false;
     }
 
-    dotnet_object* behavior_dotnet_obj = dotnet.instantiate_managed_object(handle.type_name, behavior_object_name(parent->name, handle.type_name));
+    dotnet_object* behavior_dotnet_obj = dotnet.instantiate_managed_object(name, behavior_object_name(parent->name, name));
     if (behavior_dotnet_obj == nullptr) {
       CORE_LOG_ERROR("Failed to instantiate .NET behavior object of type '{}' for '{}'", handle.type_name, parent->name);
       return false;
@@ -397,8 +505,11 @@ namespace other {
   }
 
   void scripting_environment::call_behavior(script_object* parent, size_t index, behavior_callback callback, const void* data) {
-    const behavior_runtime* runtime = get_behavior_runtime();
-    if (runtime == nullptr || index >= parent->behavior_handles.size()) {
+    if (index >= parent->behavior_handles.size()) {
+      return;
+    }
+    const behavior_runtime* runtime = get_behavior_runtime(parent->behavior_handles[index].language);
+    if (runtime == nullptr) {
       return;
     }
 
@@ -478,8 +589,11 @@ namespace other {
     }
 
     script_object::behavior_handle& handle = parent->behavior_handles[index];
-    if (const behavior_runtime* runtime = get_behavior_runtime(); runtime != nullptr && parent->dotnet_object != nullptr) {
-      runtime->detach(parent->dotnet_object->managed_object, instance);
+    if (const behavior_runtime* runtime = get_behavior_runtime(handle.language); runtime != nullptr && (handle.language != behavior_language::DOTNET || parent->dotnet_object != nullptr)) {
+      runtime->detach(object_handle(parent, handle.language), instance);
+    }
+    if (const behavior_maker* maker = get_behavior_maker(handle.language); maker != nullptr && maker->destroy != nullptr) {
+      maker->destroy(instance);
     }
     dotnet_object* const managed = handle.managed;
     handle.managed = nullptr;
@@ -541,6 +655,42 @@ namespace other {
     }
   }
 
+  size_t scripting_environment::send_message(integer_t id, const behavior_message& message) {
+    script_object* parent = get_object(id);
+    if (parent == nullptr || message.name == nullptr) {
+      return 0;
+    }
+    PROFILE_SECTION("scripting_environment::send_message");
+
+    /// the instances as they are now: what takes it may add a behaviour or take one off
+    struct asked_behavior {
+      void* instance = nullptr;
+      behavior_language language = behavior_language::DOTNET;
+    };
+    ostd::vector<asked_behavior> asked;
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance != nullptr && handle.awake && handle.running) {
+        asked.push_back({ .instance = handle.instance, .language = handle.language });
+      }
+    }
+    size_t took = 0;
+    for (const asked_behavior& one : asked) {
+      /// found again: one that went while an earlier one answered is not asked
+      parent = get_object(id);
+      if (parent == nullptr) {
+        break;
+      }
+      const behavior_runtime* runtime = get_behavior_runtime(one.language);
+      const bool still_there = std::ranges::any_of(parent->behavior_handles, [&one](const script_object::behavior_handle& handle) -> bool {
+        return handle.instance == one.instance && handle.language == one.language && handle.running;
+      });
+      if (still_there && runtime != nullptr && runtime->message != nullptr && runtime->message(one.instance, &message)) {
+        ++took;
+      }
+    }
+    return took;
+  }
+
   bool scripting_environment::set_behavior_enabled(integer_t parent_id, const std::string_view behavior_name, bool enabled) {
     script_object* parent = get_object(parent_id);
     if (parent == nullptr) {
@@ -554,7 +704,7 @@ namespace other {
       }
 
       handle.enabled = enabled;
-      if (const behavior_runtime* runtime = get_behavior_runtime(); runtime != nullptr && handle.instance != nullptr) {
+      if (const behavior_runtime* runtime = get_behavior_runtime(handle.language); runtime != nullptr && handle.instance != nullptr) {
         runtime->set_enabled(handle.instance, enabled);
       }
       set_behavior_running(parent, i, enabled && parent->playing);
@@ -571,6 +721,20 @@ namespace other {
 
     const auto found = std::ranges::find(parent->behavior_handles, behavior_name, &script_object::behavior_handle::type_name);
     return found != parent->behavior_handles.end() ? found->instance : nullptr;
+  }
+
+  void* scripting_environment::find_behavior_instance(integer_t parent_id, behavior_language language, const std::string_view runtime_name) {
+    script_object* parent = get_object(parent_id);
+    if (parent == nullptr) {
+      return nullptr;
+    }
+
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance != nullptr && handle.language == language && split_behavior_name(handle.type_name).name == runtime_name) {
+        return handle.instance;
+      }
+    }
+    return nullptr;
   }
 
   void scripting_environment::defer_behavior_awake(bool defer) {
@@ -599,7 +763,7 @@ namespace other {
   }
 
   ostd::vector<uint8_t> scripting_environment::capture_fields(const script_object::behavior_handle& handle) {
-    const behavior_runtime* runtime = get_behavior_runtime();
+    const behavior_runtime* runtime = get_behavior_runtime(handle.language);
     if (runtime == nullptr || runtime->capture == nullptr || handle.instance == nullptr) {
       return handle.fields;
     }
@@ -616,11 +780,17 @@ namespace other {
   }
 
   void scripting_environment::apply_fields(const script_object::behavior_handle& handle, std::span<const uint8_t> stream, const behavior_object_resolver& resolve) {
-    const behavior_runtime* runtime = get_behavior_runtime();
+    const behavior_runtime* runtime = get_behavior_runtime(handle.language);
     if (runtime == nullptr || runtime->apply == nullptr || handle.instance == nullptr || stream.empty()) {
       return;
     }
     PROFILE_SECTION("scripting_environment::apply_fields");
+
+    /// the resolvers give .NET's objects: another runtime knows an object by its id alone
+    if (handle.language != behavior_language::DOTNET) {
+      runtime->apply(handle.instance, stream.data(), static_cast<int32_t>(stream.size()), nullptr, nullptr);
+      return;
+    }
 
     const behavior_object_resolver& used = resolve != nullptr ? resolve : object_resolver;
     if (used != nullptr) {
@@ -656,19 +826,25 @@ namespace other {
       found->fields.assign(stream.begin(), stream.end());
       return;
     }
+    if (found->in_both) {
+      found->given.assign(stream.begin(), stream.end());
+    }
     apply_fields(*found, stream, resolve);
   }
 
   const ostd::vector<behavior_field_description>& scripting_environment::describe_behavior(integer_t parent_id, const std::string_view behavior_name) {
     static const ostd::vector<behavior_field_description> kNone = {};
     script_object* parent = get_object(parent_id);
-    const behavior_runtime* runtime = get_behavior_runtime();
-    if (parent == nullptr || runtime == nullptr || runtime->describe == nullptr) {
+    if (parent == nullptr) {
       return kNone;
     }
 
     const auto handle = std::ranges::find(parent->behavior_handles, behavior_name, &script_object::behavior_handle::type_name);
     if (handle == parent->behavior_handles.end() || handle->instance == nullptr) {
+      return kNone;
+    }
+    const behavior_runtime* runtime = get_behavior_runtime(handle->language);
+    if (runtime == nullptr || runtime->describe == nullptr) {
       return kNone;
     }
     if (const auto known = descriptions.find(handle->type_name); known != descriptions.end()) {
@@ -774,7 +950,8 @@ namespace other {
         continue;
       }
       for (script_object::behavior_handle& handle : live_obj.object->behavior_handles) {
-        if (handle.instance != nullptr && (handle.type_name == type_class_name || handle.type_name == type_full_name)) {
+        const std::string_view name = split_behavior_name(handle.type_name).name;
+        if (handle.instance != nullptr && handle.language == behavior_language::DOTNET && (name == type_class_name || name == type_full_name)) {
           handle.fields = capture_fields(handle);
         }
       }
@@ -807,9 +984,13 @@ namespace other {
 
         for (size_t i = 0; i < parent->behavior_handles.size(); ++i) {
           const script_object::behavior_handle& handle = parent->behavior_handles[i];
-          if (handle.instance == nullptr || (handle.type_name != type_class_name && handle.type_name != type_full_name)) {
+          const std::string_view name = split_behavior_name(handle.type_name).name;
+          if (handle.instance == nullptr || handle.language != behavior_language::DOTNET || (name != type_class_name && name != type_full_name)) {
             continue;
           }
+          /// one written with its language is kept under that name
+          descriptions.erase(handle.type_name);
+          description_streams.erase(handle.type_name);
 
           CORE_LOG_DEBUG(" - invalidating behavior '{}' on object '{}' due to matching .NET type ID {}", handle.type_name, parent->name, dotnet_type_id);
           retire_behavior(parent, i);
@@ -860,7 +1041,7 @@ namespace other {
         CORE_LOG_DEBUG("[script {}] reattaching behavior '{}' to object '{}'", parent->id, parent->behavior_handles[i].type_name, parent->name);
         /// failure leaves the handle without an instance so the next assembly refresh retries
         ///  it (e.g. the behavior class was removed from this build of the assembly)
-        if (instantiate_dotnet_behavior(parent, parent->behavior_handles[i])) {
+        if (instantiate_behavior(parent, parent->behavior_handles[i])) {
           remade.push_back({ .parent_id = parent->id, .type_name = parent->behavior_handles[i].type_name });
         }
       }
@@ -871,6 +1052,9 @@ namespace other {
       const auto found = std::ranges::find(parent->behavior_handles, made.type_name, &script_object::behavior_handle::type_name);
       if (found != parent->behavior_handles.end() && found->instance != nullptr) {
         apply_fields(*found, found->fields, nullptr);
+        if (found->in_both) {
+          found->given = found->fields;
+        }
         found->fields.clear();
       }
     }
@@ -883,6 +1067,89 @@ namespace other {
       const auto found = std::ranges::find(parent->behavior_handles, made.type_name, &script_object::behavior_handle::type_name);
       if (found != parent->behavior_handles.end()) {
         wake_behavior(parent, static_cast<size_t>(found - parent->behavior_handles.begin()));
+      }
+    }
+  }
+
+  void scripting_environment::retire_behaviors_of(behavior_language language) {
+    PROFILE_SECTION("scripting_environment::retire_behaviors_of");
+    for (auto& live_obj : live_objects) {
+      if (live_obj.status != live_script_object::LIVE || live_obj.object == nullptr) {
+        continue;
+      }
+
+      script_object* parent = live_obj.object;
+      for (size_t i = 0; i < parent->behavior_handles.size(); ++i) {
+        script_object::behavior_handle& handle = parent->behavior_handles[i];
+        if (handle.instance == nullptr || handle.language != language) {
+          continue;
+        }
+        /// the next ones made may have other fields
+        descriptions.erase(handle.type_name);
+        description_streams.erase(handle.type_name);
+        handle.fields = capture_fields(handle);
+        retire_behavior(parent, i);
+      }
+    }
+  }
+
+  size_t scripting_environment::rename_behaviors(const std::string_view from, const std::string_view to) {
+    PROFILE_SECTION("scripting_environment::rename_behaviors");
+    size_t renamed = 0;
+    for (auto& live_obj : live_objects) {
+      if (live_obj.status != live_script_object::LIVE || live_obj.object == nullptr) {
+        continue;
+      }
+
+      script_object* parent = live_obj.object;
+      for (size_t i = 0; i < parent->behavior_handles.size(); ++i) {
+        if (parent->behavior_handles[i].type_name != from) {
+          continue;
+        }
+        if (parent->behavior_handles[i].instance != nullptr) {
+          /// said to be the other language's: the one that was made knew none of its fields
+          script_object::behavior_handle& handle = parent->behavior_handles[i];
+          const bool to_other = split_behavior_name(to).language.value_or(handle.language) != handle.language;
+          handle.fields = to_other && !handle.given.empty() ? handle.given : capture_fields(handle);
+          handle.given.clear();
+          retire_behavior(parent, i);
+        }
+        if (i < parent->behavior_handles.size() && parent->behavior_handles[i].type_name == from) {
+          parent->behavior_handles[i].type_name = std::string{ to };
+          ++renamed;
+        }
+      }
+    }
+    if (renamed > 0) {
+      descriptions.erase(std::string{ from });
+      description_streams.erase(std::string{ from });
+      reattach_invalidated_dotnet_behaviors();
+    }
+    return renamed;
+  }
+
+  void scripting_environment::say_names_in_both() {
+    PROFILE_SECTION("scripting_environment::say_names_in_both");
+    const behavior_maker* lua_maker = get_behavior_maker(behavior_language::LUA);
+    if (lua_maker == nullptr || lua_maker->has == nullptr) {
+      return;
+    }
+    for (const auto& live_obj : live_objects) {
+      if (live_obj.status != live_script_object::LIVE || live_obj.object == nullptr) {
+        continue;
+      }
+      for (script_object::behavior_handle& handle : live_obj.object->behavior_handles) {
+        const behavior_name named = split_behavior_name(handle.type_name);
+        if (named.language.has_value() || handle.language != behavior_language::DOTNET || handle.instance == nullptr) {
+          continue;
+        }
+        const std::string name{ named.name };
+        handle.in_both = lua_maker->has(name.c_str());
+        if (!handle.in_both) {
+          handle.given.clear();
+        } else if (names_said.insert(name).second) {
+          CORE_LOG_WARN("The behavior '{}' on '{}' is written in both C# and Lua, and C#'s is the one used. Write it as 'lua:{}' or 'C#:{}' to say which.", name, live_obj.object->name, name, name);
+        }
       }
     }
   }

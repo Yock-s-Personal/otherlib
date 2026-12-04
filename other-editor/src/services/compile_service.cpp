@@ -72,11 +72,23 @@ namespace other {
   }
 
   std::string compile_service::start(driver* drvr, const std::string_view public_name, const std::string_view output_folder, const std::string_view starting_scene,
-                                     const std::string_view main_pipeline, bool debug) {
+                                     const std::string_view main_pipeline, const int32_t kind, const int32_t scripts) {
     PROFILE_SECTION("compile_service::start");
     const command_bus* bus = live_bus();
     if (drvr == nullptr || bus == nullptr || shown_project.empty()) {
       return "The VM is not running, so a boot program cannot be linked.";
+    }
+    if (kind < 0 || kind >= static_cast<int32_t>(package_config::NUM_CONFIGS)) {
+      return "A package is Release, Debug, Profile or ProfileD.";
+    }
+    if (scripts < 0 || scripts > static_cast<int32_t>(scripts_choice::RELEASE)) {
+      return "The scripts are built as the package is, as Debug or as Release.";
+    }
+    std::string scripts_configuration{ kScriptsAsThePackage };
+    switch (static_cast<scripts_choice>(scripts)) {
+      case scripts_choice::DEBUG: scripts_configuration = "debug"; break;
+      case scripts_choice::RELEASE: scripts_configuration = "release"; break;
+      default: break;
     }
 
     /// what was chosen is the project's choice from now on. a main pipeline is only a choice
@@ -85,6 +97,7 @@ namespace other {
       .public_name = std::string{ public_name },
       .starting_scene = std::string{ starting_scene },
       .main_pipeline = preview.pipelines.size() > 1 ? std::string{ main_pipeline } : std::string{},
+      .scripts_configuration = std::move(scripts_configuration),
     };
     if (const opt<std::string> error = save_compile_choices(shown_project, choices); error.has_value()) {
       return *error;
@@ -96,7 +109,7 @@ namespace other {
       .public_name = std::string{ public_name },
       .starting_scene = std::string{ starting_scene },
       .main_pipeline = std::string{ main_pipeline },
-      .config = debug ? package_config::DEBUG : package_config::RELEASE,
+      .config = static_cast<package_config>(kind),
     };
     if (!session.start(drvr->get_job_system(), *bus, std::move(settings))) {
       return "A compile is already running.";

@@ -58,6 +58,10 @@ namespace other {
     constexpr static uint16_t kMaxProgramSize = kMemorySize - kProgramStartAddress - 1;
 
     uint16_t program_load_cursor = kProgramStartAddress;
+    /// the memory after the loaded program keeps what is made while it runs: a text a row
+    ///  gives back, what a handler is handed. how much is taken, given back when the call
+    ///  into the program or the frame's run that took it ends
+    uint16_t scratch_used = 0;
     uint16_t pc = 0;
     uint16_t index = 0;
 

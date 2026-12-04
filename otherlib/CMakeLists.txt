@@ -1,5 +1,5 @@
 set(OCMD_FILE_FORMAT_VERSION_MAJOR "0")
-set(OCMD_FILE_FORMAT_VERSION_MINOR "1")
+set(OCMD_FILE_FORMAT_VERSION_MINOR "2")
 set(OCMD_FILE_FORMAT_VERSION_PATCH "0")
 configure_version_header(
   "ocmd_file_format_version.hpp"
@@ -40,6 +40,8 @@ target_sources(otherlib
     src/driver/driver.cpp
     src/driver/frame_statistics.cpp
 
+    src/input/input_map_declarations.cpp
+
     # src/object/...
 
     src/project/project.cpp
@@ -55,14 +57,21 @@ target_sources(otherlib
 
     src/scripting/bindings.cpp
     src/scripting/lua_environment_info.cpp
+    src/scripting/lua_device_bindings.cpp
+    src/scripting/lua_behaviors.cpp
+    src/project/behavior_names.cpp
     src/scripting/lua_event_listeners.cpp
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp
     src/scripting/component_fields.cpp
+    src/scripting/component_reach.cpp
     src/scripting/enum_description.cpp
+    src/scripting/game_time.cpp
+    src/scripting/game_input.cpp
     src/scripting/lua_bindings/bind_glm_vectors.cpp
     src/scripting/lua_bindings/bind_glm_matrices.cpp
     src/scripting/lua_bindings/bind_math_types_lua.cpp
+    src/scripting/lua_bindings/bind_script_maths_lua.cpp
     src/scripting/lua_bindings/bind_rendering_types_lua.cpp
     src/scripting/dotnet_bindings/environment_api_bindings.cpp
     src/scripting/dotnet_bindings/core_bindings.cpp
@@ -70,6 +79,11 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/ui_draw_list_bindings.cpp
     src/scripting/dotnet_bindings/ui_node_canvas_bindings.cpp
     src/scripting/dotnet_bindings/asset_database_bindings.cpp
+    src/scripting/dotnet_bindings/asset_hold_bindings.cpp
+    src/scripting/dotnet_bindings/physics_bindings.cpp
+    src/scripting/dotnet_bindings/audio_bindings.cpp
+    src/scripting/dotnet_bindings/game_view_bindings.cpp
+    src/scripting/dotnet_bindings/storage_bindings.cpp
     src/scripting/dotnet_bindings/material_bindings.cpp
     src/scripting/dotnet_bindings/driver_bindings.cpp
     src/scripting/dotnet_bindings/scene_bindings.cpp
@@ -79,9 +93,7 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/draw_bindings.cpp
     src/scripting/dotnet_bindings/event_bindings.cpp
     src/scripting/dotnet_bindings/input_bindings.cpp
-    src/scripting/dotnet_bindings/network_bindings.cpp
     src/scripting/dotnet_bindings/project_bindings.cpp
-    src/scripting/dotnet_bindings/steam_bindings.cpp
     src/scripting/dotnet_bindings/window_bindings.cpp
     src/scripting/dotnet_bindings/inspector_bindings.cpp
     src/scripting/interfaces/networking_interfaces.cpp
@@ -89,6 +101,17 @@ target_sources(otherlib
     src/scripting/interface_registry.cpp
     src/scripting/main_thread_only.cpp
     src/scripting/other_abi.cpp
+    src/scripting/script_assets.cpp
+    src/scripting/script_audio.cpp
+    src/scripting/script_camera.cpp
+    src/scripting/script_draw.cpp
+    src/scripting/script_messages.cpp
+    src/scripting/script_random.cpp
+    src/scripting/script_storage.cpp
+    src/scripting/script_values.cpp
+    src/scripting/script_waits.cpp
+    src/scripting/script_window.cpp
+    src/scripting/script_physics.cpp
 
     src/scripting/actions/action.cpp
     src/scripting/actions/callback.cpp
@@ -134,6 +157,19 @@ target_sources(otherlib
     src/vm/devices/asset_device.cpp
     src/vm/devices/scene_device.cpp
     src/vm/devices/project_device.cpp
+    src/vm/devices/component_device.cpp
+    src/vm/devices/time_device.cpp
+    src/vm/devices/timer_device.cpp
+    src/vm/devices/input_device.cpp
+    src/vm/devices/material_device.cpp
+    src/vm/devices/object_device.cpp
+    src/vm/devices/transform_device.cpp
+    src/vm/devices/physics_device.cpp
+    src/vm/devices/audio_device.cpp
+    src/vm/devices/camera_device.cpp
+    src/vm/devices/draw_device.cpp
+    src/vm/devices/storage_device.cpp
+    src/vm/devices/math_device.cpp
     src/vm/vm_error.cpp
     src/vm/device_utils.cpp
     src/vm/code_generator_000.cpp
@@ -141,6 +177,7 @@ target_sources(otherlib
     src/vm/instruction.cpp
     src/vm/opcode.cpp
     src/vm/command_bus.cpp
+    src/vm/command_device.cpp
     src/vm/builtin_command_devices.cpp
     src/vm/control_table.cpp
     src/vm/vm_type.cpp

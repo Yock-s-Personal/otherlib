@@ -1,0 +1,913 @@
+## What a script can ask of the engine, in the three ways it can ask: a row of a device
+## (a program, and Lua under the same name), a member of the C# API, and a function of
+## Lua's own files. tests/scripting/script_api_list_tests.cpp holds this file against
+## what the engine has, both ways, so a thing added to one of the three is added here,
+## beside what does the same in the others or with the reason nothing does.
+##
+## A row is in Lua as Other:<Device>():<Row>() with nothing written, so only Lua's own
+## functions are listed under [lua]. A reason is its own words, or '@name' for one of
+## [reasons].
+
+[reasons]
+no-row = "the device table has no row for it: not built"
+no-csharp = "C# has nothing for it: not built"
+not-built = "neither the device table nor C# has it: not built"
+component-field = "a field of the component, or a value inside one: a program reads and writes it with the 'component' device, and Lua by its name"
+component-members = "C# reads and writes a component's field as a member of the component's class"
+csharp-language = "C#'s own strings and numbers do it"
+dotnet-clock = ".NET's own clock does it"
+vm-own = "the virtual machine's own, which only a program has"
+scene-ids = "a program names a scene by an id; C# names it by its name or its file"
+csharp-shape = "how the C# class is held and shown, not a thing asked of the engine"
+constant = "a fixed value; a program and Lua write the value itself"
+held-as-object = "C# holds the thing as an object, where a program names it in every row"
+taking-events = "a program takes an event with an 'on' block, and Lua with Events:On"
+awaited = "awaited or held by C#'s own tasks; a program and Lua wait in their own ways"
+enum = "an enumeration: its words are a device's enum where a device has it, and C#'s own where none does"
+attribute = "marks a script's own class or field for the editor; nothing asked of the engine while a game runs"
+exception = "what C# throws; a program is given an error number and Lua an error"
+value = "a value and its maths; the 'math' device has rows for the common ones, and Lua has the value's own functions"
+component = "a component: a program reads and writes its fields with the 'component' device and Lua by their names; no device has rows of its own for it"
+game-ui = "a component of the game's UI: its fields are reached as any component's, and no device has rows for it"
+tool-ui = "windows, menus and tools drawn by a script in the editor; no device has rows for them"
+behaviour = "how a C# script is written and called; Lua has Other.Behavior and a program its 'on' blocks"
+data = "what a row's answer is given as in C#; a program is given its parts by rows"
+mesh-data = "a mesh built by a script; no device has rows for it"
+asset-database = "the project's assets as the editor lists and moves them; the 'asset' device is about loading and has no rows for it"
+lua-bridge = "how Lua's own files reach the engine; not for a game's script"
+lua-helper = "a helper of Lua's own files"
+console = "the environment console's commands and messages, written in Lua; no row and no C#"
+driver-commands = "the console's commands and the engine's windows, kept for the tools written in Lua"
+old-attach = "from before a component was added by its name; AddComponent does it now"
+lua-project = "the project's file as Lua reads it; C# has only what [device.project] lists"
+
+[device.animation]
+csharp = ["AnimationComponent"]
+
+[device.animation.rows]
+length = "AnimationComponent.Length"
+play = "AnimationComponent.Play"
+playing = "AnimationComponent.Playing"
+set_time = "AnimationComponent.Time"
+stop = "AnimationComponent.Stop"
+time = "AnimationComponent.Time"
+
+[device.animation.csharp-only]
+AnimationComponent.Clip = "@component-field"
+AnimationComponent.ClipAsset = "@component-field"
+AnimationComponent.EmbeddedClip = "@no-row"
+AnimationComponent.Looping = "@component-field"
+AnimationComponent.Speed = "@component-field"
+
+[device.asset]
+csharp = ["AssetHold"]
+
+[device.asset.rows]
+failed = "AssetHold.Failed"
+id = "AssetHold.Id"
+load = "AssetHold.Load"
+loaded = "AssetHold.Loaded"
+path = "AssetHold.Path"
+release = ["AssetHold.Release", "AssetHold.Dispose"]
+state = ["AssetHold.State", "Assets.LoadStateOf"]
+
+[device.asset.no-csharp]
+reload = "@no-csharp"
+unload = "@no-csharp"
+
+[device.asset.csharp-only]
+AssetHold.Kind = "@no-row"
+AssetHold.WhenLoaded = "@awaited"
+
+[device.audio]
+csharp = ["Audio", "AudioSourceComponent"]
+
+[device.audio.rows]
+bus_ignores_time_scale = "Audio.BusIgnoresTimeScale"
+bus_volume = "Audio.GetBusVolume"
+length = "AudioSourceComponent.Length"
+pause = "AudioSourceComponent.Pause"
+paused = "AudioSourceComponent.Paused"
+play = "AudioSourceComponent.Play"
+play_one_shot = "Audio.PlayOneShot"
+playing = "AudioSourceComponent.Playing"
+resume = "AudioSourceComponent.Resume"
+set_bus_ignores_time_scale = "Audio.SetBusIgnoresTimeScale"
+set_bus_volume = "Audio.SetBusVolume"
+set_time = "AudioSourceComponent.Time"
+stop = "AudioSourceComponent.Stop"
+stop_all = "Audio.StopAll"
+time = "AudioSourceComponent.Time"
+
+[device.audio.csharp-only]
+Audio.MasterBus = "@constant"
+Audio.MusicBus = "@constant"
+Audio.SfxBus = "@constant"
+Audio.UiBus = "@constant"
+AudioSourceComponent.Bus = "@component-field"
+AudioSourceComponent.Clip = "@component-field"
+AudioSourceComponent.ClipAsset = "@component-field"
+AudioSourceComponent.DopplerFactor = "@component-field"
+AudioSourceComponent.IgnoreTimeScale = "@component-field"
+AudioSourceComponent.Looping = "@component-field"
+AudioSourceComponent.MaxDistance = "@component-field"
+AudioSourceComponent.MinDistance = "@component-field"
+AudioSourceComponent.Pitch = "@component-field"
+AudioSourceComponent.Spatial = "@component-field"
+AudioSourceComponent.Volume = "@component-field"
+
+[device.camera]
+csharp = ["Camera", "CameraComponent"]
+
+[device.camera.rows]
+main = "Camera.Main"
+screen_ray = "Camera.ScreenPointToRay"
+screen_ray_of = "CameraComponent.ScreenPointToRay"
+set_main = "Camera.Main"
+view_size = "Camera.ViewSize"
+world_to_screen = "Camera.WorldToScreenPoint"
+world_to_screen_of = "CameraComponent.WorldToScreenPoint"
+
+[device.camera.csharp-only]
+CameraComponent.Direction = "@component-field"
+CameraComponent.FarPlane = "@component-field"
+CameraComponent.Fov = "@component-field"
+CameraComponent.Look = "@no-row"
+CameraComponent.LookAt = "@no-row"
+CameraComponent.NearPlane = "@component-field"
+CameraComponent.Position = "@component-field"
+
+[device.component]
+csharp = []
+
+[device.component.no-csharp]
+get_float = "@component-members"
+get_int = "@component-members"
+get_quat = "@component-members"
+get_text = "@component-members"
+get_vec2 = "@component-members"
+get_vec3 = "@component-members"
+get_vec4 = "@component-members"
+set_float = "@component-members"
+set_int = "@component-members"
+set_quat = "@component-members"
+set_text = "@component-members"
+set_vec2 = "@component-members"
+set_vec3 = "@component-members"
+set_vec4 = "@component-members"
+
+[device.core]
+csharp = ["Debug", "Logger"]
+
+[device.core.rows]
+log = ["Debug.Log", "Debug.Warn", "Debug.Error", "Logger.Log", "Logger.LogWarning", "Logger.LogError"]
+
+[device.core.no-csharp]
+epoch_time = "@dotnet-clock"
+error_name = "@vm-own"
+init_time = "@dotnet-clock"
+join = "@csharp-language"
+log_u64 = "@csharp-language"
+random = "a byte from the virtual machine's own source; C# asks Random"
+same_text = "@csharp-language"
+text_of_bool = "@csharp-language"
+text_of_float = "@csharp-language"
+text_of_int = "@csharp-language"
+time_since_init = "@dotnet-clock"
+yield = "@vm-own"
+
+[device.draw]
+csharp = ["Draw"]
+
+[device.draw.rows]
+arrow = "Draw.Arrow"
+axes = "Draw.Transform"
+box = "Draw.AABB"
+frustum = "Draw.Frustum"
+grid = "Draw.Grid"
+line = "Draw.Line"
+mesh = "Draw.Mesh"
+oriented_box = "Draw.OBB"
+point = "Draw.Point"
+ray = "Draw.Ray"
+sphere = "Draw.Sphere"
+triangle = "Draw.Triangle"
+
+[device.event]
+csharp = ["Events", "Subscription"]
+
+[device.event.rows]
+trigger = "Events.Trigger"
+trigger_asset = "Events.Trigger"
+trigger_bool = "Events.Trigger"
+trigger_float = "Events.Trigger"
+trigger_int = "Events.Trigger"
+trigger_object = "Events.Trigger"
+trigger_quat = "Events.Trigger"
+trigger_text = "Events.Trigger"
+trigger_vec2 = "Events.Trigger"
+trigger_vec3 = "Events.Trigger"
+trigger_vec4 = "Events.Trigger"
+
+[device.event.csharp-only]
+Events.Register = "@taking-events"
+Events.Subscribe = "@taking-events"
+Subscription.Active = "@taking-events"
+Subscription.Dispose = "@taking-events"
+
+[device.input]
+csharp = ["Input"]
+
+[device.input.rows]
+action_down = "Input.IsActionDown"
+action_pressed = "Input.IsActionPressed"
+action_released = "Input.IsActionReleased"
+action_value = "Input.ActionValue"
+action_value_2d = "Input.ActionValue2D"
+alt = "Input.Alt"
+bind_gamepad_axis = "Input.Bind"
+bind_gamepad_button = "Input.Bind"
+bind_key = "Input.Bind"
+bind_key_axis = "Input.Bind"
+bind_mouse_axis = "Input.Bind"
+bind_mouse_button = "Input.Bind"
+context = "Input.Context"
+ctrl = "Input.Ctrl"
+dead_zone = "Input.GetDeadZone"
+define_action = "Input.DefineAction"
+define_action_in = "Input.DefineAction"
+gamepad_axis = "Input.GamepadAxisValue"
+gamepad_connected = "Input.IsGamepadConnected"
+gamepad_count = "Input.GamepadCount"
+gamepad_down = "Input.IsGamepadButtonDown"
+gamepad_name = "Input.GamepadName"
+gamepad_pressed = "Input.IsGamepadButtonPressed"
+gamepad_released = "Input.IsGamepadButtonReleased"
+gamepad_stick = "Input.GamepadStick"
+has_action = "Input.HasAction"
+key_down = "Input.IsKeyDown"
+key_pressed = "Input.IsKeyPressed"
+key_released = "Input.IsKeyReleased"
+mouse_delta = "Input.MouseDelta"
+mouse_down = "Input.IsMouseButtonDown"
+mouse_position = "Input.MousePosition"
+mouse_pressed = "Input.IsMouseButtonClicked"
+mouse_released = "Input.IsMouseButtonReleased"
+mouse_scroll = ["Input.MouseScroll", "Input.MouseWheel"]
+pointer_hidden = "Input.PointerHidden"
+pointer_locked = "Input.PointerLocked"
+pop_context = "Input.PopContext"
+push_context = "Input.PushContext"
+set_dead_zone = "Input.SetDeadZone"
+set_pointer_hidden = "Input.PointerHidden"
+set_pointer_locked = "Input.PointerLocked"
+set_ui_focused = "GameUI.FocusedButton"
+shift = "Input.Shift"
+super = "Input.Super"
+switch_context = "Input.SwitchContext"
+text = "Input.TextInput"
+ui_focused = "GameUI.FocusedButton"
+ui_hovered = "GameUI.HoveredButton"
+ui_pressed = "GameUI.PressedButton"
+
+[device.material]
+csharp = ["Material"]
+
+[device.material.rows]
+has = "Material.TryGet"
+number = "Material.GetFloat"
+of = "Material.Of"
+set_number = "Material.Set"
+set_vector = "Material.Set"
+vector = "Material.GetVector"
+
+[device.material.csharp-only]
+Material.Find = "@no-row"
+Material.Name = "@no-row"
+Material.ParametersOf = "@no-row"
+Material.TextureSlotsOf = "@no-row"
+
+[device.math]
+csharp = ["Mathf", "Random"]
+
+[device.math.rows]
+abs = "Mathf.Abs"
+acos = "Mathf.Acos"
+angle_axis = "Quaternion.FromAxisAngle"
+asin = "Mathf.Asin"
+atan = "Mathf.Atan"
+atan2 = "Mathf.Atan2"
+ceil = "Mathf.Ceil"
+clamp = "Mathf.Clamp"
+cos = "Mathf.Cos"
+cross = "Vec3.Cross"
+degrees = "Mathf.Degrees"
+distance = "Vec3.Distance"
+distance_vec2 = "Vec2.Distance"
+dot = "Vec3.Dot"
+dot_vec2 = "Vec2.Dot"
+euler_from_quat = "Quaternion.ToEulerAngles"
+floor = "Mathf.Floor"
+length = "Vec3.Length"
+length_vec2 = "Vec2.Length"
+lerp = "Mathf.Lerp"
+lerp_vec2 = "Vec2.Lerp"
+lerp_vec3 = "Vec3.Lerp"
+max = "Mathf.Max"
+min = "Mathf.Min"
+normalize = "Vec3.Normalized"
+normalize_vec2 = "Vec2.Normalized"
+pow = "Mathf.Pow"
+quat_from_euler = "Quaternion.FromEuler"
+radians = "Mathf.Radians"
+random = "Random.Float"
+random_int = "Random.RangeInt"
+random_range = "Random.Range"
+round = "Mathf.Round"
+seed = "Random.Seed"
+sign = "Mathf.Sign"
+sin = "Mathf.Sin"
+sqrt = "Mathf.Sqrt"
+tan = "Mathf.Tan"
+
+[device.math.no-csharp]
+rotate = "C# multiplies the quaternion by the vector"
+
+[device.math.csharp-only]
+Mathf.Approximately = "@no-row"
+Mathf.CeilToInt = "@no-row"
+Mathf.Clamp01 = "@no-row"
+Mathf.DeltaAngle = "@no-row"
+Mathf.Exp = "@no-row"
+Mathf.FloorToInt = "@no-row"
+Mathf.Frac = "@no-row"
+Mathf.InverseLerp = "@no-row"
+Mathf.LerpAngle = "@no-row"
+Mathf.LerpUnclamped = "@no-row"
+Mathf.Log = "@no-row"
+Mathf.Log10 = "@no-row"
+Mathf.Log2 = "@no-row"
+Mathf.MoveTowards = "@no-row"
+Mathf.MoveTowardsAngle = "@no-row"
+Mathf.PingPong = "@no-row"
+Mathf.Remap = "@no-row"
+Mathf.Repeat = "@no-row"
+Mathf.RoundToInt = "@no-row"
+Mathf.SmoothDamp = "@no-row"
+Mathf.SmoothStep = "@no-row"
+Mathf.Trunc = "@no-row"
+Mathf.kDegToRad = "@constant"
+Mathf.kE = "@constant"
+Mathf.kEpsilon = "@constant"
+Mathf.kEpsilonDouble = "@constant"
+Mathf.kInfinity = "@constant"
+Mathf.kPi = "@constant"
+Mathf.kRadToDeg = "@constant"
+Mathf.kTau = "@constant"
+Random.Chance = "@no-row"
+Random.NextUInt = "@no-row"
+Random.Shared = "@no-row"
+
+[device.object]
+csharp = ["SceneObject"]
+
+[device.object.rows]
+active = ["SceneObject.Active", "Scene.GetObjectActive"]
+active_in_scene = "SceneObject.ActiveInScene"
+add_component = "SceneObject.AddComponent"
+add_tag = ["SceneObject.AddTag", "Scene.AddObjectTag"]
+child = ["SceneObject.Children", "Scene.GetChildrenIds"]
+child_count = ["SceneObject.Children", "Scene.GetChildrenIds"]
+children = ["SceneObject.Children", "Scene.GetChildrenIds"]
+destroy = "SceneObject.Destroy"
+duplicate = "SceneObject.Duplicate"
+exists = ["SceneObject.IsAlive", "Scene.HasObject"]
+has_component = "SceneObject.HasComponent"
+has_tag = ["SceneObject.HasTag", "Scene.ObjectHasTag"]
+instantiate = "Scene.Instantiate"
+instantiate_under = "Scene.Instantiate"
+name = ["SceneObject.Name", "Scene.GetObjectName"]
+parent = ["SceneObject.Parent", "Scene.GetParentId"]
+remove_component = "SceneObject.RemoveComponent"
+remove_tag = ["SceneObject.RemoveTag", "Scene.RemoveObjectTag"]
+send_message = "SceneObject.SendMessage"
+send_message_bool = "SceneObject.SendMessage"
+send_message_float = "SceneObject.SendMessage"
+send_message_int = "SceneObject.SendMessage"
+send_message_object = "SceneObject.SendMessage"
+send_message_quat = "SceneObject.SendMessage"
+send_message_text = "SceneObject.SendMessage"
+send_message_vec2 = "SceneObject.SendMessage"
+send_message_vec3 = "SceneObject.SendMessage"
+send_message_vec4 = "SceneObject.SendMessage"
+set_active = ["SceneObject.Active", "Scene.SetObjectActive"]
+set_name = ["SceneObject.Name", "Scene.SetObjectName"]
+set_parent = "SceneObject.SetParent"
+set_visible = "SceneObject.Visible"
+unparent = "SceneObject.SetParent"
+visible = ["SceneObject.Visible", "Scene.GetObjectVisible"]
+with_tag = ["SceneObject.FindWithTag", "SceneObject.FindAllWithTag"]
+with_tag_at = "SceneObject.FindAllWithTag"
+with_tag_count = "SceneObject.FindAllWithTag"
+
+[device.object.csharp-only]
+SceneObject.CanAddTag = "@no-row"
+SceneObject.FromId = "@csharp-shape"
+SceneObject.GetComponent = "@component-members"
+SceneObject.MoveAmongSiblings = "@no-row"
+SceneObject.Prefab = "@no-row"
+SceneObject.PrefabTop = "@no-row"
+SceneObject.Tags = "@no-row"
+SceneObject.ToString = "@csharp-shape"
+SceneObject.Transform = "@csharp-shape"
+SceneObject.WorldMatrix = "@no-row"
+
+[device.physics]
+csharp = ["Physics", "PhysicsComponent"]
+
+[device.physics.rows]
+add_force = "PhysicsComponent.AddForce"
+add_impulse = "PhysicsComponent.AddImpulse"
+add_torque = "PhysicsComponent.AddTorque"
+angular_velocity = "PhysicsComponent.AngularVelocity"
+box_cast = "Physics.BoxCast"
+box_cast_all = "Physics.BoxCastAll"
+box_cast_all_at = "Physics.BoxCastAll"
+box_cast_all_count = "Physics.BoxCastAll"
+capsule_cast = "Physics.CapsuleCast"
+capsule_cast_all = "Physics.CapsuleCastAll"
+capsule_cast_all_at = "Physics.CapsuleCastAll"
+capsule_cast_all_count = "Physics.CapsuleCastAll"
+gravity = "Physics.Gravity"
+linear_velocity = "PhysicsComponent.LinearVelocity"
+mask = "Physics.Mask"
+move_kinematic = "PhysicsComponent.MoveKinematic"
+overlap_box = "Physics.OverlapBox"
+overlap_box_at = "Physics.OverlapBox"
+overlap_box_count = "Physics.OverlapBox"
+overlap_capsule = "Physics.OverlapCapsule"
+overlap_capsule_at = "Physics.OverlapCapsule"
+overlap_capsule_count = "Physics.OverlapCapsule"
+overlap_point = "Physics.OverlapPoint"
+overlap_point_at = "Physics.OverlapPoint"
+overlap_point_count = "Physics.OverlapPoint"
+overlap_sphere = "Physics.OverlapSphere"
+overlap_sphere_at = "Physics.OverlapSphere"
+overlap_sphere_count = "Physics.OverlapSphere"
+ray = "Physics.Raycast"
+ray_all = "Physics.RaycastAll"
+ray_all_at = "Physics.RaycastAll"
+ray_all_count = "Physics.RaycastAll"
+set_angular_velocity = "PhysicsComponent.AngularVelocity"
+set_gravity = "Physics.Gravity"
+set_linear_velocity = "PhysicsComponent.LinearVelocity"
+sphere_cast = "Physics.SphereCast"
+sphere_cast_all = "Physics.SphereCastAll"
+sphere_cast_all_at = "Physics.SphereCastAll"
+sphere_cast_all_count = "Physics.SphereCastAll"
+teleport = "PhysicsComponent.Teleport"
+
+[device.physics.csharp-only]
+Physics.AllLayers = "@constant"
+Physics.LayerNames = "@no-row"
+PhysicsComponent.AngularDamping = "@component-field"
+PhysicsComponent.BodyType = "@component-field"
+PhysicsComponent.CollidesWith = "@component-field"
+PhysicsComponent.ContinuousDetection = "@component-field"
+PhysicsComponent.Friction = "@component-field"
+PhysicsComponent.GravityFactor = "@component-field"
+PhysicsComponent.IsTrigger = "@component-field"
+PhysicsComponent.Layers = "@component-field"
+PhysicsComponent.LinearDamping = "@component-field"
+PhysicsComponent.Mass = "@component-field"
+PhysicsComponent.OwnCollidesWith = "@component-field"
+PhysicsComponent.Restitution = "@component-field"
+
+[device.project]
+csharp = ["Project"]
+
+[device.project.rows]
+loaded = "Project.IsOpen"
+
+[device.project.no-csharp]
+load = "@no-csharp"
+
+[device.project.csharp-only]
+Project.Author = "@no-row"
+Project.Description = "@no-row"
+Project.File = "@no-row"
+Project.LoadErrors = "@no-row"
+Project.Name = "@no-row"
+Project.Revision = "@no-row"
+Project.SceneCount = "@no-row"
+Project.StartingScene = "@no-row"
+Project.State = "@no-row"
+Project.Version = "@no-row"
+
+[device.scene]
+csharp = ["Scene", "Scenes"]
+
+[device.scene.rows]
+change = "Scenes.Change"
+create_object = ["Scene.CreateObject", "SceneObject.Create"]
+destroy_object = "Scene.DestroyObject"
+find_object = ["Scene.FindObjectByName", "SceneObject.Find"]
+load = "Scenes.Load"
+set_object_visible = "Scene.SetObjectVisible"
+state = "Scenes.StateOf"
+
+[device.scene.no-csharp]
+active = "@scene-ids"
+follow = "@no-csharp"
+id = "@scene-ids"
+load_file = "@no-csharp"
+
+[device.scene.csharp-only]
+Scene.CanTagObject = "@no-row"
+Scene.GetAllObjectIds = "@no-row"
+Scene.GetObjectCount = "@no-row"
+Scene.GetTopObjectIds = "@no-row"
+Scene.KnownTags = "@no-row"
+Scene.Name = "@no-row"
+Scene.ObjectPrefab = "@no-row"
+Scene.ObjectTags = "@no-row"
+Scene.Revision = "@no-row"
+Scenes.TransitionCallbacks = "@no-row"
+
+[device.storage]
+csharp = ["Storage", "Store"]
+
+[device.storage.rows]
+delete_file = "Storage.DeleteFile"
+empty = "Store.Clear"
+folder = "Storage.Folder"
+get_bool = "Store.GetBool"
+get_float = "Store.GetFloat"
+get_int = "Store.GetInt"
+get_text = "Store.GetString"
+get_vec2 = "Store.GetVec2"
+get_vec3 = "Store.GetVec3"
+get_vec4 = "Store.GetVec4"
+has = "Store.Has"
+has_file = "Storage.HasFile"
+read_text = "Storage.ReadText"
+remove = "Store.Delete"
+save = "Store.Save"
+save_all = "Storage.SaveAll"
+set_bool = "Store.SetBool"
+set_float = "Store.SetFloat"
+set_int = "Store.SetInt"
+set_text = "Store.SetString"
+set_vec2 = "Store.SetVec2"
+set_vec3 = "Store.SetVec3"
+set_vec4 = "Store.SetVec4"
+write_text = "Storage.WriteText"
+
+[device.storage.csharp-only]
+Storage.Open = "@held-as-object"
+Storage.ReadBytes = "@no-row"
+Storage.WriteBytes = "@no-row"
+Store.Name = "@held-as-object"
+
+[device.time]
+csharp = ["Time"]
+
+[device.time.rows]
+delta = "Time.DeltaTime"
+elapsed = "Time.ElapsedTime"
+fixed_step = "Time.FixedDeltaTime"
+frame = "Time.FrameCount"
+paused = "Time.Paused"
+scale = "Time.TimeScale"
+scene_time = "Time.SceneTime"
+set_paused = "Time.Paused"
+set_scale = "Time.TimeScale"
+unscaled_delta = "Time.UnscaledDeltaTime"
+
+[device.time.csharp-only]
+Time.FPS = "@no-row"
+
+[device.timer]
+csharp = ["Timers", "TimerHandle"]
+
+[device.timer.rows]
+after = ["Timers.After", "OtherBehavior.After"]
+after_unscaled = "Timers.After"
+cancel = "TimerHandle.Cancel"
+every = ["Timers.Every", "OtherBehavior.Every"]
+every_unscaled = "Timers.Every"
+
+[device.timer.csharp-only]
+TimerHandle.Active = "@no-row"
+Timers.Delay = "@awaited"
+Timers.NextFrame = "@awaited"
+Timers.Waiting = "@no-row"
+
+[device.transform]
+csharp = ["Transform"]
+
+[device.transform.rows]
+direction_to_local = "Transform.InverseTransformDirection"
+direction_to_world = "Transform.TransformDirection"
+forward = "Transform.Forward"
+look_at = "Transform.LookAt"
+look_at_with_up = "Transform.LookAt"
+move = "Transform.Move"
+point_to_local = "Transform.InverseTransformPoint"
+point_to_world = "Transform.TransformPoint"
+right = "Transform.Right"
+set_world_position = "Transform.WorldPosition"
+set_world_rotation = "Transform.WorldRotation"
+turn = "Transform.Rotate"
+up = "Transform.Up"
+world_position = "Transform.WorldPosition"
+world_rotation = "Transform.WorldRotation"
+world_scale = "Transform.WorldScale"
+
+[device.transform.csharp-only]
+Transform.EulerAngles = "the 'rotation' field as degrees; a program and Lua make it with the 'math' device's euler rows"
+Transform.Position = "@component-field"
+Transform.Rotation = "@component-field"
+Transform.Scale = "@component-field"
+Transform.Translate = "moved under its parent: a program and Lua write the 'position' field"
+
+[device.window]
+csharp = ["Window", "Application"]
+
+[device.window.rows]
+fullscreen = "Window.Fullscreen"
+has_keyboard = "Window.HasKeyboard"
+quit = ["Application.Quit", "Application.RequestShutdown"]
+set_fullscreen = "Window.Fullscreen"
+set_size = "Window.Size"
+set_title = "Window.Title"
+size = "Window.Size"
+title = "Window.Title"
+
+[device.window.csharp-only]
+Application.GetConfigBool = "@no-row"
+Application.GetConfigFloat = "@no-row"
+Application.GetConfigInt = "@no-row"
+Application.GetConfigString = "@no-row"
+Application.ProjectName = "@no-row"
+Application.State = "@no-row"
+Window.InEditor = "@no-row"
+
+[csharp-types]
+ActionKind = "@enum"
+Asset = "@asset-database"
+AssetKind = "@enum"
+AssetListing = "@enum"
+AssetLoadState = "@enum"
+AssetRef = "@data"
+AssetRoot = "@asset-database"
+Assets = "@asset-database"
+AudioListenerComponent = "@component"
+BehaviorName = "@behaviour"
+BehaviorNames = "@behaviour"
+Bounds = "@value"
+Callback = "@behaviour"
+CallbackBindingAttribute = "@attribute"
+Callbacks = "@behaviour"
+CanvasContext = "@tool-ui"
+CanvasLayer = "@enum"
+CanvasLink = "@tool-ui"
+CanvasOption = "@enum"
+CanvasSpace = "@enum"
+CharacterController = "@component"
+ChildFlags = "@enum"
+CollisionInfo = "@data"
+Color = "@value"
+ColorFieldAttribute = "@attribute"
+Component = "@component"
+ComponentType = "@component"
+Condition = "@enum"
+Coroutine = "@behaviour"
+DestroyedObjectException = "@exception"
+DirectionLightComponent = "@component"
+DragDropFlags = "@enum"
+DrawList = "@tool-ui"
+DrawTarget = "@enum"
+DriverState = "@enum"
+EditorWindowAttribute = "@attribute"
+Filesystem = "the machine's folders; no device has rows for them: not built"
+Fnv = "the engine's hash of a text, for a script that needs the same number; no row"
+FontRole = "@enum"
+FrameStats = "@tool-ui"
+GameUI = "the game UI's state and its events' names; the 'input' device has rows for what is focused, hovered and pressed"
+GamepadAxis = "@enum"
+GamepadButton = "@enum"
+GridComponent = "@component"
+GridCoordinateSystem = "@enum"
+GridPlane = "@enum"
+Index = "@mesh-data"
+InputTextFlags = "@enum"
+InspectorFieldAttribute = "@attribute"
+InspectorGroupAttribute = "@attribute"
+InspectorSeparatorAttribute = "@attribute"
+IntVec2 = "@value"
+IntVec3 = "@value"
+IntVec4 = "@value"
+ItemProbe = "@tool-ui"
+JointComponent = "@component"
+Key = "@enum"
+KeyCode = "@enum"
+KeyMods = "@enum"
+LinkLook = "@enum"
+LoadError = "@data"
+MainThread = "@behaviour"
+Mat4 = "@value"
+MaterialParameter = "@data"
+MaterialValueKind = "@enum"
+MenuItem = "@tool-ui"
+Menus = "@tool-ui"
+Mesh = "@mesh-data"
+MissingComponentException = "@exception"
+MouseAxis = "@enum"
+MouseButton = "@enum"
+NativeComponentAttribute = "@attribute"
+NativeFieldAttribute = "@attribute"
+NodeCanvas = "@tool-ui"
+NodeMove = "@tool-ui"
+ObjectTags = "@data"
+OtherBehavior = "@behaviour"
+OtherObject = "@behaviour"
+"OtherObject.ObjectType" = "@enum"
+PhysicsBodyType = "@enum"
+PinDirection = "@enum"
+Plane = "@value"
+PointLightComponent = "@component"
+PopupFlags = "@enum"
+ProjectState = "@enum"
+Quaternion = "@value"
+RangeAttribute = "@attribute"
+RawIndex = "@mesh-data"
+RawVertex = "@mesh-data"
+Ray = "@value"
+RaycastHit = "@data"
+RenderComponent = "@component"
+Renderer = "holds nothing a script asks yet"
+SceneBehavior = "@behaviour"
+SceneLoadState = "@enum"
+SelectableFlags = "@enum"
+SerializableFieldAttribute = "@attribute"
+Stick = "@enum"
+StyleColor = "@enum"
+StyleVar = "@enum"
+TableFlags = "@enum"
+TagAnswer = "@enum"
+TagInfo = "@data"
+TextAlign = "@enum"
+TextVerticalAlign = "@enum"
+Texture = "@tool-ui"
+Textures = "@tool-ui"
+Theme = "@tool-ui"
+TreeNodeFlags = "@enum"
+UIButton = "@game-ui"
+UICanvas = "@game-ui"
+UIFunctionLanguage = "@enum"
+UIImage = "@game-ui"
+UIRect = "@game-ui"
+UIText = "@game-ui"
+UITexture = "@tool-ui"
+UIWidgets = "@tool-ui"
+UIWindow = "@tool-ui"
+Vec2 = "@value"
+Vec3 = "@value"
+Vec4 = "@value"
+Vertex = "@mesh-data"
+WaitForSeconds = "@behaviour"
+Widgets = "@tool-ui"
+WindowFlags = "@enum"
+Windows = "@tool-ui"
+
+## a function of Lua's own files that does what a row does, under another name
+[lua.rows]
+Behavior.After = "timer.after"
+Behavior.Every = "timer.every"
+Other.After = "timer.after"
+Other.AfterUnscaled = "timer.after_unscaled"
+Other.Cancel = "timer.cancel"
+Other.Every = "timer.every"
+Other.EveryUnscaled = "timer.every_unscaled"
+Other.LoadScene = "scene.load_file"
+Project.IsLoaded = "project.loaded"
+Scene.AddComponentToObject = "object.add_component"
+Scene.AddObjectTag = "object.add_tag"
+Scene.CheckIfObjectHasComponent = "object.has_component"
+Scene.CreateParentedSceneObject = "scene.create_object"
+Scene.CreateSceneObject = "scene.create_object"
+Scene.GetObjectName = "object.name"
+Scene.IdOf = "scene.id"
+Scene.RemoveComponentFromObject = "object.remove_component"
+Scene.RemoveObjectTag = "object.remove_tag"
+Scene.SetObjectName = "object.set_name"
+Scene.StateOf = "scene.state"
+SceneObject.Has = "object.has_component"
+SceneObject.new = "scene.create_object"
+SceneObject.new_parented = "scene.create_object"
+
+## one that C# has and no row does, and the C# it is
+[lua.csharp]
+Behavior.Field = "InspectorFieldAttribute"
+Behavior.SetEnabled = "OtherBehavior.Enabled"
+Events.Off = "Subscription.Dispose"
+Events.On = "Events.Subscribe"
+Menus.Add = "Menus.Add"
+Menus.AddMenu = "Menus.Add"
+Menus.Remove = "MenuItem.Dispose"
+Other.Behavior = "OtherBehavior"
+Other.NextFrame = "Timers.NextFrame"
+Other.Start = "OtherBehavior.StartCoroutine"
+Other.Wait = "WaitForSeconds"
+Other.WaitFor = "AssetHold.WhenLoaded"
+Other.WaitUnscaled = "WaitForSeconds.Unscaled"
+Project.File = "Project.File"
+Project.Name = "Project.Name"
+Project.Scenes = "Project.SceneCount"
+Project.StartingScene = "Project.StartingScene"
+Scene.Name = "Scene.Name"
+SceneObject.AddBehavior = "OtherObject.AddBehavior"
+SceneObject.AttachBehavior = "OtherObject.AddBehavior"
+SceneObject.Get = "SceneObject.GetComponent"
+SceneObject.GetBehavior = "OtherObject.GetBehavior"
+SceneObject.GetComponent = "SceneObject.GetComponent"
+SceneObject.GetId = "OtherObject.ObjectID"
+SceneObject.RemoveBehavior = "OtherObject.RemoveBehavior"
+Windows.Close = "Windows.Close"
+Windows.IsOpen = "Windows.IsOpen"
+Windows.Open = "Windows.Open"
+
+## one that only Lua has, and why
+[lua.only]
+Console.CreateSceneCommand = "@console"
+Console.ExitCommand = "@console"
+Console.GetCommandName = "@console"
+Console.HandleCommand = "@console"
+Console.HelpCommand = "@console"
+Console.IsCommand = "@console"
+Console.ListCommand = "@console"
+Console.LoadSceneCommand = "@console"
+Console.ObjectCommand = "@console"
+Console.ProjectCommand = "@console"
+Console.PushConsoleMessage = "@console"
+Console.PushDebug = "@console"
+Console.PushError = "@console"
+Console.PushInfo = "@console"
+Console.PushWarn = "@console"
+Console.RegisterConsoleCommand = "@console"
+Console.SceneCommand = "@console"
+Console.UnregisterConsoleCommand = "@console"
+Console.new = "@console"
+DotnetTypes.Get = "@lua-bridge"
+Driver.AddInterface = "@driver-commands"
+Driver.AddMainMenuBarMenu = "@driver-commands"
+Driver.BrowseFilesForProject = "@driver-commands"
+Driver.CloseCommand = "@driver-commands"
+Driver.CloseFile = "@driver-commands"
+Driver.CloseWindow = "@driver-commands"
+Driver.ListCommand = "@driver-commands"
+Driver.ObjectCommand = "@driver-commands"
+Driver.OpenCommand = "@driver-commands"
+Driver.OpenFile = "@driver-commands"
+Driver.OpenWindow = "@driver-commands"
+Driver.ProcessEvent = "@driver-commands"
+Driver.ProjectCommand = "@driver-commands"
+Driver.SceneCommand = "@driver-commands"
+Driver.TriggerEvent = "@driver-commands"
+Driver.new = "@driver-commands"
+File.Exists = "@lua-helper"
+Other.OnUpdate = "a function called each frame a scene plays; C# and a program write a behaviour's update"
+Other.bridge_path = "@lua-bridge"
+Other.do_file = "@lua-bridge"
+Other.get_core_script = "@lua-bridge"
+Other.get_script = "@lua-bridge"
+Other.global_definitions_path = "@lua-bridge"
+Other.scripts_directory_path = "@lua-bridge"
+Project.Folder = "@lua-project"
+Project.Info = "@lua-project"
+Project.LuaFiles = "@lua-project"
+Project.Scene = "@lua-project"
+Scene.AttachCameraToObject = "@old-attach"
+Scene.AttachDirectionLightToObject = "@old-attach"
+Scene.AttachDotNetBehaviorToObject = "@old-attach"
+Scene.AttachModelToObject = "@old-attach"
+Scene.AttachPointLightToObject = "@old-attach"
+Scene.CallInterfaceFunction = "@lua-bridge"
+Scene.GetActiveScene = "@lua-bridge"
+Scene.GetClearColor = "@not-built"
+Scene.GetNativeScenePointer = "@lua-bridge"
+Scene.IsPlaying = "@not-built"
+Scene.SetClearColor = "@not-built"
+Scene.SetClearColorGray = "@not-built"
+Scene.SetClearColorVec3 = "@not-built"
+Scene.SetClearColorVec4 = "@not-built"
+Scene.new = "@lua-bridge"
+SceneObject.AttachCamera = "@old-attach"
+SceneObject.AttachDirectionLight = "@old-attach"
+SceneObject.AttachModel = "@old-attach"
+SceneObject.AttachPointLight = "@old-attach"
+String.as_string = "@lua-helper"
+String.split_string_list = "@lua-helper"
+String.strip_leading_and_ending_whitespace = "@lua-helper"
+Windows.All = "@no-csharp"

@@ -146,7 +146,7 @@ namespace Other.Editor
 
       if (message_left > 0f)
       {
-        message_left -= Time.DeltaTime;
+        message_left -= Time.UnscaledDeltaTime;
         UIWidgets.TextColored(kProblem, message);
       }
       else

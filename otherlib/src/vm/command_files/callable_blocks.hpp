@@ -14,6 +14,8 @@
 #include "core/defines.hpp"
 #include "data-structures/std_container.hpp"
 
+#include "vm/vm_function.hpp"
+
 namespace other {
 
   enum class callable_kind : uint8_t {
@@ -41,6 +43,12 @@ namespace other {
     std::string other;
     /// where the block is in the program, as the header's entry point is written
     uint16_t address = 0;
+    /// a handler of an event: the kinds it takes the event's data as, one a register.
+    ///  empty for a block handed whole numbers, or nothing
+    ostd::vector<device_value_kind> takes = {};
+    /// and what the handler calls each, which is the name an event of named values is
+    ///  asked for it by. as many as takes
+    ostd::vector<std::string> names = {};
 
     bool operator==(const callable_block&) const = default;
   };
@@ -51,9 +59,12 @@ namespace other {
     std::string key;
     std::string other;
     std::string block;
+    ostd::vector<device_value_kind> takes = {};
+    ostd::vector<std::string> names = {};
   };
 
-  constexpr inline uint8_t kCallableSectionVersion = 1;
+  /// 2: a row ends with the kinds its block takes. 3: and then the name of each
+  constexpr inline uint8_t kCallableSectionVersion = 3;
 
 #pragma pack(push, 1)
   struct callable_section_header {

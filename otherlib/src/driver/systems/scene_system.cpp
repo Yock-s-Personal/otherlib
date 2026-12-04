@@ -5,7 +5,9 @@
 
 #include <sol/types.hpp>
 
+#include "core/named_values.hpp"
 #include "input/input_system.hpp"
+#include "serialization/component_codec.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "lua/lua_sandbox.hpp"
@@ -25,10 +27,15 @@
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
+#include "driver/systems/audio_system.hpp"
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/rendering_system.hpp"
 #include "driver/systems/vm_system.hpp"
+#include "scripting/game_input.hpp"
 #include "scripting/scene_interface.hpp"
+#include "scripting/script_storage.hpp"
+#include "scripting/script_waits.hpp"
+#include "scripting/script_window.hpp"
 
 namespace other {
 
@@ -44,6 +51,17 @@ namespace other {
       "ui.button-focused",
       "ui.button-unfocused",
       "ui.cancelled",
+    };
+
+    /// by physics_notice::kind: what met, parted or broke. each carries named values: the
+    ///  object, the other, and for a meeting the point and the normal from the one to the
+    ///  other; a joint that broke carries the object, what it held to and the force
+    constexpr std::array<std::string_view, 5> kPhysicsEventNames = {
+      "physics.collision-began",
+      "physics.collision-ended",
+      "physics.trigger-entered",
+      "physics.trigger-left",
+      "physics.joint-broken",
     };
 
   }  // namespace
@@ -86,6 +104,14 @@ namespace other {
     for (const std::string_view name : kButtonEventNames) {
       events->register_event(name);
     }
+    for (const std::string_view name : kPhysicsEventNames) {
+      events->register_event(name);
+    }
+    /// registered here and not by the audio system, so that a listener is taken
+    ///  where no sound runs
+    events->register_event(kAudioFinishedEvent);
+    events->register_event(kAnimationFinishedEvent);
+    script_window::register_events(*events);
     events->register_event("scene.change-ready");
     events->register_event("scene.change-failed");
 
@@ -106,13 +132,55 @@ namespace other {
     if (waiting_change.has_value()) {
       settle_waiting_change();
     }
+    {
+      /// before the scene's update: what an update begins is due no sooner than the next frame
+      const scene* active = get_active_scene();
+      const bool playing = active != nullptr && active->is_playing();
+      script_waits::pump(playing ? dt * active->time_scale_now() : 0.0, dt, playing);
+    }
     if (scene* active_scene = get_active_scene(); active_scene != nullptr) {
       OTHER_ASSERT(kernel->has_core_system<asset_system>(), "Asset system is not available in driver kernel.");
       point_at_game_ui(kernel, *active_scene, dt);
+      /// contacts can be many: they are kept and told only while something listens
+      auto& events = get_driver().get_event_system();
+      const bool contacts_heard = std::ranges::any_of(kPhysicsEventNames, [&events](const std::string_view name) -> bool {
+        return events->has_listeners(name);
+      });
+      active_scene->keep_physics_notices(contacts_heard);
       active_scene->update(dt, sibling<asset_system>(*kernel).get_asset_manager());
+      if (contacts_heard) {
+        raise_physics_events(*active_scene);
+      }
+      raise_animation_ends(*events, *active_scene);
       active_scene->late_update(dt);
       /// not gated on playback, scripts draw debug/scene overlays every frame
       active_scene->render_update(dt);
+    }
+  }
+
+  void raise_animation_ends(event_system& events, const scene& active) {
+    for (const animation_end& ended : active.animation_ends()) {
+      named_values told;
+      told.object("object", ended.object).text("clip", ended.clip);
+      events.trigger_event(kAnimationFinishedEvent, told);
+    }
+  }
+
+  void scene_system::raise_physics_events(scene& active) {
+    PROFILE_SECTION("scene_system::raise_physics_events");
+    auto& events = get_driver().get_event_system();
+    for (const physics_notice& notice : active.take_physics_notices()) {
+      named_values told;
+      told.object("object", notice.object).object("other", notice.other);
+      switch (notice.what) {
+        case physics_notice::COLLISION_BEGAN:
+        case physics_notice::TRIGGER_ENTERED:
+          told.vec3("point", notice.point).vec3("normal", notice.normal);
+          break;
+        case physics_notice::JOINT_BROKEN: told.decimal("force", static_cast<double>(notice.force)); break;
+        default: break;
+      }
+      events->trigger_event(kPhysicsEventNames[notice.what], told);
     }
   }
 
@@ -290,6 +358,8 @@ namespace other {
 
     if (get_driver().should_auto_play_scenes()) {
       CORE_LOG_DEBUG("Auto-playing scene [{}:{}] on activation.", active_scene->id, active_scene->name);
+      script_waits::begin_play();
+      game_input::begin_play(get_driver());
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
     }
@@ -852,6 +922,14 @@ namespace other {
     return context_stack[--context_stack_top];
   }
 
+  bool scene_system::names_asset(natural_t asset_id) {
+    PROFILE_SECTION("scene_system::names_asset");
+    if (project_scene_graph == nullptr) {
+      return active_scene != nullptr && serialization::scene_names_asset(*active_scene, asset_id);
+    }
+    return project_scene_graph->find_scene([asset_id](const scene& s) -> bool { return serialization::scene_names_asset(s, asset_id); }) != nullptr;
+  }
+
   scene_graph& scene_system::get_scene_graph() {
     OTHER_ASSERT(project_scene_graph != nullptr, "Project scene graph is not initialized.");
     return *project_scene_graph;
@@ -1098,6 +1176,10 @@ namespace other {
       /// where a play began is where a stop comes back to, however many scenes it crossed
       if (!active_scene->is_playing() && !active_scene->is_paused()) {
         play_began_in = active_scene->id;
+        /// what a script loads and holds from here on is this play's
+        get_driver().get_kernel().get_core_system<asset_system>().get_asset_manager()->begin_play_holds();
+        script_waits::begin_play();
+        game_input::begin_play(get_driver());
       }
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
@@ -1114,6 +1196,17 @@ namespace other {
       if (began_in != 0 && began_in != active_scene->id && project_scene_graph->has_scene(began_in)) {
         set_scene_to_active(began_in);
       }
+      /// after the scene is as it was: what only the play's objects had is let go with them
+      asset_system& assets = get_driver().get_kernel().get_core_system<asset_system>();
+      [[maybe_unused]] const ostd::vector<natural_t> left = assets.get_asset_manager()->drop_play_holds();
+#ifdef OTHER_DEBUG_BUILD
+      for (const natural_t asset_id : left) {
+        CORE_LOG_WARN("The play ended with asset {} ('{}') still held by a script: it was let go.", asset_id, assets.saved_path_of(asset_id));
+      }
+#endif
+      /// what the play's scripts kept is in its files, and the next play reads them
+      script_storage::end_play();
+      script_waits::end_play();
       get_driver().on_scene_stopped(active_scene->id);
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();

@@ -13,7 +13,7 @@ function _send_log_impl(level, message)
 end
 
 function _get_active_scene()
-  return __other_native.__driver.get_active_scene()
+  return __other_native.__driver.active_scene()
 end
 
 function _get_lua_bridge_metadata_table()
@@ -49,7 +49,7 @@ _NativeRenderComponent = __native_render_component
 _NativeCameraComponent = __native_camera_component
 
 PointLight = __native_point_light
-DirectionLight = __native_direction_light
+DirectionLight = __native_directional_light
 
 Vec2 = __native_vector2
 Vec3 = __native_vector3
@@ -81,6 +81,16 @@ function _Meta:Project() return self._project end
 function _Meta:Windows() return self._windows end
 --- the editor's own services. nil anywhere but in a project's Lua while the editor runs it
 function _Meta:Editor() return self._editor end
+
+--- waiting is Other's own: Other:After(2, f), Other:Start(f), Other:Wait(2)
+for name, wait_function in pairs(_Meta:get_script("wait_interface"))
+do
+  _Meta[name] = wait_function
+end
+
+--- a behaviour written in Lua begins with this: local Spin = Other.Behavior()
+_Meta._behaviors = _Meta:get_script("behavior_interface")
+_Meta.Behavior = _Meta._behaviors.Behavior
 
 OtherLog = {
   Trace = function(...)    _send_log_impl(LogLevel.Trace, ...)    end,

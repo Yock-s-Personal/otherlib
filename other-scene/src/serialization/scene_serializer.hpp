@@ -69,6 +69,13 @@ namespace other {
     /// returns how many changed; engine-free
     size_t rewrite_scene_asset_refs(scene_document& doc, const asset_path_rewrite_fn& rewrite);
 
+    /// how many script components of the document name a behaviour, written exactly so:
+    ///  an instance's differences from its prefab count too. engine-free
+    size_t count_behavior_uses(const scene_document& doc, std::string_view name);
+    /// that behaviour written another way wherever the document names it. returns how
+    ///  many components did; engine-free
+    size_t rename_behavior(scene_document& doc, std::string_view from, std::string_view to);
+
   }  // namespace serialization
 }  // namespace other
 

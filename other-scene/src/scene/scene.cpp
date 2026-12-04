@@ -36,6 +36,7 @@
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
 #include "scene/object_tags.hpp"
+#include "scene/object_transforms.hpp"
 #include "scene/scene_network_context.hpp"
 #include "scene/scene_storage.hpp"
 
@@ -255,6 +256,7 @@ namespace other {
     }
 
     play_snapshot = capture_snapshot();
+    reset_time();
 
     /// the snapshot records each object under its runtime id; the generation tells stop()
     ///  whether the object in that slot is still the one that was captured
@@ -277,6 +279,10 @@ namespace other {
     }
 
     storage->registry.view<script_component>().each([](entt::entity entity, script_component& comp) {
+      /// what is switched off begins when it is switched on
+      if (comp.object != nullptr && !comp.object->active_in_scene) {
+        return;
+      }
       comp.scene_start();
     });
   }
@@ -307,6 +313,7 @@ namespace other {
       destroy_scene_joints();  /// welds go before the restore tears their bodies down
     }
     pause();
+    reset_time();
 
     storage->registry.view<script_component>().each([](entt::entity entity, script_component& comp) {
       comp.scene_stop();
@@ -327,6 +334,22 @@ namespace other {
       reset();
       preserving_script_objects = false;
     }
+  }
+
+  bool scene::set_time_scale(const double wanted) {
+    if (!(wanted >= 0.0 && wanted <= kMaxTimeScale)) {
+      CORE_LOG_ERROR("scene '{}': a time scale of {} was refused; it is from 0 to {}", name, wanted, kMaxTimeScale);
+      return false;
+    }
+    scale = wanted;
+    return true;
+  }
+
+  void scene::reset_time() {
+    scale = 1.0;
+    held = false;
+    told = 0.0;
+    clock = 0.0;
   }
 
   void scene::reset() {
@@ -416,7 +439,7 @@ namespace other {
     restore_snapshot(serialization::write_scene_binary(doc), out_ids);
   }
 
-  scene_object* scene::instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent) {
+  scene_object* scene::instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent, const placement* placed) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::instantiate_prefab");
     if (prefab.objects.empty()) {
@@ -431,20 +454,46 @@ namespace other {
     }
     laid.objects.front().prefab = prefab_path;
 
+    /// no script of what is made wakes until the top is where it was asked for
+    scripting_environment* script_env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
+    if (script_env != nullptr) {
+      script_env->defer_behavior_awake(true);
+    }
+
     ostd::map<natural_t, natural_t> made = {};
     serialization::instantiate_subtree(*this, laid, parent, serialization::default_codec_services(), &made);
     const auto top = made.find(laid.objects.front().file_id);
-    return top != made.end() ? find_object(top->second) : nullptr;
+    scene_object* top_object = top != made.end() ? find_object(top->second) : nullptr;
+
+    if (top_object != nullptr && placed != nullptr) {
+      object_transforms::set_world_position(*this, top_object->id, placed->position);
+      object_transforms::set_world_rotation(*this, top_object->id, placed->rotation);
+      /// each body was made where the prefab has its object, and would pull it back there
+      if (storage->physics != nullptr) {
+        for (const auto& [file_id, object_id] : made) {
+          const scene_object* object = find_object(object_id);
+          physics_component* phys = object != nullptr ? storage->registry.try_get<physics_component>(entt::entity(object->registry_id)) : nullptr;
+          if (phys != nullptr && phys->body != nullptr) {
+            storage->physics->teleport_body(phys->body, get_world_transform(object_id));
+          }
+        }
+      }
+    }
+
+    if (script_env != nullptr) {
+      script_env->defer_behavior_awake(false);
+    }
+    return top_object;
   }
 
-  scene_object* scene::instantiate_prefab(const std::string& prefab_path, scene_object* parent) {
+  scene_object* scene::instantiate_prefab(const std::string& prefab_path, scene_object* parent, const placement* placed) {
     const auto& prefab_of = serialization::default_codec_services().prefab_of;
     const serialization::scene_document* prefab = prefab_of != nullptr ? prefab_of(prefab_path) : nullptr;
     if (prefab == nullptr) {
       CORE_LOG_ERROR("The prefab '{}' cannot be read: nothing was made of it.", prefab_path);
       return nullptr;
     }
-    return instantiate_prefab(prefab_path, *prefab, parent);
+    return instantiate_prefab(prefab_path, *prefab, parent, placed);
   }
 
   scene_object* scene::prefab_instance_of(natural_t id) {
@@ -627,8 +676,8 @@ namespace other {
     storage->registry.view<object_handle, physics_component, transform>().each(
       [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
         physics_body* body = phys_comp.body;
-        if (body == nullptr || !body->active || body->body_type != physics_body::DYNAMIC) {
-          return;  /// statics don't move, kinematics are entity-driven
+        if (body == nullptr || !body->active || !body->in_world || body->body_type != physics_body::DYNAMIC) {
+          return;  /// statics don't move, kinematics are entity-driven, one out of the world is where its object is
         }
 
         /// the body pose is world space, the entity stores local TRS under its parent
@@ -736,6 +785,15 @@ namespace other {
     PROFILE_SECTION("scene::rebuild_physics_body");
     object_handle& handle = storage->registry.get<object_handle>(entity);
 
+    /// a body made again goes on as fast as it went
+    glm::vec3 linear = {};
+    glm::vec3 angular = {};
+    const bool moved = phys_comp.body != nullptr && phys_comp.body->in_world && phys_comp.body->body_type != physics_body::STATIC;
+    if (moved) {
+      linear = storage->physics->get_linear_velocity(phys_comp.body);
+      angular = storage->physics->get_angular_velocity(phys_comp.body);
+    }
+
     if (phys_comp.shape != nullptr) {
       storage->physics->destroy_physics_shape(phys_comp.shape);
       phys_comp.shape = nullptr;
@@ -748,6 +806,13 @@ namespace other {
     OTHER_ASSERT(phys_comp.body != nullptr, "Failed to rebuild physics body for object {}", handle.id);
     phys_comp.body->owner_object_id = handle.id;
     phys_comp.body->active = true;
+    if (handle.object != nullptr && !handle.object->active_in_scene) {
+      storage->physics->set_body_in_world(phys_comp.body, false);
+    }
+    if (moved && phys_comp.body->in_world && phys_comp.body->body_type != physics_body::STATIC) {
+      storage->physics->set_linear_velocity(phys_comp.body, linear);
+      storage->physics->set_angular_velocity(phys_comp.body, angular);
+    }
   }
 
   void scene::fit_character_bodies() {
@@ -765,6 +830,10 @@ namespace other {
       [this, step, dt, &gravity](entt::entity entity, object_handle& handle, character_controller_component& walker, physics_component& phys_comp, transform& trans) {
         if (phys_comp.body == nullptr) {
           return;  /// physics-off profile
+        }
+        if (!phys_comp.body->in_world) {
+          walker.forget_walk();  /// switched off: it walks from where it is when it is on again
+          return;
         }
 
         const scene_object* parent = get_parent(handle.id);
@@ -833,10 +902,14 @@ namespace other {
           return;  /// physics-off profile
         }
 
-        /// effective body diverged from the built body (restore, inspector, C#, replica-role change)
-        /// -> recreate; the fresh body starts shapeless and falls through to the shape check below
-        if (!(effective_body_settings(handle.id, phys_comp) == phys_comp.body->applied_settings)) {
+        /// effective body diverged from the built body (restore, inspector, a script, replica-role
+        ///  change). only another type makes the body again, and the fresh one starts shapeless
+        ///  and falls through to the shape check below; anything else the live body takes
+        const physics_body::settings wanted = effective_body_settings(handle.id, phys_comp);
+        if (wanted.body_type != phys_comp.body->applied_settings.body_type) {
           rebuild_physics_body(entity, phys_comp);
+        } else if (!(wanted == phys_comp.body->applied_settings)) {
+          storage->physics->apply_settings(phys_comp.body, wanted);
         }
 
         glm::vec3 position, scale;
@@ -892,7 +965,30 @@ namespace other {
       /// both sides hear about the other; the normal points away from the receiver
       dispatch_physics_event_to(a->owner_object_id, callback, b->owner_object_id, ev.point, ev.normal);
       dispatch_physics_event_to(b->owner_object_id, callback, a->owner_object_id, ev.point, -ev.normal);
+
+      if (keeps_physics_notices) {
+        physics_notice::kind what = physics_notice::COLLISION_BEGAN;
+        switch (ev.type) {
+          case contact_event::kBegin: what = physics_notice::COLLISION_BEGAN; break;
+          case contact_event::kEnd: what = physics_notice::COLLISION_ENDED; break;
+          case contact_event::kTriggerBegin: what = physics_notice::TRIGGER_ENTERED; break;
+          case contact_event::kTriggerEnd: what = physics_notice::TRIGGER_LEFT; break;
+          default: break;
+        }
+        physics_notices.push_back({ .what = what, .object = a->owner_object_id, .other = b->owner_object_id, .point = ev.point, .normal = ev.normal });
+      }
     }
+  }
+
+  void scene::keep_physics_notices(const bool keep) {
+    keeps_physics_notices = keep;
+    if (!keep) {
+      physics_notices.clear();
+    }
+  }
+
+  ostd::vector<physics_notice> scene::take_physics_notices() {
+    return std::exchange(physics_notices, {});
   }
 
   void scene::dispatch_physics_event_to(natural_t object_id, behavior_callback callback, natural_t other_id,
@@ -904,6 +1000,16 @@ namespace other {
     if (script_component* comp = storage->registry.try_get<script_component>(entt::entity(obj->registry_id)); comp != nullptr) {
       comp->dispatch_physics_event(callback, other_id, point, normal);
     }
+  }
+
+  size_t scene::send_message(const natural_t object_id, const behavior_message& message) {
+    PROFILE_SECTION("scene::send_message");
+    scene_object* obj = find_object(object_id);
+    if (obj == nullptr) {
+      return 0;
+    }
+    script_component* comp = storage->registry.try_get<script_component>(entt::entity(obj->registry_id));
+    return comp != nullptr ? comp->send_message(message) : 0;
   }
 
   void scene::create_scene_joints() {
@@ -945,12 +1051,14 @@ namespace other {
   void scene::check_joint_breaks(double step) {
     PROFILE_SECTION("scene::check_joint_breaks");
     storage->registry.view<object_handle, physics_joint_component>().each([this, step](entt::entity entity, object_handle& handle, physics_joint_component& joint_comp) {
-      if (joint_comp.joint_id < 0 || joint_comp.broken || joint_comp.break_force <= 0.f) {
+      if (joint_comp.joint_id < 0 || joint_comp.broken) {
+        joint_comp.force = 0.f;
         return;
       }
 
-      float force = storage->physics->joint_reaction_force(joint_comp.joint_id, step);
-      if (force <= joint_comp.break_force) {
+      const float force = storage->physics->joint_reaction_force(joint_comp.joint_id, step);
+      joint_comp.force = force;
+      if (joint_comp.break_force <= 0.f || force <= joint_comp.break_force) {
         return;
       }
 
@@ -959,8 +1067,12 @@ namespace other {
       joint_comp.broken = true;
 
       dispatch_joint_break_to(handle.id, force);
-      if (scene_object* target = find_object(joint_comp.target_object_name); target != nullptr) {
+      scene_object* target = find_object(joint_comp.target_object_name);
+      if (target != nullptr) {
         dispatch_joint_break_to(target->id, force);
+      }
+      if (keeps_physics_notices) {
+        physics_notices.push_back({ .what = physics_notice::JOINT_BROKEN, .object = handle.id, .other = target != nullptr ? target->id : 0, .force = force });
       }
     });
   }
@@ -1003,14 +1115,15 @@ namespace other {
   namespace {
 
     /// resolves the component's clip, advances its clock, samples the working pose, builds the
-    ///  model's palette; runs after every script surface so state set this frame lands in this frame's pose
-    void tick_animation(animation_component& anim, render_component& render, double delta_time, scope<asset_handler>& asset_handler) {
+    ///  model's palette; runs after every script surface so state set this frame lands in this frame's pose.
+    ///  true when a clip that does not loop came to its end in this tick
+    bool tick_animation(animation_component& anim, render_component& render, double delta_time, scope<asset_handler>& asset_handler) {
       PROFILE_SECTION("tick_animation");
       model_source* source = render.obj_model.source;
       if (source == nullptr || source->source_data().skel.empty()) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
-        return;
+        return false;
       }
 
       /// the render_component validation dance, clip flavored
@@ -1038,7 +1151,7 @@ namespace other {
       if (resolved == nullptr) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
-        return;
+        return false;
       }
 
       if (anim.clip != resolved || anim.bound_skeleton != &skel) {
@@ -1048,6 +1161,7 @@ namespace other {
         anim.binding.build(*resolved, skel);
       }
 
+      bool ended = false;
       if (anim.playing) {
         anim.time += static_cast<float>(delta_time) * anim.speed;
         const float duration = anim.clip->duration;
@@ -1059,7 +1173,13 @@ namespace other {
             anim.time += duration;
           }
         } else {
+          /// its end is where its speed takes it: the start, for one played backwards.
+          ///  it stops there and the pose stays
+          ended = (anim.speed > 0.f && anim.time >= duration) || (anim.speed < 0.f && anim.time <= 0.f);
           anim.time = std::clamp(anim.time, 0.f, duration);
+          if (ended) {
+            anim.playing = false;
+          }
         }
       }
 
@@ -1068,16 +1188,21 @@ namespace other {
 
       render.obj_model.bone_matrices.resize(skel.joints.size());
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
+      return ended;
     }
 
   }  // namespace
 
-  void scene::update(double delta_time, scope<asset_handler>& asset_handler) {
+  void scene::update(double real_delta, scope<asset_handler>& asset_handler) {
     ASSERT_MAIN_THREAD();
     if (!playing) {
       return;
     }
     PROFILE_SECTION("scene::update");
+
+    const double delta_time = real_delta * time_scale_now();
+    told = delta_time;
+    clock += delta_time;
 
     // check_synchronization_updates();
 
@@ -1086,18 +1211,22 @@ namespace other {
 
       /// gaffer-on-games accumulator
       /// ported from the deleted physx backend's single-step accumulator, upgraded to a catch-up loop
-      constexpr static uint32_t kMaxCatchUpSteps = 5;
+      /// the steps stay the size they are and a quickened scene takes more of them: what
+      ///  it may take in a frame grows with the scale, so it is not dropped for being quick
+      constexpr static double kCatchUpSteps = 5.0;
+      constexpr static double kMostCatchUpSteps = 100.0;
+      const uint32_t most_steps = static_cast<uint32_t>(std::clamp(std::ceil(kCatchUpSteps * time_scale_now()), kCatchUpSteps, kMostCatchUpSteps));
       const double step = subsystem<physics_environment>::get()->get_fixed_step();
 
       fixed_accumulator += delta_time;
       uint32_t steps = 0;
-      while (fixed_accumulator >= step && steps < kMaxCatchUpSteps) {
+      while (fixed_accumulator >= step && steps < most_steps) {
         fixed_update(step);  /// full fixed tick: physics + scripts (§4)
         fixed_accumulator -= step;
         ++steps;
       }
 
-      if (steps == kMaxCatchUpSteps && fixed_accumulator >= step) {
+      if (steps == most_steps && fixed_accumulator >= step) {
         /// death-spiral guard: drop the debt, keep alpha sane
         CORE_LOG_WARN("scene '{}' dropped {:.1f}ms of simulation time", name, 1000.0 * (fixed_accumulator - step));
         fixed_accumulator = std::fmod(fixed_accumulator, step);
@@ -1123,17 +1252,26 @@ namespace other {
 
     /// after the script view and the lua scene hook: every script surface that drives
     ///  animation state ran this frame before sampling
-    storage->registry.view<animation_component, render_component>().each([delta_time, &asset_handler](entt::entity entity, animation_component& anim, render_component& render) {
-      tick_animation(anim, render, delta_time, asset_handler);
-    });
+    ended_animations.clear();
+    storage->registry.view<object_handle, animation_component, render_component>().each(
+      [this, delta_time, &asset_handler](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
+        /// one that is switched off stands where it was
+        if (handle.object != nullptr && !handle.object->active_in_scene) {
+          return;
+        }
+        if (tick_animation(anim, render, delta_time, asset_handler)) {
+          ended_animations.push_back({ .object = handle.id, .clip = anim.clip->name });
+        }
+      });
   }
 
-  void scene::late_update(double delta_time) {
+  void scene::late_update(double real_delta) {
     ASSERT_MAIN_THREAD();
     if (!playing) {
       return;
     }
     PROFILE_SECTION("scene::late_update");
+    const double delta_time = real_delta * time_scale_now();
 
     storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
       comp.late_update(delta_time);
@@ -1150,11 +1288,16 @@ namespace other {
     }
   }
 
-  void scene::render_update(double delta_time) {
+  void scene::render_update(double real_delta) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::render_update");
+    const double delta_time = playing ? real_delta * time_scale_now() : real_delta;
 
     storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
+      /// this hook reaches a behaviour that is not running, and one switched off draws nothing
+      if (comp.object != nullptr && !comp.object->active_in_scene) {
+        return;
+      }
       comp.render_update(delta_time);
     });
 
@@ -1188,13 +1331,18 @@ namespace other {
   scene_object& scene::create_object(const std::string& name, const glm::vec3& world_position, scene_object* parent_object) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::create_object");
-    return storage->tree.create_object(name, world_position, parent_object);
+    scene_object& made = storage->tree.create_object(name, world_position, parent_object);
+    /// under what is switched off or hidden it is so itself, from the first
+    settle_branch(made.id);
+    return made;
   }
 
   scene_object& scene::add_object(scene_object* object, const transform& transformation, scene_object* parent_object) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::add_object");
-    return storage->tree.add_object(object, transformation, parent_object);
+    scene_object& made = storage->tree.add_object(object, transformation, parent_object);
+    settle_branch(made.id);
+    return made;
   }
 
   scene_object* scene::get_parent(natural_t id) {
@@ -1272,13 +1420,45 @@ namespace other {
   scene_object* scene::find_main_camera_object() const {
     /// the one found last time, while it is still there and still has the tag
     if (main_camera_object != 0) {
-      if (scene_object* kept = find_object(main_camera_object); kept != nullptr && storage->tree.node_has_tag(main_camera_object, object_tags::kMainCamera)) {
+      if (scene_object* kept = find_object(main_camera_object); kept != nullptr && kept->active_in_scene && storage->tree.node_has_tag(main_camera_object, object_tags::kMainCamera)) {
         return kept;
       }
     }
-    scene_object* found = find_object_with_tag(object_tags::kMainCamera);
+    /// a camera that is switched off is not the main one: the next that has the tag is
+    scene_object* found = nullptr;
+    for (const natural_t id : get_all_object_ids()) {
+      scene_object* object = find_object(id);
+      if (object != nullptr && object->active_in_scene && object_has_tag(id, object_tags::kMainCamera)) {
+        found = object;
+        break;
+      }
+    }
     main_camera_object = found != nullptr ? found->id : 0;
     return found;
+  }
+
+  natural_t scene::main_camera() const {
+    ASSERT_MAIN_THREAD();
+    const scene_object* found = find_main_camera_object();
+    return found != nullptr ? found->id : 0;
+  }
+
+  bool scene::set_main_camera(const natural_t object_id) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::set_main_camera");
+    if (find_object(object_id) == nullptr || !has_component<camera_component>(object_id)) {
+      return false;
+    }
+    for (const natural_t id : get_all_object_ids()) {
+      if (id != object_id && object_has_tag(id, object_tags::kMainCamera)) {
+        remove_object_tag(id, object_tags::kMainCamera);
+      }
+    }
+    if (!object_has_tag(object_id, object_tags::kMainCamera) && !add_object_tag(object_id, object_tags::kMainCamera)) {
+      return false;
+    }
+    main_camera_object = object_id;
+    return true;
   }
 
   scene_object* scene::find_object_with_tag(const std::string_view tag) const {
@@ -1334,6 +1514,90 @@ namespace other {
     }
     object->visible = visible;
     mark_changed();
+    settle_branch(id);
+  }
+
+  bool scene::is_active(natural_t id) const {
+    ASSERT_MAIN_THREAD();
+    const scene_tree::node* node = storage->tree.node_at(id);
+    return node != nullptr && node->object != nullptr && node->object->active;
+  }
+
+  bool scene::is_active_in_scene(natural_t id) const {
+    ASSERT_MAIN_THREAD();
+    const scene_tree::node* node = storage->tree.node_at(id);
+    return node != nullptr && node->object != nullptr && node->object->active_in_scene;
+  }
+
+  void scene::set_object_active(natural_t id, bool active) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("scene::set_object_active");
+    scene_object* object = has_object(id) ? find_object(id) : nullptr;
+    if (object == nullptr || object->active == active) {
+      return;
+    }
+    if (object == &root_object()) {
+      CORE_LOG_ERROR("scene '{}': its root is not switched off; nothing would be left to switch it on.", name);
+      return;
+    }
+    object->active = active;
+    mark_changed();
+    settle_branch(id);
+  }
+
+  void scene::settle_branch(natural_t id) {
+    PROFILE_SECTION("scene::settle_branch");
+    scene_tree::node* top = storage->tree.node_at(id);
+    if (top == nullptr || top->object == nullptr) {
+      return;
+    }
+    /// each after the one above it, and before the ones beside it that come later
+    ostd::vector<scene_tree::node*> open = { top };
+    while (!open.empty()) {
+      scene_tree::node* at = open.back();
+      open.pop_back();
+      scene_object& object = *at->object;
+      const scene_object* above = at->parent != nullptr ? at->parent->object : nullptr;
+      const bool active_now = object.active && (above == nullptr || above->active_in_scene);
+      const bool visible_now = object.visible && (above == nullptr || above->visible_in_scene);
+      /// nothing under one that did not change has changed
+      if (at != top && active_now == object.active_in_scene && visible_now == object.visible_in_scene) {
+        continue;
+      }
+      object.visible_in_scene = visible_now;
+      if (object.active_in_scene != active_now) {
+        object.active_in_scene = active_now;
+        apply_active(object);
+      }
+      for (auto child = at->children.rbegin(); child != at->children.rend(); ++child) {
+        if (*child != nullptr && (*child)->object != nullptr) {
+          open.push_back(*child);
+        }
+      }
+    }
+  }
+
+  void scene::apply_active(scene_object& object) {
+    const entt::entity entity = entt::entity(object.registry_id);
+    if (!storage->registry.valid(entity)) {
+      return;
+    }
+    const bool on = object.active_in_scene;
+
+    if (physics_component* phys = storage->registry.try_get<physics_component>(entity); phys != nullptr && phys->body != nullptr && storage->physics != nullptr) {
+      if (on) {
+        /// where its object is now, and at rest: what it was doing when it went is not kept
+        storage->physics->teleport_body(phys->body, get_world_transform(object.id));
+      }
+      storage->physics->set_body_in_world(phys->body, on);
+    }
+    if (character_controller_component* walker = storage->registry.try_get<character_controller_component>(entity); walker != nullptr) {
+      walker->forget_walk();
+    }
+    /// last: a script that is told may switch things itself
+    if (const script_component* script = storage->registry.try_get<script_component>(entity); playing && script != nullptr && script->script_object_id >= 0) {
+      subsystem<scripting_environment>::get()->set_object_playing(script->script_object_id, on);
+    }
   }
 
   void scene::mark_changed() {
@@ -1388,6 +1652,7 @@ namespace other {
       return false;
     }
     mark_changed();
+    settle_branch(id);
 
     /// recompute the local transform so the object does not visually move
     const glm::mat4 new_local = glm::inverse(parent_world) * child_world;
@@ -1763,6 +2028,9 @@ namespace other {
     const camera* primary_camera = get_primary_camera();
 
     storage->registry.view<object_handle, point_light_component>().each([&](const object_handle& handle, const point_light_component& light) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;  /// switched off, it is dark
+      }
       glm::vec3 world_pos = get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f);
       gpu::light l{
         .vector = { world_pos.x, world_pos.y, world_pos.z, 0.f },
@@ -1774,6 +2042,9 @@ namespace other {
 
     const direction_light* scene_ambient_light = nullptr;
     storage->registry.view<object_handle, direction_light_component>().each([&](const object_handle& handle, const direction_light_component& light) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
       /// the light tagged the sun lights through the environment, where its shadow map
       ///  and the sky's picture of it are: in the light buffer as well it would light twice
       const bool sun_tag = object_has_tag(handle.id, object_tags::kSun);
@@ -1803,8 +2074,16 @@ namespace other {
         if (!render.visible) {
           return;
         }
+        /// hidden or switched off itself, or under what is
         auto& obj = get_object(handle.id);
-        if (!obj.visible) {
+        if (!obj.visible_in_scene || !obj.active_in_scene) {
+          return;
+        }
+
+        /// no model is no mistake: the field was cleared. it stays cleared and nothing is drawn
+        if (render.model_asset_id == 0) {
+          render.last_model_asset_id = 0;
+          render.obj_model = {};
           return;
         }
 
@@ -2173,6 +2452,8 @@ namespace other {
     /// its place in the pool may have been an object of a prefab
     object->prefab.clear();
     object->prefab_object = 0;
+    object->active_in_scene = object->active;
+    object->visible_in_scene = object->visible;
 
     // object handle and component registery are 'invisible' components (user should not know about them)
     storage->registry.emplace<object_handle>(entity, object_handle{ .id = object->id, .object = object });
@@ -2247,6 +2528,7 @@ namespace other {
       ///  get their own instance back
       if (const auto it = preserved_script_objects.find(source_id); it != preserved_script_objects.end()) {
         script->script_object_id = it->second;
+        script_env->set_object_owner(script->script_object_id, script->object->id);
         preserved_script_objects.erase(it);
 
         /// the object may have been renamed during play; the restored name wins
@@ -2258,6 +2540,7 @@ namespace other {
     }
 
     script->script_object_id = script_env->create_object(script->object->name);
+    script_env->set_object_owner(script->script_object_id, script->object->id);
     CORE_LOG_DEBUG("Created script object with ID {} for scene object '{}' [ID: {}] (entity {})", script->script_object_id, script->object->name, script->object->id, (natural_t)entity);
 
     script_object* object = script_env->get_object(script->script_object_id);
@@ -2311,6 +2594,10 @@ namespace other {
     physics_comp.body->owner_object_id = obj_handle.id;
     physics_comp.body->active = true;
     apply_component_shape(entity, physics_comp);
+    /// a body given to what is switched off waits out of the world with it
+    if (obj_handle.object != nullptr && !obj_handle.object->active_in_scene) {
+      storage->physics->set_body_in_world(physics_comp.body, false);
+    }
   }
 
   // void scene::on_update_physics_component(const entt::registry&, const entt::entity entity) {}

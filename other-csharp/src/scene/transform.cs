@@ -21,6 +21,67 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, float, float, void> NativeSetWorldRotation;
     [NativeFunction("TransformGetWorldScale")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, void> NativeGetWorldScale;
+    [NativeFunction("TransformGetAxis")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, float*, void> NativeGetAxis;
+    [NativeFunction("TransformCarry")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, int, float, float, float, float*, void> NativeCarry;
+    [NativeFunction("TransformLookAt")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, float, float, float, float, void> NativeLookAt;
+    [NativeFunction("TransformMove")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, float, void> NativeMove;
+    [NativeFunction("TransformTurn")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, float, float, void> NativeTurn;
+
+    private Vec3 Axis(int which)
+    {
+      unsafe
+      {
+        float* v = stackalloc float[3];
+        NativeGetAxis(ObjectId, which, v);
+        return new Vec3(v[0], v[1], v[2]);
+      }
+    }
+
+    private Vec3 Carry(int what, Vec3 value)
+    {
+      unsafe
+      {
+        float* v = stackalloc float[3];
+        NativeCarry(ObjectId, what, value.X, value.Y, value.Z, v);
+        return new Vec3(v[0], v[1], v[2]);
+      }
+    }
+
+    /// its +Z, +X and +Y as its turn in the world leaves them, each of length one
+    public Vec3 Forward => Axis(0);
+    public Vec3 Right => Axis(1);
+    public Vec3 Up => Axis(2);
+
+    /// a point of its own into the world and back: placed, turned and sized
+    public Vec3 TransformPoint(Vec3 point) => Carry(0, point);
+    public Vec3 InverseTransformPoint(Vec3 point) => Carry(1, point);
+    /// a direction is turned and nothing else: it keeps its length
+    public Vec3 TransformDirection(Vec3 direction) => Carry(2, direction);
+    public Vec3 InverseTransformDirection(Vec3 direction) => Carry(3, direction);
+
+    /// turned where it stands so that its Forward is at the point
+    public void LookAt(Vec3 target) => LookAt(target, Vec3.Up);
+    public void LookAt(Vec3 target, Vec3 up)
+    {
+      unsafe { NativeLookAt(ObjectId, target.X, target.Y, target.Z, up.X, up.Y, up.Z); }
+    }
+
+    /// turned where it stands, about an axis of the world, by degrees
+    public void Rotate(Vec3 axis, float degrees)
+    {
+      unsafe { NativeTurn(ObjectId, axis.X, axis.Y, axis.Z, degrees); }
+    }
+
+    /// moved in the world, whatever it is under. Translate moves it under its parent
+    public void Move(Vec3 by)
+    {
+      unsafe { NativeMove(ObjectId, by.X, by.Y, by.Z); }
+    }
 
     /// Position, Rotation and Scale are the object's own, under whatever it is under. the
     ///  three below are where that puts it in the world

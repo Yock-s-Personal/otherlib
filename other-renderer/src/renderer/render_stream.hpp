@@ -27,6 +27,9 @@ namespace other {
 
     void configure_streams(renderer* renderer_ptr, const render_stream_registry& registry);
     void configure_stream(renderer* renderer_ptr, const render_stream_definition& defn);
+    /// a stream that is kept and counted and has no mesh to be drawn from: what has no
+    ///  renderer asks its shapes of one. false for a name that has a stream already
+    bool configure_storage(const render_stream_definition& defn);
 
     resource_handle get_mesh_handle(std::string_view stream_name) const;
 

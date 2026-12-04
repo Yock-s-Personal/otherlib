@@ -41,6 +41,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<byte*, ulong> NativeFind;
     [NativeFunction("MaterialOfObject")]
     internal static delegate* unmanaged[Cdecl]<ulong, ulong> NativeOfObject;
+    [NativeFunction("MaterialOfAsset")]
+    internal static delegate* unmanaged[Cdecl]<ulong, ulong> NativeOfAsset;
     [NativeFunction("MaterialName")]
     internal static delegate* unmanaged[Cdecl]<ulong, byte*> NativeName;
     [NativeFunction("MaterialGet")]
@@ -76,6 +78,14 @@ namespace Other
     public static Material? Of(SceneObject item)
     {
       return OfObject(item.ObjectID);
+    }
+
+    /// the loaded material of an asset a script holds. null until it has loaded, and for
+    ///  an asset that is no material
+    public static Material? Of(AssetHold held)
+    {
+      ulong found = held != null ? NativeOfAsset(held.Id) : 0;
+      return found != 0 ? new Material(found) : null;
     }
 
     internal static Material? OfObject(ulong object_id)

@@ -187,7 +187,7 @@ namespace other {
           report(LINK_UNRESOLVED_SYMBOL, std::format("'{}' was to be callable as the {} '{}' and is not a block of the program", asked.block, callable_kind_name(asked.kind), asked.key));
           continue;
         }
-        callables.push_back({ .kind = asked.kind, .key = asked.key, .other = asked.other, .address = address });
+        callables.push_back({ .kind = asked.kind, .key = asked.key, .other = asked.other, .address = address, .takes = asked.takes, .names = asked.names });
       }
       throw_if_failed();
     }

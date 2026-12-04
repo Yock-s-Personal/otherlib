@@ -448,7 +448,7 @@ namespace other {
           continue;
         }
         for (const command_function& function : units[j].file.functions) {
-          imported.push_back({ .name = function.name, .param_count = function.params.size() });
+          imported.push_back({ .name = function.name, .param_count = function.params.size(), .kind = function.kind, .param_kinds = function.param_kinds });
         }
       }
 

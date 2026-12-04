@@ -206,12 +206,14 @@ namespace Other.Editor
 
       float row_right = UIWidgets.CursorPos.X + UIWidgets.GetContentRegionAvail().X;
       UIWidgets.PushID((int)target.ObjectID);
-      if (!item.Visible)
+      /// what is hidden and what is switched off are both written faint
+      bool faint = !item.Visible || !item.ActiveInScene;
+      if (faint)
       {
         UIWidgets.PushStyleColor(StyleColor.Text, text_hidden);
       }
       bool is_open = UIWidgets.TreeNodeEx(item.Name, flags);
-      if (!item.Visible)
+      if (faint)
       {
         UIWidgets.PopStyleColor();
       }

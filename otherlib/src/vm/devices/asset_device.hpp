@@ -17,15 +17,20 @@ namespace other {
       GET_ASSET_ID = 0x02,
       UNLOAD_ASSET = 0x03,
       RELOAD_ASSET = 0x04,
+      LOADED = 0x05,
+      FAILED = 0x06,
+      RELEASE = 0x07,
+      PATH = 0x08,
       NUM_FUNCTIONS,
     };
     ~asset_device() override = default;
 
     std::string_view device_name() const override { return "asset"; }
     uint8_t device_id() const override { return builtin_command_device_id::OTHER_DEVICE_ASSET; }
+    bool serves(driver* host) const override;
 
     std::span<const function_descriptor> functions() const override;
-    void dispatch(uint8_t function_id, other_command_device* device) override;
+    std::span<const enum_descriptor> enums() const override;
   };
   static_assert(is_command_device<asset_device>, "asset_device must be a command_device");
 

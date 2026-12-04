@@ -9,6 +9,7 @@
 #include "core/subsystem.hpp"
 
 #include "physics/physics_api.hpp"
+#include "physics/physics_layers.hpp"
 #include "physics_world/physics_world.hpp"
 
 namespace other {
@@ -24,6 +25,11 @@ namespace other {
     bool has_api() const { return physics_backend != nullptr; }
     float get_fixed_step() const { return fixed_step; }
     const physics_world_config& world_defaults() const { return default_world_config; }
+
+    /// the layers the open project names; one, default, while none does
+    const physics_layers& layers() const { return project_layers; }
+    /// every body of every world has its layers worked out again
+    void set_layers(const physics_layers& layers);
 
     void load_backend(const config_table& config);
     void unload_backend();
@@ -43,6 +49,7 @@ namespace other {
 
     float fixed_step = kDefaultFixedStep;
     physics_world_config default_world_config;
+    physics_layers project_layers;
 
     void set_physics_api(scope<physics_api> api, const config_table& config);
   };

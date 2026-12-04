@@ -9,6 +9,7 @@
 #include "core/defines.hpp"
 #include "math/frustum.hpp"
 #include "math/orthonormal_basis.hpp"
+#include "math/ray.hpp"
 #include "serialization/reflection.hpp"
 
 #include "renderer/gpu_structs.hpp"
@@ -52,6 +53,13 @@ namespace other {
     const frustum& get_frustum() const {
       return cam_frustum;
     }
+
+    /// a point of a picture of the size given, counted from its top left, as a line into
+    ///  the world: from where the camera is, through what is drawn at that point
+    ray screen_ray(const glm::vec2& point, const glm::vec2& picture) const;
+    /// where a point of the world is drawn in such a picture: x and y from its top left,
+    ///  z how far in front of the camera it is, below 0 for one behind it
+    glm::vec3 world_to_screen(const glm::vec3& point, const glm::vec2& picture) const;
 
     gpu::camera_data to_gpu_data();
     gpu::ray_gen_data to_ray_gen_data();

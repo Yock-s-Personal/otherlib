@@ -19,6 +19,8 @@
 #include "driver/systems/scene_system.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_messages.hpp"
+#include "scripting/script_values.hpp"
 
 namespace other {
   namespace detail {
@@ -99,6 +101,49 @@ namespace other {
       }
       const scene_object* top = active_scene->instantiate_prefab(path, under);
       return top != nullptr ? top->id : 0;
+    }
+
+    natural_t native_scene_instantiate_prefab_at(const char* path, natural_t parent, float x, float y, float z, float qx, float qy, float qz, float qw) {
+      PROFILE_SECTION("native_scene_instantiate_prefab_at");
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || path == nullptr) {
+        return 0;
+      }
+      scene_object* under = parent != 0 ? active_scene->find_object(parent) : nullptr;
+      if (parent != 0 && under == nullptr) {
+        CORE_LOG_ERROR("The prefab '{}' was not laid down: the object it was to go under is not in the scene.", path);
+        return 0;
+      }
+      const scene::placement placed = { .position = { x, y, z }, .rotation = glm::quat{ qw, qx, qy, qz } };
+      const scene_object* top = active_scene->instantiate_prefab(path, under, &placed);
+      return top != nullptr ? top->id : 0;
+    }
+
+    nbool32 native_scene_get_object_active(natural_t id, nbool32 in_scene) {
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr || !active_scene->has_object(id)) {
+        return false;
+      }
+      return in_scene != 0 ? active_scene->is_active_in_scene(id) : active_scene->is_active(id);
+    }
+
+    void native_scene_set_object_active(natural_t id, nbool32 active) {
+      scene* active_scene = detail::get_active_scene_checked();
+      if (active_scene == nullptr) {
+        return;
+      }
+      active_scene->set_object_active(id, active != 0);
+    }
+
+    /// the value is copied before anything is sent: what takes the message may send one
+    ///  of its own, out of the same bytes
+    int32_t native_scene_send_message(natural_t id, const char* name, int32_t kind, const void* data, int32_t count) {
+      if (name == nullptr) {
+        return -1;
+      }
+      const value sent = script_values::take(static_cast<script_values::kind>(kind), data, count);
+      const opt<size_t> took = script_messages::send(id, name, sent);
+      return took.has_value() ? static_cast<int32_t>(*took) : -1;
     }
 
     natural_t native_scene_duplicate_object(natural_t id) {

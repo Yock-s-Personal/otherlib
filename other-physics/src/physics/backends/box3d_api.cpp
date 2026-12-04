@@ -48,6 +48,45 @@ namespace other {
     constexpr int kSubStepCount = 4;
     constexpr int kMaxHullVertices = 64;
 
+    /// a bit no layer has, which every shape accepts: box3d asks a shape whether it takes a
+    ///  query as it asks whether it takes another shape, and a query is what is asking
+    constexpr uint64_t kQueryBit = 1ull << 63;
+
+    /// the layers a body is in are what its shapes are; what it collides with is what they take
+    b3Filter filter_of(const physics_body& body) {
+      b3Filter filter = b3DefaultFilter();
+      filter.categoryBits = body.layers_in;
+      filter.maskBits = static_cast<uint64_t>(body.layers_collide) | kQueryBit;
+      return filter;
+    }
+
+    b3QueryFilter filter_of(const query_filter& asked) {
+      b3QueryFilter filter = b3DefaultQueryFilter();
+      filter.categoryBits = kQueryBit;
+      filter.maskBits = asked.layers;
+      return filter;
+    }
+
+    /// a dynamic body weighs what it is authored to, whatever its shapes would make it
+    void weigh(const b3BodyId body_id, const float mass) {
+      b3Body_ApplyMassFromShapes(body_id);
+      b3MassData mass_data = b3Body_GetMassData(body_id);
+      if (mass_data.mass > 0.f) {
+        /// rescale the shape-derived inertia to the AUTHORED mass (density was a placeholder)
+        const float k = mass / mass_data.mass;
+        mass_data.mass = mass;
+        mass_data.inertia.cx = b3Vec3{ mass_data.inertia.cx.x * k, mass_data.inertia.cx.y * k, mass_data.inertia.cx.z * k };
+        mass_data.inertia.cy = b3Vec3{ mass_data.inertia.cy.x * k, mass_data.inertia.cy.y * k, mass_data.inertia.cy.z * k };
+        mass_data.inertia.cz = b3Vec3{ mass_data.inertia.cz.x * k, mass_data.inertia.cz.y * k, mass_data.inertia.cz.z * k };
+      } else {
+        /// shapeless point mass: authored mass with unit rotational inertia
+        mass_data.mass = mass;
+        mass_data.center = b3Vec3{ 0.f, 0.f, 0.f };
+        mass_data.inertia = b3Matrix3{ .cx = { mass, 0.f, 0.f }, .cy = { 0.f, mass, 0.f }, .cz = { 0.f, 0.f, mass } };
+      }
+      b3Body_SetMassData(body_id, mass_data);
+    }
+
   }  // namespace
 
   /// per-world backend state; box3d polls events after stepping, so `pending` is filled on
@@ -309,7 +348,73 @@ namespace other {
     }
   }
 
-  void box3d_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform) {
+  void box3d_api::set_body_in_world(natural_t world_id, physics_world* world, physics_body* body, const bool in_world) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null while a Box3D body is taken out of the world or put back.");
+    OTHER_ASSERT(body != nullptr, "Physics body is null while a Box3D body is taken out of the world or put back.");
+    PROFILE_SECTION("box3d_api::set_body_in_world");
+
+    /// box3d wakes what touched a body it disables, and its joints go with it and come back
+    const b3BodyId body_id = body_id_of(body);
+    if (b3Body_IsEnabled(body_id) == in_world) {
+      return;
+    }
+    if (in_world) {
+      b3Body_Enable(body_id);
+    } else {
+      b3Body_Disable(body_id);
+    }
+  }
+
+  bool box3d_api::apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null while a Box3D body is given its settings.");
+    OTHER_ASSERT(body != nullptr, "Physics body is null while a Box3D body is given its settings.");
+    PROFILE_SECTION("box3d_api::apply_body_settings");
+
+    const b3BodyId body_id = body_id_of(body);
+    const physics_body::settings& authored = body->applied_settings;
+
+    /// a shape is a sensor or not from when it is made: one that changes is made again
+    bool as_made = true;
+    b3ShapeId shapes[8];
+    const int shape_count = b3Body_GetShapes(body_id, shapes, 8);
+    for (int i = 0; i < shape_count; ++i) {
+      b3Shape_SetFriction(shapes[i], authored.friction);
+      b3Shape_SetRestitution(shapes[i], authored.restitution);
+      b3Shape_SetFilter(shapes[i], filter_of(*body), /*invokeContacts=*/true);
+      as_made = as_made && b3Shape_IsSensor(shapes[i]) == authored.is_trigger;
+    }
+    if (body->body_type != physics_body::STATIC) {
+      b3Body_SetLinearDamping(body_id, authored.linear_damping);
+      b3Body_SetAngularDamping(body_id, authored.angular_damping);
+      b3Body_SetGravityScale(body_id, authored.gravity_factor);
+      b3Body_SetBullet(body_id, authored.continuous_cd);
+      if (body->body_type == physics_body::DYNAMIC && body->mass > 0.f) {
+        weigh(body_id, body->mass);
+      }
+      if (body->in_world) {
+        b3Body_SetAwake(body_id, true);
+      }
+    }
+    return as_made;
+  }
+
+  void box3d_api::set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) {
+    box3d_world& bw = world_state(world_id);
+    b3World_SetGravity(bw.world, to_b3(gravity));
+    for (const auto& [id, bits] : bw.bodies) {
+      const b3BodyId body_id = b3LoadBodyId(bits);
+      if (b3Body_IsEnabled(body_id) && b3Body_GetType(body_id) == b3_dynamicBody) {
+        b3Body_SetAwake(body_id, true);
+      }
+    }
+  }
+
+  glm::vec3 box3d_api::get_gravity(natural_t world_id, const physics_world* world) const {
+    return from_b3(b3World_GetGravity(world_state(world_id).world));
+  }
+
+  void box3d_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
+                                const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Box3D body teleport.");
     OTHER_ASSERT(body != nullptr, "Physics body is null during Box3D body teleport.");
     PROFILE_SECTION("box3d_api::teleport_body");
@@ -320,9 +425,12 @@ namespace other {
 
     b3BodyId body_id = body_id_of(body);
     b3Body_SetTransform(body_id, to_b3(position), to_b3(rotation));
-    if (body->body_type != physics_body::STATIC) {
+    if (body->body_type != physics_body::STATIC && !how.keep_velocity) {
       b3Body_SetLinearVelocity(body_id, b3Vec3{ 0.f, 0.f, 0.f });
       b3Body_SetAngularVelocity(body_id, b3Vec3{ 0.f, 0.f, 0.f });
+    }
+    if (how.wake && body->in_world && body->body_type != physics_body::STATIC) {
+      b3Body_SetAwake(body_id, true);
     }
 
     body->previous_transform = world_transform;
@@ -371,6 +479,7 @@ namespace other {
     shape_def.baseMaterial.restitution = authored.restitution;
     shape_def.density = 1000.f;  /// placeholder; authored mass is applied below
     shape_def.isSensor = authored.is_trigger;
+    shape_def.filter = filter_of(*body);
     shape_def.enableSensorEvents = true;
     shape_def.enableContactEvents = true;
     shape_def.userData = reinterpret_cast<void*>(static_cast<intptr_t>(body->id));
@@ -447,22 +556,7 @@ namespace other {
     }
 
     if (body->body_type == physics_body::DYNAMIC && body->mass > 0.f) {
-      b3Body_ApplyMassFromShapes(body_id);
-      b3MassData mass_data = b3Body_GetMassData(body_id);
-      if (mass_data.mass > 0.f) {
-        /// rescale the shape-derived inertia to the AUTHORED mass (density was a placeholder)
-        float k = body->mass / mass_data.mass;
-        mass_data.mass = body->mass;
-        mass_data.inertia.cx = b3Vec3{ mass_data.inertia.cx.x * k, mass_data.inertia.cx.y * k, mass_data.inertia.cx.z * k };
-        mass_data.inertia.cy = b3Vec3{ mass_data.inertia.cy.x * k, mass_data.inertia.cy.y * k, mass_data.inertia.cy.z * k };
-        mass_data.inertia.cz = b3Vec3{ mass_data.inertia.cz.x * k, mass_data.inertia.cz.y * k, mass_data.inertia.cz.z * k };
-      } else {
-        /// shapeless point mass: authored mass with unit rotational inertia
-        mass_data.mass = body->mass;
-        mass_data.center = b3Vec3{ 0.f, 0.f, 0.f };
-        mass_data.inertia = b3Matrix3{ .cx = { body->mass, 0.f, 0.f }, .cy = { 0.f, body->mass, 0.f }, .cz = { 0.f, 0.f, body->mass } };
-      }
-      b3Body_SetMassData(body_id, mass_data);
+      weigh(body_id, body->mass);
     }
     return true;
   }
@@ -560,50 +654,170 @@ namespace other {
 
   namespace {
 
-    struct closest_nonsensor_hit {
-      b3ShapeId shape = {};
-      glm::vec3 point = {};
-      glm::vec3 normal = {};
-      float fraction = 1.f;
-      bool hit = false;
+    /// what a cast along a line gathers: the nearest thing met, or everything met
+    struct cast_gatherer {
+      bool triggers = false;
+      bool every = false;
+      float max_distance = 0.f;
+      raycast_hit closest = {};
+      ostd::vector<raycast_hit>* all = nullptr;
     };
 
-    float raycast_filter_callback(b3ShapeId shapeId, b3Pos point, b3Vec3 normal, float fraction,
-                                  uint64_t user_material_id, int triangle_index, int child_index, void* context) {
-      if (b3Shape_IsSensor(shapeId)) {
+    float cast_callback(b3ShapeId shapeId, b3Pos point, b3Vec3 normal, float fraction,
+                        uint64_t user_material_id, int triangle_index, int child_index, void* context) {
+      auto* gathered = static_cast<cast_gatherer*>(context);
+      if (!gathered->triggers && b3Shape_IsSensor(shapeId)) {
         return -1.f;  /// sensors are triggers, not surfaces - skip and keep casting
       }
-      auto* closest = static_cast<closest_nonsensor_hit*>(context);
-      closest->shape = shapeId;
-      closest->point = from_b3(point);
-      closest->normal = from_b3(normal);
-      closest->fraction = fraction;
-      closest->hit = true;
-      return fraction;  /// clip the ray to this hit and continue for anything closer
+      raycast_hit hit;
+      hit.hit = true;
+      hit.body_id = engine_id_of(b3Shape_GetBody(shapeId));
+      hit.point = from_b3(point);
+      hit.normal = from_b3(normal);
+      hit.distance = fraction * gathered->max_distance;
+      if (gathered->every) {
+        gathered->all->push_back(hit);
+        return 1.f;  /// the whole line, whatever was met
+      }
+      gathered->closest = hit;
+      return fraction;  /// clip the line to this hit and continue for anything closer
+    }
+
+    /// nearest first, and a body once: a body of many shapes is met at each of them
+    void once_a_body(ostd::vector<raycast_hit>& hits) {
+      std::ranges::stable_sort(hits, {}, &raycast_hit::distance);
+      ostd::vector<raycast_hit> kept;
+      kept.reserve(hits.size());
+      for (const raycast_hit& hit : hits) {
+        if (!std::ranges::contains(kept, hit.body_id, &raycast_hit::body_id)) {
+          kept.push_back(hit);
+        }
+      }
+      hits = std::move(kept);
+    }
+
+    /// a query's shape as box3d takes one: points about the place it is asked at, and how
+    ///  far round them it reaches
+    struct query_proxy {
+      std::array<b3Vec3, 8> points = {};
+      b3ShapeProxy proxy = {};
+
+      explicit query_proxy(const query_shape& shape) {
+        const glm::quat turned = glm::normalize(shape.rotation);
+        int count = 1;
+        float radius = 0.f;
+        switch (shape.shape_kind) {
+          case query_shape::SPHERE:
+            radius = std::max(shape.radius, kMinShapeExtent);
+            break;
+
+          case query_shape::CAPSULE: {
+            const glm::vec3 end = turned * glm::vec3(0.f, std::max(shape.half_height, kMinShapeExtent), 0.f);
+            points[0] = to_b3(-end);
+            points[1] = to_b3(end);
+            count = 2;
+            radius = std::max(shape.radius, kMinShapeExtent);
+          } break;
+
+          case query_shape::BOX: {
+            const glm::vec3 he = glm::max(glm::abs(shape.half_extents), glm::vec3(kMinShapeExtent));
+            for (int corner = 0; corner < 8; ++corner) {
+              const glm::vec3 at{ (corner & 1) != 0 ? he.x : -he.x, (corner & 2) != 0 ? he.y : -he.y, (corner & 4) != 0 ? he.z : -he.z };
+              points[static_cast<size_t>(corner)] = to_b3(turned * at);
+            }
+            count = 8;
+          } break;
+
+          default:
+            break;  /// a point: one point that reaches nowhere
+        }
+        proxy = b3ShapeProxy{ .points = points.data(), .count = count, .radius = radius };
+      }
+
+      query_proxy(const query_proxy&) = delete;
+      query_proxy& operator=(const query_proxy&) = delete;
+    };
+
+    struct overlap_gatherer {
+      bool triggers = false;
+      ostd::vector<integer_t>* bodies = nullptr;
+    };
+
+    bool overlap_callback(b3ShapeId shapeId, void* context) {
+      auto* gathered = static_cast<overlap_gatherer*>(context);
+      if (!gathered->triggers && b3Shape_IsSensor(shapeId)) {
+        return true;
+      }
+      const integer_t id = engine_id_of(b3Shape_GetBody(shapeId));
+      if (!std::ranges::contains(*gathered->bodies, id)) {
+        gathered->bodies->push_back(id);
+      }
+      return true;
     }
 
   }  // namespace
 
   raycast_hit box3d_api::cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
-                                  const glm::vec3& direction, float max_distance) {
+                                  const glm::vec3& direction, float max_distance, const query_filter& filter) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during raycast.");
     PROFILE_SECTION("box3d_api::cast_ray");
     box3d_world& bw = world_state(world_id);
 
-    glm::vec3 translation = glm::normalize(direction) * max_distance;
-    closest_nonsensor_hit closest;
-    b3World_CastRay(bw.world, to_b3(origin), to_b3(translation), b3DefaultQueryFilter(), raycast_filter_callback, &closest);
+    const glm::vec3 translation = glm::normalize(direction) * max_distance;
+    cast_gatherer gathered{ .triggers = filter.triggers, .max_distance = max_distance };
+    b3World_CastRay(bw.world, to_b3(origin), to_b3(translation), filter_of(filter), cast_callback, &gathered);
+    return gathered.closest;
+  }
 
-    raycast_hit out;
-    if (!closest.hit) {
-      return out;
-    }
-    out.hit = true;
-    out.body_id = engine_id_of(b3Shape_GetBody(closest.shape));
-    out.point = closest.point;
-    out.normal = closest.normal;
-    out.distance = closest.fraction * max_distance;
-    return out;
+  void box3d_api::cast_ray_all(natural_t world_id, physics_world* world, const glm::vec3& origin, const glm::vec3& direction,
+                               float max_distance, const query_filter& filter, ostd::vector<raycast_hit>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during raycast.");
+    PROFILE_SECTION("box3d_api::cast_ray_all");
+    box3d_world& bw = world_state(world_id);
+
+    const glm::vec3 translation = glm::normalize(direction) * max_distance;
+    cast_gatherer gathered{ .triggers = filter.triggers, .every = true, .max_distance = max_distance, .all = &out };
+    b3World_CastRay(bw.world, to_b3(origin), to_b3(translation), filter_of(filter), cast_callback, &gathered);
+    once_a_body(out);
+  }
+
+  raycast_hit box3d_api::cast_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                    const glm::vec3& direction, float max_distance, const query_filter& filter) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during a shape cast.");
+    PROFILE_SECTION("box3d_api::cast_shape");
+    box3d_world& bw = world_state(world_id);
+
+    const glm::vec3 translation = glm::normalize(direction) * max_distance;
+    const query_proxy swept(shape);
+    cast_gatherer gathered{ .triggers = filter.triggers, .max_distance = max_distance };
+    b3World_CastShape(bw.world, to_b3(origin), &swept.proxy, to_b3(translation), filter_of(filter), cast_callback, &gathered);
+    return gathered.closest;
+  }
+
+  void box3d_api::cast_shape_all(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                 const glm::vec3& direction, float max_distance, const query_filter& filter,
+                                 ostd::vector<raycast_hit>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during a shape cast.");
+    PROFILE_SECTION("box3d_api::cast_shape_all");
+    box3d_world& bw = world_state(world_id);
+
+    const glm::vec3 translation = glm::normalize(direction) * max_distance;
+    const query_proxy swept(shape);
+    cast_gatherer gathered{ .triggers = filter.triggers, .every = true, .max_distance = max_distance, .all = &out };
+    b3World_CastShape(bw.world, to_b3(origin), &swept.proxy, to_b3(translation), filter_of(filter), cast_callback, &gathered);
+    once_a_body(out);
+  }
+
+  void box3d_api::overlap_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& at,
+                                const query_filter& filter, ostd::vector<integer_t>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during an overlap query.");
+    PROFILE_SECTION("box3d_api::overlap_shape");
+    box3d_world& bw = world_state(world_id);
+
+    const query_proxy asked(shape);
+    overlap_gatherer gathered{ .triggers = filter.triggers, .bodies = &out };
+    b3World_OverlapShape(bw.world, to_b3(at), &asked.proxy, filter_of(filter), overlap_callback, &gathered);
+    std::ranges::sort(out);
   }
 
   integer_t box3d_api::create_fixed_joint(natural_t world_id, physics_world* world, physics_body* body_a, physics_body* body_b) {

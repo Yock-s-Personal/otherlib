@@ -20,7 +20,11 @@ namespace other {
 
       constexpr std::array<uint8_t, 4> kSceneBinaryMagic = { 'O', 'S', 'C', 'N' };
       /// 2: an object says which prefab it is the top of, and which object of a prefab it was made from
-      constexpr uint16_t kSceneBinaryFormatVersion = 2;
+      /// 3: the byte that said whether an object is visible says in its second bit that it
+      ///  is switched off. what an older reader wrote is 0 or 1, and reads as switched on
+      constexpr uint16_t kSceneBinaryFormatVersion = 3;
+      constexpr uint8_t kObjectVisibleBit = 1;
+      constexpr uint8_t kObjectInactiveBit = 2;
       constexpr uint16_t kOldestSceneBinaryFormatVersion = 1;
 
       void capture_object_recursive(scene& s, natural_t object_id, natural_t parent_file_id, const codec_services& services, scene_document& doc) {
@@ -34,6 +38,7 @@ namespace other {
           .visible = object->visible,
           .tags = s.get_object_tags(object->id),
           .components = {},
+          .active = object->active,
           .prefab = object->prefab,
           .prefab_object = object->prefab_object,
         };
@@ -101,7 +106,9 @@ namespace other {
           s.set_pending_object_source_id(record.file_id);
           scene_object& object = s.create_object(record.name, parent);
           id_remap[record.file_id] = object.id;
-          object.visible = record.visible;
+          /// before its components: a body made for what is switched off is made out of the world
+          s.set_object_visible(object.id, record.visible);
+          s.set_object_active(object.id, record.active);
           object.prefab = record.prefab;
           object.prefab_object = record.prefab_object;
           /// as the scene was saved: its components come after, so no rule can be asked yet
@@ -219,7 +226,7 @@ namespace other {
           write_raw<natural_t>(record.file_id, out);
           write_raw<natural_t>(record.parent_file_id, out);
           write_sized_string(record.name, out);
-          write_raw<uint8_t>(record.visible ? 1 : 0, out);
+          write_raw<uint8_t>(static_cast<uint8_t>((record.visible ? kObjectVisibleBit : 0) | (record.active ? 0 : kObjectInactiveBit)), out);
           write_sized_string(record.prefab, out);
           write_raw<natural_t>(record.prefab_object, out);
 
@@ -287,7 +294,8 @@ namespace other {
               !read_sized_string(bytes, offset, record.name) || !read_raw(bytes, offset, visible)) {
             return scene_parse_result::fail(std::format("truncated scene binary (object {})", i));
           }
-          record.visible = visible != 0;
+          record.visible = (visible & kObjectVisibleBit) != 0;
+          record.active = (visible & kObjectInactiveBit) == 0;
           /// before version 2 no object was of a prefab
           if (format_version >= 2 && (!read_sized_string(bytes, offset, record.prefab) || !read_raw(bytes, offset, record.prefab_object))) {
             return scene_parse_result::fail(std::format("truncated scene binary (object '{}' prefab)", record.name));
@@ -406,6 +414,9 @@ namespace other {
           if (!record.visible) {
             w.key("visible", false);
           }
+          if (!record.active) {
+            w.key("active", false);
+          }
           if (!record.tags.empty()) {
             w.key_array("tags", record.tags);
           }
@@ -431,7 +442,7 @@ namespace other {
 
           if (record.linked) {
             for (const object_difference& differs : record.differs) {
-              if (!differs.name.has_value() && !differs.visible.has_value() && !differs.tags.has_value() && differs.components.empty()) {
+              if (!differs.name.has_value() && !differs.visible.has_value() && !differs.active.has_value() && !differs.tags.has_value() && differs.components.empty()) {
                 continue;
               }
               w.table_array("objects.differs");
@@ -441,6 +452,9 @@ namespace other {
               }
               if (differs.visible.has_value()) {
                 w.key("visible", *differs.visible);
+              }
+              if (differs.active.has_value()) {
+                w.key("active", *differs.active);
               }
               if (differs.tags.has_value()) {
                 w.key_array("tags", *differs.tags);
@@ -521,6 +535,7 @@ namespace other {
             return scene_parse_result::fail(std::format("[[objects]] entry {} is missing a name", i));
           }
           record.visible = object_table->get("visible") != nullptr ? object_table->get("visible")->value_or<bool>(true) : true;
+          record.active = object_table->get("active") != nullptr ? object_table->get("active")->value_or<bool>(true) : true;
 
           if (const toml::array* tags = object_table->get_as<toml::array>("tags"); tags != nullptr) {
             for (size_t t = 0; t < tags->size(); ++t) {
@@ -571,6 +586,9 @@ namespace other {
                 }
                 if (const auto visible = differs_table->get("visible") != nullptr ? differs_table->get("visible")->value<bool>() : std::nullopt; visible.has_value()) {
                   differs->visible = *visible;
+                }
+                if (const auto active = differs_table->get("active") != nullptr ? differs_table->get("active")->value<bool>() : std::nullopt; active.has_value()) {
+                  differs->active = *active;
                 }
                 if (const toml::array* tags = differs_table->get_as<toml::array>("tags"); tags != nullptr) {
                   differs->tags = ostd::vector<std::string>{};
@@ -689,6 +707,45 @@ namespace other {
         }
       }
       return changed;
+    }
+
+    size_t count_behavior_uses(const scene_document& doc, std::string_view name) {
+      PROFILE_SECTION("count_behavior_uses");
+      size_t uses = 0;
+      const natural_t script_key = find_component_codec("script")->key_hash;
+      const auto count_in = [&](const ostd::vector<component_record>& components) {
+        for (const component_record& component : components) {
+          uses += component.key_hash == script_key && script_payload_names_behavior(component.payload, name) ? 1 : 0;
+        }
+      };
+      for (const object_record& object : doc.objects) {
+        count_in(object.components);
+        for (const object_difference& differs : object.differs) {
+          count_in(differs.components);
+        }
+      }
+      return uses;
+    }
+
+    size_t rename_behavior(scene_document& doc, std::string_view from, std::string_view to) {
+      PROFILE_SECTION("rename_behavior");
+      size_t renamed = 0;
+      const natural_t script_key = find_component_codec("script")->key_hash;
+      const auto rename_in = [&](ostd::vector<component_record>& components) {
+        for (component_record& component : components) {
+          if (component.key_hash == script_key && script_payload_names_behavior(component.payload, from)) {
+            component.payload = rename_script_behavior(component.payload, from, to);
+            ++renamed;
+          }
+        }
+      };
+      for (object_record& object : doc.objects) {
+        rename_in(object.components);
+        for (object_difference& differs : object.differs) {
+          rename_in(differs.components);
+        }
+      }
+      return renamed;
     }
 
   }  // namespace serialization

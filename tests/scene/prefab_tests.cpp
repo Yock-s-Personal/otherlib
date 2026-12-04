@@ -272,6 +272,55 @@ namespace other {
     EXPECT_EQ(relinked.objects[0].differs[1].name, opt<std::string>{ "Fist" });
   }
 
+  TEST_F(prefab_tests, an_instance_keeps_a_switch_its_prefab_does_not_have) {
+    make_enemy_prefab();
+    scene s("Switched");
+    scene_object* top = s.instantiate_prefab(std::string{ kEnemy });
+    ASSERT_NE(top, nullptr);
+    const natural_t arm = child_named(s, top->id, "Arm");
+    s.set_object_active(arm, false);
+
+    link_report report = {};
+    const scene_document linked = link_instances(capture_scene(s, default_codec_services()), prefab_of(), &report);
+    EXPECT_TRUE(report.cut_loose.empty());
+    ASSERT_EQ(linked.objects.size(), 1u);
+    /// one for each object of the prefab under its top: the arm's says its switch, the hand's nothing
+    ASSERT_EQ(linked.objects[0].differs.size(), 2u);
+    EXPECT_EQ(linked.objects[0].differs[0].active, opt<bool>{ false });
+    EXPECT_FALSE(linked.objects[0].differs[1].active.has_value());
+
+    const std::string text = write_scene_toml(linked);
+    EXPECT_NE(text.find("[[objects.differs]]\nobject = 2\nactive = false\n"), std::string::npos) << text;
+
+    const scene_parse_result parsed = parse_scene_toml(text);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    scene loaded("Loaded");
+    instantiate_scene(loaded, *parsed.document, default_codec_services());
+    scene_object* again = loaded.find_object("Enemy");
+    ASSERT_NE(again, nullptr);
+    const natural_t arm_again = child_named(loaded, again->id, "Arm");
+    const natural_t hand_again = child_named(loaded, arm_again, "Hand");
+    EXPECT_TRUE(loaded.is_active_in_scene(again->id));
+    EXPECT_FALSE(loaded.is_active(arm_again));
+    EXPECT_TRUE(loaded.is_active(hand_again));
+    EXPECT_FALSE(loaded.is_active_in_scene(hand_again));
+
+    /// the same in a scene's bytes, which hold every object whole
+    const scene_parse_result from_bytes = parse_scene_binary(write_scene_binary(expand_instances(linked, prefab_of())));
+    ASSERT_TRUE(from_bytes.success()) << from_bytes.error;
+    scene of_bytes("From Bytes");
+    instantiate_scene(of_bytes, *from_bytes.document, default_codec_services());
+    EXPECT_FALSE(of_bytes.is_active(child_named(of_bytes, of_bytes.find_object("Enemy")->id, "Arm")));
+
+    /// switched on again, nothing differs
+    loaded.set_object_active(arm_again, true);
+    const scene_document relinked = link_instances(capture_scene(loaded, default_codec_services()), prefab_of());
+    ASSERT_EQ(relinked.objects.size(), 1u);
+    ASSERT_EQ(relinked.objects[0].differs.size(), 2u);
+    EXPECT_FALSE(relinked.objects[0].differs[0].active.has_value());
+    EXPECT_EQ(write_scene_toml(relinked).find("active"), std::string::npos);
+  }
+
   TEST_F(prefab_tests, a_prefab_changed_is_changed_in_its_instances_and_what_differs_is_kept) {
     make_enemy_prefab();
     scene s("Before");

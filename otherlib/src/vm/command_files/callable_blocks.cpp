@@ -5,6 +5,7 @@
 
 #include <cstring>
 
+#include "vm/command_device.hpp"
 #include "vm/command_files/ocmd_debug_info.hpp"
 #include "vm/command_files/ocmd_headers.hpp"
 
@@ -66,6 +67,15 @@ namespace other {
         put_u16(rows, block.address);
         put_text(rows, block.key);
         put_text(rows, block.other);
+        OTHER_ASSERT(block.takes.size() <= command_device::kMaxArguments, "A callable block takes at most {} values, not {}.", command_device::kMaxArguments, block.takes.size());
+        rows.push_back(static_cast<uint8_t>(block.takes.size()));
+        for (const device_value_kind kind : block.takes) {
+          rows.push_back(static_cast<uint8_t>(kind));
+        }
+        OTHER_ASSERT(block.names.size() == block.takes.size(), "A callable block has a name for each value it takes: {} names for {} values.", block.names.size(), block.takes.size());
+        for (const std::string& name : block.names) {
+          put_text(rows, name);
+        }
       }
 
       callable_section_header header;
@@ -103,8 +113,27 @@ namespace other {
           return std::nullopt;
         }
         block.kind = static_cast<callable_kind>(kind);
-        if (!take_u16(rows, block.address) || !take_text(rows, block.key) || !take_text(rows, block.other)) {
+        if (!take_u16(rows, block.address) || !take_text(rows, block.key) || !take_text(rows, block.other) || rows.empty()) {
           return std::nullopt;
+        }
+        const size_t taken = rows[0];
+        rows = rows.subspan(1);
+        if (taken > command_device::kMaxArguments || rows.size() < taken) {
+          return std::nullopt;
+        }
+        for (size_t p = 0; p < taken; ++p) {
+          if (rows[p] > static_cast<uint8_t>(device_value_kind::OBJECT_LIST)) {
+            return std::nullopt;
+          }
+          block.takes.push_back(static_cast<device_value_kind>(rows[p]));
+        }
+        rows = rows.subspan(taken);
+        for (size_t p = 0; p < taken; ++p) {
+          std::string name;
+          if (!take_text(rows, name)) {
+            return std::nullopt;
+          }
+          block.names.push_back(std::move(name));
         }
         blocks.push_back(std::move(block));
       }

@@ -52,6 +52,7 @@ namespace other {
 
       toml::table rest = *scripting;
       rest.erase("lua-files");
+      rest.erase("lua-behaviors");
       rest.erase("projectrc-path");
       std::ostringstream text;
       text << toml::json_formatter{ rest };

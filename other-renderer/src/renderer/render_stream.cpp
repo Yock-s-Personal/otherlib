@@ -41,6 +41,17 @@ namespace other {
     }
   }
 
+  bool render_stream::configure_storage(const render_stream_definition& defn) {
+    auto [itr, made] = storages.try_emplace(FNV(defn.name), render_stream_storage{});
+    if (!made) {
+      return false;
+    }
+    itr->second.element_size = defn.element_size;
+    itr->second.max_per_frame = defn.max_per_frame;
+    itr->second.count = 0;
+    return true;
+  }
+
   resource_handle render_stream::get_mesh_handle(std::string_view stream_name) const {
     auto itr = storages.find(FNV(stream_name));
     OTHER_ASSERT(itr != storages.end(), "Stream with name [{}] not found. Cannot get mesh handle.", stream_name);

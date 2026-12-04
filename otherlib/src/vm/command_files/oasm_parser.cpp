@@ -850,7 +850,7 @@ namespace other {
   }
 
   canonical_opcode oasm_parser::get_canonical_opcode(const token& tok) const {
-    if (tok.type < TOKEN_TYPE_KW_STOPDEV || tok.type > TOKEN_TYPE_KW_MOD) {
+    if (tok.type < TOKEN_TYPE_KW_STOPDEV || tok.type > TOKEN_TYPE_KW_PEEK) {
       throw ocmd_toolchain_error(PARSE_UNKNOWN_OPCODE_KEYWORD, tok.source_view, std::format("Token '{}' is not a valid instruction keyword", tok.text));
     }
 
@@ -885,6 +885,22 @@ namespace other {
       case TOKEN_TYPE_KW_MUL: return canonical_opcode::MUL_OP;
       case TOKEN_TYPE_KW_DIV: return canonical_opcode::DIV_OP;
       case TOKEN_TYPE_KW_MOD: return canonical_opcode::MOD_OP;
+      /// 5 table
+      case TOKEN_TYPE_KW_FADD: return canonical_opcode::FADD_OP;
+      case TOKEN_TYPE_KW_FSUB: return canonical_opcode::FSUB_OP;
+      case TOKEN_TYPE_KW_FMUL: return canonical_opcode::FMUL_OP;
+      case TOKEN_TYPE_KW_FDIV: return canonical_opcode::FDIV_OP;
+      case TOKEN_TYPE_KW_FCMP: return canonical_opcode::FCMP_OP;
+      case TOKEN_TYPE_KW_FCMPGT: return canonical_opcode::FCMPGT_OP;
+      case TOKEN_TYPE_KW_FCMPLT: return canonical_opcode::FCMPLT_OP;
+      case TOKEN_TYPE_KW_ITOF: return canonical_opcode::ITOF_OP;
+      case TOKEN_TYPE_KW_FTOI: return canonical_opcode::FTOI_OP;
+      case TOKEN_TYPE_KW_FROUND: return canonical_opcode::FROUND_OP;
+      case TOKEN_TYPE_KW_SCMPGT: return canonical_opcode::SCMPGT_OP;
+      case TOKEN_TYPE_KW_SCMPLT: return canonical_opcode::SCMPLT_OP;
+      case TOKEN_TYPE_KW_SDIV: return canonical_opcode::SDIV_OP;
+      case TOKEN_TYPE_KW_SMOD: return canonical_opcode::SMOD_OP;
+      case TOKEN_TYPE_KW_PEEK: return canonical_opcode::PEEK_OP;
       default:
         throw ocmd_toolchain_error(PARSE_UNKNOWN_OPCODE_KEYWORD, tok.source_view, std::format("Unhandled instruction keyword type [{}] ({})", tok.type, tok.text));
     }

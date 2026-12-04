@@ -17,6 +17,8 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/rendering_system.hpp"
 #include "driver/systems/scene_system.hpp"
+#include "scripting/script_storage.hpp"
+#include "scripting/script_waits.hpp"
 #include "ui/driver_ui.hpp"
 
 namespace other {
@@ -191,6 +193,7 @@ namespace other {
     }
 
     lua->set_files(loaded_project->get_lua_files());
+    lua->set_behavior_folders(loaded_project->get_lua_behavior_folders());
     lua->open();
   }
 
@@ -430,6 +433,8 @@ namespace other {
     loaded_project->set_load_every_scene(get_driver().loads_every_scene());
     loaded_project->load_from_file(kernel, project_file);
     last_loaded_project_file = project_file;
+    /// where its scripts keep what they keep, from this project on
+    script_storage::set_folder(script_storage::folder_for(get_driver().get_config_value<std::string>("storage.folder", ""), project_file, loaded_project->get_project_name(), is_packaged_build()));
 
     if (kernel->has_core_system<scene_system>()) {
       auto& scenes = kernel->get_core_system<scene_system>();
@@ -448,6 +453,11 @@ namespace other {
 
     /// first: the scenes and scripts it may reach are about to go
     close_project_lua();
+    /// what the project's program still waited for would find no function to call
+    script_waits::clear();
+    /// what its scripts changed and did not save is saved while its folder is still known
+    script_storage::end_play();
+    script_storage::set_folder({});
     loaded_project->unload();
     if (!subsystem<renderer_backend>::inert) {
       subsystem<renderer_backend>::get()->set_kept_fonts_folder({});
@@ -516,9 +526,10 @@ namespace other {
       scenes->scene_graph_changed();
     }
 
-    if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files())) {
+    if (!std::ranges::equal(loaded_project->get_lua_files(), lua->named_files()) || !std::ranges::equal(loaded_project->get_lua_behavior_folders(), lua->behavior_folders())) {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: it names other Lua files, which are run again.");
       lua->set_files(loaded_project->get_lua_files());
+      lua->set_behavior_folders(loaded_project->get_lua_behavior_folders());
       lua->request_reload();
     }
   }

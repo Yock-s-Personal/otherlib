@@ -94,6 +94,9 @@ namespace other {
     glm::vec2 pointer = { 0.f, 0.f };
 
     bool hovered = false;
+    /// its picture was the last thing clicked: a game shown in it has the keys. whoever
+    ///  shows the view says so
+    bool keyboard = false;
     /// whether it is the game's own picture, with the game's UI flat over it. a view of the
     ///  scene from some other camera shows the game's UI where it is in the world
     bool game_ui = true;

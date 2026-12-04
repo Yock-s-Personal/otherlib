@@ -34,6 +34,8 @@ namespace other {
                              float m30, float m31, float m32, float m33,
                              float r, float g, float b, float a,
                              uint32_t target);
+    /// what the object's camera sees. false for an object the scene has not, or one with no camera
+    nbool32 native_draw_camera_frustum(uint64_t object_id, float r, float g, float b, float a, uint32_t target);
     void native_draw_transform(float m00, float m01, float m02, float m03,
                                float m10, float m11, float m12, float m13,
                                float m20, float m21, float m22, float m23,

@@ -29,6 +29,7 @@
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
 #include "driver/systems/vm_system.hpp"
+#include "scripting/game_input.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_editor.hpp"
 #include "ui/render-pipeline-ui/render_pipeline_viewer.hpp"
 #include "ui/viewport/viewport.hpp"
@@ -641,7 +642,8 @@ namespace other {
     ///  view, and the window, long before a turn is done
     const bool looking = context.camera_controller.current_drag() == editor_camera_controller::drag::LOOK;
     if (looking != pointer_held_for_look) {
-      SDL_SetWindowRelativeMouseMode(subsystem<renderer_backend>::get()->get_main_window(), looking);
+      /// one hold of the window's with a game's locked pointer
+      game_input::set_editor_pointer_held(looking);
       pointer_held_for_look = looking;
     }
   }

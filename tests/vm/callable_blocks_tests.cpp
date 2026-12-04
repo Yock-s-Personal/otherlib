@@ -4,8 +4,11 @@
  * the blocks of a linked program that can be called from outside it: the table a link
  * writes of them, and the call that runs one to its return and leaves the device as it was
  **/
+#include <bit>
 #include <chrono>
 #include <thread>
+
+#include <glm/glm.hpp>
 
 #include "event/event_system.hpp"
 
@@ -67,6 +70,33 @@ namespace other {
       "on enter door {\n"
       "  total = total + 100\n"
       "}\n";
+
+    /// a handler for each kind an event's data can be taken as. each writes what it was
+    ///  handed where a function reads it back, and counts that it ran
+    constexpr std::string_view kHandedHandlers =
+      "let whole_seen = 0\n"
+      "let float_seen = 0.0\n"
+      "let flag_seen = 0\n"
+      "let named = 0\n"
+      "let sum_seen = 0.0\n"
+      "let who_seen = 0\n"
+      "let calls = 0\n"
+      "fn read_whole() {\n  return whole_seen\n}\n"
+      "fn float read_float() {\n  return float_seen\n}\n"
+      "fn read_flag() {\n  return flag_seen\n}\n"
+      "fn read_named() {\n  return named\n}\n"
+      "fn float read_sum() {\n  return sum_seen\n}\n"
+      "fn read_who() {\n  return who_seen\n}\n"
+      "fn read_calls() {\n  return calls\n}\n"
+      "on \"test.whole\" (amount) {\n  whole_seen = amount\n  calls = calls + 1\n}\n"
+      "on \"test.float\" (float amount) {\n  float_seen = amount * 2.0\n  calls = calls + 1\n}\n"
+      "on \"test.flag\" (bool lit) {\n  if (lit) {\n    flag_seen = flag_seen + 1\n  }\n  calls = calls + 1\n}\n"
+      "on \"test.named\" (text name) {\n  named = 0\n  if (name + \"!\" == \"door!\") {\n    named = 1\n  }\n  calls = calls + 1\n}\n"
+      "on \"test.moved\" (vec3 to) {\n  sum_seen = to.x + to.y * 10.0 + to.z * 100.0\n  calls = calls + 1\n}\n"
+      "on \"test.who\" (object who) {\n  who_seen = who\n  calls = calls + 1\n}\n"
+      "on \"test.plain\" {\n  calls = calls + 1\n}\n"
+      "on enter \"Level\" (from, to) {\n  whole_seen = from * 10 + to\n}\n"
+      "on exit \"Level\" (from) {\n  whole_seen = from\n}\n";
 
     /// made when asked for: the arena these live in is not there before main
     ostd::vector<callable_request> functions() {
@@ -141,7 +171,7 @@ namespace other {
       }
       for (const command_hook_record& handler : handlers) {
         const callable_kind kind = handler.engine_event ? callable_kind::EVENT : (handler.moment == CMD_SCENE_MOMENT_EXIT ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER);
-        requests.push_back({ .kind = kind, .key = handler.engine_event ? handler.name : handler.scene, .other = handler.other, .block = handler.block });
+        requests.push_back({ .kind = kind, .key = handler.engine_event ? handler.name : handler.scene, .other = handler.other, .block = handler.block, .takes = handler.takes, .names = handler.take_names });
       }
       return toolchain.build_obin(bus, sources, &diag, { .callables = std::move(requests) });
     }
@@ -440,6 +470,170 @@ namespace other {
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     EXPECT_EQ(total(), 2000u);
+  }
+
+  TEST_F(callable_blocks_tests, a_row_keeps_the_kinds_its_block_takes_and_the_name_of_each) {
+    const std::vector<callable_block> blocks = {
+      { .kind = callable_kind::EVENT, .key = "score.changed", .address = 0x0040, .takes = { device_value_kind::DECIMAL }, .names = { "amount" } },
+      { .kind = callable_kind::EVENT, .key = "door.named", .address = 0x0080, .takes = { device_value_kind::TEXT }, .names = { "name" } },
+      { .kind = callable_kind::FUNCTION, .key = "fade_out", .address = 0x00C0 },
+      { .kind = callable_kind::EVENT, .key = "hit", .address = 0x0100, .takes = { device_value_kind::OBJECT, device_value_kind::VEC3 }, .names = { "who", "at" } },
+    };
+    const ostd::vector<uint8_t> section = obin_callables::encode(blocks);
+    const opt<ostd::vector<callable_block>> back = obin_callables::decode(section);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_TRUE(std::ranges::equal(*back, blocks));
+    ASSERT_EQ((*back)[0].takes.size(), 1u);
+    EXPECT_EQ((*back)[0].takes.front(), device_value_kind::DECIMAL);
+    EXPECT_TRUE((*back)[2].takes.empty());
+    EXPECT_TRUE((*back)[2].names.empty());
+    ASSERT_EQ((*back)[3].names.size(), 2u);
+    EXPECT_EQ((*back)[3].names[0], "who");
+    EXPECT_EQ((*back)[3].names[1], "at");
+
+    /// the last row ends with how many it takes, their kinds, and each one's name with
+    ///  its length before it: 2, OBJECT, VEC3, 3 0 "who", 2 0 "at"
+    const size_t last_kind = section.size() - 10;
+    ASSERT_EQ(section[last_kind], static_cast<uint8_t>(device_value_kind::VEC3));
+    ostd::vector<uint8_t> unknown_kind = section;
+    unknown_kind[last_kind] = 0xEE;
+    EXPECT_FALSE(obin_callables::decode(unknown_kind).has_value());
+    ostd::vector<uint8_t> too_many = section;
+    too_many[last_kind - 2] = 200;
+    EXPECT_FALSE(obin_callables::decode(too_many).has_value());
+    /// a name cut short is no table
+    ostd::vector<uint8_t> cut = section;
+    cut.pop_back();
+    EXPECT_FALSE(obin_callables::decode(cut).has_value());
+    /// a table written before a row had them is one of other tools
+    for (const uint8_t version : { uint8_t{ 1 }, uint8_t{ 2 } }) {
+      ostd::vector<uint8_t> older = section;
+      older[4] = version;
+      EXPECT_FALSE(obin_callables::decode(older).has_value());
+    }
+  }
+
+  TEST_F(callable_blocks_tests, a_handler_is_handed_the_events_data_as_the_kind_it_says) {
+    const obin_build_result built = build_with_handlers(kHandedHandlers);
+    ASSERT_TRUE(built.success) << said;
+    loaded program{ built.bytes };
+    const auto read = [&program](const std::string_view name) -> uint64_t {
+      return vm::call(&program.device, address_of(program.blocks, name)).value;
+    };
+    const auto read_decimal = [&read](const std::string_view name) -> double {
+      return std::bit_cast<double>(read(name));
+    };
+
+    /// the table says what each takes
+    const auto takes = [&program](const std::string_view event) -> ostd::vector<device_value_kind> {
+      const auto found = std::ranges::find(program.blocks, event, &callable_block::key);
+      return found != program.blocks.end() ? found->takes : ostd::vector<device_value_kind>{};
+    };
+    EXPECT_EQ(takes("test.whole"), (ostd::vector<device_value_kind>{ device_value_kind::INTEGER }));
+    EXPECT_EQ(takes("test.float"), (ostd::vector<device_value_kind>{ device_value_kind::DECIMAL }));
+    EXPECT_EQ(takes("test.flag"), (ostd::vector<device_value_kind>{ device_value_kind::BOOLEAN }));
+    EXPECT_EQ(takes("test.named"), (ostd::vector<device_value_kind>{ device_value_kind::TEXT }));
+    EXPECT_EQ(takes("test.moved"), (ostd::vector<device_value_kind>{ device_value_kind::VEC3 }));
+    EXPECT_EQ(takes("test.who"), (ostd::vector<device_value_kind>{ device_value_kind::OBJECT }));
+    EXPECT_TRUE(takes("test.plain").empty());
+
+    asio::io_context io;
+    event_system events{ io };
+    callable_program callable;
+    callable.attach(&program.device, program.blocks, &events);
+    const uint16_t room_taken = program.device.scratch_used;
+    /// raised with its data, and waited for until the handler has run
+    const auto raise = [&](const std::string_view name, const auto& data) {
+      const uint64_t before = read("read_calls");
+      events.trigger_event(name, data);
+      for (size_t i = 0; i < 2000 && read("read_calls") == before; ++i) {
+        io.poll();
+        if (io.stopped()) {
+          io.restart();
+        }
+        callable.deliver_queued();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      EXPECT_EQ(read("read_calls"), before + 1) << name;
+    };
+
+    /// a whole number of any width, with its sign. another kind is nothing
+    raise("test.whole", int32_t{ -7 });
+    EXPECT_EQ(static_cast<int64_t>(read("read_whole")), -7);
+    raise("test.whole", uint64_t{ 5000000000 });
+    EXPECT_EQ(read("read_whole"), 5000000000u);
+    raise("test.whole", 2.5f);
+    EXPECT_EQ(read("read_whole"), 0u);
+    raise("test.whole", std::string{ "seven" });
+    EXPECT_EQ(read("read_whole"), 0u);
+
+    /// a float from a float of either width, and from a whole number
+    raise("test.float", 2.25f);
+    EXPECT_EQ(read_decimal("read_float"), 4.5);
+    raise("test.float", 1.5);
+    EXPECT_EQ(read_decimal("read_float"), 3.0);
+    raise("test.float", int32_t{ 3 });
+    EXPECT_EQ(read_decimal("read_float"), 6.0);
+    raise("test.float", std::string{ "three" });
+    EXPECT_EQ(read_decimal("read_float"), 0.0);
+
+    raise("test.flag", true);
+    EXPECT_EQ(read("read_flag"), 1u);
+    raise("test.flag", false);
+    EXPECT_EQ(read("read_flag"), 1u);
+    raise("test.flag", int32_t{ 4 });
+    EXPECT_EQ(read("read_flag"), 2u);
+
+    /// a text the handler joins to and compares; what is no text is an empty one
+    raise("test.named", std::string{ "door" });
+    EXPECT_EQ(read("read_named"), 1u);
+    raise("test.named", std::string{ "window" });
+    EXPECT_EQ(read("read_named"), 0u);
+    raise("test.named", std::string{ "door" });
+    EXPECT_EQ(read("read_named"), 1u);
+    raise("test.named", int32_t{ 3 });
+    EXPECT_EQ(read("read_named"), 0u);
+
+    /// a vector's numbers by their names; one of another size is zeros
+    raise("test.moved", glm::vec3{ 1.f, 2.f, 3.f });
+    EXPECT_EQ(read_decimal("read_sum"), 321.0);
+    raise("test.moved", glm::vec2{ 1.f, 2.f });
+    EXPECT_EQ(read_decimal("read_sum"), 0.0);
+
+    raise("test.who", uint32_t{ 77 });
+    EXPECT_EQ(read("read_who"), 77u);
+    raise("test.plain", int32_t{ 1 });
+
+    /// what was kept for the handlers was given back when each came back
+    EXPECT_EQ(program.device.scratch_used, room_taken);
+
+    /// a change of scene hands the scene left and the scene entered
+    const uint64_t scenes[] = { 5, 7 };
+    EXPECT_EQ(callable.call_all(callable_kind::SCENE_ENTER, "Level", {}, scenes), 1u);
+    EXPECT_EQ(read("read_whole"), 57u);
+    EXPECT_EQ(callable.call_all(callable_kind::SCENE_EXIT, "Level", {}, scenes), 1u);
+    EXPECT_EQ(read("read_whole"), 5u);
+  }
+
+  TEST_F(callable_blocks_tests, a_handler_names_no_more_than_it_is_handed) {
+    const auto refused = [this](const std::string_view text, const std::string_view part) -> bool {
+      said.clear();
+      return !build_with_handlers(text).success && said.contains(part);
+    };
+    EXPECT_TRUE(refused("on \"a.b\" (a, b, c, d, e, f, g, h, i) {\n  let n = 1\n}\n", "a handler of an event is handed 8 values at most, each by its name in the event: 'on \"hit\" (object who, vec3 where)'")) << said;
+    /// an event's values are asked for by name, so it may name as many as a row takes
+    EXPECT_TRUE(build_with_handlers("on \"a.b\" (first, second) {\n  let n = 1\n}\n").success) << said;
+    EXPECT_TRUE(refused("on enter \"Level\" (from, to, more) {\n  let n = 1\n}\n", "a handler of a change of scene is handed two values, the scene left and the scene entered")) << said;
+    EXPECT_TRUE(refused("on exit \"Level\" (float from) {\n  let n = 1\n}\n", "a handler of a change of scene is handed the two scenes as whole numbers, so 'from' cannot be a float")) << said;
+    EXPECT_TRUE(refused("on post_load (when) {\n  let n = 1\n}\n", "'post_load' is a hook of the load, and is handed nothing")) << said;
+    EXPECT_TRUE(refused("on \"a.b\" (colour amount) {\n  let n = 1\n}\n", "'colour' is not a kind, so it cannot be the kind of 'amount', which this handler is handed")) << said;
+    EXPECT_TRUE(refused("on enter \"Level\" (from, from) {\n  let n = 1\n}\n", "this handler has two parameters named 'from'")) << said;
+    /// what it names is its own, and is of the kind it said
+    EXPECT_TRUE(refused("on \"a.b\" (amount) {\n  let n = amount\n}\nfn other() {\n  return amount\n}\n", "'amount'")) << said;
+    EXPECT_TRUE(refused("let kept = 0\non \"a.b\" (float amount) {\n  kept = amount\n}\n", "'kept' is a whole number, and was given a float")) << said;
+    EXPECT_TRUE(refused("let kept = 0\non \"a.b\" (text name) {\n  kept = name\n}\n", "'kept' is outside every block, and this text is made while the program runs")) << said;
+    /// with nothing between the brackets it is as it was
+    EXPECT_TRUE(build_with_handlers("let n = 0\non \"a.b\" () {\n  n = 1\n}\non enter \"Level\" () {\n  n = 2\n}\n").success) << said;
   }
 
 }  // namespace other

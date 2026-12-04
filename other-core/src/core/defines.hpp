@@ -148,7 +148,13 @@ namespace other {
 
     /// error/misc
     EMPTY_TYPE,
+
+    /// a short list of values by name (core/named_values.hpp). after the rest, whose
+    ///  numbers other languages have copies of
+    NAMED_VALUES,
   };
+
+  class named_values;
 
   template <typename T>
   static constexpr value_type get_value_type() {
@@ -203,6 +209,8 @@ namespace other {
       return value_type::OPAQUE_HANDLE;
     } else if constexpr (is_byte_buffer_type<T>) {
       return value_type::BYTE_BUFFER;
+    } else if constexpr (std::is_same_v<no_cvref_t, named_values>) {
+      return value_type::NAMED_VALUES;
     } else {
       return value_type::USER_TYPE;
     }

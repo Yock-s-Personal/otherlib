@@ -154,3 +154,58 @@ struct material {
   set[]   sets
   map[]   maps
 }
+
+# input. a key, a button and a side are named as scripts name them: Key.SPACE,
+# MouseButton.LEFT, GamepadButton.SOUTH, Stick.LEFT
+enum key {
+  A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z
+  NUM_0, NUM_1, NUM_2, NUM_3, NUM_4, NUM_5, NUM_6, NUM_7, NUM_8, NUM_9
+  F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12
+  ESCAPE, TAB, CAPS_LOCK, SPACE, ENTER, BACKSPACE, DELETE, INSERT
+  HOME, END, PAGE_UP, PAGE_DOWN, UP, DOWN, LEFT, RIGHT
+  LEFT_SHIFT, RIGHT_SHIFT, LEFT_CTRL, RIGHT_CTRL, LEFT_ALT, RIGHT_ALT, LEFT_SUPER, RIGHT_SUPER
+  GRAVE_ACCENT, MINUS, EQUALS, LEFT_BRACKET, RIGHT_BRACKET, BACKSLASH
+  SEMICOLON, APOSTROPHE, COMMA, PERIOD, SLASH
+  NUMPAD_0, NUMPAD_1, NUMPAD_2, NUMPAD_3, NUMPAD_4, NUMPAD_5, NUMPAD_6, NUMPAD_7
+  NUMPAD_8, NUMPAD_9, NUMPAD_ENTER, NUMPAD_PLUS, NUMPAD_MINUS, NUMPAD_MULTIPLY, NUMPAD_DIVIDE
+  NUMPAD_DECIMAL, NUM_LOCK
+  PRINT_SCREEN, SCROLL_LOCK, PAUSE, MENU
+}
+enum mouse-button { LEFT, RIGHT, MIDDLE, EXTRA_1, EXTRA_2 }
+# by where a button is: SOUTH is Xbox's A and PlayStation's cross
+enum pad-button {
+  SOUTH, EAST, WEST, NORTH, LEFT_BUMPER, RIGHT_BUMPER, BACK, START, GUIDE
+  LEFT_STICK, RIGHT_STICK, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, MISC_1
+}
+enum side        { LEFT, RIGHT }
+enum action-kind { DIGITAL, AXIS, AXIS_2D }
+
+# something a player does, by name, and what does it. DIGITAL: any of its keys, buttons
+# or its trigger. AXIS: keys = [lesser, greater], a stick's sideways, a trigger.
+# AXIS_2D: keys = [up, left, down, right], which is how [W, A, S, D] reads, and a stick
+struct action {
+  action-kind  type    = DIGITAL
+  key          key     = null
+  key[]        keys    = []
+  mouse-button mouse   = null
+  pad-button   button  = null
+  pad-button[] buttons = []
+  side         stick   = null
+  side         trigger = null
+}
+
+# actions that are read together. active: on when play begins; the others wait for a
+# script to push them
+struct context {
+  bool     active      = false
+  # what it does not take goes on to the contexts under it
+  bool     transparent = true
+  action[] actions
+}
+
+# a project has as many of these as it likes, in files of its own. none: the engine's
+struct input-map {
+  float     stick-dead-zone   = null
+  float     trigger-dead-zone = null
+  context[] contexts
+}

@@ -172,6 +172,17 @@ namespace other {
     NUM_MOUSE_BUTTONS,
   };
 
+  /// what of the mouse an action reads as a number: how far it moved this frame, in
+  ///  pixels, and how far each wheel turned
+  enum class mouse_axis : uint8_t {
+    MOVE_X = 0,
+    MOVE_Y,
+    SCROLL_X,
+    SCROLL_Y,
+
+    NUM_MOUSE_AXES,
+  };
+
   /// unified gamepad button enum (Xbox/PlayStation/generic); names are layout-neutral,
   ///  display name resolves at the UI layer based on controller type
   enum class gamepad_button : uint8_t {
@@ -219,6 +230,7 @@ namespace other {
     union {
       key_code key = key_code::UNKNOWN;
       mouse_button mouse;
+      mouse_axis ms_axis;
       gamepad_button gp_btn;
       gamepad_axis gp_axis;
     };
@@ -231,6 +243,9 @@ namespace other {
 
     /// Whether this source is an axis (continuous value) or digital.
     bool is_axis = false;
+
+    /// which pad a gamepad's source reads. below 0 it is the first pad there is
+    int8_t pad = -1;
   };
 
   constexpr static inline input_source key_source(key_code key, modifier_flags mods = modifier_flags::NONE) {
@@ -248,19 +263,29 @@ namespace other {
     return src;
   }
 
-  constexpr static inline input_source gamepad_btn_source(gamepad_button btn) {
+  constexpr static inline input_source mouse_axis_source(mouse_axis axis) {
     input_source src{};
-    src.device = device_type::GAMEPAD;
-    src.gp_btn = btn;
+    src.device = device_type::MOUSE;
+    src.ms_axis = axis;
+    src.is_axis = true;
     return src;
   }
 
-  constexpr static inline input_source gamepad_axis_source(gamepad_axis axis, float threshold = 0.5f) {
+  constexpr static inline input_source gamepad_btn_source(gamepad_button btn, int8_t pad = -1) {
+    input_source src{};
+    src.device = device_type::GAMEPAD;
+    src.gp_btn = btn;
+    src.pad = pad;
+    return src;
+  }
+
+  constexpr static inline input_source gamepad_axis_source(gamepad_axis axis, float threshold = 0.5f, int8_t pad = -1) {
     input_source src{};
     src.device = device_type::GAMEPAD;
     src.gp_axis = axis;
     src.axis_threshold = threshold;
     src.is_axis = true;
+    src.pad = pad;
     return src;
   }
 

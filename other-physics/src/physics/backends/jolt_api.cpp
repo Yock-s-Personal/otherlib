@@ -31,6 +31,11 @@
 #include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollidePointResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Renderer/DebugRenderer.h>
@@ -44,13 +49,6 @@
 #include "physics_world/physics_world.hpp"
 
 namespace other {
-  namespace Layers {
-
-    static constexpr JPH::ObjectLayer NON_MOVING = 0;
-    static constexpr JPH::ObjectLayer MOVING = 1;
-    static constexpr JPH::ObjectLayer NUM_LAYERS = 2;
-
-  };  // namespace Layers
   namespace BroadPhaseLayers {
 
     static constexpr JPH::BroadPhaseLayer NON_MOVING(0);
@@ -64,16 +62,57 @@ namespace other {
     JPH::ShapeRefC jolt_shape = nullptr;
   };
 
+  /// what jolt's layer numbers stand for. jolt gives a body one number of 16 bits, and a
+  ///  body is in any of 32 layers and collides with any of 32: so the number is a place
+  ///  here, where the two masks are, and whether what has it moves
+  class jolt_layer_table {
+   public:
+    struct entry {
+      uint32_t in = 0;
+      uint32_t collides = 0;
+      bool moving = false;
+
+      bool operator==(const entry&) const = default;
+    };
+
+    /// the place of what a body is, added when no body was that before. on the main thread
+    ///  between steps only: jolt's workers read the table during a step
+    JPH::ObjectLayer place_of(const entry& wanted) {
+      const auto found = std::ranges::find(entries, wanted);
+      if (found != entries.end()) {
+        return static_cast<JPH::ObjectLayer>(found - entries.begin());
+      }
+      OTHER_ASSERT(entries.size() < JPH::cObjectLayerInvalid, "More kinds of body by their layers than jolt has numbers for.");
+      entries.push_back(wanted);
+      return static_cast<JPH::ObjectLayer>(entries.size() - 1);
+    }
+
+    const entry& at(const JPH::ObjectLayer place) const {
+      OTHER_ASSERT(place < entries.size(), "Jolt asked about layer {}, which no body was given.", place);
+      return entries[place];
+    }
+
+   private:
+    ostd::vector<entry> entries;
+  };
+
+  /// two bodies collide when one of them moves and each is in a layer the other collides with
   class ObjectLayerPairFilterImpl : public JPH::ObjectLayerPairFilter {
    public:
+    explicit ObjectLayerPairFilterImpl(const jolt_layer_table& table)
+        : table(table) {}
     virtual bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override;
+
+   private:
+    const jolt_layer_table& table;
   };
 
   // BroadPhaseLayerInterface implementation
   // This defines a mapping between object and broadphase layers.
   class BPLayerInterfaceImpl final : public JPH::BroadPhaseLayerInterface {
    public:
-    BPLayerInterfaceImpl();
+    explicit BPLayerInterfaceImpl(const jolt_layer_table& table)
+        : table(table) {}
 
     virtual JPH::uint GetNumBroadPhaseLayers() const override;
 
@@ -84,13 +123,18 @@ namespace other {
 #endif  // JPH_EXTERNAL_PROFILE || JPH_PROFILE_ENABLED
 
    private:
-    JPH::BroadPhaseLayer mObjectToBroadPhase[Layers::NUM_LAYERS];
+    const jolt_layer_table& table;
   };
 
   /// Class that determines if an object layer can collide with a broadphase layer
   class ObjectVsBroadPhaseLayerFilterImpl : public JPH::ObjectVsBroadPhaseLayerFilter {
    public:
+    explicit ObjectVsBroadPhaseLayerFilterImpl(const jolt_layer_table& table)
+        : table(table) {}
     virtual bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override;
+
+   private:
+    const jolt_layer_table& table;
   };
 
   /// queues contact transitions from jolt's worker threads for the main-thread drain. kBegin/
@@ -145,6 +189,8 @@ namespace other {
     ostd::map<integer_t, jolt_walker> walkers;     ///< physics_body::id -> what walks for it, made when it first walks
     ostd::map<integer_t, JPH::Ref<JPH::TwoBodyConstraint>> joints;
     integer_t next_joint_id = 0;
+    /// pairs whose contact jolt took away because they fell asleep touching (drain_contacts)
+    ostd::vector<std::pair<integer_t, integer_t>> asleep_touching;
   };
 
   namespace {
@@ -153,6 +199,11 @@ namespace other {
 
     float max_axis(const glm::vec3& v) {
       return std::max({ std::abs(v.x), std::abs(v.y), std::abs(v.z) });
+    }
+
+    /// what a body is to the layer table
+    jolt_layer_table::entry layers_of(const physics_body& body) {
+      return { .in = body.layers_in, .collides = body.layers_collide, .moving = body.body_type != physics_body::STATIC };
     }
 
   }  // namespace
@@ -340,7 +391,7 @@ namespace other {
                                             JPH::RVec3(position.x, position.y, position.z),
                                             JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w),
                                             type,
-                                            body->body_type == physics_body::STATIC ? Layers::NON_MOVING : Layers::MOVING);
+                                            layer_table->place_of(layers_of(*body)));
     body_settings.mUserData = static_cast<JPH::uint64>(body->id);
     body_settings.mFriction = authored.friction;
     body_settings.mRestitution = authored.restitution;
@@ -387,7 +438,10 @@ namespace other {
 
     JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
     JPH::BodyID jolt_id(static_cast<uint32_t>(body->backend_id));
-    body_interface.RemoveBody(jolt_id);
+    /// one whose object is switched off is out of the world already
+    if (body_interface.IsAdded(jolt_id)) {
+      body_interface.RemoveBody(jolt_id);
+    }
     body_interface.DestroyBody(jolt_id);
 
     auto bitr = jw.bodies.find(body->id);
@@ -401,7 +455,96 @@ namespace other {
     jw.walkers.erase(body->id);
   }
 
-  void jolt_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform) {
+  void jolt_api::set_body_in_world(natural_t world_id, physics_world* world, physics_body* body, const bool in_world) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null while a Jolt body is taken out of the world or put back.");
+    OTHER_ASSERT(body != nullptr, "Physics body is null while a Jolt body is taken out of the world or put back.");
+    PROFILE_SECTION("jolt_api::set_body_in_world");
+
+    jolt_world& jw = world_state(world_id);
+    JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
+    const JPH::BodyID jolt_id(static_cast<uint32_t>(body->backend_id));
+    if (body_interface.IsAdded(jolt_id) == in_world) {
+      return;
+    }
+
+    if (in_world) {
+      body_interface.AddBody(jolt_id, body->body_type == physics_body::STATIC ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+    } else {
+      /// jolt leaves what rested on a body asleep in the air when the body goes: wake
+      ///  what is about it
+      JPH::AABox about = body_interface.GetTransformedShape(jolt_id).GetWorldSpaceBounds();
+      about.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+      body_interface.RemoveBody(jolt_id);
+      body_interface.ActivateBodiesInAABox(about, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{});
+    }
+
+    /// a weld holds only while both its bodies are in the world
+    const uint32_t bits = static_cast<uint32_t>(body->backend_id);
+    for (auto& [joint_id, constraint] : jw.joints) {
+      const JPH::BodyID one = constraint->GetBody1()->GetID();
+      const JPH::BodyID two = constraint->GetBody2()->GetID();
+      if (one.GetIndexAndSequenceNumber() == bits || two.GetIndexAndSequenceNumber() == bits) {
+        constraint->SetEnabled(body_interface.IsAdded(one) && body_interface.IsAdded(two));
+      }
+    }
+  }
+
+  bool jolt_api::apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null while a Jolt body is given its settings.");
+    OTHER_ASSERT(body != nullptr, "Physics body is null while a Jolt body is given its settings.");
+    PROFILE_SECTION("jolt_api::apply_body_settings");
+
+    jolt_world& jw = world_state(world_id);
+    JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
+    const JPH::BodyID jolt_id(static_cast<uint32_t>(body->backend_id));
+    const physics_body::settings& authored = body->applied_settings;
+
+    body_interface.SetFriction(jolt_id, authored.friction);
+    body_interface.SetRestitution(jolt_id, authored.restitution);
+    body_interface.SetIsSensor(jolt_id, authored.is_trigger);
+    body_interface.SetObjectLayer(jolt_id, layer_table->place_of(layers_of(*body)));
+    if (body->body_type != physics_body::STATIC) {
+      body_interface.SetGravityFactor(jolt_id, authored.gravity_factor);
+      body_interface.SetMotionQuality(jolt_id, authored.continuous_cd ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete);
+      {
+        JPH::BodyLockWrite lock(jw.system->GetBodyLockInterface(), jolt_id);
+        if (lock.Succeeded()) {
+          JPH::MotionProperties* motion = lock.GetBody().GetMotionProperties();
+          motion->SetLinearDamping(std::max(authored.linear_damping, 0.f));
+          motion->SetAngularDamping(std::max(authored.angular_damping, 0.f));
+          if (body->body_type == physics_body::DYNAMIC && body->mass > 0.f) {
+            motion->ScaleToMass(body->mass);
+          }
+        }
+      }
+      /// what was at rest may not be now: a floor it lay on may be one it falls through
+      if (body->in_world) {
+        body_interface.ActivateBody(jolt_id);
+      }
+    }
+    return true;
+  }
+
+  void jolt_api::set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) {
+    PROFILE_SECTION("jolt_api::set_gravity");
+    jolt_world& jw = world_state(world_id);
+    jw.system->SetGravity(JPH::Vec3(gravity.x, gravity.y, gravity.z));
+    JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
+    for (const auto& [id, bits] : jw.bodies) {
+      const JPH::BodyID jolt_id(bits);
+      if (body_interface.IsAdded(jolt_id) && body_interface.GetMotionType(jolt_id) == JPH::EMotionType::Dynamic) {
+        body_interface.ActivateBody(jolt_id);
+      }
+    }
+  }
+
+  glm::vec3 jolt_api::get_gravity(natural_t world_id, const physics_world* world) const {
+    const JPH::Vec3 gravity = world_state(world_id).system->GetGravity();
+    return { gravity.GetX(), gravity.GetY(), gravity.GetZ() };
+  }
+
+  void jolt_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
+                               const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Jolt body teleport.");
     OTHER_ASSERT(body != nullptr, "Physics body is null during Jolt body teleport.");
     PROFILE_SECTION("jolt_api::teleport_body");
@@ -417,8 +560,8 @@ namespace other {
     body_interface.SetPositionAndRotation(jolt_id,
                                           JPH::RVec3(position.x, position.y, position.z),
                                           JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w),
-                                          JPH::EActivation::DontActivate);
-    if (body->body_type != physics_body::STATIC) {
+                                          how.wake && body->in_world && body->body_type != physics_body::STATIC ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+    if (body->body_type != physics_body::STATIC && !how.keep_velocity) {
       body_interface.SetLinearAndAngularVelocity(jolt_id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
     }
 
@@ -532,9 +675,10 @@ namespace other {
     container.default_empty = (desc.shape_kind == PHYSICS_SHAPE_NONE);
 
     JPH::BodyID jolt_id(static_cast<uint32_t>(body->backend_id));
+    /// a body that is out of the world is not woken: it is not there to be
     jw.system->GetBodyInterface().SetShape(jolt_id, container.jolt_shape,
                                            /*inUpdateMassProperties=*/body->body_type == physics_body::DYNAMIC,
-                                           body->body_type == physics_body::STATIC ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+                                           body->body_type == physics_body::STATIC || !body->in_world ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
 
     if (body->body_type == physics_body::DYNAMIC && body->mass > 0.f) {
       /// SetShape recomputed mass from the shape's density; rescale to the AUTHORED mass
@@ -590,6 +734,38 @@ namespace other {
 
     scratch_events.clear();
     jw.listener->drain_into(scratch_events);
+
+    /// jolt takes a contact away when its bodies fall asleep and gives it back when they
+    ///  wake, and neither is a parting or a meeting. a pair that slept touching is held:
+    ///  when one of them wakes, the contact given back is dropped, and if none is given
+    ///  back they have parted and that is told now
+    const JPH::BodyInterface& bodies = jw.system->GetBodyInterface();
+    const auto resting = [&jw, &bodies](const integer_t engine_id) -> bool {
+      const auto found = jw.bodies.find(engine_id);
+      if (found == jw.bodies.end()) {
+        return false;
+      }
+      const JPH::BodyID id{ found->second };
+      return bodies.IsAdded(id) && !bodies.IsActive(id);
+    };
+    const auto same_pair = [](const std::pair<integer_t, integer_t>& held, const contact_event& ev) -> bool {
+      return (held.first == ev.body_a && held.second == ev.body_b) || (held.first == ev.body_b && held.second == ev.body_a);
+    };
+    std::erase_if(jw.asleep_touching, [&](const std::pair<integer_t, integer_t>& held) -> bool {
+      if (resting(held.first) && resting(held.second)) {
+        return false;
+      }
+      const auto given_back = std::ranges::find_if(scratch_events, [&](const contact_event& ev) -> bool {
+        return ev.type != contact_event::kEnd && same_pair(held, ev);
+      });
+      if (given_back != scratch_events.end()) {
+        scratch_events.erase(given_back);
+      } else if (jw.bodies.contains(held.first) && jw.bodies.contains(held.second)) {
+        out.push_back({ .type = contact_event::kEnd, .body_a = held.first, .body_b = held.second });
+      }
+      return true;
+    });
+
     for (contact_event& ev : scratch_events) {
       if (ev.type == contact_event::kEnd) {
         /// end events carry backend BodyID bits; resolve them against this world's body map
@@ -606,6 +782,10 @@ namespace other {
         if (ev.body_a < 0 || ev.body_b < 0) {
           continue;  /// a side died the same step - dropped by contract
         }
+        if (resting(ev.body_a) && resting(ev.body_b)) {
+          jw.asleep_touching.emplace_back(ev.body_a, ev.body_b);
+          continue;
+        }
       }
       out.push_back(ev);
     }
@@ -613,45 +793,236 @@ namespace other {
 
   namespace {
 
-    /// sensors are triggers, not surfaces - rays pass through them
-    class ignore_sensors_filter final : public JPH::BodyFilter {
+    /// a sensor is a trigger, not a surface: a query goes through it unless it asks for them
+    class sensors_filter final : public JPH::BodyFilter {
      public:
+      explicit sensors_filter(const bool triggers)
+          : triggers(triggers) {}
       bool ShouldCollideLocked(const JPH::Body& body) const override {
-        return !body.IsSensor();
+        return triggers || !body.IsSensor();
       }
+
+     private:
+      bool triggers = false;
     };
+
+    /// a query looks at the bodies that are in a layer it asks for
+    class asked_layers_filter final : public JPH::ObjectLayerFilter {
+     public:
+      asked_layers_filter(const jolt_layer_table& table, const uint32_t layers)
+          : table(table), layers(layers) {}
+      bool ShouldCollide(JPH::ObjectLayer layer) const override {
+        return (table.at(layer).in & layers) != 0;
+      }
+
+     private:
+      const jolt_layer_table& table;
+      uint32_t layers = 0;
+    };
+
+    glm::vec3 to_glm(const JPH::Vec3 v) {
+      return { v.GetX(), v.GetY(), v.GetZ() };
+    }
+
+    /// the shape a query asks with; nothing for a point, which is no shape
+    JPH::ShapeRefC shape_of_query(const query_shape& shape) {
+      JPH::ShapeSettings::ShapeResult made;
+      switch (shape.shape_kind) {
+        case query_shape::SPHERE: {
+          JPH::SphereShapeSettings s(std::max(shape.radius, kMinShapeExtent));
+          s.SetEmbedded();
+          made = s.Create();
+        } break;
+
+        case query_shape::BOX: {
+          const glm::vec3 he = glm::max(glm::abs(shape.half_extents), glm::vec3(kMinShapeExtent));
+          /// jolt rounds a box's edges by a radius, which a small box has no room for
+          JPH::BoxShapeSettings s(JPH::Vec3(he.x, he.y, he.z), std::min(JPH::cDefaultConvexRadius, std::min({ he.x, he.y, he.z }) * 0.5f));
+          s.SetEmbedded();
+          made = s.Create();
+        } break;
+
+        case query_shape::CAPSULE: {
+          JPH::CapsuleShapeSettings s(std::max(shape.half_height, kMinShapeExtent), std::max(shape.radius, kMinShapeExtent));
+          s.SetEmbedded();
+          made = s.Create();
+        } break;
+
+        default:
+          return nullptr;
+      }
+      if (!made.IsValid()) {
+        CORE_LOG_ERROR("The shape of a physics query could not be made: {}", made.GetError().c_str());
+        return nullptr;
+      }
+      return made.Get();
+    }
+
+    JPH::RMat44 placed(const query_shape& shape, const glm::vec3& at) {
+      const glm::quat turned = glm::normalize(shape.rotation);
+      return JPH::RMat44::sRotationTranslation(JPH::Quat(turned.x, turned.y, turned.z, turned.w), JPH::RVec3(at.x, at.y, at.z));
+    }
+
+    /// nearest first, and a body once: a body of many parts is met at each of them
+    void once_a_body(ostd::vector<raycast_hit>& hits) {
+      std::ranges::stable_sort(hits, {}, &raycast_hit::distance);
+      ostd::vector<raycast_hit> kept;
+      kept.reserve(hits.size());
+      for (const raycast_hit& hit : hits) {
+        if (!std::ranges::contains(kept, hit.body_id, &raycast_hit::body_id)) {
+          kept.push_back(hit);
+        }
+      }
+      hits = std::move(kept);
+    }
+
+    opt<raycast_hit> ray_hit(const JPH::PhysicsSystem& system, const JPH::RRayCast& ray, const JPH::RayCastResult& result, const float max_distance) {
+      JPH::BodyLockRead lock(system.GetBodyLockInterface(), result.mBodyID);
+      if (!lock.Succeeded()) {
+        return std::nullopt;
+      }
+      raycast_hit hit;
+      hit.hit = true;
+      hit.body_id = static_cast<integer_t>(lock.GetBody().GetUserData());
+      hit.distance = result.mFraction * max_distance;
+      const JPH::RVec3 p = ray.GetPointOnRay(result.mFraction);
+      hit.point = { static_cast<float>(p.GetX()), static_cast<float>(p.GetY()), static_cast<float>(p.GetZ()) };
+      hit.normal = to_glm(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p));
+      return hit;
+    }
+
+    raycast_hit shape_hit(const JPH::PhysicsSystem& system, const JPH::ShapeCastResult& result, const float max_distance) {
+      raycast_hit hit;
+      hit.hit = true;
+      hit.body_id = static_cast<integer_t>(system.GetBodyInterface().GetUserData(result.mBodyID2));
+      hit.distance = std::max(result.mFraction, 0.f) * max_distance;
+      hit.point = to_glm(result.mContactPointOn2);
+      /// the axis goes from the shape into what it met: the way back out is the other way
+      const JPH::Vec3 out_of_it = -result.mPenetrationAxis.NormalizedOr(JPH::Vec3::sAxisY());
+      hit.normal = to_glm(out_of_it);
+      return hit;
+    }
 
   }  // namespace
 
   raycast_hit jolt_api::cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
-                                 const glm::vec3& direction, float max_distance) {
+                                 const glm::vec3& direction, float max_distance, const query_filter& filter) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during raycast.");
     PROFILE_SECTION("jolt_api::cast_ray");
     jolt_world& jw = world_state(world_id);
 
-    raycast_hit out;
-    glm::vec3 d = glm::normalize(direction) * max_distance;
-    JPH::RRayCast ray{ JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(d.x, d.y, d.z) };
+    const glm::vec3 d = glm::normalize(direction) * max_distance;
+    const JPH::RRayCast ray{ JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(d.x, d.y, d.z) };
     JPH::RayCastResult result;
 
-    static const ignore_sensors_filter kIgnoreSensors;
-    if (!jw.system->GetNarrowPhaseQuery().CastRay(ray, result, JPH::BroadPhaseLayerFilter{}, JPH::ObjectLayerFilter{}, kIgnoreSensors)) {
-      return out;
+    const sensors_filter bodies(filter.triggers);
+    const asked_layers_filter layers(*layer_table, filter.layers);
+    if (!jw.system->GetNarrowPhaseQuery().CastRay(ray, result, JPH::BroadPhaseLayerFilter{}, layers, bodies)) {
+      return {};
     }
+    return ray_hit(*jw.system, ray, result, max_distance).value_or(raycast_hit{});
+  }
 
-    JPH::BodyLockRead lock(jw.system->GetBodyLockInterface(), result.mBodyID);
-    if (!lock.Succeeded()) {
-      return out;
+  void jolt_api::cast_ray_all(natural_t world_id, physics_world* world, const glm::vec3& origin, const glm::vec3& direction,
+                              float max_distance, const query_filter& filter, ostd::vector<raycast_hit>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during raycast.");
+    PROFILE_SECTION("jolt_api::cast_ray_all");
+    jolt_world& jw = world_state(world_id);
+
+    const glm::vec3 d = glm::normalize(direction) * max_distance;
+    const JPH::RRayCast ray{ JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(d.x, d.y, d.z) };
+
+    const sensors_filter bodies(filter.triggers);
+    const asked_layers_filter layers(*layer_table, filter.layers);
+    JPH::AllHitCollisionCollector<JPH::CastRayCollector> found;
+    jw.system->GetNarrowPhaseQuery().CastRay(ray, JPH::RayCastSettings{}, found, JPH::BroadPhaseLayerFilter{}, layers, bodies);
+    for (const JPH::RayCastResult& result : found.mHits) {
+      if (const opt<raycast_hit> hit = ray_hit(*jw.system, ray, result, max_distance); hit.has_value()) {
+        out.push_back(*hit);
+      }
     }
+    once_a_body(out);
+  }
 
-    out.hit = true;
-    out.body_id = static_cast<integer_t>(lock.GetBody().GetUserData());
-    out.distance = result.mFraction * max_distance;
-    JPH::RVec3 p = ray.GetPointOnRay(result.mFraction);
-    out.point = { static_cast<float>(p.GetX()), static_cast<float>(p.GetY()), static_cast<float>(p.GetZ()) };
-    JPH::Vec3 n = lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, p);
-    out.normal = { n.GetX(), n.GetY(), n.GetZ() };
-    return out;
+  raycast_hit jolt_api::cast_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                   const glm::vec3& direction, float max_distance, const query_filter& filter) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during a shape cast.");
+    PROFILE_SECTION("jolt_api::cast_shape");
+    jolt_world& jw = world_state(world_id);
+
+    const JPH::ShapeRefC swept = shape_of_query(shape);
+    if (swept == nullptr) {
+      return {};
+    }
+    const glm::vec3 d = glm::normalize(direction) * max_distance;
+    const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(swept, JPH::Vec3::sReplicate(1.f), placed(shape, origin), JPH::Vec3(d.x, d.y, d.z));
+
+    const sensors_filter bodies(filter.triggers);
+    const asked_layers_filter layers(*layer_table, filter.layers);
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> found;
+    jw.system->GetNarrowPhaseQuery().CastShape(cast, JPH::ShapeCastSettings{}, JPH::RVec3::sZero(), found, JPH::BroadPhaseLayerFilter{}, layers, bodies);
+    return found.HadHit() ? shape_hit(*jw.system, found.mHit, max_distance) : raycast_hit{};
+  }
+
+  void jolt_api::cast_shape_all(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                                const glm::vec3& direction, float max_distance, const query_filter& filter,
+                                ostd::vector<raycast_hit>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during a shape cast.");
+    PROFILE_SECTION("jolt_api::cast_shape_all");
+    jolt_world& jw = world_state(world_id);
+
+    const JPH::ShapeRefC swept = shape_of_query(shape);
+    if (swept == nullptr) {
+      return;
+    }
+    const glm::vec3 d = glm::normalize(direction) * max_distance;
+    const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(swept, JPH::Vec3::sReplicate(1.f), placed(shape, origin), JPH::Vec3(d.x, d.y, d.z));
+
+    const sensors_filter bodies(filter.triggers);
+    const asked_layers_filter layers(*layer_table, filter.layers);
+    JPH::AllHitCollisionCollector<JPH::CastShapeCollector> found;
+    jw.system->GetNarrowPhaseQuery().CastShape(cast, JPH::ShapeCastSettings{}, JPH::RVec3::sZero(), found, JPH::BroadPhaseLayerFilter{}, layers, bodies);
+    for (const JPH::ShapeCastResult& result : found.mHits) {
+      out.push_back(shape_hit(*jw.system, result, max_distance));
+    }
+    once_a_body(out);
+  }
+
+  void jolt_api::overlap_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& at,
+                               const query_filter& filter, ostd::vector<integer_t>& out) {
+    OTHER_ASSERT(world != nullptr, "Physics world is null during an overlap query.");
+    PROFILE_SECTION("jolt_api::overlap_shape");
+    jolt_world& jw = world_state(world_id);
+
+    const sensors_filter bodies(filter.triggers);
+    const asked_layers_filter layers(*layer_table, filter.layers);
+    const JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
+    const auto take = [&out, &body_interface](const JPH::BodyID& jolt_id) -> void {
+      const integer_t id = static_cast<integer_t>(body_interface.GetUserData(jolt_id));
+      if (!std::ranges::contains(out, id)) {
+        out.push_back(id);
+      }
+    };
+
+    if (shape.shape_kind == query_shape::POINT) {
+      JPH::AllHitCollisionCollector<JPH::CollidePointCollector> found;
+      jw.system->GetNarrowPhaseQuery().CollidePoint(JPH::RVec3(at.x, at.y, at.z), found, JPH::BroadPhaseLayerFilter{}, layers, bodies);
+      for (const JPH::CollidePointResult& result : found.mHits) {
+        take(result.mBodyID);
+      }
+    } else {
+      const JPH::ShapeRefC asked = shape_of_query(shape);
+      if (asked == nullptr) {
+        return;
+      }
+      JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> found;
+      jw.system->GetNarrowPhaseQuery().CollideShape(asked, JPH::Vec3::sReplicate(1.f), placed(shape, at), JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), found,
+                                                    JPH::BroadPhaseLayerFilter{}, layers, bodies);
+      for (const JPH::CollideShapeResult& result : found.mHits) {
+        take(result.mBodyID2);
+      }
+    }
+    std::ranges::sort(out);
   }
 
   character_walk jolt_api::walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
@@ -692,10 +1063,12 @@ namespace other {
     how.mWalkStairsStepUp = JPH::Vec3(0.f, std::max(shape.max_step, 0.f), 0.f);
     how.mStickToFloorStepDown = JPH::Vec3(0.f, -std::max(shape.max_step, 0.f), 0.f);
 
-    /// its own body is where it was a step ago, and is not a thing in its way
+    /// its own body is where it was a step ago, and is not a thing in its way. what is
+    ///  in its way is what its body collides with
     const JPH::IgnoreSingleBodyFilter not_itself(JPH::BodyID(static_cast<uint32_t>(body->backend_id)));
-    character.ExtendedUpdate(static_cast<float>(step), jw.system->GetGravity(), how, jw.system->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
-                             jw.system->GetDefaultLayerFilter(Layers::MOVING), not_itself, JPH::ShapeFilter{}, *temp_allocator);
+    const JPH::ObjectLayer as_its_body = layer_table->place_of({ .in = body->layers_in, .collides = body->layers_collide, .moving = true });
+    character.ExtendedUpdate(static_cast<float>(step), jw.system->GetGravity(), how, jw.system->GetDefaultBroadPhaseLayerFilter(as_its_body),
+                             jw.system->GetDefaultLayerFilter(as_its_body), not_itself, JPH::ShapeFilter{}, *temp_allocator);
 
     character_walk walk;
     const JPH::RVec3 at = character.GetPosition();
@@ -852,17 +1225,19 @@ namespace other {
     }
     job_system = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(worker_threads));
 
+    layer_table = new jolt_layer_table();
+
     // maps object layers to broadphase layers; PhysicsSystem keeps a reference, so this
     //  instance must stay alive (see BroadPhaseLayerInterfaceTable/Mask for alternatives)
-    bp_layer_interface = new BPLayerInterfaceImpl();
+    bp_layer_interface = new BPLayerInterfaceImpl(*layer_table);
 
     // filters object vs broadphase layers; PhysicsSystem keeps a reference, so this instance
     //  must stay alive (see ObjectVsBroadPhaseLayerFilterTable/Mask for alternatives)
-    object_vs_broadphase_layer_filter = new ObjectVsBroadPhaseLayerFilterImpl();
+    object_vs_broadphase_layer_filter = new ObjectVsBroadPhaseLayerFilterImpl(*layer_table);
 
     // filters object vs object layers; PhysicsSystem keeps a reference, so this instance
     //  must stay alive (see ObjectLayerPairFilterTable/Mask for alternatives)
-    object_layer_pair_filter = new ObjectLayerPairFilterImpl();
+    object_layer_pair_filter = new ObjectLayerPairFilterImpl(*layer_table);
   }
 
   void jolt_api::on_shutdown() {
@@ -881,7 +1256,9 @@ namespace other {
     delete object_layer_pair_filter;
     delete object_vs_broadphase_layer_filter;
     delete bp_layer_interface;
+    delete layer_table;
 
+    layer_table = nullptr;
     object_layer_pair_filter = nullptr;
     object_vs_broadphase_layer_filter = nullptr;
     bp_layer_interface = nullptr;
@@ -895,19 +1272,13 @@ namespace other {
   }
 
   bool ObjectLayerPairFilterImpl::ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const {
-    switch (inObject1) {
-      case Layers::NON_MOVING: return inObject2 == Layers::MOVING;  // Non moving only collides with moving
-      case Layers::MOVING: return true;                             // Moving collides with everything
-      default:
-        JPH_ASSERT(false);
-        return false;
+    const jolt_layer_table::entry& one = table.at(inObject1);
+    const jolt_layer_table::entry& two = table.at(inObject2);
+    /// two that never move never meet
+    if (!one.moving && !two.moving) {
+      return false;
     }
-  }
-
-  BPLayerInterfaceImpl::BPLayerInterfaceImpl() {
-    // Create a mapping table from object to broad phase layer
-    mObjectToBroadPhase[Layers::NON_MOVING] = BroadPhaseLayers::NON_MOVING;
-    mObjectToBroadPhase[Layers::MOVING] = BroadPhaseLayers::MOVING;
+    return (one.in & two.collides) != 0 && (two.in & one.collides) != 0;
   }
 
   JPH::uint BPLayerInterfaceImpl::GetNumBroadPhaseLayers() const {
@@ -915,8 +1286,7 @@ namespace other {
   }
 
   JPH::BroadPhaseLayer BPLayerInterfaceImpl::GetBroadPhaseLayer(JPH::ObjectLayer inLayer) const {
-    JPH_ASSERT(inLayer < Layers::NUM_LAYERS);
-    return mObjectToBroadPhase[inLayer];
+    return table.at(inLayer).moving ? BroadPhaseLayers::MOVING : BroadPhaseLayers::NON_MOVING;
   }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -930,15 +1300,8 @@ namespace other {
 #endif  // JPH_EXTERNAL_PROFILE || JPH_PROFILE_ENABLED
 
   bool ObjectVsBroadPhaseLayerFilterImpl::ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const {
-    switch (inLayer1) {
-      case Layers::NON_MOVING:
-        return inLayer2 == BroadPhaseLayers::MOVING;
-      case Layers::MOVING:
-        return true;
-      default:
-        JPH_ASSERT(false);
-        return false;
-    }
+    /// what does not move is looked for among what does; what moves, among everything
+    return table.at(inLayer1).moving || inLayer2 == BroadPhaseLayers::MOVING;
   }
 
 }  // namespace other

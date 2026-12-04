@@ -1,0 +1,40 @@
+/**
+ * \file scripting/dotnet_bindings/game_view_bindings.hpp
+ * what C# asks of the camera the scene is seen through, of the picture and the window a
+ * game has, and of the game's end (Other.Camera, Other.Window, Application.Quit)
+ **/
+#ifndef OTHERLIB_SCRIPTING_DOTNET_BINDINGS_GAME_VIEW_BINDINGS_HPP
+#define OTHERLIB_SCRIPTING_DOTNET_BINDINGS_GAME_VIEW_BINDINGS_HPP
+
+#include "core/defines.hpp"
+
+#include "dotnet/types.hpp"
+
+namespace other {
+  namespace bindings {
+
+    natural_t native_camera_main();
+    nbool32 native_camera_set_main(natural_t object_id);
+    /// width and height
+    void native_camera_view_size(float* out_size);
+    /// camera 0 is the main one. out_line is the origin and the direction, 6 numbers.
+    ///  false, with nothing written, where there is no such camera or no picture
+    nbool32 native_camera_screen_ray(natural_t camera, float x, float y, float* out_line);
+    /// point and out_point are 3 numbers each
+    nbool32 native_camera_world_to_screen(natural_t camera, const float* point, float* out_point);
+
+    void native_window_size(int32_t* out_size);
+    nbool32 native_window_set_size(int32_t width, int32_t height);
+    nbool32 native_window_fullscreen();
+    nbool32 native_window_set_fullscreen(nbool32 fullscreen);
+    const char* native_window_title();
+    nbool32 native_window_set_title(const char* title);
+    nbool32 native_window_has_keyboard();
+    nbool32 native_window_in_editor();
+
+    void native_application_quit();
+
+  }  // namespace bindings
+}  // namespace other
+
+#endif  // OTHERLIB_SCRIPTING_DOTNET_BINDINGS_GAME_VIEW_BINDINGS_HPP

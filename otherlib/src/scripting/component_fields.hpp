@@ -34,12 +34,19 @@ namespace other {
     ///  then in neither the description nor a stream
     behavior_field_kind kind_of(const field_binding_descriptor& field);
 
+    /// a whole number of any width the field has, as 64 bits, with its sign kept. at is
+    ///  where the field is
+    int64_t read_whole(const field_binding_descriptor& field, const void* at);
+    /// the low bytes of a number into a field of the width it has
+    void store_whole(const field_binding_descriptor& field, void* at, int64_t value);
+
     /// what the fields are, as a behaviour's runtime says its own. beside what
     ///  behavior_field_description reads, a field may say: "shown" (the names an enum's
     ///  members are shown by, a line each, in the members' order), "flags" (an enum whose
     ///  members combine: its value is their names with ", " between), "names-object" (a
-    ///  text that is an object's name), "asset-kind" (the kind of asset a path is of), and
-    ///  "element" (what one of a list is: a description of one field)
+    ///  text that is an object's name), "layer-mask" (a number that is a mask of the project's
+    ///  physics layers), "asset-kind" (the kind of asset a path is of), and "element" (what
+    ///  one of a list is: a description of one field)
     ostd::vector<uint8_t> describe(const ostd::vector<field_binding_descriptor>& fields);
 
     /// the fields' values as a stream. owner is what they are fields of

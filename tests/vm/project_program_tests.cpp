@@ -46,23 +46,18 @@ namespace other {
       bool refuse_load = false;
     };
 
-    constexpr type_descriptor kNoParams[] = {
-      {}
+    constexpr value_descriptor kTextParams[] = {
+      { device_value_kind::TEXT, "text" },
     };
-    constexpr type_descriptor kTextParams[] = {
-      { VM_TYPE_PTR, "text-ptr" },
-      { VM_TYPE_U64, "text-len" },
+    constexpr value_descriptor kLogParams[] = {
+      { device_value_kind::TEXT, "text" },
+      { device_value_kind::INTEGER, "level" },
     };
-    constexpr type_descriptor kLogParams[] = {
-      { VM_TYPE_PTR, "text-ptr" },
-      { VM_TYPE_U64, "text-len" },
-      { VM_TYPE_U64, "level" },
+    constexpr value_descriptor kMarkParams[] = {
+      { device_value_kind::INTEGER, "number" },
     };
-    constexpr type_descriptor kMarkParams[] = {
-      { VM_TYPE_U64, "number" },
-    };
-    constexpr type_descriptor kVoidRet = { VM_TYPE_VOID, "void" };
-    constexpr type_descriptor kU64Ret = { VM_TYPE_U64, "value" };
+    constexpr value_descriptor kNothing = { device_value_kind::NOTHING, "nothing" };
+    constexpr value_descriptor kLoaded = { device_value_kind::BOOLEAN, "loaded" };
 
     /// the project device's two functions, without a driver behind them
     class traced_project_device : public command_device {
@@ -79,32 +74,32 @@ namespace other {
 
       std::span<const function_descriptor> functions() const override {
         constexpr static function_descriptor kFunctions[] = {
-          { LOADED, "loaded", kNoParams, kU64Ret },
-          { LOAD, "load", kTextParams, kVoidRet },
+          { LOADED, "loaded", {}, kLoaded, &loaded },
+          { LOAD, "load", kTextParams, kNothing, &load },
         };
         return kFunctions;
       }
 
-      void dispatch(uint8_t function_id, other_command_device* device) override {
-        if (function_id == LOADED) {
-          const bool loaded = trace->frames_until_loaded == 0;
-          if (loaded) {
-            trace->steps.push_back("loaded");
-          } else {
-            --trace->frames_until_loaded;
-          }
-          device->write_return_register(loaded ? 1 : 0);
-          return;
+     private:
+      static void loaded(command_device& self, device_call& call) {
+        boot_trace* trace = static_cast<traced_project_device&>(self).trace;
+        const bool loaded = trace->frames_until_loaded == 0;
+        if (loaded) {
+          trace->steps.push_back("loaded");
+        } else {
+          --trace->frames_until_loaded;
         }
-        /// the flag is read before the text, which is the order the real device works in
-        const uint64_t flag = device->read_flag_register();
-        trace->steps.push_back(std::format("load '{}' with flag {}", detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1), flag));
+        call.give_boolean(loaded);
+      }
+
+      static void load(command_device& self, device_call& call) {
+        boot_trace* trace = static_cast<traced_project_device&>(self).trace;
+        trace->steps.push_back(std::format("load '{}'", call.text(0)));
         if (trace->refuse_load) {
-          device->write_flag_register(vm_error::VM_BAD_ARGUMENT);
+          call.fail(vm_error::VM_BAD_ARGUMENT);
         }
       }
 
-     private:
       boot_trace* trace;
     };
 
@@ -122,23 +117,22 @@ namespace other {
 
       std::span<const function_descriptor> functions() const override {
         constexpr static function_descriptor kFunctions[] = {
-          { LOG, "log", kLogParams, kVoidRet },
-          { YIELD, "yield", kNoParams, kVoidRet },
+          { LOG, "log", kLogParams, kNothing, &log },
+          { YIELD, "yield", {}, kNothing, &yield },
         };
         return kFunctions;
       }
 
-      void dispatch(uint8_t function_id, other_command_device* device) override {
-        /// counted and not obeyed: these tests step the device themselves, with no frames
-        if (function_id == YIELD) {
-          ++trace->yields;
-          return;
-        }
-        const uint64_t level = device->read_register_as_u64(vm_register_idx::VM_R2);
-        trace->steps.push_back(std::format("log '{}' at level {}", detail::read_device_string(device, vm_register_idx::VM_R0, vm_register_idx::VM_R1), level));
+     private:
+      static void log(command_device& self, device_call& call) {
+        static_cast<traced_core_device&>(self).trace->steps.push_back(std::format("log '{}' at level {}", call.text(0), call.integer(1)));
       }
 
-     private:
+      /// counted and not obeyed: these tests step the device themselves, with no frames
+      static void yield(command_device& self, device_call&) {
+        ++static_cast<traced_core_device&>(self).trace->yields;
+      }
+
       boot_trace* trace;
     };
 
@@ -156,16 +150,16 @@ namespace other {
 
       std::span<const function_descriptor> functions() const override {
         constexpr static function_descriptor kFunctions[] = {
-          { MARK, "mark", kMarkParams, kVoidRet },
+          { MARK, "mark", kMarkParams, kNothing, &mark },
         };
         return kFunctions;
       }
 
-      void dispatch(uint8_t, other_command_device* device) override {
-        trace->steps.push_back(std::format("mark {}", device->read_register_as_u64(vm_register_idx::VM_R0)));
+     private:
+      static void mark(command_device& self, device_call& call) {
+        static_cast<probe_device&>(self).trace->steps.push_back(std::format("mark {}", call.integer(0)));
       }
 
-     private:
       boot_trace* trace;
     };
 
@@ -175,9 +169,10 @@ namespace other {
       bus.register_device(make_scope<probe_device>(trace));
     }
 
-    /// a hook that says it ran, and leaves the flag register dirty on its way out
+    /// a hook that says it ran, and leaves the flag register dirty on its way out: no device
+    ///  reads the flag, so the load after it gets its text all the same
     std::string marking_hook(const std::string_view name, const uint32_t number) {
-      return std::format("${}:\n  set r0, {}\n  set rflag, 0\n  syscall probe.mark\n  set rflag, 9\n  ret\nend\n", name, number);
+      return std::format("${}:\n  set r0, {}\n  syscall probe.mark\n  set rflag, 9\n  ret\nend\n", name, number);
     }
 
     bool holds(const std::string_view text, const std::string_view part) {
@@ -266,8 +261,8 @@ namespace other {
       const oasm_source source = {
         .name = "load.oasm",
         .text = std::format("/entry: main\n#target {{\n  .path : string = \"{}\"\n  .length : = {}\n}}\n"
-                            "$main:\n  set r0, target.path\n  set r1, [target.length]\n  set rflag, 0\n  syscall project.load\n  mov rflag, r5\n  stopdev\nend\n",
-                            text, text.size()),
+                            "$main:\n  set r0, target.path\n  set re, [target.length]\n  or r0, re, r0\n  syscall project.load\n  mov rflag, r5\n  stopdev\nend\n",
+                            text, uint64_t{ text.size() } << detail::kTextLengthShift),
       };
       command_bus bus;
       register_builtin_command_devices(bus);
@@ -517,13 +512,13 @@ namespace other {
 
     /// the hook left 9 in the flag register; the load must not see it
     const boot_trace trace = build_and_run();
-    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml' with flag 0", "loaded", "mark 2" }));
+    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml'", "loaded", "mark 2" }));
     EXPECT_EQ(trace.frames_until_loaded, 0);
   }
 
   TEST_F(project_program_tests, the_entry_with_no_hooks_loads_the_project_and_stops) {
     const boot_trace trace = build_and_run();
-    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "load 'game/game.toml' with flag 0" }));
+    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "load 'game/game.toml'" }));
     /// nothing waits for the load, so nothing asks whether it has finished
     EXPECT_EQ(trace.frames_until_loaded, 3);
   }
@@ -531,13 +526,13 @@ namespace other {
   TEST_F(project_program_tests, the_entry_waits_for_the_load_only_when_a_post_load_handler_needs_it) {
     write("assets/vm/a.oasm", marking_hook("pre_load", 1));
     boot_trace trace = build_and_run();
-    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml' with flag 0" }));
+    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml'" }));
     EXPECT_EQ(trace.frames_until_loaded, 3);
     EXPECT_EQ(trace.yields, 0);
 
     write("assets/vm/b.oasm", marking_hook("post_load", 2));
     trace = build_and_run();
-    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml' with flag 0", "loaded", "mark 2" }));
+    EXPECT_EQ(trace.steps, (ostd::vector<std::string>{ "mark 1", "load 'game/game.toml'", "loaded", "mark 2" }));
     EXPECT_EQ(trace.frames_until_loaded, 0);
     /// it asked four times, three of them too early, and gave up the rest of a frame before
     ///  each one: the answer cannot change until another frame has run
@@ -551,7 +546,7 @@ namespace other {
     const boot_trace trace = build_and_run({ .refuse_load = true });
     EXPECT_EQ(trace.steps, (ostd::vector<std::string>{
                              "mark 1",
-                             "load 'game/game.toml' with flag 0",
+                             "load 'game/game.toml'",
                              "log 'the project did not start loading: game/game.toml' at level 4",
                            }));
   }

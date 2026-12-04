@@ -433,7 +433,8 @@ room hall {
     EXPECT_EQ(words->statements.size(), 1);
 
     EXPECT_FALSE(toolchain.parse_command_source("test.ocmd", "fn f() { let p = paint { shade = dark } }\n", &diag).has_value());
-    EXPECT_FALSE(toolchain.parse_command_source("test.ocmd", "let half = 0.5\n", &diag).has_value());
+    /// a number with a point is a value a script has, as it is one a declaration is given
+    EXPECT_TRUE(toolchain.parse_command_source("test.ocmd", "let half = 0.5\n", &diag).has_value());
   }
 
   TEST_F(command_declaration_tests, a_variable_given_the_path_of_a_declarations_file_is_given_what_it_declares) {

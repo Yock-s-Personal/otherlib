@@ -11,6 +11,7 @@ target_sources(OtherEditorCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/project-overview-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-hierarchy-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-list-window.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/behavior-names-prompt.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-graph-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-browser-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-browser-dialogs.cs

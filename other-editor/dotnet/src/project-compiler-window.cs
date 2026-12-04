@@ -22,7 +22,8 @@ namespace Other.Editor
     private string output_folder = "";
     private string starting_scene = "";
     private string main_pipeline = "";
-    private bool debug_package;
+    private PackageKind kind;
+    private CompileScripts scripts;
 
     /// text made from the compile, made again only when the compile says it changed
     private bool read;
@@ -78,6 +79,7 @@ namespace Other.Editor
         output_folder = Compile.DefaultOutputFolder;
         starting_scene = "";
         main_pipeline = "";
+        scripts = Compile.Scripts;
       }
       if (!Contains(Compile.Scenes, starting_scene))
       {
@@ -104,6 +106,22 @@ namespace Other.Editor
         }
       }
       return false;
+    }
+
+    private void KindChoice(string label, PackageKind choice)
+    {
+      if (UIWidgets.RadioButton(label, kind == choice))
+      {
+        kind = choice;
+      }
+    }
+
+    private void ScriptsChoice(string label, CompileScripts choice)
+    {
+      if (UIWidgets.RadioButton(label, scripts == choice))
+      {
+        scripts = choice;
+      }
     }
 
     /// a combo over names. true when another was chosen
@@ -149,16 +167,24 @@ namespace Other.Editor
       }
       Widgets.EndPropertyRow();
 
+      /// the build of the engine the package is made from; one that is not built is refused
+      ///  when the compile starts, with the build to make
       Widgets.BeginPropertyRow("Configuration");
-      if (UIWidgets.RadioButton("Release", !debug_package))
-      {
-        debug_package = false;
-      }
+      KindChoice("Release", PackageKind.Release);
       UIWidgets.SameLine();
-      if (UIWidgets.RadioButton("Debug", debug_package))
-      {
-        debug_package = true;
-      }
+      KindChoice("Debug", PackageKind.Debug);
+      UIWidgets.SameLine();
+      KindChoice("Profile", PackageKind.Profile);
+      UIWidgets.SameLine();
+      KindChoice("Debug Profile", PackageKind.DebugProfile);
+      Widgets.EndPropertyRow();
+
+      Widgets.BeginPropertyRow("Scripts");
+      ScriptsChoice("As the package##scripts", CompileScripts.AsThePackage);
+      UIWidgets.SameLine();
+      ScriptsChoice("Debug##scripts", CompileScripts.Debug);
+      UIWidgets.SameLine();
+      ScriptsChoice("Release##scripts", CompileScripts.Release);
       Widgets.EndPropertyRow();
 
       Widgets.BeginPropertyRow("Starting scene");
@@ -272,7 +298,7 @@ namespace Other.Editor
 
     private void StartCompile()
     {
-      if (!Compile.Start(public_name, output_folder, starting_scene, main_pipeline, debug_package, out string error))
+      if (!Compile.Start(public_name, output_folder, starting_scene, main_pipeline, kind, scripts, out string error))
       {
         start_error = error;
       }

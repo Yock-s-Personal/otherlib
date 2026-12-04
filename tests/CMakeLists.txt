@@ -77,6 +77,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_api_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_draw_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_wait_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_api_list_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/lua_behavior_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/transition_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp

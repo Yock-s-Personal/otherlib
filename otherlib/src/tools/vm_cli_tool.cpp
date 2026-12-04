@@ -40,6 +40,7 @@ namespace other {
         "  info <program.obin>                         print a linked program's header and what follows the program\n"
         "  check <file> [...]                          read the files and what they use, and hold every declaration to its\n"
         "                                              struct; builds nothing. a file not named .ocmd is a file of declarations\n"
+        "  devices                                     print every device, its rows and its enums, a line each\n"
         "\n"
         "a source is OASM when it is named .oasm, a script when it is named .ocmd, and otherwise a file of\n"
         "declarations. the first that is not .oasm is the entry file; the files it uses are found and built with it\n"
@@ -105,7 +106,7 @@ namespace other {
 
         if (parsed.project.has_value() && (parsed.command != "build" || !parsed.inputs.empty())) {
           parsed.error = "'--project' goes with 'build' and takes the place of its sources";
-        } else if (parsed.inputs.empty() && !parsed.project.has_value()) {
+        } else if (parsed.inputs.empty() && !parsed.project.has_value() && parsed.command != "devices") {
           parsed.error = "missing input file";
         }
         return parsed;
@@ -469,6 +470,33 @@ namespace other {
         return tool_result::ok("this build can load it");
       }
 
+      /// the device table as lines a script reads: the editors' word lists are made from this
+      tool_result devices(tool_context& ctx) {
+        PROFILE_SECTION("vm_tool::devices");
+        command_bus local_bus;
+        const command_bus& bus = tool_bus(local_bus);
+        size_t count = 0;
+        for (uint16_t id = 0; id < command_bus::kMaxDevices; ++id) {
+          const command_device* device = bus.find_device(static_cast<uint8_t>(id));
+          if (device == nullptr) {
+            continue;
+          }
+          ++count;
+          ctx.print("device {}", device->device_name());
+          for (const function_descriptor& row : device->functions()) {
+            ctx.print("  row {}", row.name);
+          }
+          for (const enum_descriptor& described : device->enums()) {
+            std::string line = std::format("  enum {}", described.name);
+            for (const enum_value_descriptor& value : described.values) {
+              line += std::format(" {}", value.name);
+            }
+            ctx.print("{}", line);
+          }
+        }
+        return tool_result::ok(std::format("{} device(s)", count));
+      }
+
     }  // namespace
 
     const command_bus& tool_command_bus(command_bus& local_bus) {
@@ -508,6 +536,12 @@ namespace other {
           return tool_result::error(std::format("'check' takes files and no options\n{}", kUsage));
         }
         return check(ctx, parsed.inputs);
+      }
+      if (parsed.command == "devices") {
+        if (!parsed.inputs.empty() || parsed.output.has_value() || parsed.emit_oasm || parsed.strict || parsed.no_debug) {
+          return tool_result::error(std::format("'devices' takes nothing\n{}", kUsage));
+        }
+        return devices(ctx);
       }
       if (parsed.command == "info") {
         if (parsed.inputs.size() != 1 || parsed.output.has_value() || parsed.strict || parsed.no_debug) {

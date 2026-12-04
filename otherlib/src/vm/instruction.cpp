@@ -81,6 +81,22 @@ namespace other {
       case canonical_opcode::MUL_OP: return 2;
       case canonical_opcode::DIV_OP: return 2;
       case canonical_opcode::MOD_OP: return 2;
+      // 5
+      case canonical_opcode::FADD_OP: return 2;
+      case canonical_opcode::FSUB_OP: return 2;
+      case canonical_opcode::FMUL_OP: return 2;
+      case canonical_opcode::FDIV_OP: return 2;
+      case canonical_opcode::FCMP_OP: return 3;
+      case canonical_opcode::FCMPGT_OP: return 3;
+      case canonical_opcode::FCMPLT_OP: return 3;
+      case canonical_opcode::ITOF_OP: return 2;
+      case canonical_opcode::FTOI_OP: return 2;
+      case canonical_opcode::FROUND_OP: return 2;
+      case canonical_opcode::SCMPGT_OP: return 3;
+      case canonical_opcode::SCMPLT_OP: return 3;
+      case canonical_opcode::SDIV_OP: return 2;
+      case canonical_opcode::SMOD_OP: return 2;
+      case canonical_opcode::PEEK_OP: return 2;
       default:
         throw ocmd_lowering_error(std::format("Invalid canonical opcode for parity calculation: {}", canon_opcode));
     }

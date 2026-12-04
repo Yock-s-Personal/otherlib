@@ -24,6 +24,14 @@ namespace other {
       ERROR_NAME = 0x06,
       /// the program runs no further until the next frame
       YIELD = 0x07,
+      /// what '+' with a text on either side is made of: two texts as one, and a number
+      ///  or a yes or no written as a person would write it
+      JOIN = 0x08,
+      TEXT_OF_INT = 0x09,
+      TEXT_OF_FLOAT = 0x0A,
+      TEXT_OF_BOOL = 0x0B,
+      /// '==' on two texts: whether their letters are the same
+      SAME_TEXT = 0x0C,
       NUM_FUNCTIONS,
     };
     ~core_command_device() override = default;

@@ -22,6 +22,7 @@
 #include "driver/systems/asset_system.hpp"
 #include "driver/systems/vm_system.hpp"
 #include "scripting/component_fields.hpp"
+#include "scripting/component_reach.hpp"
 #include "scripting/lua_environment_info.hpp"
 #include "scripting/other_abi.hpp"
 #include "vm/builtin_command_devices.hpp"
@@ -64,7 +65,6 @@ namespace other {
     /// the two every object has, by the ids they are described under
     constexpr natural_t kTransformComponent = FNV("transform");
     constexpr natural_t kScriptComponent = FNV("script_component");
-    constexpr std::string_view kComponentSuffix = "_component";
     /// a struct in a struct in a component, and so on down: nothing real is this deep
     constexpr size_t kDeepestField = 6;
 
@@ -368,19 +368,12 @@ namespace other {
     /// 'grid_plane' with GRID_PLANE_XZ is Other.Enums.GridPlane.XZ: what every value begins
     ///  with is left off, as it is where an inspector shows them. a count is no value
     void add_enum(sol::state& lua_state, sol::table& enums, const enum_description& described) {
-      ostd::vector<std::string_view> names;
-      for (const enum_value_description& value : described.values) {
-        names.push_back(value.name);
-      }
-      const size_t shared = detail::shared_enum_prefix(names);
-
+      const component_reach::script_enum named = component_reach::enum_for_scripts(described);
       sol::table values = lua_state.create_table();
-      for (const enum_value_description& value : described.values) {
-        if (value.listed) {
-          values[value.name.substr(std::min(shared, value.name.size()))] = value.value;
-        }
+      for (const component_reach::script_enum_value& value : named.values) {
+        values[value.name] = value.number;
       }
-      enums[lua_row_name(described.name)] = values;
+      enums[named.name] = values;
     }
 
     void add_enums_of(sol::state& lua_state, sol::table& enums, const ostd::vector<field_binding_descriptor>& fields) {
@@ -393,21 +386,8 @@ namespace other {
       }
     }
 
-    /// a component by the name it is registered under, with or without '_component', and
-    ///  with '-' for '_': "physics" is "physics_component"
     const component_binding_descriptor* find_described(const std::string_view name) {
-      char spelled[96] = {};
-      if (name.empty() || name.size() + kComponentSuffix.size() >= sizeof(spelled)) {
-        return nullptr;
-      }
-      std::ranges::transform(name, spelled, [](const char c) -> char { return c == '-' ? '_' : c; });
-
-      const binding_registry& registry = abi::oe_get_registry();
-      if (const component_binding_descriptor* found = registry.find_component(std::string_view{ spelled, name.size() }); found != nullptr) {
-        return found;
-      }
-      std::memcpy(spelled + name.size(), kComponentSuffix.data(), kComponentSuffix.size());
-      return registry.find_component(std::string_view{ spelled, name.size() + kComponentSuffix.size() });
+      return component_reach::find_component(name);
     }
 
     viewed resolve(const component_view& view) {
@@ -797,17 +777,7 @@ namespace other {
   }  // namespace
 
   std::string lua_row_name(const std::string_view row_name) {
-    std::string name;
-    bool upper = true;
-    for (const char c : row_name) {
-      if (c == '_' || c == '-') {
-        upper = true;
-        continue;
-      }
-      name += upper ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
-      upper = false;
-    }
-    return name;
+    return component_reach::type_name(row_name);
   }
 
   std::string lua_device_table(const std::string_view device_name) {

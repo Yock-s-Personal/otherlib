@@ -170,7 +170,7 @@ namespace other {
     }
 
     inline bool is_instruction_keyword(const token& tok) {
-      return tok.type >= TOKEN_TYPE_KW_STOPDEV && tok.type <= TOKEN_TYPE_KW_MOD;
+      return tok.type >= TOKEN_TYPE_KW_STOPDEV && tok.type <= TOKEN_TYPE_KW_PEEK;
     }
 
     inline bool is_other_keyword(const token& tok) {

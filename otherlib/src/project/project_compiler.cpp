@@ -1025,6 +1025,11 @@ namespace other {
       if (const filepath layout = resources / "ui" / "default_ui_layout.ini"; std::filesystem::is_regular_file(layout, ec)) {
         engine_files.push_back(layout);
       }
+      /// a declaration (.oass) goes as its text and is compiled by the game, which then looks
+      ///  for the engine's kinds here: without them a material written as one is not read
+      if (const filepath kinds = resources / "ocmd" / "kinds.oass"; std::filesystem::is_regular_file(kinds, ec)) {
+        engine_files.push_back(kinds);
+      }
 
       std::ranges::sort(engine_files);
       const auto repeated = std::ranges::unique(engine_files);

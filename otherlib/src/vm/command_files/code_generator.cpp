@@ -39,6 +39,21 @@ namespace other {
       case canonical_opcode::MUL_OP: return encode_mul(instr, artifact);
       case canonical_opcode::DIV_OP: return encode_div(instr, artifact);
       case canonical_opcode::MOD_OP: return encode_mod(instr, artifact);
+      case canonical_opcode::FADD_OP:
+      case canonical_opcode::FSUB_OP:
+      case canonical_opcode::FMUL_OP:
+      case canonical_opcode::FDIV_OP:
+      case canonical_opcode::FCMP_OP:
+      case canonical_opcode::FCMPGT_OP:
+      case canonical_opcode::FCMPLT_OP:
+      case canonical_opcode::ITOF_OP:
+      case canonical_opcode::FTOI_OP:
+      case canonical_opcode::FROUND_OP:
+      case canonical_opcode::SCMPGT_OP:
+      case canonical_opcode::SCMPLT_OP:
+      case canonical_opcode::SDIV_OP:
+      case canonical_opcode::SMOD_OP:
+      case canonical_opcode::PEEK_OP: return encode_number(instr, artifact);
       default:
         throw ocmd_lowering_error(std::format("selector v1 does not support this opcode : {}", instr.opcode));
     }

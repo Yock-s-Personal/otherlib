@@ -15,11 +15,36 @@ namespace other {
 
   class command_bus;
   class diagnostic_engine;
+  struct component_binding_descriptor;
+  struct field_binding_descriptor;
+
+  /// what a value is, as the compiler knows it. a value whose kind is not said is a whole number
+  enum command_kind : uint8_t {
+    /// signed, 64 bits
+    CMD_KIND_WHOLE,
+    /// a number with a point, 64 bits in the VM
+    CMD_KIND_FLOAT,
+    CMD_KIND_BOOL,
+    CMD_KIND_TEXT,
+    CMD_KIND_OBJECT,
+    CMD_KIND_ASSET,
+    CMD_KIND_VEC2,
+    CMD_KIND_VEC3,
+    CMD_KIND_VEC4,
+    /// kept and handed on, and not worked with
+    CMD_KIND_QUAT,
+    /// what a command that gives nothing back gives
+    CMD_KIND_NOTHING,
+  };
 
   /// a function another file of the same build defines
   struct command_function_signature {
     std::string name;
     size_t param_count = 0;
+    /// as they were written: the kind of what it gives back, and of each parameter. empty
+    ///  for one left unsaid
+    std::string kind = "";
+    ostd::vector<std::string> param_kinds = {};
   };
 
   struct command_hook_record {
@@ -36,6 +61,8 @@ namespace other {
     command_scene_moment moment = CMD_SCENE_MOMENT_NONE;
     std::string scene;
     std::string other;
+    /// a handler of an event that names what it is handed: the kind it takes it as
+    ostd::vector<device_value_kind> takes = {};
     source_location at = {};
   };
 
@@ -80,8 +107,9 @@ namespace other {
     bool success = false;
   };
 
-  /// turns one parsed .ocmd file into OASM text. every variable is an 8-byte data field, so the
-  ///  registers only ever hold the pieces of one expression
+  /// turns one parsed .ocmd file into OASM text. every variable is an 8-byte data field, and a
+  ///  vector as many of them as it has numbers, so the registers only ever hold the pieces of
+  ///  one expression
   class command_lowering {
    public:
     /// commands resolve against the devices on bus, so it must hold what the loading driver registers
@@ -98,9 +126,15 @@ namespace other {
     ///  own quote, a line break or an escape; a text with one of those is written as bytes
     static std::string text_field(std::string_view name, const std::string& text);
 
+    /// the kind a word names where a kind is written: 'float', 'vec3'. none for any other word
+    static opt<command_kind> kind_from_word(std::string_view word);
+    static std::string_view kind_name(command_kind kind);
+
    private:
     struct variable {
+      /// a vector's and a quaternion's is the name its fields share: 'p0_name', 'p1_name'
       std::string field;
+      command_kind kind = CMD_KIND_WHOLE;
       /// set for a file-level 'let name = "text"': the name stands for that text and has no field
       opt<size_t> constant_text = std::nullopt;
       /// set for a file-level 'let name = "A" |> "B"': the texts of the two scenes. no field
@@ -113,10 +147,22 @@ namespace other {
       bool packed = false;
     };
 
+    /// a value worked out. one value is in a register, taken with take_temp. a vector and a
+    ///  quaternion are in fields, and hold no register
     struct lowered {
       uint8_t reg = 0;
-      /// known to hold 0 or 1
-      bool boolean = false;
+      /// BOOL is known to hold 0 or 1
+      command_kind kind = CMD_KIND_WHOLE;
+      /// a vector and a quaternion: the name its fields share
+      std::string place = "";
+      /// nothing else names those fields, so a new variable can take them as its own
+      bool owned = false;
+    };
+
+    struct function_info {
+      size_t param_count = 0;
+      command_kind kind = CMD_KIND_WHOLE;
+      ostd::vector<command_kind> params = {};
     };
 
     /// sets current_origin for a scope and puts back what it was, so the lines a statement
@@ -148,12 +194,34 @@ namespace other {
       /// a command's first word when it was the verb
       size_t first_argument = 0;
       size_t param_count = 0;
+      /// a script function's
+      const function_info* function = nullptr;
+    };
+
+    /// 'door.transform.local_position.y': a field of a component on the object a variable
+    ///  holds, as the components are described
+    struct field_place {
+      /// the field of the variable that holds the object
+      std::string object;
+      const component_binding_descriptor* component = nullptr;
+      const field_binding_descriptor* field = nullptr;
+      /// what the field is to a script
+      command_kind kind = CMD_KIND_WHOLE;
+      /// one number of a field that is a vector
+      opt<size_t> part = std::nullopt;
+      /// 'transform.local_position', for an error
+      std::string name;
     };
 
     struct machine_argument {
       const command_expr* source = nullptr;
       /// the field its value waits in when another argument makes a call
       std::string spill;
+      /// the same for a vector: the fields it is in
+      std::string place;
+      command_kind want = CMD_KIND_WHOLE;
+      /// for an error: "'scene.find_object' takes a text as its name"
+      std::string takes;
     };
 
     [[noreturn]] void fail(vm_error_code code, const source_span& span, const std::string& message) const;
@@ -174,18 +242,29 @@ namespace other {
       code_origins.push_back(origin);
     }
     std::string new_field(std::string_view prefix, std::string_view name = "");
+    /// fields one after the other for a vector's numbers. gives the name they share
+    std::string new_place(std::string_view prefix, size_t parts, std::string_view name = "");
     uint8_t take_temp(const source_span& span);
     void release_temp() { --live_temps; }
+    /// gives back the register a value holds, if it holds one
+    void release(const lowered& value);
 
     size_t intern(const std::string& text);
     opt<size_t> constant_text(const command_expr& expr);
     const variable* find_variable(const std::string& name) const;
     void load_integer(std::string_view target, uint64_t value, const source_span& span);
+    /// any 64 bits: a whole number below zero, a decimal
+    void load_bits(std::string_view target, uint64_t bits);
     void load_text(std::string_view target, size_t text);
+    /// a literal into a register as the kind a place takes: a whole number is written as a
+    ///  decimal where a decimal is taken. false for what is no literal of one value
+    bool load_literal(std::string_view target, const command_expr& source, command_kind want, const std::string& takes);
 
     void declare_function(const command_function& function);
     void declare_file_variable(const command_stmt& stmt);
     void lower_function(const command_function& function);
+    /// what a block is handed in a register becomes a variable of the block's own
+    void take_parameter(size_t index, const std::string& name, command_kind kind, const source_span& span, std::string_view of);
     void lower_hook(const command_hook& hook, ostd::vector<command_hook_record>& records);
     void lower_file_statements(const command_file& file);
     void check_recursion(const command_file& file);
@@ -198,9 +277,61 @@ namespace other {
     void lower_condition(const command_expr& condition, const std::string& false_label);
 
     lowered lower_expression(const command_expr& expr);
+    /// a whole number written out is written as a decimal when the other side is one
+    lowered lower_operand(const command_expr& expr, bool decimal);
+    lowered lower_unary(const command_expr& expr);
     lowered lower_binary(const command_expr& expr);
+    lowered lower_vector_binary(const command_expr& expr, const lowered& left, const lowered& right);
+    lowered lower_vector_literal(const command_expr& expr);
+    /// '+' with a text on either side: each side as a text, and the two as one
+    lowered lower_join(const command_expr& expr);
+    lowered text_of(const command_expr& source);
+    /// a row the compiler calls for what a line means. each argument is one value in the
+    ///  register it was worked out in, taken in order and with nothing taken since
+    lowered call_row(std::string_view device, std::string_view row, std::span<const lowered> arguments, command_kind gives, const source_span& span);
+
+    /// none when the head is no variable that holds an object and nothing follows the
+    ///  member. a component or a field there is not, and one a script cannot hold, stop it
+    opt<field_place> resolve_field(const std::string& head, const std::string& member, std::span<const std::string> path, const source_span& span) const;
+    /// the same for an expression, in either form 'name.member' is read in
+    opt<field_place> field_of(const command_expr& expr) const;
+    lowered read_field(const field_place& at, const source_span& span);
+    void write_field(const field_place& at, const command_expr& value);
+    void assign_part(const command_stmt& stmt);
+    void load_field_ids(const field_place& at, const source_span& span);
+    /// whether working it out calls something, which uses the registers arguments go in
+    bool makes_call(const command_expr& expr) const;
+    /// a text made while the program runs holds until the program is next entered, so
+    ///  nothing that outlives that can be given one
+    void refuse_made_text(const variable& target, const std::string& name, command_kind given, const command_expr& value);
+    /// 'int(x)', 'round(x)', 'float(x)'. none for a call that is none of them
+    opt<lowered> lower_conversion(const command_expr& call, bool want_result);
     void to_boolean(lowered& value);
+    void to_float(lowered& value);
     void invert(uint8_t reg);
+    /// stops with an error for what is not yes or no and cannot stand for it: a decimal, a vector
+    void need_truth(const lowered& value, const source_span& span, std::string_view where) const;
+    /// stops with what a place takes and what it was given, for a kind that cannot go there
+    void need_fit(command_kind have, command_kind want, const source_span& span, const std::string& takes) const;
+    /// makes what a register holds the kind a place takes. the kinds are known to fit
+    void adapt(std::string_view target, command_kind have, command_kind want);
+    /// both of those, for a value worked out
+    void convert(lowered& value, command_kind want, const source_span& span, const std::string& takes);
+    void copy_place(const std::string& from, const std::string& to, size_t parts);
+    /// puts a value where a variable keeps its own, as the variable's kind
+    void store(lowered value, const std::string& field, command_kind kind, const source_span& span, const std::string& takes);
+
+    /// what kind lowering an expression will give. for a variable outside every block, whose
+    ///  fields are made before the code that gives it its value
+    command_kind kind_of(const command_expr& expr) const;
+    /// '[x, y, z]': the kind its count of numbers makes it
+    command_kind vector_kind(const command_expr& expr) const;
+    /// what 'int', 'round' and 'float' give. none for a call that is none of them, and for
+    ///  a function of the build with one of those names
+    opt<command_kind> conversion_kind(const command_expr& call) const;
+    /// 'v.x': the field of a vector variable's part. none for anything else
+    opt<std::string> vector_part(const command_expr& expr) const;
+    command_kind kind_from(const std::string& word, const source_span& span, std::string_view of) const;
 
     /// a value of an enum, as it was written: which enum, and its number
     struct enum_constant {
@@ -215,7 +346,8 @@ namespace other {
     opt<command_expr> edge_command(const command_expr& call) const;
     ostd::vector<machine_argument> match_arguments(const command_expr& call, const call_target& target) const;
     void load_argument(std::string_view target, const machine_argument& argument);
-    opt<uint8_t> lower_call(const command_expr& call, bool want_result);
+    /// its kind is NOTHING, and it holds no register, when no result was wanted
+    lowered lower_call(const command_expr& call, bool want_result);
 
     const command_bus& bus;
     std::string unit;
@@ -231,14 +363,21 @@ namespace other {
     /// what the lines being written are for: the statement, or the call inside it
     source_location current_origin = {};
     ostd::vector<pooled_text> texts;
+    /// a number too large for an instruction is a field, and one field wherever it is used
+    ostd::unordered_map<uint64_t, std::string> constants;
     ostd::vector<command_edge_record> named_edges;
     ostd::vector<ostd::unordered_map<std::string, variable>> scopes;
-    ostd::unordered_map<std::string, size_t> functions;
+    ostd::unordered_map<std::string, function_info> functions;
     /// script function -> the script functions it calls
     ostd::unordered_map<std::string, ostd::vector<std::string>> calls;
     ostd::vector<loop_labels> loops;
 
     std::string current_function;
+    /// what the function being lowered gives back, for a vector the fields it leaves it in,
+    ///  and how an error says it
+    command_kind current_kind = CMD_KIND_WHOLE;
+    std::string current_result;
+    std::string current_gives;
     bool in_function = false;
     size_t next_label = 0;
     size_t next_field = 0;

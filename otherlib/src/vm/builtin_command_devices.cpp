@@ -7,6 +7,7 @@
 
 #include "vm/command_bus.hpp"
 #include "vm/devices/asset_device.hpp"
+#include "vm/devices/component_device.hpp"
 #include "vm/devices/core_command_device.hpp"
 #include "vm/devices/event_device.hpp"
 #include "vm/devices/project_device.hpp"
@@ -21,6 +22,7 @@ namespace other {
     bus.register_device(make_scope<asset_device>());
     bus.register_device(make_scope<scene_device>());
     bus.register_device(make_scope<project_device>());
+    bus.register_device(make_scope<component_device>());
   }
 
 }  // namespace other

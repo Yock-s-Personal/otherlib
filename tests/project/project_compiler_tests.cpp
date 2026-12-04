@@ -274,6 +274,8 @@ namespace other {
     EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/shader-modules/camera.glsl"));
     EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/smaa-area-tex.bin"));
     EXPECT_FALSE(std::filesystem::is_empty(engine / "resources/fonts"));
+    /// the kinds a declaration is of: the game compiles a .oass it is given as text
+    EXPECT_TRUE(std::filesystem::is_regular_file(engine / "resources/ocmd/kinds.oass"));
     /// and not what no pipeline of this project reaches
     EXPECT_FALSE(std::filesystem::exists(engine / "resources/editor.lua"));
     EXPECT_FALSE(std::filesystem::exists(engine / "resources/models"));

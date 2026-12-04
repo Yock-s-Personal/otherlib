@@ -15,7 +15,7 @@ namespace other {
     CMD_TOKEN_NEWLINE,
     CMD_TOKEN_NAME,
     CMD_TOKEN_INTEGER,
-    /// a number with a point. only a declaration can be given one for now
+    /// a number with a point
     CMD_TOKEN_DECIMAL,
     CMD_TOKEN_STRING,
 

@@ -19,7 +19,7 @@ $f_larger:
   write r1, d_example.l_1_b
   set r8, [d_example.l_0_a]
   set r9, [d_example.l_1_b]
-  cmpgt r8, r9, r8
+  scmpgt r8, r9, r8
   mov r8, rflag
   je l_0
   set r8, [d_example.l_0_a]

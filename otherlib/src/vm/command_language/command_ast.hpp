@@ -12,6 +12,10 @@ namespace other {
 
   enum command_expr_kind : uint8_t {
     CMD_EXPR_INTEGER,
+    /// a number with a point
+    CMD_EXPR_DECIMAL,
+    /// '[x, y, z]': two to four numbers
+    CMD_EXPR_VECTOR,
     CMD_EXPR_STRING,
     CMD_EXPR_BOOL,
     CMD_EXPR_NULL,
@@ -22,7 +26,8 @@ namespace other {
     /// '"A" |> "B"': a way between two scenes. the value of a 'let' outside every block
     ///  and of nothing else
     CMD_EXPR_EDGE,
-    /// 'name.member' with nothing called: a value of an enum, 'Log.DEBUG'
+    /// 'name.member' with nothing called: a value of an enum, 'Log.DEBUG', one number of a
+    ///  vector, 'v.x', or with more names after it a field of a component on an object
     CMD_EXPR_MEMBER,
   };
 
@@ -31,6 +36,8 @@ namespace other {
     source_span span = {};
     /// INTEGER and BOOL
     uint64_t integer = 0;
+    /// DECIMAL
+    double decimal = 0.0;
     /// STRING: the value. NAME: the name. CALL: the function, or the driver when member is set.
     ///  EDGE: the scene it leaves
     std::string text;
@@ -40,9 +47,12 @@ namespace other {
     /// CALL written as a command, 'head word word'. whether its first word is a verb is
     ///  decided when lowering, by looking the word up on the driver
     bool word_form = false;
+    /// MEMBER: the names written after the member, each after a dot:
+    ///  'door.transform.local_position.y' has two
+    ostd::vector<std::string> path;
     /// UNARY and BINARY
     command_token_type op = CMD_TOKEN_INVALID;
-    /// UNARY: one. BINARY: two. CALL: the arguments
+    /// UNARY: one. BINARY: two. CALL: the arguments. VECTOR: its parts
     ostd::vector<command_expr> operands;
   };
 
@@ -150,6 +160,9 @@ namespace other {
     source_span span = {};
     /// LET and ASSIGN: the variable
     std::string name;
+    /// ASSIGN to a part of what the variable holds, each name after a dot: 'v.x = 1.0'
+    ///  has one, a field of a component on an object two or three
+    ostd::vector<std::string> path;
     /// LET, ASSIGN: the value. IF, WHILE: the condition. RETURN: the value, if any.
     ///  COMMANDS: each command, a CALL
     ostd::vector<command_expr> exprs;
@@ -167,7 +180,11 @@ namespace other {
   struct command_function {
     std::string name;
     source_span span = {};
+    /// 'fn float name': the kind of what it gives back, as written. empty when unsaid
+    std::string kind;
     ostd::vector<std::string> params;
+    /// 'fn name(object door)': each parameter's kind as written, empty when unsaid
+    ostd::vector<std::string> param_kinds;
     ostd::vector<command_stmt> body;
   };
 
@@ -191,6 +208,10 @@ namespace other {
     /// a change of scene written '"A" |> "B"': the scene that one edge leads to
     std::string to;
     source_span span = {};
+    /// 'on "score.changed" (float amount)': what it is handed, named, and each one's kind
+    ///  as written, empty when unsaid
+    ostd::vector<std::string> params;
+    ostd::vector<std::string> param_kinds;
     ostd::vector<command_stmt> body;
   };
 

@@ -10,6 +10,7 @@
 #include "core/profiler.hpp"
 
 #include "project/project.hpp"
+#include "scripting/bindings.hpp"
 #include "tools/scene_cli_tool.hpp"
 #include "vm/builtin_command_devices.hpp"
 #include "vm/command_bus.hpp"
@@ -129,6 +130,9 @@ namespace other {
           return *live->bus;
         }
         register_builtin_command_devices(local_bus);
+        /// a field of a component is checked where the script is compiled, so the compiler
+        ///  needs the components described here as the driver describes them
+        describe_native_components();
         return local_bus;
       }
 

@@ -38,6 +38,7 @@ namespace other {
     void encode_mul(const canonical_instruction& instr, lowering_artifact& artifact) override;
     void encode_div(const canonical_instruction& instr, lowering_artifact& artifact) override;
     void encode_mod(const canonical_instruction& instr, lowering_artifact& artifact) override;
+    void encode_number(const canonical_instruction& instr, lowering_artifact& artifact) override;
 
     void encode_cmp(const canonical_instruction& instr, lowering_artifact& artifact) override;
     void encode_cmpgt(const canonical_instruction& instr, lowering_artifact& artifact) override;

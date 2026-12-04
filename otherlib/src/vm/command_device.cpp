@@ -15,8 +15,8 @@
 namespace other {
   namespace {
 
-    /// false for what a program cannot hand over: a text that is not inside its memory, or a
-    ///  kind it has no way to make yet
+    /// false for what a program cannot hand over: a text or a vector that is not inside its
+    ///  memory, or a kind it has no way to make
     bool read_argument(other_command_device* device, const uint8_t reg, const value_descriptor& param, device_value& value) {
       const uint64_t bits = device->read_register_as_u64(reg);
       value.kind = param.kind;
@@ -32,6 +32,20 @@ namespace other {
             return false;
           }
           value.text = *text;
+        } break;
+
+        case device_value_kind::VEC2:
+        case device_value_kind::VEC3:
+        case device_value_kind::VEC4:
+        case device_value_kind::QUAT: {
+          std::array<double, 4> parts = {};
+          const size_t count = device_value_parts(param.kind);
+          if (!detail::read_device_decimals(device, bits, { parts.data(), count })) {
+            return false;
+          }
+          for (size_t i = 0; i < count; ++i) {
+            value.components[i] = static_cast<float>(parts[i]);
+          }
         } break;
 
         default: return false;
@@ -93,11 +107,15 @@ namespace other {
     for (size_t p = 0; p < row->params.size(); ++p) {
       if (!read_argument(device, static_cast<uint8_t>(p), row->params[p], values[p])) {
         CORE_LOG_ERROR("[VM] '{}.{}' was not given a {} as its {}", device_name(), row->name, device_value_kind_name(row->params[p].kind), row->params[p].name);
-        device->write_flag_register(row->params[p].kind == device_value_kind::TEXT ? VM_INVALID_MEMORY_ACCESS : VM_BAD_ARGUMENT);
+        const bool by_address = row->params[p].kind == device_value_kind::TEXT || device_value_parts(row->params[p].kind) != 0;
+        device->write_flag_register(by_address ? VM_INVALID_MEMORY_ACCESS : VM_BAD_ARGUMENT);
         device->write_return_register(0);
         return;
       }
     }
+    /// a vector is given back into the caller's own fields: it says where before it calls
+    const size_t parts_given = device_value_parts(row->returns.kind);
+    const uint64_t given_at = device->read_return_register();
 
     device_call call{
       .host = device->host_driver,
@@ -106,8 +124,27 @@ namespace other {
     };
     row->run(*this, call);
 
-    /// a text, a vector or a list has nowhere to go in a program yet: it reads 0
-    if (row->returns.kind != device_value_kind::NOTHING) {
+    if (parts_given != 0) {
+      std::array<double, 4> parts = {};
+      for (size_t i = 0; i < parts_given; ++i) {
+        parts[i] = static_cast<double>(call.result.components[i]);
+      }
+      if (!detail::write_device_decimals(device, given_at, { parts.data(), parts_given })) {
+        CORE_LOG_ERROR("[VM] '{}.{}' gives back a {}, and the return register did not say where to put it", device_name(), row->name, device_value_kind_name(row->returns.kind));
+        device->write_flag_register(VM_INVALID_MEMORY_ACCESS);
+        return;
+      }
+    } else if (row->returns.kind == device_value_kind::TEXT) {
+      /// kept after the program, where it holds until the call or the frame's run ends
+      const opt<uint64_t> kept = detail::keep_device_text(device, call.result.text);
+      device->write_return_register(kept.value_or(0));
+      if (!kept.has_value()) {
+        CORE_LOG_ERROR("[VM] '{}.{}' gives back a text of {} letters, and the program has nowhere left to keep it", device_name(), row->name, call.result.text.size());
+        device->write_flag_register(VM_OUT_OF_MEMORY);
+        return;
+      }
+    } else if (row->returns.kind != device_value_kind::NOTHING) {
+      /// a list has nowhere to go in a program yet: it reads 0
       const bool decimal = call.result.kind == device_value_kind::DECIMAL;
       device->write_return_register(decimal ? std::bit_cast<uint64_t>(call.result.decimal) : static_cast<uint64_t>(call.result.integer));
     }

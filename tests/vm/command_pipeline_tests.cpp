@@ -102,7 +102,7 @@ $f_larger:
   write r1, d_pipeline.l_1_b
   set r8, [d_pipeline.l_0_a]
   set r9, [d_pipeline.l_1_b]
-  cmpgt r8, r9, r8
+  scmpgt r8, r9, r8
   mov r8, rflag
   je l_0
   set r8, [d_pipeline.l_0_a]
@@ -153,7 +153,7 @@ end
       0x110100a4,  // 0004  write r1, l_1_b
       0x1408009c,  // 0008  set r8, [l_0_a]
       0x140900a4,  // 000c  set r9, [l_1_b]
-      0x41080908,  // 0010  cmpgt r8, r9, r8
+      0x5A080908,  // 0010  scmpgt r8, r9, r8
       0x10081000,  // 0014  mov r8, rflag
       0x2100002c,  // 0018  je 0x002c
       0x1408009c,  // 001c  set r8, [l_0_a]

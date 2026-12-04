@@ -18,6 +18,18 @@ namespace other {
     opt<std::string_view> read_device_text(other_command_device* device, uint64_t packed);
     uint64_t write_device_bytes(other_command_device* device, uint64_t offset, std::span<const uint8_t> bytes, uint64_t capacity);
 
+    /// a program holds a vector as decimals in fields of 8 bytes, one after the other, and
+    ///  hands it over as the address of the first. false when they are not inside its memory
+    bool read_device_decimals(other_command_device* device, uint64_t address, std::span<double> values);
+    bool write_device_decimals(other_command_device* device, uint64_t address, std::span<const double> values);
+
+    /// copies a text into the memory after the program and gives the one value a program
+    ///  holds it as. it holds until the call or the frame's run it was made in ends. none
+    ///  when no program is loaded or there is no room left
+    opt<uint64_t> keep_device_text(other_command_device* device, std::string_view text);
+    /// the same for a vector: the address of the first of its decimals
+    opt<uint64_t> keep_device_decimals(other_command_device* device, std::span<const double> values);
+
   }  // namespace detail
 }  // namespace other
 

@@ -57,6 +57,16 @@ namespace other {
   };
 
   std::string_view device_value_kind_name(device_value_kind kind);
+  /// how many numbers a kind is: 2 to 4 for a vector and a quaternion, 0 for what is one value
+  constexpr size_t device_value_parts(const device_value_kind kind) {
+    switch (kind) {
+      case device_value_kind::VEC2: return 2;
+      case device_value_kind::VEC3: return 3;
+      case device_value_kind::VEC4:
+      case device_value_kind::QUAT: return 4;
+      default: return 0;
+    }
+  }
 
   struct device_value {
     device_value_kind kind = device_value_kind::NOTHING;

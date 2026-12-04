@@ -123,12 +123,16 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, functions_hooks_and_uses_are_collected) {
-    const command_file file = parse("use \"lib/math.ocmd\"\nfn add(a, b) -> int { return a + b }\non pre_load { }\non \"asset.loaded\" { }\nadd 1 2\n");
+    const command_file file = parse("use \"lib/math.ocmd\"\nfn int add(a, int b) { return a + b }\non pre_load { }\non \"asset.loaded\" { }\nadd 1 2\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.uses.size(), 1);
     EXPECT_EQ(file.uses[0].path, "lib/math.ocmd");
     ASSERT_EQ(file.functions.size(), 1);
-    EXPECT_EQ(file.functions[0].params.size(), 2);
+    EXPECT_EQ(file.functions[0].name, "add");
+    /// a kind is the word before the name, of the function and of a parameter. none is none
+    EXPECT_EQ(file.functions[0].kind, "int");
+    EXPECT_EQ(file.functions[0].params, (ostd::vector<std::string>{ "a", "b" }));
+    EXPECT_EQ(file.functions[0].param_kinds, (ostd::vector<std::string>{ "", "int" }));
     EXPECT_EQ(file.functions[0].body[0].kind, CMD_STMT_RETURN);
     ASSERT_EQ(file.hooks.size(), 2);
     EXPECT_FALSE(file.hooks[0].engine_event);

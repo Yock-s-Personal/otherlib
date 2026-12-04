@@ -60,6 +60,7 @@ target_sources(otherlib
     src/scripting/scene_interface.cpp
     src/scripting/binding_descriptor.cpp
     src/scripting/component_fields.cpp
+    src/scripting/component_reach.cpp
     src/scripting/enum_description.cpp
     src/scripting/lua_bindings/bind_glm_vectors.cpp
     src/scripting/lua_bindings/bind_glm_matrices.cpp
@@ -133,6 +134,7 @@ target_sources(otherlib
     src/vm/devices/asset_device.cpp
     src/vm/devices/scene_device.cpp
     src/vm/devices/project_device.cpp
+    src/vm/devices/component_device.cpp
     src/vm/vm_error.cpp
     src/vm/device_utils.cpp
     src/vm/code_generator_000.cpp

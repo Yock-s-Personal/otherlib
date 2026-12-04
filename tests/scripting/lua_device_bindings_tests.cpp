@@ -176,6 +176,11 @@ namespace other {
         case device_value_kind::TEXT: return "\"x\"";
         case device_value_kind::BOOLEAN: return "false";
         case device_value_kind::DECIMAL: return for_lua ? "0.5" : "0";
+        /// only a program's rows take these: Lua reaches a component's fields by their names
+        case device_value_kind::VEC2: return "[0.0, 0.0]";
+        case device_value_kind::VEC3: return "[0.0, 0.0, 0.0]";
+        case device_value_kind::VEC4: return "[0.0, 0.0, 0.0, 0.0]";
+        case device_value_kind::QUAT: return "component.get_quat(0, 0, 0)";
         default: return "0";
       }
     }
@@ -624,8 +629,10 @@ namespace other {
     EXPECT_EQ(record().marked, 7);
     ASSERT_TRUE(run_program("let now = core epoch_time\nprobe mark now\n"));
     EXPECT_GT(record().marked, 0);
-    /// a text a row makes has nowhere to go in a program yet, and taking one says so
+    /// a text a row makes holds until the program is next entered: a function keeps one,
+    ///  and a variable outside every block does not
     EXPECT_TRUE(lowered("let name = core error_name 0\n").empty());
+    EXPECT_FALSE(lowered("fn name_it() {\n  let name = core error_name 0\n  core log name Log.DEBUG\n}\n").empty());
     EXPECT_FALSE(lowered("core error_name 0\n").empty());
   }
 

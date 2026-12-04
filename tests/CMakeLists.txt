@@ -121,6 +121,8 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_lexer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_parser_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_lowering_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_kinds_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_reach_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_declaration_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_block_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/asset_footprint_tests.cpp
@@ -128,6 +130,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/command_pipeline_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/project_program_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/vm/vm_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/vm/vm_number_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/console_log_layout_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/window_registry_tests.cpp

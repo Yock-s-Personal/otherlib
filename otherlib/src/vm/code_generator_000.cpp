@@ -296,6 +296,47 @@ namespace other {
     }
   }
 
+  void code_generator_000::encode_number(const canonical_instruction& instr, lowering_artifact& artifact) {
+    OTHER_ASSERT(instr.opcode >= canonical_opcode::FADD_OP && instr.opcode <= canonical_opcode::PEEK_OP, "Invalid opcode passed to encode_number");
+    const number_opcode type = static_cast<number_opcode>(static_cast<uint8_t>(instr.opcode) - static_cast<uint8_t>(canonical_opcode::FADD_OP));
+    const bool second = instr.param[1].kind == operand_kind::REGISTER_REF;
+    const bool third = instr.param[2].kind == operand_kind::REGISTER_REF;
+    if (instr.param[0].kind != operand_kind::REGISTER_REF || (!second && instr.param[1].kind != operand_kind::INVALID) || (!third && instr.param[2].kind != operand_kind::INVALID)) {
+      throw ocmd_lowering_error("an instruction of the numbers table takes registers and nothing else");
+    }
+    const uint8_t x = instr.param[0].reg;
+
+    switch (type) {
+      /// where the answer goes may be left out, and is then the first register
+      case NUMBER_FCMP:
+      case NUMBER_FCMPGT:
+      case NUMBER_FCMPLT:
+      case NUMBER_SCMPGT:
+      case NUMBER_SCMPLT:
+        if (!second) {
+          throw ocmd_lowering_error("a compare takes two registers, and a third for the answer if it is not the first");
+        }
+        emit_instruction(opcode_number(type, x, instr.param[1].reg, third ? instr.param[2].reg : x), artifact);
+        break;
+
+      case NUMBER_ITOF:
+      case NUMBER_FTOI:
+      case NUMBER_FROUND:
+        if (third) {
+          throw ocmd_lowering_error("a number is made another kind of number from one register into one");
+        }
+        emit_instruction(opcode_number(type, x, second ? instr.param[1].reg : x), artifact);
+        break;
+
+      default:
+        if (!second || third) {
+          throw ocmd_lowering_error("this instruction takes two registers");
+        }
+        emit_instruction(opcode_number(type, x, instr.param[1].reg), artifact);
+        break;
+    }
+  }
+
   void code_generator_000::encode_cmp(const canonical_instruction& instr, lowering_artifact& artifact) {
     OTHER_ASSERT(instr.opcode == canonical_opcode::CMP_OP, "Invalid opcode passed to encode_cmp");
     if (instr.param[0].kind != operand_kind::REGISTER_REF) {

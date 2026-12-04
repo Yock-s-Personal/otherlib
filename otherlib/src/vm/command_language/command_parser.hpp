@@ -40,6 +40,7 @@ namespace other {
     void synchronize();
 
     command_function parse_function();
+    void parse_parameters(ostd::vector<std::string>& params, ostd::vector<std::string>& kinds);
     command_hook parse_hook();
     command_expr parse_edge(command_expr from);
     command_use parse_use();
@@ -52,6 +53,7 @@ namespace other {
     void skip_separators();
     ostd::vector<command_stmt> parse_block();
     command_stmt parse_statement();
+    size_t dotted_names(size_t ahead) const;
     command_stmt parse_if();
     command_stmt parse_commands();
     command_expr parse_command();

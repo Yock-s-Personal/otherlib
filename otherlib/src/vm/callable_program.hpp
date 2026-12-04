@@ -58,7 +58,7 @@ namespace other {
     };
     struct queued_event {
       std::string name;
-      uint64_t number = 0;
+      value data;
     };
 
     other_command_device* device = nullptr;
@@ -71,6 +71,10 @@ namespace other {
     ostd::vector<queued_event> queue;
 
     void raised(const std::string& name, const value& data);
+    /// call_all for the handlers of an event, each handed the event's data as the kind it takes
+    size_t call_handlers(const std::string& name, const value& data);
+    /// runs the blocks that are for that. handed, when set, gives each block its one argument
+    size_t call_matching(callable_kind kind, std::string_view key, std::string_view other, std::span<const uint64_t> arguments, const value* handed);
   };
 
 }  // namespace other

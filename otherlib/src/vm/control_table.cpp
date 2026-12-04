@@ -3,6 +3,10 @@
  **/
 #include "vm/control_table.hpp"
 
+#include <bit>
+#include <cmath>
+#include <limits>
+
 #include "core/enum_formatter.hpp"
 #include "core/logger.hpp"
 
@@ -56,14 +60,16 @@ namespace other {
     void execute_program_flow(other_command_device* device);
     void execute_arithmetic_logic(other_command_device* device);
     void execute_logical_or_bit_operations(other_command_device* device);
+    void execute_numbers(other_command_device* device);
     constexpr other_command_table kControlTable = {
       execute_device_control_instruction,
       execute_register_control,
       execute_program_flow,
       execute_arithmetic_logic,
       execute_logical_or_bit_operations,
+      execute_numbers,
       // clang-format off
-       execute_illegal_instruction_category,  execute_illegal_instruction_category,   execute_illegal_instruction_category, execute_illegal_instruction_category, execute_illegal_instruction_category,  // 5 - 9
+      execute_illegal_instruction_category,   execute_illegal_instruction_category, execute_illegal_instruction_category, execute_illegal_instruction_category,  // 6 - 9
       execute_illegal_instruction_category,  execute_illegal_instruction_category,  execute_illegal_instruction_category,  execute_illegal_instruction_category,  execute_illegal_instruction_category, execute_illegal_instruction_category,  // A - F
       // clang-format on
     };
@@ -516,6 +522,137 @@ namespace other {
       device->write_register_from_u64(x, uint64_t{ (val_x >> val_y) });
     }
 
+    /////////////////////// 5XXX /////////////////////
+    /// a register read as a decimal of 64 bits, and written as one
+    double decimal_in(const other_command_device* device, const uint8_t reg) {
+      return std::bit_cast<double>(device->read_register_as_u64(reg));
+    }
+
+    void write_decimal(other_command_device* device, const uint8_t reg, const double value) {
+      device->write_register_from_u64(reg, std::bit_cast<uint64_t>(value));
+    }
+
+    int64_t whole_in(const other_command_device* device, const uint8_t reg) {
+      return static_cast<int64_t>(device->read_register_as_u64(reg));
+    }
+
+    /// what is no number is 0, and what is past either end is that end: the cast alone is undefined there
+    int64_t whole_of(const double value) {
+      if (std::isnan(value)) {
+        return 0;
+      }
+      if (value >= 9223372036854775808.0) {
+        return std::numeric_limits<int64_t>::max();
+      }
+      if (value <= -9223372036854775808.0) {
+        return std::numeric_limits<int64_t>::min();
+      }
+      return static_cast<int64_t>(value);
+    }
+
+    /// 50xxyy00 to 53xxyy00 - R[x] = R[x] op R[y], as decimals. a division by zero is what
+    ///  IEEE says it is, and is no error
+    template <number_opcode Op>
+    void execute_decimal_arithmetic(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      const double a = decimal_in(device, x);
+      const double b = decimal_in(device, y);
+      if constexpr (Op == NUMBER_FADD) {
+        write_decimal(device, x, a + b);
+      } else if constexpr (Op == NUMBER_FSUB) {
+        write_decimal(device, x, a - b);
+      } else if constexpr (Op == NUMBER_FMUL) {
+        write_decimal(device, x, a * b);
+      } else {
+        write_decimal(device, x, a / b);
+      }
+    }
+
+    /// 54xxyyzz to 56xxyyzz - R[z] = R[x] op R[y], as decimals
+    template <number_opcode Op>
+    void execute_decimal_compare(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      const uint8_t z = device->current_instruction.bytes[instruction::Z_REGISTER_BYTE_IDX];
+      const double a = decimal_in(device, x);
+      const double b = decimal_in(device, y);
+      if constexpr (Op == NUMBER_FCMP) {
+        device->write_register_from_u64(z, uint64_t{ a == b });
+      } else if constexpr (Op == NUMBER_FCMPGT) {
+        device->write_register_from_u64(z, uint64_t{ a > b });
+      } else {
+        device->write_register_from_u64(z, uint64_t{ a < b });
+      }
+    }
+
+    /// 57xxyy00 - R[y] = R[x] as a decimal
+    void execute_whole_to_decimal(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      write_decimal(device, y, static_cast<double>(whole_in(device, x)));
+    }
+
+    /// 58xxyy00 - R[y] = R[x] with what is after the point dropped
+    void execute_decimal_to_whole(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      device->write_register_from_u64(y, static_cast<uint64_t>(whole_of(decimal_in(device, x))));
+    }
+
+    /// 59xxyy00 - R[y] = the whole number nearest R[x], a half going away from zero
+    void execute_decimal_round(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      device->write_register_from_u64(y, static_cast<uint64_t>(whole_of(std::round(decimal_in(device, x)))));
+    }
+
+    /// 5Axxyyzz, 5Bxxyyzz - R[z] = R[x] op R[y], signed
+    template <number_opcode Op>
+    void execute_signed_compare(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      const uint8_t z = device->current_instruction.bytes[instruction::Z_REGISTER_BYTE_IDX];
+      const int64_t a = whole_in(device, x);
+      const int64_t b = whole_in(device, y);
+      device->write_register_from_u64(z, uint64_t{ Op == NUMBER_SCMPGT ? a > b : a < b });
+    }
+
+    /// 5Cxxyy00, 5Dxxyy00 - R[x] = R[x] op R[y], signed. the smallest number by -1 has no
+    ///  answer that fits and is undefined in C++: it is the smallest number, and nothing left over
+    template <number_opcode Op>
+    void execute_signed_division(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      const int64_t dividend = whole_in(device, x);
+      const int64_t divisor = whole_in(device, y);
+      if (divisor == 0) {
+        CORE_LOG_ERROR("Division by zero in {} R[{}], R[{}]", Op == NUMBER_SDIV ? "SDIV" : "SMOD", x, y);
+        device->write_register_from_u64(vm_register_idx::VM_RFLAG, 1);
+        return;
+      }
+      if (divisor == -1) {
+        device->write_register_from_u64(x, Op == NUMBER_SDIV ? uint64_t{ 0 } - static_cast<uint64_t>(dividend) : uint64_t{ 0 });
+        return;
+      }
+      device->write_register_from_u64(x, static_cast<uint64_t>(Op == NUMBER_SDIV ? dividend / divisor : dividend % divisor));
+    }
+
+    /// 5Exxyy00 - R[y] = MEM[R[x]]
+    void execute_peek(other_command_device* device) {
+      const uint8_t x = device->current_instruction.bytes[instruction::X_REGISTER_BYTE_IDX];
+      const uint8_t y = device->current_instruction.bytes[instruction::Y_REGISTER_BYTE_IDX];
+      const uint64_t address = device->read_register_as_u64(x);
+      const uint64_t limit = other_command_device::kMemorySize - device->current_program_metadata.load_address;
+      if (address > limit || limit - address < sizeof(uint64_t)) {
+        CORE_LOG_ERROR("[VM] peek of {:#x} at pc {:#06x} is outside the program's memory", address, device->pc);
+        device->write_register_from_u64(y, 0);
+        device->write_flag_register(VM_INVALID_MEMORY_ACCESS);
+        return;
+      }
+      device->write_register_from_u64(y, device->read_u64_at(address));
+    }
+
     constexpr other_command_table kDeviceControlTable = {
       execute_stop_device,
       execute_dump_registers,
@@ -591,6 +728,27 @@ namespace other {
       execute_illegal_instruction,
     };
 
+    /// in the order of number_opcode
+    constexpr other_command_table kNumberTable = {
+      execute_decimal_arithmetic<NUMBER_FADD>,
+      execute_decimal_arithmetic<NUMBER_FSUB>,
+      execute_decimal_arithmetic<NUMBER_FMUL>,
+      execute_decimal_arithmetic<NUMBER_FDIV>,
+      execute_decimal_compare<NUMBER_FCMP>,
+      execute_decimal_compare<NUMBER_FCMPGT>,
+      execute_decimal_compare<NUMBER_FCMPLT>,
+      execute_whole_to_decimal,
+      execute_decimal_to_whole,
+      execute_decimal_round,
+      execute_signed_compare<NUMBER_SCMPGT>,
+      execute_signed_compare<NUMBER_SCMPLT>,
+      execute_signed_division<NUMBER_SDIV>,
+      execute_signed_division<NUMBER_SMOD>,
+      execute_peek,
+      execute_illegal_instruction,
+    };
+    static_assert(NUM_NUMBER_OPCODES == 15, "a number opcode was added: give it a row of kNumberTable");
+
     void execute_device_control_instruction(other_command_device* device) {
       uint8_t func_nib = device->current_instruction.type_nibble();
       kDeviceControlTable[func_nib](device);
@@ -614,6 +772,11 @@ namespace other {
     void execute_logical_or_bit_operations(other_command_device* device) {
       uint8_t func_nib = device->current_instruction.type_nibble();
       return kLogicalOrBitOperationsTable[func_nib](device);
+    }
+
+    void execute_numbers(other_command_device* device) {
+      const uint8_t func_nib = device->current_instruction.type_nibble();
+      return kNumberTable[func_nib](device);
     }
 
     /// \todo:

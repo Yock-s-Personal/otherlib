@@ -14,6 +14,7 @@ namespace other {
     OTHER_DEVICE_ASSET = 0x02,
     OTHER_DEVICE_SCENE = 0x03,
     OTHER_DEVICE_PROJECT = 0x04,
+    OTHER_DEVICE_COMPONENT = 0x05,
 
     /// constant to mark beginning of user devices
     OTHER_DEVICE_USER_RANGE_START = 0x80,

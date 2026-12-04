@@ -315,7 +315,11 @@ namespace other {
   }
   /// group 4 end -----------------
 
-  /// groups 5-F reserved (unused)
+  uint32_t opcode_number(const number_opcode type, const uint8_t x, const uint8_t y, const uint8_t z) {
+    return opcode_set_x_y_z_registers(opcode_with_category_and_type(OPCODE_CATEGORY_NUMBERS, type), x, y, z);
+  }
+
+  /// groups 6-F reserved (unused)
 
   namespace detail {
 

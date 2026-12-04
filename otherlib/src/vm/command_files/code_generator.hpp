@@ -70,6 +70,9 @@ namespace other {
     virtual void encode_mul(const canonical_instruction& instr, lowering_artifact& artifact) = 0;
     virtual void encode_div(const canonical_instruction& instr, lowering_artifact& artifact) = 0;
     virtual void encode_mod(const canonical_instruction& instr, lowering_artifact& artifact) = 0;
+
+    /// every instruction of the numbers table: each is registers and nothing else
+    virtual void encode_number(const canonical_instruction& instr, lowering_artifact& artifact) = 0;
   };
 
 }  // namespace other

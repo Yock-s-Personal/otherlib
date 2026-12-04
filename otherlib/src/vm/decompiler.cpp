@@ -325,6 +325,8 @@ namespace other {
       const std::string target = label != names.code.end() ? label->second : std::format("{:#06x}", n);
 
       constexpr std::string_view kArithmetic[] = { "add", "sub", "mul", "div", "mod" };
+      /// in the order of number_opcode
+      constexpr std::string_view kNumbers[] = { "fadd", "fsub", "fmul", "fdiv", "fcmp", "fcmpgt", "fcmplt", "itof", "ftoi", "fround", "scmpgt", "scmplt", "sdiv", "smod", "peek" };
       switch (instruction_kind(instr)) {
         case 0x00: return "stopdev";
         case 0x01: return "dump";
@@ -369,6 +371,22 @@ namespace other {
         case 0x46: return std::format("xor {}, {}, {}", x, y, z);
         case 0x47: return std::format("lshift {}, {}", x, y);
         case 0x48: return std::format("rshift {}, {}", x, y);
+
+        case 0x50:
+        case 0x51:
+        case 0x52:
+        case 0x53:
+        case 0x5C:
+        case 0x5D:
+        case 0x5E: return std::format("{} {}, {}", kNumbers[instr.type_nibble()], x, y);
+        case 0x54:
+        case 0x55:
+        case 0x56:
+        case 0x5A:
+        case 0x5B: return std::format("{} {}, {}, {}", kNumbers[instr.type_nibble()], x, y, z);
+        case 0x57:
+        case 0x58:
+        case 0x59: return std::format("{} {}, {}", kNumbers[instr.type_nibble()], x, y);
 
         default: return "??";
       }
@@ -437,6 +455,7 @@ namespace other {
       case 2: res += "Program Flow"; break;
       case 3: res += "Arithmetic"; break;
       case 4: res += "Logic and Bitwise"; break;
+      case 5: res += "Numbers"; break;
       default: return res;
     }
 
@@ -511,6 +530,28 @@ namespace other {
           case 0x06: res += "Set Z = X ^ Y"; break;
           case 0x07: res += "Set X = X << Y"; break;
           case 0x08: res += "Set X = X >> Y"; break;
+          default:
+            OTHER_ASSERT(false, "Invalid type nibble : category = {}, type = {}", instr.category_nibble(), instr.type_nibble());
+            break;
+        }
+      } break;
+      case 5: {
+        switch (instr.type_nibble()) {
+          case NUMBER_FADD: res += "Set X = X + Y as decimals"; break;
+          case NUMBER_FSUB: res += "Set X = X - Y as decimals"; break;
+          case NUMBER_FMUL: res += "Set X = X * Y as decimals"; break;
+          case NUMBER_FDIV: res += "Set X = X / Y as decimals"; break;
+          case NUMBER_FCMP: res += "Set Z = X == Y as decimals"; break;
+          case NUMBER_FCMPGT: res += "Set Z = X > Y as decimals"; break;
+          case NUMBER_FCMPLT: res += "Set Z = X < Y as decimals"; break;
+          case NUMBER_ITOF: res += "Set Y = X as a decimal"; break;
+          case NUMBER_FTOI: res += "Set Y = X with nothing after the point"; break;
+          case NUMBER_FROUND: res += "Set Y = the whole number nearest X"; break;
+          case NUMBER_SCMPGT: res += "Set Z = X > Y signed"; break;
+          case NUMBER_SCMPLT: res += "Set Z = X < Y signed"; break;
+          case NUMBER_SDIV: res += "Set X = X / Y signed"; break;
+          case NUMBER_SMOD: res += "Set X = X % Y signed"; break;
+          case NUMBER_PEEK: res += "Set Y to dword at address in X"; break;
           default:
             OTHER_ASSERT(false, "Invalid type nibble : category = {}, type = {}", instr.category_nibble(), instr.type_nibble());
             break;

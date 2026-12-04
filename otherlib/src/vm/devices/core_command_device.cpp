@@ -77,6 +77,28 @@ namespace other {
       vm::add_flag(call.program, other_command_device::YIELDED);
     }
 
+    void join(command_device&, device_call& call) {
+      call.give_text(std::format("{}{}", call.text(0), call.text(1)));
+    }
+
+    void text_of_int(command_device&, device_call& call) {
+      call.give_text(std::format("{}", call.integer(0)));
+    }
+
+    /// the shortest that reads back as the same 32 bits, which is what the engine keeps a
+    ///  float in: 3.0 is "3", and a field's 1.2 is "1.2" and not "1.2000000476837158"
+    void text_of_float(command_device&, device_call& call) {
+      call.give_text(std::format("{}", static_cast<float>(call.decimal(0))));
+    }
+
+    void text_of_bool(command_device&, device_call& call) {
+      call.give_text(call.boolean(0) ? "true" : "false");
+    }
+
+    void same_text(command_device&, device_call& call) {
+      call.give_boolean(call.text(0) == call.text(1));
+    }
+
     constexpr value_descriptor kLogParams[] = {
       { device_value_kind::TEXT, "msg" },
       { device_value_kind::INTEGER, "level", "Log" },
@@ -88,9 +110,25 @@ namespace other {
     constexpr value_descriptor kErrorNameParams[] = {
       { device_value_kind::INTEGER, "error-code" },
     };
+    constexpr value_descriptor kTwoTexts[] = {
+      { device_value_kind::TEXT, "first" },
+      { device_value_kind::TEXT, "second" },
+    };
+    constexpr value_descriptor kOneInt[] = {
+      { device_value_kind::INTEGER, "value" },
+    };
+    constexpr value_descriptor kOneFloat[] = {
+      { device_value_kind::DECIMAL, "value" },
+    };
+    constexpr value_descriptor kOneBool[] = {
+      { device_value_kind::BOOLEAN, "value" },
+    };
+
     constexpr value_descriptor kNothing = { device_value_kind::NOTHING, "nothing" };
     constexpr value_descriptor kNumber = { device_value_kind::INTEGER, "value" };
     constexpr value_descriptor kName = { device_value_kind::TEXT, "name" };
+    constexpr value_descriptor kText = { device_value_kind::TEXT, "text" };
+    constexpr value_descriptor kSame = { device_value_kind::BOOLEAN, "same" };
 
     constexpr function_descriptor kFunctions[] = {
       { core_command_device::LOG, "log", kLogParams, kNothing, &log, VM_SE_WRITES_HOST },
@@ -101,6 +139,12 @@ namespace other {
       { core_command_device::RANDOM, "random", {}, kNumber, &random, VM_SE_PURE },
       { core_command_device::ERROR_NAME, "error_name", kErrorNameParams, kName, &error_name, VM_SE_PURE },
       { core_command_device::YIELD, "yield", {}, kNothing, &yield, VM_SE_MAY_BLOCK, true },
+      /// a program's alone: the text they give is kept in the program's memory
+      { core_command_device::JOIN, "join", kTwoTexts, kText, &join, VM_SE_PURE, true },
+      { core_command_device::TEXT_OF_INT, "text_of_int", kOneInt, kText, &text_of_int, VM_SE_PURE, true },
+      { core_command_device::TEXT_OF_FLOAT, "text_of_float", kOneFloat, kText, &text_of_float, VM_SE_PURE, true },
+      { core_command_device::TEXT_OF_BOOL, "text_of_bool", kOneBool, kText, &text_of_bool, VM_SE_PURE, true },
+      { core_command_device::SAME_TEXT, "same_text", kTwoTexts, kSame, &same_text, VM_SE_PURE, true },
     };
 
     /// the logger's own numbers, so a level a script names is the level the log gets

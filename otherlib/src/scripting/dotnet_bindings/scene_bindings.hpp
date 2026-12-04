@@ -88,6 +88,14 @@ namespace other {
 
     nbool32 native_scene_get_object_visible(natural_t id);
     void native_scene_set_object_visible(natural_t id, nbool32 visible);
+    /// in_scene: whether it and everything above it are on, and not its own switch alone
+    nbool32 native_scene_get_object_active(natural_t id, nbool32 in_scene);
+    void native_scene_set_object_active(natural_t id, nbool32 active);
+    /// how many of the object's scripts took the message, and -1 when there is no such
+    ///  object. kind, data and count are a script value's
+    int32_t native_scene_send_message(natural_t id, const char* name, int32_t kind, const void* data, int32_t count);
+    /// the top put at a place and a turn in the world before any script of it wakes
+    natural_t native_scene_instantiate_prefab_at(const char* path, natural_t parent, float x, float y, float z, float qx, float qy, float qz, float qw);
 
   }  // namespace bindings
 }  // namespace other

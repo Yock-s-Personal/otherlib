@@ -20,6 +20,14 @@ namespace other {
     glm::vec3 at(real_t t) const;
   };
 
+  struct plane;
+  struct bounding_box;
+
+  /// how far along the ray it meets the plane, and where it goes into the box (0 when it
+  ///  begins inside). none when it never does ahead of where it begins
+  opt<float> ray_plane_distance(const ray& along, const plane& met);
+  opt<float> ray_box_distance(const ray& along, const bounding_box& met);
+
 }  // namespace other
 
 #endif  // OTHER_CORE_MATH_RAY_HPP

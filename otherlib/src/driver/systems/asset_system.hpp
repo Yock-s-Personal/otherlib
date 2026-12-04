@@ -95,6 +95,10 @@ namespace other {
     double watch_accumulator = 0.0;
     settled_changes changed_files;
 
+    /// how often what a script let go is asked for again while a component has it
+    static constexpr double kSweepInterval = 0.5;
+    double sweep_accumulator = 0.0;
+
     /// set by begin_full_unload; the all-assets-unloaded event is owed once it has drained
     bool full_unload_requested = false;
     bool full_unload_confirmed = false;

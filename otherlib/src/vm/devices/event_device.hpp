@@ -13,6 +13,16 @@ namespace other {
    public:
     enum function : uint8_t {
       TRIGGER_EVENT = 0x00,
+      TRIGGER_INT,
+      TRIGGER_FLOAT,
+      TRIGGER_BOOL,
+      TRIGGER_TEXT,
+      TRIGGER_VEC2,
+      TRIGGER_VEC3,
+      TRIGGER_VEC4,
+      TRIGGER_QUAT,
+      TRIGGER_OBJECT,
+      TRIGGER_ASSET,
       NUM_FUNCTIONS,
     };
     ~event_device() override = default;

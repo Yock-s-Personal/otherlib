@@ -134,6 +134,51 @@ namespace other {
     EXPECT_TRUE(read_project_lua_files(toml::parse("[project]\n")).empty());
   }
 
+  TEST_F(project_file_changes_tests, a_project_names_its_physics_layers_and_what_each_collides_with) {
+    const auto layers_of = [](const std::string_view physics) -> physics_layers {
+      return read_project_physics_layers(toml::parse(std::format("[physics]\n{}\n", physics)));
+    };
+
+    /// a project that names none has the one every body is in
+    EXPECT_EQ(read_project_physics_layers(toml::parse("[project]\n")), physics_layers{});
+    EXPECT_EQ(layers_of("layers = []"), physics_layers{});
+
+    /// the nth named is bit n, and one that says nothing collides with them all
+    const physics_layers named = layers_of("layers = [ { name = \"walls\" }, { name = \"shots\", collides = [ \"walls\" ] }, { name = \"ghosts\", collides = [] } ]");
+    ASSERT_EQ(named.count(), 3u);
+    EXPECT_EQ(named.bit_of("walls"), 1u);
+    EXPECT_EQ(named.bit_of("shots"), 2u);
+    EXPECT_EQ(named.bit_of("ghosts"), 4u);
+    EXPECT_FALSE(named.bit_of("default").has_value()) << "a project that names its own has only its own";
+    EXPECT_EQ(named.all()[0].collides, physics_layers::kEveryLayer);
+    EXPECT_EQ(named.all()[1].collides, 1u);
+    EXPECT_EQ(named.all()[2].collides, 0u);
+    EXPECT_EQ(named.collides_of(2u | 4u), 1u) << "a body in two collides with what either does";
+
+    /// a layer named later may be collided with by one named before it
+    const physics_layers forward = layers_of("layers = [ { name = \"a\", collides = [ \"b\" ] }, { name = \"b\" } ]");
+    EXPECT_EQ(forward.all()[0].collides, 2u);
+
+    /// a name twice, no name and a layer there is none of are left out, and the rest stand
+    const physics_layers mended = layers_of("layers = [ { name = \"a\" }, { name = \"a\" }, { collides = [ \"a\" ] }, 3, { name = \"b\", collides = [ \"a\", \"nowhere\" ] } ]");
+    ASSERT_EQ(mended.count(), 2u);
+    EXPECT_EQ(mended.bit_of("b"), 2u);
+    EXPECT_EQ(mended.all()[1].collides, 1u);
+    EXPECT_EQ(layers_of("layers = [ { collides = [] } ]"), physics_layers{}) << "none that can be taken is none named";
+
+    /// 32 at most
+    std::string many = "layers = [ ";
+    for (int i = 0; i < 34; ++i) {
+      many += std::format("{{ name = \"l{}\" }}, ", i);
+    }
+    many += "]";
+    const physics_layers full = layers_of(many);
+    EXPECT_EQ(full.count(), physics_layers::kMaxLayers);
+    EXPECT_EQ(full.bit_of("l31"), 1u << 31);
+    EXPECT_FALSE(full.bit_of("l32").has_value());
+    EXPECT_EQ(full.known(), physics_layers::kEveryLayer);
+  }
+
   TEST_F(project_file_changes_tests, the_ways_between_the_scenes_are_not_a_reason_to_open_a_project_again) {
     const std::string with_transitions = std::string{ kLoaded } + "transitions = [ { from = \"Main\", to = \"Second\", on-exit = [ { lua = \"fade_out\" } ] } ]\n";
     EXPECT_FALSE(compare_project_files(kLoaded, with_transitions).any());

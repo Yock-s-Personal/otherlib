@@ -72,6 +72,10 @@ namespace other {
         for (const device_value_kind kind : block.takes) {
           rows.push_back(static_cast<uint8_t>(kind));
         }
+        OTHER_ASSERT(block.names.size() == block.takes.size(), "A callable block has a name for each value it takes: {} names for {} values.", block.names.size(), block.takes.size());
+        for (const std::string& name : block.names) {
+          put_text(rows, name);
+        }
       }
 
       callable_section_header header;
@@ -124,6 +128,13 @@ namespace other {
           block.takes.push_back(static_cast<device_value_kind>(rows[p]));
         }
         rows = rows.subspan(taken);
+        for (size_t p = 0; p < taken; ++p) {
+          std::string name;
+          if (!take_text(rows, name)) {
+            return std::nullopt;
+          }
+          block.names.push_back(std::move(name));
+        }
         blocks.push_back(std::move(block));
       }
       /// nothing may follow the last row

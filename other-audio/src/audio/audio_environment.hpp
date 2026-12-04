@@ -12,6 +12,7 @@
 
 #include "core/defines.hpp"
 #include "core/subsystem.hpp"
+#include "data-structures/std_container.hpp"
 
 #include "audio/audio_clip.hpp"
 
@@ -47,6 +48,8 @@ namespace other {
     float max_distance = 500.f;
     float doppler_factor = 1.f;
     glm::vec3 position{ 0.f };
+    /// a one-shot's own: it is not slowed, quickened or held with the scene's time
+    bool ignore_time_scale = false;
   };
 
   struct voice_dynamics {
@@ -90,7 +93,36 @@ namespace other {
     bool voice_alive(voice_id id) const;
     void stop_voices_on(natural_t clip_hash);
     void stop_all_voices();
+    /// every voice but the editor's audition, which is no scene's
+    void stop_scene_voices();
     size_t live_voice_count() const;
+
+    /// a voice stopped where it is, and started again from there: the library keeps the
+    ///  place of a sound that is stopped. a held voice is never finished. this is a pause,
+    ///  and a scene whose time stands still, since the library refuses a pitch of 0
+    void hold_voice(voice_id id);
+    void release_voice(voice_id id);
+    bool voice_held(voice_id id) const;
+    /// what the library plays a voice at, and each one-shot: for a test or a proof, which
+    ///  reads what it cannot hear
+    float voice_pitch(voice_id id) const;
+    ostd::vector<float> one_shot_pitches() const;
+    size_t held_voice_count() const;
+    /// where a voice has got to in its clip, in seconds
+    float voice_seconds(voice_id id) const;
+    void seek_voice(voice_id id, float seconds);
+    /// how long a clip is, in seconds. 0 for no such clip
+    float clip_seconds(natural_t path_hash) const;
+
+    /// the scene's time scale, for the one-shots, which nothing else looks after: each is
+    ///  given its own pitch by the scale, and held at 0. a one-shot outside the scale, by
+    ///  its own mark or its bus's, is left as it is. called by the audio system each tick
+    void set_time_scale(float scale);
+    /// a bus whose sounds are outside the scene's time scale. UI is as it stands, as the
+    ///  game UI is outside it. kept for as long as a scene plays
+    void set_bus_outside_time_scale(audio_bus bus, bool outside);
+    bool bus_outside_time_scale(audio_bus bus) const;
+    void reset_buses_outside_time_scale();
 
     /// fire-and-forget: same pool, no handle returned; slots recycle once finished
     ///  (recycle_finished_one_shots, called by the audio system each tick)
@@ -119,6 +151,8 @@ namespace other {
     ostd::map<natural_t, audio_clip> clips;
     ostd::map<natural_t, uint32_t> clip_revisions;
     float bus_volumes[kNumAudioBuses] = { 1.f, 1.f, 1.f, 1.f };
+    bool buses_outside_scale[kNumAudioBuses] = { false, false, false, true };
+    float time_scale = 1.f;
   };
 
 }  // namespace other

@@ -54,6 +54,10 @@ namespace other {
     /// an asset, by its id. 0 is no asset
     ASSET,
     OBJECT_LIST,
+    /// a fixed list of named values, each one of the kinds above but a text and a list:
+    ///  the row's result says which (value_descriptor::shape)
+    STRUCT,
+    STRUCT_LIST,
   };
 
   std::string_view device_value_kind_name(device_value_kind kind);
@@ -92,6 +96,8 @@ namespace other {
     /// made only by a row that gives one: an empty one is not free in a debug build
     opt<std::string> held_text;
     opt<ostd::vector<natural_t>> objects;
+    /// a struct's values in its shape's order; for a list of them, one struct's after another's
+    opt<ostd::vector<device_value>> fields;
 
     int64_t integer(size_t index) const { return arguments[index].integer; }
     double decimal(size_t index) const { return arguments[index].decimal; }
@@ -112,8 +118,18 @@ namespace other {
       objects = std::move(list);
       result = { .kind = device_value_kind::OBJECT_LIST };
     }
+    void give_struct(ostd::vector<device_value> values) {
+      fields = std::move(values);
+      result = { .kind = device_value_kind::STRUCT };
+    }
+    void give_structs(ostd::vector<device_value> values) {
+      fields = std::move(values);
+      result = { .kind = device_value_kind::STRUCT_LIST };
+    }
     void fail(vm_error error) { status = error; }
   };
+
+  struct struct_descriptor;
 
   /// a parameter or a result of a row
   struct value_descriptor {
@@ -121,6 +137,23 @@ namespace other {
     std::string_view name;
     /// the enum whose values an INTEGER is one of, when it is one of those: "Log"
     std::string_view enum_name = {};
+    /// what a STRUCT and each of a STRUCT_LIST is
+    const struct_descriptor* shape = nullptr;
+  };
+
+  /// the values a row gives as one, by name: a script reads 'hit.point'
+  struct struct_descriptor {
+    std::string_view name;
+    std::span<const value_descriptor> fields;
+
+    /// how many 8-byte places a program keeps one in: a vector has one for each number
+    constexpr size_t places() const {
+      size_t count = 0;
+      for (const value_descriptor& field : fields) {
+        count += std::max<size_t>(device_value_parts(field.kind), 1);
+      }
+      return count;
+    }
   };
 
   using device_function = void (*)(command_device& self, device_call& call);

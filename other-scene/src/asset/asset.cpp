@@ -62,6 +62,11 @@ namespace other {
     declaration_describer_fn = describer;
   }
 
+  asset::type asset::get_type_of_file(const filepath& file_path) {
+    const asset::type by_ending = get_type_from_extension(file_path.extension().string());
+    return by_ending == asset::ASSET_DECLARATION ? get_type_from_declaration(file_path) : by_ending;
+  }
+
   asset::type asset::get_type_from_declaration(const filepath& file_path) {
     PROFILE_SECTION("asset::get_type_from_declaration");
     if (file_path.extension() != ".toml") {
@@ -165,6 +170,26 @@ namespace other {
 
   std::string asset::get_filesystem_directory() const {
     return get_filesystem_directory(asset_type);
+  }
+
+  std::string_view asset::kind_with_article(asset::type asset_type) {
+    switch (asset_type) {
+      case asset::TEXTURE: return "a texture";
+      case asset::MODEL_SOURCE: return "a model";
+      case asset::ANIMATION: return "an animation";
+      case asset::AUDIO: return "a sound";
+      case asset::MATERIAL: return "a material";
+      case asset::FONT: return "a font";
+      case asset::PREFAB: return "a prefab";
+      case asset::SCENE: return "a scene";
+      case asset::INPUT_MAP: return "an input map";
+      case asset::RENDERING_PIPELINE: return "a rendering pipeline";
+      case asset::SCRIPT_PROJECT:
+      case asset::SCRIPT_SOURCE:
+      case asset::SCRIPT_FILE:
+      case asset::SCRIPT: return "a script";
+      default: return "a file of no kind that is loaded";
+    }
   }
 
   std::string asset::get_filesystem_directory(asset::type asset_type) {

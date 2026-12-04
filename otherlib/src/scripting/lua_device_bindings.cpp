@@ -16,7 +16,6 @@
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
-#include "serialization/component_codec.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
@@ -25,6 +24,7 @@
 #include "scripting/component_reach.hpp"
 #include "scripting/lua_environment_info.hpp"
 #include "scripting/other_abi.hpp"
+#include "scripting/script_assets.hpp"
 #include "vm/builtin_command_devices.hpp"
 #include "vm/command_bus.hpp"
 #include "vm/vm_error.hpp"
@@ -229,8 +229,50 @@ namespace other {
       }
     }
 
-    void push_value(lua_State* lua, const device_call& call, const int class_index) {
+    /// one value of a struct: a plain one, an object or an asset
+    void push_plain(lua_State* lua, const device_value_kind kind, const device_value& value, const int class_index) {
+      switch (kind) {
+        case device_value_kind::INTEGER:
+        case device_value_kind::ASSET: lua_pushinteger(lua, value.integer); break;
+        case device_value_kind::DECIMAL: lua_pushnumber(lua, value.decimal); break;
+        case device_value_kind::BOOLEAN: lua_pushboolean(lua, value.integer != 0 ? 1 : 0); break;
+        case device_value_kind::OBJECT: push_object(lua, static_cast<natural_t>(value.integer), class_index); break;
+        case device_value_kind::VEC2: sol::stack::push(lua, glm::vec2{ value.components[0], value.components[1] }); break;
+        case device_value_kind::VEC3: sol::stack::push(lua, glm::vec3{ value.components[0], value.components[1], value.components[2] }); break;
+        case device_value_kind::VEC4: sol::stack::push(lua, glm::vec4{ value.components[0], value.components[1], value.components[2], value.components[3] }); break;
+        /// glm's own order is w first
+        case device_value_kind::QUAT: sol::stack::push(lua, glm::quat{ value.components[3], value.components[0], value.components[1], value.components[2] }); break;
+        default: lua_pushnil(lua); break;
+      }
+    }
+
+    /// a struct is a table with the values under their names
+    void push_struct(lua_State* lua, const struct_descriptor& shape, const std::span<const device_value> values, const int class_index) {
+      lua_createtable(lua, 0, static_cast<int>(shape.fields.size()));
+      for (size_t f = 0; f < shape.fields.size() && f < values.size(); ++f) {
+        lua_pushlstring(lua, shape.fields[f].name.data(), shape.fields[f].name.size());
+        push_plain(lua, shape.fields[f].kind, values[f], class_index);
+        lua_rawset(lua, -3);
+      }
+    }
+
+    void push_value(lua_State* lua, const function_descriptor& row, const device_call& call, const int class_index) {
       const device_value& value = call.result;
+      const struct_descriptor* shape = row.returns.shape;
+      if (shape != nullptr && value.kind == device_value_kind::STRUCT && call.fields.has_value()) {
+        push_struct(lua, *shape, *call.fields, class_index);
+        return;
+      }
+      if (shape != nullptr && value.kind == device_value_kind::STRUCT_LIST && call.fields.has_value() && !shape->fields.empty()) {
+        const size_t each = shape->fields.size();
+        const size_t count = call.fields->size() / each;
+        lua_createtable(lua, static_cast<int>(count), 0);
+        for (size_t i = 0; i < count; ++i) {
+          push_struct(lua, *shape, std::span<const device_value>{ *call.fields }.subspan(i * each, each), class_index);
+          lua_rawseti(lua, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return;
+      }
       switch (value.kind) {
         case device_value_kind::INTEGER:
         case device_value_kind::ASSET: lua_pushinteger(lua, value.integer); break;
@@ -281,7 +323,7 @@ namespace other {
       if (row.returns.kind == device_value_kind::NOTHING) {
         lua_pushboolean(lua, call.status == VM_OK ? 1 : 0);
       } else {
-        push_value(lua, call, lua_upvalueindex(kObjectClassUpvalue));
+        push_value(lua, row, call, lua_upvalueindex(kObjectClassUpvalue));
       }
       if (call.status == VM_OK) {
         return 1;
@@ -435,12 +477,8 @@ namespace other {
       return result;
     }
 
-    void push_asset_path(lua_State* lua, driver* host, const natural_t asset) {
-      if (asset == 0 || host == nullptr || !host->get_kernel().has_core_system<asset_system>()) {
-        lua_pushstring(lua, "");
-        return;
-      }
-      const std::string path = host->get_kernel().get_core_system<asset_system>().saved_path_of(asset);
+    void push_asset_path(lua_State* lua, const natural_t asset) {
+      const std::string path = asset != 0 ? script_assets::path(asset) : std::string{};
       lua_pushlstring(lua, path.data(), path.size());
     }
 
@@ -461,7 +499,7 @@ namespace other {
           lua_pushlstring(lua, text.data(), text.size());
         } break;
 
-        case field_kind::ASSET: push_asset_path(lua, static_cast<driver*>(lua_touserdata(lua, lua_upvalueindex(kViewHostUpvalue))), *static_cast<const natural_t*>(where)); break;
+        case field_kind::ASSET: push_asset_path(lua, *static_cast<const natural_t*>(where)); break;
         case field_kind::VEC2: sol::stack::push(lua, *static_cast<const glm::vec2*>(where)); break;
         case field_kind::VEC3: sol::stack::push(lua, *static_cast<const glm::vec3*>(where)); break;
         case field_kind::VEC4: sol::stack::push(lua, *static_cast<const glm::vec4*>(where)); break;
@@ -482,14 +520,9 @@ namespace other {
       }
     }
 
-    /// the id a path names, 0 for none. it is found as a scene's file finds it
-    natural_t asset_of_path(const std::string& path) {
-      const auto& find = serialization::default_codec_services().resolve_asset;
-      return path.empty() || find == nullptr ? 0 : find(path, filepath{});
-    }
-
-    /// false when what Lua gave is not what the field holds
-    bool store_field(lua_State* lua, const int index, void* owner, const field_binding_descriptor& field) {
+    /// false when what Lua gave is not what the field holds. why is filled where there is
+    ///  more to say than the two kinds
+    bool store_field(lua_State* lua, const int index, void* owner, const field_binding_descriptor& field, std::string& why) {
       void* where = field.address_in(owner);
       switch (component_fields::kind_of(field)) {
         case field_kind::BOOL:
@@ -533,16 +566,29 @@ namespace other {
           return true;
         }
 
-        /// a path, or nothing for no asset
+        /// an asset a script holds, a path, or nothing for no asset
         case field_kind::ASSET: {
           if (lua_isnil(lua, index)) {
             *static_cast<natural_t*>(where) = 0;
             return true;
           }
+          if (lua_isinteger(lua, index) != 0) {
+            const natural_t held = static_cast<natural_t>(lua_tointeger(lua, index));
+            if (!script_assets::fits(held, field.asset_kind, &why)) {
+              return false;
+            }
+            *static_cast<natural_t*>(where) = held;
+            return true;
+          }
           if (lua_type(lua, index) != LUA_TSTRING) {
             return false;
           }
-          *static_cast<natural_t*>(where) = asset_of_path(std::string{ lua_tostring(lua, index) });
+          /// read as every script's path is, and of the field's kind before it is loaded
+          const natural_t named = script_assets::of_path(lua_tostring(lua, index), field.asset_kind, &why);
+          if (!why.empty()) {
+            return false;
+          }
+          *static_cast<natural_t*>(where) = named;
           return true;
         }
 
@@ -594,7 +640,7 @@ namespace other {
         case field_kind::FLOAT:
         case field_kind::DOUBLE: return "number";
         case field_kind::TEXT: return "text";
-        case field_kind::ASSET: return "path of an asset";
+        case field_kind::ASSET: return "path of an asset, or an asset that is held";
         case field_kind::VEC2: return "Vec2";
         case field_kind::VEC3: return "Vec3";
         case field_kind::VEC4: return "Vec4";
@@ -667,8 +713,13 @@ namespace other {
         push_text(lua, "'{}' has no field '{}'; it has: {}", at.component->name, key, list_fields(*at.fields));
         return kRaise;
       }
-      if (!store_field(lua, 3, at.owner, *field)) {
-        push_text(lua, "'{}' of '{}' is a {} and was given a {}", key, at.component->name, field_kind_name(*field), luaL_typename(lua, 3));
+      std::string why;
+      if (!store_field(lua, 3, at.owner, *field, why)) {
+        if (why.empty()) {
+          push_text(lua, "'{}' of '{}' is a {} and was given a {}", key, at.component->name, field_kind_name(*field), luaL_typename(lua, 3));
+        } else {
+          push_text(lua, "'{}' of '{}' was not set: {}", key, at.component->name, why);
+        }
         return kRaise;
       }
       return 0;
@@ -828,27 +879,48 @@ namespace other {
       if (device == nullptr) {
         continue;
       }
-      const sol::table owner = table_of(lua_state, other, lua_device_table(device->device_name()));
+      sol::table owner = table_of(lua_state, other, lua_device_table(device->device_name()));
       if (!owner.valid()) {
         continue;
       }
+      const bool methods_of_objects = device->device_name() == "object" || device->device_name() == "transform";
 
       for (const function_descriptor& row : device->functions()) {
         if (row.program_only || row.run == nullptr) {
           continue;
         }
         const std::string name = lua_row_name(row.name);
-        /// what Lua's own files wrote under the name does more than the row, and stays
+        /// what Lua's own files wrote under the name does more than the row, and stays.
+        ///  the row is kept beside it in 'Rows', for that function to call
         const sol::object held = owner[name];
+        sol::table into = owner;
         if (is_lua_function(lua, held)) {
-          continue;
+          const sol::object rows = owner["Rows"];
+          into = rows.get_type() == sol::type::table ? rows.as<sol::table>() : lua_state.create_table();
+          owner["Rows"] = into;
         }
 
-        owner.push(lua);
+        into.push(lua);
         lua_pushlightuserdata(lua, device);
         lua_pushlightuserdata(lua, const_cast<function_descriptor*>(&row));
         lua_pushlightuserdata(lua, host);
         owner.push(lua);
+        object_class.push(lua);
+        lua_pushcclosure(lua, &raising<&call_row>, 5);
+        lua_setfield(lua, -2, name.c_str());
+        lua_pop(lua, 1);
+
+        /// a row about an object is the object's own as well: door:Forward(). the object
+        ///  is the row's first value, so nothing is left off before it. a function Lua's
+        ///  own files gave an object under the name stays
+        if (!methods_of_objects || row.params.empty() || row.params.front().kind != device_value_kind::OBJECT || is_lua_function(lua, object_class[name])) {
+          continue;
+        }
+        object_class.push(lua);
+        lua_pushlightuserdata(lua, device);
+        lua_pushlightuserdata(lua, const_cast<function_descriptor*>(&row));
+        lua_pushlightuserdata(lua, host);
+        lua_pushnil(lua);
         object_class.push(lua);
         lua_pushcclosure(lua, &raising<&call_row>, 5);
         lua_setfield(lua, -2, name.c_str());

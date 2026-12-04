@@ -52,8 +52,9 @@ namespace other {
     };
     /// how many instructions a called block may run before it is taken not to end
     constexpr static inline uint32_t kCallInstructionLimit = 100000;
-    /// how many values a call hands over, in the first registers
-    constexpr static inline size_t kCallArguments = 4;
+    /// how many values a call hands over, in the first registers: as many as a function
+    ///  of the language and a handler of an event can name
+    constexpr static inline size_t kCallArguments = 8;
     /// runs the block at an address of the loaded program (as its header writes addresses)
     ///  to its return, and leaves the device as it was: where it was in its own program,
     ///  its registers, and whether it was stopped or waiting. a block that stops the device,

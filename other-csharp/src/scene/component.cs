@@ -153,6 +153,13 @@ namespace Other
       unsafe { OtherABI.NativeSetFieldU64(ObjectId, component_id, FieldId(prop), value); }
     }
 
+    /// an asset a script holds, put where a component has an asset; null for none. the
+    ///  engine refuses one of another kind than the field's, and says so in the log
+    protected void SetAsset(AssetHold value, [CallerMemberName] string prop = "")
+    {
+      SetU64(value != null ? value.Id : 0, prop);
+    }
+
     protected float GetF32([CallerMemberName] string prop = "")
     {
       float v = 0;

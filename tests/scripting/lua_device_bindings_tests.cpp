@@ -168,6 +168,9 @@ namespace other {
     };
     constexpr shim_over_row kShimsOverRows[] = {
       { "project", "load", "Lua's asks by the event, which is taken up after the frame: the row loads at once, under the Lua that called it" },
+      { "event", "trigger", "Lua's sends a value with the event, of any kind Lua has: the row sends the kinds a program has" },
+      { "scene", "active", "Lua's gives the active scene's name and whether it plays beside its id: the row gives the id alone" },
+      { "scene", "id", "Lua's with no name gives the active scene's id, and with a name calls the row" },
     };
 
     /// what a program or Lua writes for an argument of a kind, when any will do
@@ -176,11 +179,11 @@ namespace other {
         case device_value_kind::TEXT: return "\"x\"";
         case device_value_kind::BOOLEAN: return "false";
         case device_value_kind::DECIMAL: return for_lua ? "0.5" : "0";
-        /// only a program's rows take these: Lua reaches a component's fields by their names
-        case device_value_kind::VEC2: return "[0.0, 0.0]";
-        case device_value_kind::VEC3: return "[0.0, 0.0, 0.0]";
-        case device_value_kind::VEC4: return "[0.0, 0.0, 0.0, 0.0]";
-        case device_value_kind::QUAT: return "component.get_quat(0, 0, 0)";
+        case device_value_kind::VEC2: return for_lua ? "Vec2.new(0, 0)" : "[0.0, 0.0]";
+        case device_value_kind::VEC3: return for_lua ? "Vec3.new(0, 0, 0)" : "[0.0, 0.0, 0.0]";
+        case device_value_kind::VEC4: return for_lua ? "Vec4.new(0, 0, 0, 0)" : "[0.0, 0.0, 0.0, 0.0]";
+        /// a program has a turn only from a row that gives one
+        case device_value_kind::QUAT: return for_lua ? "Quat.new(1, 0, 0, 0)" : "component.get_quat(0, 0, 0)";
         default: return "0";
       }
     }
@@ -578,6 +581,11 @@ namespace other {
         if (shim != std::end(kShimsOverRows)) {
           EXPECT_EQ(kind.get<std::string>(), "Lua") << function << " is the row, and is listed as standing over it";
           EXPECT_FALSE(shim->why.empty());
+          /// and the row is still Lua's, beside it
+          const std::string kept = std::format("{}.Rows.{}", table, lua_row_name(row.name));
+          const sol::protected_function_result kept_kind = lua(std::format("return debug.getinfo({}, 'S').what", kept));
+          ASSERT_TRUE(kept_kind.valid()) << kept << " is not there";
+          EXPECT_EQ(kept_kind.get<std::string>(), "C") << kept;
           continue;
         }
         ASSERT_EQ(kind.get<std::string>(), "C") << function << " is a function of Lua's files and nothing says why it stays";

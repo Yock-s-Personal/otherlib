@@ -177,6 +177,8 @@ namespace Other.Core
     public bool Flags;
     /// a text that is the name of an object
     public bool NamesObject;
+    /// a number that is a mask of the project's physics layers, a bit for each
+    public bool LayerMask;
     /// the kind of asset a path is of (the engine's own number for it); -1 for any
     public int AssetKind = -1;
     /// a struct's own fields
@@ -255,6 +257,7 @@ namespace Other.Core
           else if (Is(about.Name, "shown")) { description.Shown = Encoding.UTF8.GetString(about.Body).Split('\n', StringSplitOptions.RemoveEmptyEntries); }
           else if (Is(about.Name, "flags") && about.Body.Length == 1) { description.Flags = about.Body[0] != 0; }
           else if (Is(about.Name, "names-object") && about.Body.Length == 1) { description.NamesObject = about.Body[0] != 0; }
+          else if (Is(about.Name, "layer-mask") && about.Body.Length == 1) { description.LayerMask = about.Body[0] != 0; }
           else if (Is(about.Name, "asset-kind") && about.Body.Length == 4) { description.AssetKind = (int)BinaryPrimitives.ReadUInt32LittleEndian(about.Body); }
           else if (Is(about.Name, "fields"))
           {

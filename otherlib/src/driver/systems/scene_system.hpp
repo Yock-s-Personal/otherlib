@@ -16,6 +16,14 @@
 
 namespace other {
 
+  class event_system;
+
+  /// raised once when a clip that does not loop comes to its end: the object and the
+  ///  clip's name. not raised for one a script stopped
+  constexpr inline std::string_view kAnimationFinishedEvent = "animation.finished";
+  /// tells the clips that came to their end in the scene's last update
+  void raise_animation_ends(event_system& events, const scene& active);
+
   class OTHER_CLASS scene_system : public core_system<scene_system> {
    public:
     scene_system(driver* driver_instance)
@@ -76,6 +84,8 @@ namespace other {
     void run_click_functions(scene& s, natural_t button_object);
     /// whether a function a transition names is there to be run now
     bool has_transition_function(const transition_function& function);
+    /// whether a component of any scene that is loaded has the asset in a field
+    bool names_asset(natural_t asset_id);
 
     void push_scene_object_to_context_stack(scene_object* object);
     scene_object* pop_scene_object_from_context_stack();
@@ -131,6 +141,8 @@ namespace other {
     ///  pointer is over the game's UI, what the keys and a gamepad ask of it, what
     ///  happened to its buttons sent as events, and the click that was made
     void point_at_game_ui(driver_kernel* kernel, scene& active, double dt);
+    /// what met, parted or broke in the scene since it was last asked, each as an event
+    void raise_physics_events(scene& active);
     /// what the keys and a gamepad ask of the game's UI this frame: the project's own
     ///  actions where its input map has them, and the engine's keys where it has not
     gui::navigation read_ui_navigation(double dt);

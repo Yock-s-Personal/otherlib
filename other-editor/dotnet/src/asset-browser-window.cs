@@ -390,7 +390,7 @@ namespace Other.Editor
       {
         return;
       }
-      save_in -= Time.DeltaTime;
+      save_in -= Time.UnscaledDeltaTime;
       if (save_in < 0f)
       {
         Keep();
@@ -1188,7 +1188,7 @@ namespace Other.Editor
     {
       if (message_left > 0f)
       {
-        message_left -= Time.DeltaTime;
+        message_left -= Time.UnscaledDeltaTime;
         UIWidgets.TextColored(kProblem, message);
         return;
       }

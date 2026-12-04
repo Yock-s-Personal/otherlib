@@ -6,6 +6,8 @@
 #include "input/input_system.hpp"
 
 #include "driver/driver.hpp"
+#include "scripting/game_input.hpp"
+#include "scripting/script_window.hpp"
 
 namespace other {
 
@@ -17,11 +19,19 @@ namespace other {
     input->push_context("driver-core");
 
     input->on_input_change_state([this, kernel](const input_state_change_event& e) { handle_input_event(kernel, e); });
+    /// a pad that comes and one that goes are events a script listens to, with its number
+    input->on_gamepad_connection([this, kernel](const gamepad_connection_event& e) {
+      if (kernel->has_core_system<event_driver_system>()) {
+        sibling<event_driver_system>(*kernel).trigger_event(kernel, e.connected ? "input.gamepad-connected" : "input.gamepad-disconnected", value{ static_cast<int64_t>(e.pad_index) });
+      }
+    });
   }
 
   void input_driver_system::tick(driver_kernel* kernel, double dt) {
     PROFILE_SECTION("input_driver_system::tick");
     subsystem<input_system>::get()->update();
+    game_input::tick(get_driver());
+    script_window::tick(get_driver());
   }
 
   void input_driver_system::shutdown(driver_kernel* kernel) {

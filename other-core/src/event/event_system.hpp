@@ -77,6 +77,8 @@ namespace other {
 
     bool has_event(const std::string_view name) const;
     bool has_event(natural_t event_id) const;
+    /// whether anything would be called: what is costly to work out is not, for nobody
+    bool has_listeners(const std::string_view name) const;
 
     /// number of live timer entries; a recurring event holds exactly one for its lifetime
     natural_t active_timer_count() const;

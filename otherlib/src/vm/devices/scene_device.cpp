@@ -110,13 +110,13 @@ namespace other {
     constexpr value_descriptor kState = { device_value_kind::INTEGER, "state", "SceneState" };
 
     constexpr function_descriptor kFunctions[] = {
-      { scene_device::LOAD_SCENE, "load_scene", kPathParams, kNothing, &load_scene, VM_SE_WRITES_HOST | VM_SE_MAY_BLOCK },
-      { scene_device::GET_ACTIVE_SCENE_ID, "get_active_scene_id", {}, kSceneId, &get_active_scene_id, VM_SE_PURE },
+      { scene_device::LOAD_SCENE, "load_file", kPathParams, kNothing, &load_scene, VM_SE_WRITES_HOST | VM_SE_MAY_BLOCK },
+      { scene_device::GET_ACTIVE_SCENE_ID, "active", {}, kSceneId, &get_active_scene_id, VM_SE_PURE },
       { scene_device::FIND_OBJECT, "find_object", kObjectNameParams, kObject, &find_object, VM_SE_WRITES_HOST },
       { scene_device::CREATE_OBJECT, "create_object", kObjectNameParams, kObject, &create_object, VM_SE_WRITES_HOST },
       { scene_device::DESTROY_OBJECT, "destroy_object", kObjectNameParams, kDone, &destroy_object, VM_SE_WRITES_HOST },
       { scene_device::SET_OBJECT_VISIBLE, "set_object_visible", kSetVisibleParams, kDone, &set_object_visible, VM_SE_WRITES_HOST },
-      { scene_device::GET_SCENE_ID, "get_scene_id", kSceneParams, kSceneId, &get_scene_id, VM_SE_PURE },
+      { scene_device::GET_SCENE_ID, "id", kSceneParams, kSceneId, &get_scene_id, VM_SE_PURE },
       { scene_device::CHANGE, "change", kSceneParams, kTaken, &change, VM_SE_WRITES_HOST },
       { scene_device::FOLLOW, "follow", kFollowParams, kTaken, &follow, VM_SE_WRITES_HOST },
       { scene_device::LOAD, "load", kSceneParams, kTaken, &load, VM_SE_WRITES_HOST },

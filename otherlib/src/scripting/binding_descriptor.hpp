@@ -61,6 +61,8 @@ namespace other {
     asset::type asset_kind = asset::EMPTY;
     /// its text is the name of an object of the scene
     bool names_object = false;
+    /// its number is a mask of the project's physics layers
+    bool is_layer_mask = false;
     /// the enum it is of, or that its number is said to be one of; null for neither
     const enum_description* enumeration = nullptr;
 
@@ -260,6 +262,9 @@ namespace other {
     }
     if constexpr (refl::descriptor::has_attribute<attr::object_name>(member)) {
       fd.names_object = true;
+    }
+    if constexpr (refl::descriptor::has_attribute<attr::layer_mask>(member)) {
+      fd.is_layer_mask = true;
     }
     if constexpr (refl::descriptor::has_attribute<attr::enum_of>(member)) {
       using said_t = std::remove_cvref_t<decltype(refl::descriptor::get_attribute<attr::enum_of>(member))>;

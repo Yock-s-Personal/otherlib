@@ -75,6 +75,7 @@ public static class BehaviorProbe
   private static readonly List<string> notes = new();
 
   internal static void Note(string what) { notes.Add(what); }
+  internal static bool Noted(string what) { return notes.Contains(what); }
 
   public static int Count() { return notes.Count; }
 

@@ -46,9 +46,12 @@ namespace other {
 
     input_action& bind(input_source src, float scale = 1.f, uint8_t component = 0);
     input_action& bind_key(key_code key, modifier_flags mods = modifier_flags::NONE, float scale = 1.f, uint8_t component = 0);
-    input_action& bind_gamepad_button(gamepad_button btn, float scale = 1.f);
-    input_action& bind_gamepad_axis(gamepad_axis axis, float threshold = 0.5f, float scale = 1.f, uint8_t component = 0);
+    /// pad below 0 is the first pad there is
+    input_action& bind_gamepad_button(gamepad_button btn, float scale = 1.f, int8_t pad = -1);
+    input_action& bind_gamepad_axis(gamepad_axis axis, float threshold = 0.5f, float scale = 1.f, uint8_t component = 0, int8_t pad = -1);
     input_action& bind_mouse_button(mouse_button btn, float scale = 1.f);
+    /// what it gives is pixels moved or wheel steps turned, and is not held to -1 to 1
+    input_action& bind_mouse_axis(mouse_axis axis, float scale = 1.f, uint8_t component = 0);
     input_action& set_captures_text(bool v = true);
   };
 
@@ -72,6 +75,8 @@ namespace other {
     /// if true, input that this context does not consume falls through to the next context on the stack
     /// if false, this context blocks all input from reaching lower contexts.
     bool transparent = false;
+    /// made by a game's script while it plays, and gone when the play ends
+    bool from_script = false;
 
     context_transition_callback on_enter = nullptr;
     context_transition_callback on_exit = nullptr;

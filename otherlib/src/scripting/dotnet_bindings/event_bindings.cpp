@@ -70,60 +70,9 @@ namespace other {
         env->call_static_dotnet_method<int32_t>("Other.Core.Events", "Dispatch", subscription_id, static_cast<int32_t>(kind), data, count);
       }
 
-      /// integers narrower than 32 bits are widened; a kind a script has no type for goes
-      ///  as NONE, which still reaches handlers that take no data
       void deliver(natural_t subscription_id, const value& data) {
         PROFILE_SECTION("bindings::deliver-script-event");
-        if (data.is_empty()) {
-          dispatch(subscription_id, script_value_kind::NONE, nullptr, 0);
-          return;
-        }
-
-        switch (data.type()) {
-          case value_type::OEBOOL: {
-            const uint32_t v = static_cast<const bool&>(data) ? 1u : 0u;
-            dispatch(subscription_id, script_value_kind::BOOL, &v, 1);
-          } break;
-
-          case value_type::INT8: {
-            const int32_t v = static_cast<const int8_t&>(data);
-            dispatch(subscription_id, script_value_kind::INT32, &v, 1);
-          } break;
-
-          case value_type::INT16: {
-            const int32_t v = static_cast<const int16_t&>(data);
-            dispatch(subscription_id, script_value_kind::INT32, &v, 1);
-          } break;
-
-          case value_type::INT32: dispatch(subscription_id, script_value_kind::INT32, &static_cast<const int32_t&>(data), 1); break;
-          case value_type::INT64: dispatch(subscription_id, script_value_kind::INT64, &static_cast<const int64_t&>(data), 1); break;
-
-          case value_type::UINT8: {
-            const uint32_t v = static_cast<const uint8_t&>(data);
-            dispatch(subscription_id, script_value_kind::UINT32, &v, 1);
-          } break;
-
-          case value_type::UINT16: {
-            const uint32_t v = static_cast<const uint16_t&>(data);
-            dispatch(subscription_id, script_value_kind::UINT32, &v, 1);
-          } break;
-
-          case value_type::UINT32: dispatch(subscription_id, script_value_kind::UINT32, &static_cast<const uint32_t&>(data), 1); break;
-          case value_type::UINT64: dispatch(subscription_id, script_value_kind::UINT64, &static_cast<const uint64_t&>(data), 1); break;
-          case value_type::FLOAT: dispatch(subscription_id, script_value_kind::FLOAT, &static_cast<const float&>(data), 1); break;
-          case value_type::DOUBLE: dispatch(subscription_id, script_value_kind::DOUBLE, &static_cast<const double&>(data), 1); break;
-
-          case value_type::STRING: {
-            const std::string text = data.as_string();
-            dispatch(subscription_id, script_value_kind::TEXT, text.data(), static_cast<int32_t>(text.size()));
-          } break;
-
-          case value_type::VEC2: dispatch(subscription_id, script_value_kind::VEC2, &static_cast<const glm::vec2&>(data), 2); break;
-          case value_type::VEC3: dispatch(subscription_id, script_value_kind::VEC3, &static_cast<const glm::vec3&>(data), 3); break;
-          case value_type::VEC4: dispatch(subscription_id, script_value_kind::VEC4, &static_cast<const glm::vec4&>(data), 4); break;
-
-          default: dispatch(subscription_id, script_value_kind::NONE, nullptr, 0); break;
-        }
+        script_values::give(data, [subscription_id](const script_value_kind kind, const void* bytes, const int32_t count) { dispatch(subscription_id, kind, bytes, count); });
       }
 
       /// scripts are called from the main thread only. an event raised on another is kept,
@@ -157,29 +106,19 @@ namespace other {
       }
     }
 
-    void native_event_trigger_with_value(const char* event_name, int32_t kind, const void* data) {
+    void native_event_trigger_with_value(const char* event_name, const int32_t kind, const void* data, const int32_t count) {
       event_system* ev = events();
       if (ev == nullptr) {
         return;
       }
-      if (data == nullptr) {
+      const script_value_kind what = static_cast<script_value_kind>(kind);
+      if (what == script_value_kind::NONE || (data == nullptr && what != script_value_kind::NAMED)) {
         ev->trigger_event(event_name);
         return;
       }
-
-      switch (static_cast<script_value_kind>(kind)) {
-        case script_value_kind::BOOL: ev->trigger_event(event_name, *static_cast<const uint32_t*>(data) != 0); break;
-        case script_value_kind::INT32: ev->trigger_event(event_name, *static_cast<const int32_t*>(data)); break;
-        case script_value_kind::UINT32: ev->trigger_event(event_name, *static_cast<const uint32_t*>(data)); break;
-        case script_value_kind::INT64: ev->trigger_event(event_name, *static_cast<const int64_t*>(data)); break;
-        case script_value_kind::UINT64: ev->trigger_event(event_name, *static_cast<const uint64_t*>(data)); break;
-        case script_value_kind::FLOAT: ev->trigger_event(event_name, *static_cast<const float*>(data)); break;
-        case script_value_kind::DOUBLE: ev->trigger_event(event_name, *static_cast<const double*>(data)); break;
-        case script_value_kind::TEXT: ev->trigger_event(event_name, std::string{ static_cast<const char*>(data) }); break;
-        case script_value_kind::VEC2: ev->trigger_event(event_name, *static_cast<const glm::vec2*>(data)); break;
-        case script_value_kind::VEC3: ev->trigger_event(event_name, *static_cast<const glm::vec3*>(data)); break;
-        case script_value_kind::VEC4: ev->trigger_event(event_name, *static_cast<const glm::vec4*>(data)); break;
-        default: ev->trigger_event(event_name); break;
+      /// an event nobody has listened to has nobody to carry the value to
+      if (ev->has_event(event_name)) {
+        ev->trigger_event(event_name, script_values::take(what, data, count));
       }
     }
 
@@ -228,6 +167,10 @@ namespace other {
     void set_script_event_system(event_system* events) {
       release_script_subscriptions();
       bridge().events_override = events;
+    }
+
+    event_system* given_script_event_system() {
+      return bridge().events_override;
     }
 
     void deliver_queued_script_events() {

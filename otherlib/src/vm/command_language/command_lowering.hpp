@@ -33,6 +33,8 @@ namespace other {
     CMD_KIND_VEC4,
     /// kept and handed on, and not worked with
     CMD_KIND_QUAT,
+    /// what a row gives as several values under names: kept in a variable, and read by them
+    CMD_KIND_STRUCT,
     /// what a command that gives nothing back gives
     CMD_KIND_NOTHING,
   };
@@ -61,8 +63,10 @@ namespace other {
     command_scene_moment moment = CMD_SCENE_MOMENT_NONE;
     std::string scene;
     std::string other;
-    /// a handler of an event that names what it is handed: the kind it takes it as
+    /// a handler of an event that names what it is handed: the kind it takes each as,
+    ///  and what it calls each
     ostd::vector<device_value_kind> takes = {};
+    ostd::vector<std::string> take_names = {};
     source_location at = {};
   };
 
@@ -139,6 +143,8 @@ namespace other {
       opt<size_t> constant_text = std::nullopt;
       /// set for a file-level 'let name = "A" |> "B"': the texts of the two scenes. no field
       opt<std::pair<size_t, size_t>> edge = std::nullopt;
+      /// a struct's: what its values are. each is in fields of its own, under field and its name
+      const struct_descriptor* shape = nullptr;
     };
 
     struct pooled_text {
@@ -157,6 +163,17 @@ namespace other {
       std::string place = "";
       /// nothing else names those fields, so a new variable can take them as its own
       bool owned = false;
+      /// a struct's, which is in fields as a vector is
+      const struct_descriptor* shape = nullptr;
+    };
+
+    /// 'hit.point', 'hit.point.y': one value of a struct a variable holds
+    struct struct_part {
+      /// the name its fields share, as a vector's do; a value of one field has one
+      std::string place;
+      command_kind kind = CMD_KIND_WHOLE;
+      /// one number of a value that is a vector
+      opt<size_t> part = std::nullopt;
     };
 
     struct function_info {
@@ -204,7 +221,12 @@ namespace other {
       /// the field of the variable that holds the object
       std::string object;
       const component_binding_descriptor* component = nullptr;
+      /// the last one of the way down: a field of the component, or of a struct inside it
       const field_binding_descriptor* field = nullptr;
+      /// the number of the way down, which the component device's rows take
+      uint64_t id = 0;
+      /// it is, or a struct it is inside is
+      bool read_only = false;
       /// what the field is to a script
       command_kind kind = CMD_KIND_WHOLE;
       /// one number of a field that is a vector
@@ -331,6 +353,17 @@ namespace other {
     opt<command_kind> conversion_kind(const command_expr& call) const;
     /// 'v.x': the field of a vector variable's part. none for anything else
     opt<std::string> vector_part(const command_expr& expr) const;
+
+    /// what struct an expression gives: a variable that holds one, or a row that gives one.
+    ///  none for anything else
+    const struct_descriptor* struct_of(const command_expr& expr) const;
+    /// the same, worked out: where the struct is. only for what struct_of names
+    lowered lower_struct(const command_expr& expr);
+    /// none when the head is no variable that holds a struct. a name the struct has not stops it
+    opt<struct_part> struct_part_of(const command_expr& expr) const;
+    /// fields one after the other for each of a struct's values. gives the name they share
+    std::string new_struct_place(std::string_view prefix, const struct_descriptor& shape, std::string_view name = "");
+    void copy_struct(const std::string& from, const std::string& to, const struct_descriptor& shape);
     command_kind kind_from(const std::string& word, const source_span& span, std::string_view of) const;
 
     /// a value of an enum, as it was written: which enum, and its number

@@ -39,14 +39,26 @@ namespace other {
 
     void step_simulation(double delta_time);
 
-    /// hard-set a body's pose (and zero velocities) without waking it
-    void teleport_body(physics_body* body, const glm::mat4& world_transform);
+    /// hard-set a body's pose. as the options stand: zero velocities, and not woken
+    void teleport_body(physics_body* body, const glm::mat4& world_transform, const teleport_options& how = {});
     /// sweep a kinematic body toward the target pose over one fixed step
     void move_kinematic(physics_body* body, const glm::mat4& world_transform, double step);
     void interpolate_active_transforms(double alpha);
 
     physics_body* create_physics_body(const physics_body::settings& settings, const glm::mat4& world_transform);
     void destroy_physics_body(physics_body* body);
+    /// a body out of the world meets nothing and does not move, and is not asked to: a
+    ///  force, a speed or a sweep given to it meanwhile is dropped
+    void set_body_in_world(physics_body* body, bool in_world);
+
+    /// new settings for a live body, which keeps its speed: everything but its type and its
+    ///  shape, which are whoever asks to see to (the body is made again for the first)
+    void apply_settings(physics_body* body, const physics_body::settings& settings);
+    /// the project's layers changed: every body's are worked out again
+    void refresh_layers();
+
+    void set_gravity(const glm::vec3& gravity);
+    glm::vec3 get_gravity() const;
 
     /// rebuilds the body's collider from its authored desc; geometry required for hull/mesh,
     ///  fit_bounds for fit_render_bounds. a build that can't proceed leaves `applied` untouched for retry
@@ -66,7 +78,17 @@ namespace other {
     /// pull the last step's contact transitions; sensor end events are re-flagged here
     void drain_contacts(ostd::vector<contact_event>& out);
 
-    raycast_hit cast_ray(const glm::vec3& origin, const glm::vec3& direction, float max_distance);
+    /// the queries (physics_api has what each gives). a line of no length or direction
+    ///  meets nothing
+    raycast_hit cast_ray(const glm::vec3& origin, const glm::vec3& direction, float max_distance, const query_filter& filter = {});
+    void cast_ray_all(const glm::vec3& origin, const glm::vec3& direction, float max_distance, const query_filter& filter,
+                      ostd::vector<raycast_hit>& out);
+    raycast_hit cast_shape(const query_shape& shape, const glm::vec3& origin, const glm::vec3& direction, float max_distance,
+                           const query_filter& filter = {});
+    void cast_shape_all(const query_shape& shape, const glm::vec3& origin, const glm::vec3& direction, float max_distance,
+                        const query_filter& filter, ostd::vector<raycast_hit>& out);
+    /// the objects whose bodies a shape at a place is in
+    void overlap_shape(const query_shape& shape, const glm::vec3& at, const query_filter& filter, ostd::vector<natural_t>& out);
 
     /// walks a kinematic body's capsule for one step (physics_api::walk_character)
     character_walk walk_character(physics_body* body, const character_shape& shape, const glm::vec3& from, const glm::vec3& velocity, double step);
@@ -108,6 +130,11 @@ namespace other {
     std::array<live_body, kMaxPhysicsBodies> live_objects = {};
 
     glm::mat4 interpolate_transform(const glm::mat4& previous, const glm::mat4& current, double alpha) const;
+
+    /// a body's layers from its settings and the project's table
+    void resolve_layers(physics_body* body) const;
+    void give_settings(physics_body* body);
+    void name_owners(std::span<raycast_hit> hits);
   };
 
 }  // namespace other

@@ -4,6 +4,10 @@
 #ifndef OTHERLIB_VM_DEVICE_UTILS_HPP
 #define OTHERLIB_VM_DEVICE_UTILS_HPP
 
+#include "core/value.hpp"
+
+#include "vm/vm_function.hpp"
+
 namespace other {
 
   struct other_command_device;
@@ -29,6 +33,10 @@ namespace other {
     opt<uint64_t> keep_device_text(other_command_device* device, std::string_view text);
     /// the same for a vector: the address of the first of its decimals
     opt<uint64_t> keep_device_decimals(other_command_device* device, std::span<const double> values);
+
+    /// what a device was handed, as an event and a message carry it. an object and an
+    ///  asset go as their ids; nothing for a list and for a struct
+    value device_value_as_value(const device_value& given);
 
   }  // namespace detail
 }  // namespace other

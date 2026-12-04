@@ -60,6 +60,12 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, NativeBool32> NativeGetObjectVisible;
     [NativeFunction("SceneSetObjectVisible")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, NativeBool32, void> NativeSetObjectVisible;
+    [NativeFunction("SceneGetObjectActive")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, NativeBool32, NativeBool32> NativeGetObjectActive;
+    [NativeFunction("SceneSetObjectActive")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, NativeBool32, void> NativeSetObjectActive;
+    [NativeFunction("SceneInstantiatePrefabAt")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, UInt64, float, float, float, float, float, float, float, UInt64> NativeInstantiatePrefabAt;
 
     /// a new object at the top of the scene. null when there is no scene to make it in
     public static SceneObject CreateObject(string name, Vec3 position = default)
@@ -88,12 +94,20 @@ namespace Other
     /// the same, the top put at a place in the world
     public static SceneObject? Instantiate(string prefab, Vec3 position, SceneObject? parent = null)
     {
-      SceneObject? made = Instantiate(prefab, parent);
-      if (made != null)
+      return Instantiate(prefab, position, Quaternion.Identity, parent);
+    }
+
+    /// the same, the top put at a place and a turn in the world. it is there before any
+    ///  script of what was made is told it is awake: an Awake reads where it was put
+    public static SceneObject? Instantiate(string prefab, Vec3 position, Quaternion rotation, SceneObject? parent = null)
+    {
+      unsafe
       {
-        made.Transform.Position = position;
+        using var prefab_utf8 = new Utf8Arg(prefab, stackalloc byte[Utf8Arg.StackSize]);
+        ulong made = NativeInstantiatePrefabAt(prefab_utf8.Pointer, parent != null ? parent.ObjectID : 0, position.X, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z,
+                                               rotation.W);
+        return made != 0 ? SceneObject.FromId(made) : null;
       }
-      return made;
     }
 
     /// the top of the prefab's instance an object is part of, and the prefab it names.
@@ -325,5 +339,7 @@ namespace Other
 
     public static bool GetObjectVisible(ulong id) { unsafe { return NativeGetObjectVisible(id); } }
     public static void SetObjectVisible(ulong id, bool visible) { unsafe { NativeSetObjectVisible(id, visible); } }
+    public static bool GetObjectActive(ulong id, bool in_scene) { unsafe { return NativeGetObjectActive(id, in_scene); } }
+    public static void SetObjectActive(ulong id, bool active) { unsafe { NativeSetObjectActive(id, active); } }
   }
 }

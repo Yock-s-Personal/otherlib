@@ -16,12 +16,15 @@
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/render_component.hpp"
+#include "scene/object_transforms.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/driver.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
+#include "scripting/script_audio.hpp"
 
 #include "audio/audio_environment.hpp"
 
@@ -36,32 +39,10 @@ namespace other {
 
     namespace {
 
-      /// what a matrix does to lengths along each axis, and the turn that is left without it
-      glm::vec3 scale_of(const glm::mat4& matrix) {
-        return { glm::length(glm::vec3(matrix[0])), glm::length(glm::vec3(matrix[1])), glm::length(glm::vec3(matrix[2])) };
-      }
-
-      glm::quat rotation_of(const glm::mat4& matrix) {
-        constexpr float kMinScale = 1e-6f;
-        const glm::vec3 scale = scale_of(matrix);
-        const glm::mat3 turn{
-          glm::vec3(matrix[0]) / std::max(scale.x, kMinScale),
-          glm::vec3(matrix[1]) / std::max(scale.y, kMinScale),
-          glm::vec3(matrix[2]) / std::max(scale.z, kMinScale)
-        };
-        return glm::quat_cast(turn);
-      }
-
       /// null when there is no scene, or no such object in it
       scene* scene_with(natural_t id) {
         scene* active_scene = detail::get_active_scene();
         return active_scene != nullptr && active_scene->has_object(id) ? active_scene : nullptr;
-      }
-
-      /// what the object's own transform is placed under; the scene itself for one at the top
-      glm::mat4 parent_world_of(scene& s, natural_t id) {
-        const scene_object* parent = s.get_parent(id);
-        return parent != nullptr ? s.get_world_transform(parent->id) : glm::mat4(1.f);
       }
 
     }  // namespace
@@ -69,41 +50,86 @@ namespace other {
     void native_transform_get_world_position(natural_t id, float* out_position) {
       ASSERT_MAIN_THREAD();
       const scene* s = scene_with(id);
-      const glm::vec3 position = s != nullptr ? glm::vec3(s->get_world_transform(id)[3]) : glm::vec3(0.f);
+      const glm::vec3 position = s != nullptr ? object_transforms::world_position(*s, id) : glm::vec3(0.f);
       std::memcpy(out_position, &position[0], sizeof(float) * 3);
     }
 
     void native_transform_set_world_position(natural_t id, float x, float y, float z) {
       ASSERT_MAIN_THREAD();
-      scene* s = scene_with(id);
-      if (s == nullptr) {
-        return;
+      if (scene* s = scene_with(id); s != nullptr) {
+        object_transforms::set_world_position(*s, id, glm::vec3(x, y, z));
       }
-      s->get_transform(id).local_position = glm::vec3(glm::inverse(parent_world_of(*s, id)) * glm::vec4(x, y, z, 1.f));
     }
 
     void native_transform_get_world_rotation(natural_t id, float* out_rotation) {
       ASSERT_MAIN_THREAD();
       const scene* s = scene_with(id);
-      const glm::quat rotation = s != nullptr ? rotation_of(s->get_world_transform(id)) : glm::quat(1.f, 0.f, 0.f, 0.f);
+      const glm::quat rotation = s != nullptr ? object_transforms::world_rotation(*s, id) : glm::quat(1.f, 0.f, 0.f, 0.f);
       const float xyzw[4] = { rotation.x, rotation.y, rotation.z, rotation.w };
       std::memcpy(out_rotation, xyzw, sizeof(xyzw));
     }
 
     void native_transform_set_world_rotation(natural_t id, float x, float y, float z, float w) {
       ASSERT_MAIN_THREAD();
-      scene* s = scene_with(id);
-      if (s == nullptr) {
-        return;
+      if (scene* s = scene_with(id); s != nullptr) {
+        object_transforms::set_world_rotation(*s, id, glm::quat{ w, x, y, z });
       }
-      s->get_transform(id).local_rotation_quat = glm::inverse(rotation_of(parent_world_of(*s, id))) * glm::quat{ w, x, y, z };
     }
 
     void native_transform_get_world_scale(natural_t id, float* out_scale) {
       ASSERT_MAIN_THREAD();
       const scene* s = scene_with(id);
-      const glm::vec3 scale = s != nullptr ? scale_of(s->get_world_transform(id)) : glm::vec3(1.f);
+      const glm::vec3 scale = s != nullptr ? object_transforms::world_scale(*s, id) : glm::vec3(1.f);
       std::memcpy(out_scale, &scale[0], sizeof(float) * 3);
+    }
+
+    void native_transform_get_axis(natural_t id, int32_t which, float* out_axis) {
+      ASSERT_MAIN_THREAD();
+      const scene* s = scene_with(id);
+      glm::vec3 axis = which == 0 ? glm::vec3(0.f, 0.f, 1.f) : which == 1 ? glm::vec3(1.f, 0.f, 0.f) :
+                                                                            glm::vec3(0.f, 1.f, 0.f);
+      if (s != nullptr) {
+        axis = which == 0 ? object_transforms::forward(*s, id) : which == 1 ? object_transforms::right(*s, id) :
+                                                                              object_transforms::up(*s, id);
+      }
+      std::memcpy(out_axis, &axis[0], sizeof(float) * 3);
+    }
+
+    void native_transform_carry(natural_t id, int32_t what, float x, float y, float z, float* out_carried) {
+      ASSERT_MAIN_THREAD();
+      const scene* s = scene_with(id);
+      glm::vec3 carried = { x, y, z };
+      if (s != nullptr) {
+        switch (what) {
+          case 0: carried = object_transforms::point_to_world(*s, id, carried); break;
+          case 1: carried = object_transforms::point_to_local(*s, id, carried); break;
+          case 2: carried = object_transforms::direction_to_world(*s, id, carried); break;
+          case 3: carried = object_transforms::direction_to_local(*s, id, carried); break;
+          default: break;
+        }
+      }
+      std::memcpy(out_carried, &carried[0], sizeof(float) * 3);
+    }
+
+    void native_transform_look_at(natural_t id, float x, float y, float z, float up_x, float up_y, float up_z) {
+      ASSERT_MAIN_THREAD();
+      if (scene* s = scene_with(id); s != nullptr) {
+        object_transforms::look_at(*s, id, glm::vec3(x, y, z), glm::vec3(up_x, up_y, up_z));
+      }
+    }
+
+    void native_transform_move(natural_t id, float x, float y, float z) {
+      ASSERT_MAIN_THREAD();
+      if (scene* s = scene_with(id); s != nullptr) {
+        object_transforms::move_by(*s, id, glm::vec3(x, y, z));
+      }
+    }
+
+    void native_transform_turn(natural_t id, float x, float y, float z, float degrees) {
+      ASSERT_MAIN_THREAD();
+      if (scene* s = scene_with(id); s != nullptr) {
+        object_transforms::turn_by(*s, id, glm::vec3(x, y, z), degrees);
+      }
     }
 
     void native_transform_get_world_matrix(natural_t id, float* out_matrix) {
@@ -179,14 +205,8 @@ namespace other {
       if (active_scene->has_component<render_component>(object_id)) {
         render_component* comp = active_scene->get_component<render_component>(object_id);
         OTHER_ASSERT(comp != nullptr, "Render component not found for object with ID {}", object_id);
-        if (comp->material_asset_id != 0) {
-          driver* d = detail::get_dotnet_native_driver();
-          OTHER_ASSERT(d != nullptr, "Driver is null in native_render_component_get_material_path.");
-          asset* mat_asset = d->get_asset(comp->material_asset_id);
-          if (mat_asset != nullptr) {
-            result = mat_asset->load_path.generic_string();
-          }
-        }
+        /// as a scene saves it, which is one of the spellings the setter reads
+        result = script_assets::path(comp->material_asset_id);
       } else {
         /// no-op
       }
@@ -214,9 +234,7 @@ namespace other {
         return;
       }
 
-      driver* d = detail::get_dotnet_native_driver();
-      OTHER_ASSERT(d != nullptr, "Driver is null in native_render_component_set_material_path.");
-      const natural_t material_id = d->begin_asset_load(filepath{ path_str });
+      const natural_t material_id = script_assets::of_path(path_str, asset::MATERIAL);
       if (material_id == 0) {
         CORE_LOG_ERROR("Material '{}' could not begin loading for object ID {}.", path_str, object_id);
         return;
@@ -234,14 +252,7 @@ namespace other {
       if (active_scene->has_component<animation_component>(object_id)) {
         animation_component* comp = active_scene->get_component<animation_component>(object_id);
         OTHER_ASSERT(comp != nullptr, "Animation component not found for object with ID {}", object_id);
-        if (comp->animation_asset_id != 0) {
-          driver* d = detail::get_dotnet_native_driver();
-          OTHER_ASSERT(d != nullptr, "Driver is null in native_animation_component_get_clip_path.");
-          asset* clip_asset = d->get_asset(comp->animation_asset_id);
-          if (clip_asset != nullptr) {
-            result = clip_asset->load_path.generic_string();
-          }
-        }
+        result = script_assets::path(comp->animation_asset_id);
       } else {
         /// no-op
       }
@@ -270,9 +281,7 @@ namespace other {
         return;
       }
 
-      driver* d = detail::get_dotnet_native_driver();
-      OTHER_ASSERT(d != nullptr, "Driver is null in native_animation_component_set_clip_path.");
-      const natural_t clip_id = d->begin_asset_load(filepath{ path_str });
+      const natural_t clip_id = script_assets::of_path(path_str, asset::ANIMATION);
       if (clip_id == 0) {
         CORE_LOG_ERROR("Animation clip '{}' could not begin loading for object ID {}.", path_str, object_id);
         return;
@@ -672,14 +681,7 @@ namespace other {
       if (active_scene->has_component<audio_source_component>(object_id)) {
         audio_source_component* comp = active_scene->get_component<audio_source_component>(object_id);
         OTHER_ASSERT(comp != nullptr, "Audio source component not found for object with ID {}", object_id);
-        if (comp->clip_asset_id != 0) {
-          driver* d = detail::get_dotnet_native_driver();
-          OTHER_ASSERT(d != nullptr, "Driver is null in native_audio_source_get_clip_path.");
-          asset* clip_asset = d->get_asset(comp->clip_asset_id);
-          if (clip_asset != nullptr) {
-            result = clip_asset->load_path.generic_string();
-          }
-        }
+        result = script_assets::path(comp->clip_asset_id);
       }
       return returned_string(result);
     }
@@ -704,9 +706,7 @@ namespace other {
         return;
       }
 
-      driver* d = detail::get_dotnet_native_driver();
-      OTHER_ASSERT(d != nullptr, "Driver is null in native_audio_source_set_clip_path.");
-      const natural_t clip_id = d->begin_asset_load(filepath{ path_str });
+      const natural_t clip_id = script_assets::of_path(path_str, asset::AUDIO);
       if (clip_id == 0) {
         CORE_LOG_ERROR("Audio clip '{}' could not begin loading for object ID {}.", path_str, object_id);
         return;
@@ -714,7 +714,7 @@ namespace other {
       comp->clip_asset_id = clip_id;
     }
 
-    void native_audio_play_one_shot(const char* path, float x, float y, float z, float volume, float pitch, uint32_t bus) {
+    void native_audio_play_one_shot(const char* path, float x, float y, float z, float volume, float pitch, uint32_t bus, nbool32 ignore_time_scale) {
       ASSERT_MAIN_THREAD();
       PROFILE_SECTION("native_audio_play_one_shot");
       if (subsystem<audio_environment>::inert) {
@@ -728,7 +728,7 @@ namespace other {
       driver* d = detail::get_dotnet_native_driver();
       OTHER_ASSERT(d != nullptr, "Driver is null in native_audio_play_one_shot.");
       const std::string path_str = path;
-      const natural_t clip_id = d->begin_asset_load(filepath{ path_str });
+      const natural_t clip_id = script_assets::of_path(path_str, asset::AUDIO);
       if (clip_id == 0) {
         CORE_LOG_ERROR("Audio clip '{}' could not begin loading for one-shot.", path_str);
         return;
@@ -745,6 +745,7 @@ namespace other {
       params.bus = static_cast<audio_bus>(std::min<uint32_t>(bus, static_cast<uint32_t>(audio_bus::NUM_BUSES) - 1));
       params.spatial = true;
       params.position = { x, y, z };
+      params.ignore_time_scale = ignore_time_scale != 0;
       /// if the clip is still mid-load the environment warns and refuses - one-shots
       ///  are best-effort by design, the next call after load lands will sound
       env->play_one_shot(params);
@@ -752,30 +753,16 @@ namespace other {
 
     void native_audio_set_bus_volume(uint32_t bus, float volume) {
       ASSERT_MAIN_THREAD();
-      if (subsystem<audio_environment>::inert) {
-        return;
-      }
-      audio_environment* env = subsystem<audio_environment>::get();
-      if (env == nullptr) {
-        return;
-      }
-      if (bus >= static_cast<uint32_t>(audio_bus::NUM_BUSES)) {
+      if (!script_audio::is_bus(bus)) {
         CORE_LOG_ERROR("Invalid audio bus {} in SetBusVolume.", bus);
         return;
       }
-      env->set_bus_volume(static_cast<audio_bus>(bus), volume);
+      script_audio::set_bus_volume(bus, volume);
     }
 
     float native_audio_get_bus_volume(uint32_t bus) {
       ASSERT_MAIN_THREAD();
-      if (subsystem<audio_environment>::inert) {
-        return 0.f;
-      }
-      audio_environment* env = subsystem<audio_environment>::get();
-      if (env == nullptr || bus >= static_cast<uint32_t>(audio_bus::NUM_BUSES)) {
-        return 0.f;
-      }
-      return env->bus_volume(static_cast<audio_bus>(bus));
+      return script_audio::bus_volume(bus);
     }
 
     void native_render_component_fetch_mesh(natural_t object_id, float* out_vertex_data, int32_t* out_num_vertices, int32_t* out_index_data, int32_t* out_num_indices) {

@@ -857,6 +857,25 @@ namespace other {
       return *codecs;
     }
 
+    bool scene_names_asset(const scene& s, const natural_t asset_id) {
+      PROFILE_SECTION("scene_names_asset");
+      if (asset_id == 0) {
+        return false;
+      }
+      for (const natural_t id : s.get_all_object_ids()) {
+        const scene_object* object = s.find_object(id);
+        if (object == nullptr) {
+          continue;
+        }
+        for (const component_codec& codec : component_codecs()) {
+          if (codec.names_asset != nullptr && codec.names_asset(s, object, asset_id)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
     const component_codec* find_component_codec(natural_t key_hash) {
       for (const component_codec& codec : component_codecs()) {
         if (codec.key_hash == key_hash) {

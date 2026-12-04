@@ -418,6 +418,119 @@ namespace other {
       std::bind_front(&asset_handler::notify_asset_unload_failed, this));
   }
 
+  natural_t asset_handler::hold_asset(const filepath& file_path, asset::type kind, std::string* why) {
+    PROFILE_SECTION("asset_handler::hold_asset");
+    const auto refused = [why](std::string said) -> natural_t {
+      if (why != nullptr) {
+        *why = std::move(said);
+      }
+      return 0;
+    };
+
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file_path, ec)) {
+      return refused(std::format("there is no file '{}'", file_path.generic_string()));
+    }
+    const asset::type file_kind = asset::get_type_of_file(file_path);
+    if (file_kind != kind) {
+      return refused(std::format("'{}' is {} and was asked for as {}", file_path.generic_string(), asset::kind_with_article(file_kind), asset::kind_with_article(kind)));
+    }
+
+    const bool was_known = find_asset_by_path(file_path) != nullptr;
+    const natural_t id = load_asset(file_path);
+    if (id == 0) {
+      return refused(std::format("'{}' could not be loaded", file_path.generic_string()));
+    }
+
+    /// let go and held again before it went: it is the hold's to end as it was
+    const bool was_released = std::erase(released, id) != 0;
+    script_hold& held = holds[id];
+    if (held.count == 0) {
+      held.began_load = !was_known || was_released;
+    }
+    ++held.count;
+    if (play_holds) {
+      ++held.in_play;
+    }
+    return id;
+  }
+
+  bool asset_handler::release_hold(natural_t asset_id) {
+    PROFILE_SECTION("asset_handler::release_hold");
+    const auto found = holds.find(asset_id);
+    if (found == holds.end()) {
+      return false;
+    }
+    script_hold& held = found->second;
+    --held.count;
+    held.in_play = std::min(held.in_play, held.count);
+    if (held.count != 0) {
+      return true;
+    }
+
+    const bool began_load = held.began_load;
+    holds.erase(found);
+    if (began_load) {
+      released.push_back(asset_id);
+      sweep_released();
+    }
+    return true;
+  }
+
+  size_t asset_handler::holds_on(natural_t asset_id) const {
+    const auto found = holds.find(asset_id);
+    return found != holds.end() ? found->second.count : 0;
+  }
+
+  void asset_handler::begin_play_holds() {
+    play_holds = true;
+  }
+
+  ostd::vector<natural_t> asset_handler::drop_play_holds() {
+    PROFILE_SECTION("asset_handler::drop_play_holds");
+    play_holds = false;
+    ostd::vector<natural_t> dropped;
+    for (const auto& [id, held] : holds) {
+      if (held.in_play != 0) {
+        dropped.push_back(id);
+      }
+    }
+    for (const natural_t id : dropped) {
+      script_hold& held = holds.at(id);
+      const uint32_t of_the_play = held.in_play;
+      held.in_play = 0;
+      for (uint32_t left = of_the_play; left > 0; --left) {
+        release_hold(id);
+      }
+    }
+    return dropped;
+  }
+
+  void asset_handler::sweep_released() {
+    if (released.empty()) {
+      return;
+    }
+    PROFILE_SECTION("asset_handler::sweep_released");
+    for (size_t i = 0; i < released.size();) {
+      const natural_t id = released[i];
+      const asset* loaded = get_loaded_asset(id);
+      const bool gone = loaded == nullptr && !asset_loading(id);
+      /// a root's files reach it now: it is the plan's to keep and to unload
+      const bool reached = loaded != nullptr && in_snapshot(loaded->stable_id);
+      if (gone || reached) {
+        released.erase(released.begin() + static_cast<ptrdiff_t>(i));
+        continue;
+      }
+      if (still_named != nullptr && still_named(id)) {
+        ++i;
+        continue;
+      }
+      released.erase(released.begin() + static_cast<ptrdiff_t>(i));
+      /// one still loading is unloaded when its load has settled
+      unload_asset(id);
+    }
+  }
+
   void asset_handler::reload_asset(natural_t asset_id) {
     PROFILE_SECTION("asset_handler::reload_asset");
     if (!asset_loaded(asset_id)) {

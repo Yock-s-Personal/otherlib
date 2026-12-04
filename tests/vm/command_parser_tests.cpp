@@ -33,7 +33,7 @@ namespace other {
   };
 
   TEST_F(command_parser_tests, a_command_keeps_its_words_in_order) {
-    const command_file file = parse("asset load_asset \"models/ship.obj\" 3\n");
+    const command_file file = parse("asset load \"models/ship.obj\" 3\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.statements.size(), 1);
 
@@ -50,12 +50,12 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, the_three_spellings_of_a_member_command) {
-    const command_file file = parse("asset.load_asset \"a\"\nasset:load_asset \"a\"\nasset.load_asset(\"a\")\n");
+    const command_file file = parse("asset.load \"a\"\nasset:load \"a\"\nasset.load(\"a\")\n");
     ASSERT_TRUE(file.valid);
     ASSERT_EQ(file.statements.size(), 3);
     for (const command_stmt& stmt : file.statements) {
       EXPECT_EQ(stmt.exprs[0].text, "asset");
-      EXPECT_EQ(stmt.exprs[0].member, "load_asset");
+      EXPECT_EQ(stmt.exprs[0].member, "load");
       EXPECT_EQ(stmt.exprs[0].operands.size(), 1);
     }
     EXPECT_TRUE(file.statements[0].exprs[0].word_form);
@@ -85,7 +85,7 @@ namespace other {
   }
 
   TEST_F(command_parser_tests, the_right_side_of_let_can_be_a_command) {
-    const command_file file = parse("let id = scene load_scene \"main\"\nlet copy = id\nlet n = count()\nlet up = project.loaded\n");
+    const command_file file = parse("let id = scene load_file \"main\"\nlet copy = id\nlet n = count()\nlet up = project.loaded\n");
     ASSERT_TRUE(file.valid);
     EXPECT_EQ(file.statements[0].exprs[0].kind, CMD_EXPR_CALL);
     EXPECT_TRUE(file.statements[0].exprs[0].word_form);
@@ -237,7 +237,7 @@ namespace other {
 
   TEST_F(command_parser_tests, what_is_not_supported_yet_is_refused) {
     EXPECT_FALSE(parse("scene find_object \"a\" | core log_u64 2\n").valid);
-    EXPECT_FALSE(parse("asset load_asset \"a\" |> scene load_scene \"b\"\n").valid);
+    EXPECT_FALSE(parse("asset load \"a\" |> scene load_file \"b\"\n").valid);
     EXPECT_FALSE(parse("error \"boom\"\n").valid);
     EXPECT_FALSE(parse("if (true) { fn inner() { } }\n").valid);
     /// a field read parses, as a value of an enum does; the lowering refuses what is not one

@@ -49,6 +49,16 @@ namespace other {
     float normal[3] = { 0.f, 0.f, 0.f };
   };
 
+  /// a message to an object's scripts: the name of what is asked of them, and one value
+  ///  with it or none. kind and count are a script value's (scripting/script_values.hpp
+  ///  in otherlib), and data its bytes, there for as long as the call
+  struct behavior_message {
+    const char* name = nullptr;
+    int32_t kind = 0;
+    int32_t count = 0;
+    const void* data = nullptr;
+  };
+
   /// what runs behaviours of one kind. object and instance are that runtime's own handles
   struct behavior_runtime {
     /// tells an object which script object it is, so it can ask for behaviours itself. -1
@@ -74,6 +84,9 @@ namespace other {
     /// what the saved fields of the instance's type are, for whoever draws them, as a
     ///  stream of structs (behavior_field_description). sized as capture is
     int32_t (*describe)(void* instance, uint8_t* out_bytes, int32_t capacity) = nullptr;
+    /// true when the instance has something by the message's name that took it: one that
+    ///  takes nothing, or one that takes the value sent. false when it has none, or it threw
+    nbool32 (*message)(void* instance, const behavior_message* message) = nullptr;
   };
 
   /// the runtime's handle to a scene object from its id; null when there is no such object

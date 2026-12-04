@@ -28,6 +28,32 @@ namespace other {
   struct udp_handle;
   struct physics_component;
 
+  /// a clip that does not loop came to its end
+  struct animation_end {
+    natural_t object = 0;
+    std::string clip;
+  };
+
+  /// what happened between two bodies or to a weld, as it is told outside the scene
+  struct physics_notice {
+    enum kind : uint8_t {
+      COLLISION_BEGAN = 0,
+      COLLISION_ENDED,
+      TRIGGER_ENTERED,
+      TRIGGER_LEFT,
+      JOINT_BROKEN,
+    };
+    kind what = COLLISION_BEGAN;
+    /// the two objects; for a weld, the one that has it and the one it held to
+    natural_t object = 0;
+    natural_t other = 0;
+    /// where they met, and the way from the first to the second. none for a parting
+    glm::vec3 point = {};
+    glm::vec3 normal = {};
+    /// what broke a weld, in newtons
+    float force = 0.f;
+  };
+
   class scene {
    private:
     void scene_first_construction_initialization();
@@ -87,6 +113,25 @@ namespace other {
       return !playing && !play_snapshot.empty();
     }
 
+    /// the most a scene's time is quickened by
+    constexpr static double kMaxTimeScale = 100.0;
+    /// how fast the scene's own time runs beside the real one: 1 as it begins to play, and
+    ///  again when it is stopped. everything that is the scene moves by it (what its
+    ///  scripts are told has passed, its physics, its animations, its sounds) and nothing
+    ///  of the editor does. a number outside 0 to kMaxTimeScale is refused
+    double time_scale() const { return scale; }
+    bool set_time_scale(double wanted);
+    /// a game's pause: the scale taken as 0 while it is held, and what it was kept for
+    ///  when it is let go. not the editor's pause: scripts are still called, and are told
+    ///  that no time passed
+    bool time_paused() const { return held; }
+    void set_time_paused(bool paused) { held = paused; }
+    /// what the scale comes to
+    double time_scale_now() const { return held ? 0.0 : scale; }
+    /// what the scene was last told had passed, and all of it since it began to play
+    double last_delta() const { return told; }
+    double time_played() const { return clock; }
+
     void enable_physics_debug_rendering();
     void disable_physics_debug_rendering();
     bool physics_debug_rendering() const { return debug_physics_rendering_enabled; }
@@ -99,18 +144,29 @@ namespace other {
     /// the contact transitions dispatched during the most recent fixed tick
     const ostd::vector<contact_event>& last_contact_events() const { return step_contacts; }
 
+    /// what met, parted or broke, for whoever listens outside the scene's own scripts. kept
+    ///  only while asked for: a scene full of contacts that nobody listens to keeps none
+    void keep_physics_notices(bool keep);
+    /// everything since they were last taken, oldest first
+    ostd::vector<physics_notice> take_physics_notices();
+
+    /// the animations that came to their end in the last update
+    const ostd::vector<animation_end>& animation_ends() const { return ended_animations; }
+
     /// one fixed tick (physics step + script FixedUpdate surfaces)
     /// only ever invoked at the configured fixed step (physics_environment::get_fixed_step, 60 Hz default) by update()'s accumulator
     void fixed_update(double delta_time);
 
-    /// per frame updates called with variable timestep
+    /// per frame updates called with variable timestep. each is handed the frame's real
+    ///  length, and tells what is the scene's that length by the scene's time scale
     /// update needs the asset handler to resolve animation clip assets after the script surfaces run
-    void update(double delta_time, scope<asset_handler>& asset_handler);
-    void late_update(double delta_time);
+    void update(double real_delta, scope<asset_handler>& asset_handler);
+    void late_update(double real_delta);
 
     /// per frame draw hook, runs whether or not the scene is playing so scripts can
-    ///   submit debug/scene overlay draws while editing
-    void render_update(double delta_time);
+    ///   submit debug/scene overlay draws while editing. a scene that is not playing has
+    ///   no time of its own, and is told the real length
+    void render_update(double real_delta);
 
     scene_object& root_object();
 
@@ -135,6 +191,9 @@ namespace other {
     ostd::vector<uint64_t> get_all_object_ids() const;
 
     bool is_visible(natural_t id) const;
+    /// the object's own switch, and whether it and everything above it are on
+    bool is_active(natural_t id) const;
+    bool is_active_in_scene(natural_t id) const;
 
     void destroy_object(natural_t id);
     void destroy_all_non_root_objects();
@@ -143,6 +202,12 @@ namespace other {
     void rename_object(natural_t id, const std::string_view name);
     /// no such object: nothing is changed
     void set_object_visible(natural_t id, bool visible);
+    /// off, the object and all under it stop: not drawn, not in the game UI, their bodies
+    ///  out of the physics world, their sounds stopped, their animations standing, their
+    ///  lights dark, none of them the main camera, and their scripts told OnDisable and
+    ///  not called until they are on again, when they are told OnEnable. each is told
+    ///  after the one above it. a body comes back where its object is, at rest
+    void set_object_active(natural_t id, bool active);
     /// goes up whenever what a list of this scene's objects would show changes: an object
     ///  is made, destroyed, renamed, moved under another, hidden, shown or tagged. no two
     ///  scenes hold the same number, so a change of scene is a change of it too
@@ -154,11 +219,17 @@ namespace other {
 
     /// lays a prefab down under a parent (null for the top of the scene): an object for
     ///  each of the prefab's, each remembering which it was made from, and the top naming
-    ///  the prefab by the path given. the top; null for a prefab of no object
-    scene_object* instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent = nullptr);
+    ///  the prefab by the path given. the top; null for a prefab of no object.
+    ///  placed, where given, is where the top goes in the world: it is there before any
+    ///  script of what was made is told it is awake, and so are the bodies of all of it
+    struct placement {
+      glm::vec3 position = { 0.f, 0.f, 0.f };
+      glm::quat rotation = glm::quat(1.f, 0.f, 0.f, 0.f);
+    };
+    scene_object* instantiate_prefab(const std::string& prefab_path, const serialization::scene_document& prefab, scene_object* parent = nullptr, const placement* placed = nullptr);
     /// the same, the prefab read by the path through the scene's codec services. null,
     ///  and why in the log, where it cannot be read
-    scene_object* instantiate_prefab(const std::string& prefab_path, scene_object* parent = nullptr);
+    scene_object* instantiate_prefab(const std::string& prefab_path, scene_object* parent = nullptr, const placement* placed = nullptr);
     /// the top of the prefab's instance an object is part of. null for an object of none
     scene_object* prefab_instance_of(natural_t id);
     /// the objects of the instance whose top this is, the top first: those under it that
@@ -207,6 +278,16 @@ namespace other {
 
     camera* get_primary_camera();
     const camera* get_primary_camera() const;
+    /// the object the scene is drawn from, 0 for none; and another made it: the tag is
+    ///  taken off every other object and put on this one. false for an object the scene
+    ///  has not, or one with no camera
+    natural_t main_camera() const;
+    bool set_main_camera(natural_t object_id);
+
+    /// a message to the object's scripts: each of its behaviours that is running is asked
+    ///  at once, and how many took it comes back. 0 for an object with none, and for one
+    ///  the scene has not
+    size_t send_message(natural_t object_id, const behavior_message& message);
 
     transform& get_transform(scene_object* object);
     const transform& get_transform(const scene_object* object) const;
@@ -488,14 +569,29 @@ namespace other {
     void dispatch_joint_break_to(natural_t object_id, float force);
 
     ostd::vector<contact_event> step_contacts = {};
+    ostd::vector<physics_notice> physics_notices = {};
+    bool keeps_physics_notices = false;
+    ostd::vector<animation_end> ended_animations = {};
 
     double fixed_accumulator = 0.0;
     uint64_t fixed_steps = 0;
 
     bool playing = false;
 
+    double scale = 1.0;
+    bool held = false;
+    double told = 0.0;
+    double clock = 0.0;
+    /// as a scene that begins to play, and one that is stopped, has it
+    void reset_time();
+
     void mark_changed();
     uint64_t change_revision = 0;
+
+    /// works out, for an object and what is under it, whether each is on and shown given
+    ///  what is above it, and does what that means for each that went on or off
+    void settle_branch(natural_t id);
+    void apply_active(scene_object& object);
 
     /// the object that had the main camera's tag when it was last looked for. it is asked
     ///  for every frame, and looked for among every object only when this one no longer

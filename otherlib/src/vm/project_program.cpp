@@ -374,7 +374,7 @@ namespace other {
         const callable_kind kind = handler.moment == CMD_SCENE_MOMENT_EXIT ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER;
         result.callables.push_back({ .kind = kind, .key = handler.scene, .other = handler.other, .block = handler.block });
       } else if (handler.engine_event) {
-        result.callables.push_back({ .kind = callable_kind::EVENT, .key = handler.name, .block = handler.block, .takes = handler.takes });
+        result.callables.push_back({ .kind = callable_kind::EVENT, .key = handler.name, .block = handler.block, .takes = handler.takes, .names = handler.take_names });
       } else if (const opt<hook_id> hook = get_hook_id(handler.name); hook.has_value()) {
         result.hooks.push_back({ .hook = *hook, .block = handler.block, .unit = handler.unit });
       }

@@ -46,6 +46,13 @@ namespace other {
     int32_t native_frame_stats_history(float* out_ms, int32_t capacity);
 
     float native_time_get_delta_time();
+    float native_time_get_unscaled_delta_time();
+    float native_time_get_fixed_step();
+    float native_time_get_scene_time();
+    float native_time_get_scale();
+    nbool32 native_time_set_scale(float scale);
+    nbool32 native_time_get_paused();
+    nbool32 native_time_set_paused(nbool32 paused);
     float native_time_get_elapsed_time();
     int64_t native_time_get_frame_count();
 

@@ -28,6 +28,8 @@
 #include "driver/driver.hpp"
 #include "scripting/binding_descriptor.hpp"
 #include "scripting/dotnet_bindings/asset_database_bindings.hpp"
+#include "scripting/dotnet_bindings/asset_hold_bindings.hpp"
+#include "scripting/dotnet_bindings/audio_bindings.hpp"
 #include "scripting/dotnet_bindings/behavior_bindings.hpp"
 #include "scripting/dotnet_bindings/component_bindings.hpp"
 #include "scripting/dotnet_bindings/core_bindings.hpp"
@@ -35,12 +37,15 @@
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/environment_api_bindings.hpp"
 #include "scripting/dotnet_bindings/event_bindings.hpp"
+#include "scripting/dotnet_bindings/game_view_bindings.hpp"
 #include "scripting/dotnet_bindings/input_bindings.hpp"
 #include "scripting/dotnet_bindings/inspector_bindings.hpp"
 #include "scripting/dotnet_bindings/material_bindings.hpp"
+#include "scripting/dotnet_bindings/physics_bindings.hpp"
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_object_bindings.hpp"
+#include "scripting/dotnet_bindings/storage_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_draw_list_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_node_canvas_bindings.hpp"
@@ -391,8 +396,13 @@ namespace other {
       .bind<bindings::native_assets_root_at>("AssetsRootAt")
       .bind<bindings::native_assets_root_folder>("AssetsRootFolder")
       .bind<bindings::native_assets_list>("AssetsList")
+      .bind<bindings::native_asset_hold_load>("AssetHoldLoad")
+      .bind<bindings::native_asset_hold_release>("AssetHoldRelease")
+      .bind<bindings::native_asset_hold_state>("AssetHoldState")
+      .bind<bindings::native_asset_hold_path>("AssetHoldPath")
       .bind<bindings::native_material_find>("MaterialFind")
       .bind<bindings::native_material_of_object>("MaterialOfObject")
+      .bind<bindings::native_material_of_asset>("MaterialOfAsset")
       .bind<bindings::native_material_name>("MaterialName")
       .bind<bindings::native_material_get>("MaterialGet")
       .bind<bindings::native_material_set>("MaterialSet")
@@ -496,7 +506,11 @@ namespace other {
       .bind<bindings::native_scene_get_name>("SceneGetName")
       .bind<bindings::native_scene_get_top_ids>("SceneGetTopIds")
       .bind<bindings::native_scene_get_object_visible>("SceneGetObjectVisible")
-      .bind<bindings::native_scene_set_object_visible>("SceneSetObjectVisible");
+      .bind<bindings::native_scene_set_object_visible>("SceneSetObjectVisible")
+      .bind<bindings::native_scene_get_object_active>("SceneGetObjectActive")
+      .bind<bindings::native_scene_set_object_active>("SceneSetObjectActive")
+      .bind<bindings::native_scene_send_message>("SceneSendMessage")
+      .bind<bindings::native_scene_instantiate_prefab_at>("SceneInstantiatePrefabAt");
 
     bindings::binding_context{ dn_host }
       /// Events.
@@ -511,11 +525,33 @@ namespace other {
       /// Input.
       .bind<bindings::native_input_is_key_down>("InputIsKeyDown")
       .bind<bindings::native_input_is_key_pressed>("InputIsKeyPressed")
+      .bind<bindings::native_input_is_key_released>("InputIsKeyReleased")
+      .bind<bindings::native_input_get_modifiers>("InputGetModifiers")
+      .bind<bindings::native_input_get_text>("InputGetText")
       .bind<bindings::native_input_is_mouse_button_down>("InputIsMouseButtonDown")
       .bind<bindings::native_input_is_mouse_button_clicked>("InputIsMouseButtonClicked")
+      .bind<bindings::native_input_is_mouse_button_released>("InputIsMouseButtonReleased")
       .bind<bindings::native_input_get_mouse_position>("InputGetMousePosition")
       .bind<bindings::native_input_get_mouse_delta>("InputGetMouseDelta")
       .bind<bindings::native_input_get_mouse_wheel>("InputGetMouseWheel")
+      .bind<bindings::native_input_get_mouse_scroll>("InputGetMouseScroll")
+      .bind<bindings::native_input_gamepad_count>("InputGamepadCount")
+      .bind<bindings::native_input_gamepad_connected>("InputGamepadConnected")
+      .bind<bindings::native_input_gamepad_name>("InputGamepadName")
+      .bind<bindings::native_input_gamepad_button>("InputGamepadButton")
+      .bind<bindings::native_input_gamepad_axis>("InputGamepadAxis")
+      .bind<bindings::native_input_gamepad_stick>("InputGamepadStick")
+      .bind<bindings::native_input_get_dead_zone>("InputGetDeadZone")
+      .bind<bindings::native_input_set_dead_zone>("InputSetDeadZone")
+      .bind<bindings::native_input_has_action>("InputHasAction")
+      .bind<bindings::native_input_action>("InputAction")
+      .bind<bindings::native_input_action_value>("InputActionValue")
+      .bind<bindings::native_input_define_action>("InputDefineAction")
+      .bind<bindings::native_input_bind>("InputBind")
+      .bind<bindings::native_input_change_context>("InputChangeContext")
+      .bind<bindings::native_input_get_context>("InputGetContext")
+      .bind<bindings::native_input_get_pointer>("InputGetPointer")
+      .bind<bindings::native_input_set_pointer>("InputSetPointer")
       .bind<bindings::native_ui_pointer_over_ui>("GameUIPointerOverUI")
       .bind<bindings::native_ui_hovered_button>("GameUIHoveredButton")
       .bind<bindings::native_ui_pressed_button>("GameUIPressedButton")
@@ -542,6 +578,7 @@ namespace other {
       .bind<bindings::native_draw_obb>("DrawOBB")
       .bind<bindings::native_draw_sphere>("DrawSphere")
       .bind<bindings::native_draw_frustum>("DrawFrustum")
+      .bind<bindings::native_draw_camera_frustum>("DrawCameraFrustum")
       .bind<bindings::native_draw_transform>("DrawTransform")
       .bind<bindings::native_draw_mesh>("DrawMesh")
       .bind<bindings::native_draw_grid>("DrawGrid");
@@ -549,6 +586,13 @@ namespace other {
     bindings::binding_context{ dn_host }
       /// Time.
       .bind<bindings::native_time_get_delta_time>("TimeGetDeltaTime")
+      .bind<bindings::native_time_get_unscaled_delta_time>("TimeGetUnscaledDeltaTime")
+      .bind<bindings::native_time_get_fixed_step>("TimeGetFixedStep")
+      .bind<bindings::native_time_get_scene_time>("TimeGetSceneTime")
+      .bind<bindings::native_time_get_scale>("TimeGetScale")
+      .bind<bindings::native_time_set_scale>("TimeSetScale")
+      .bind<bindings::native_time_get_paused>("TimeGetPaused")
+      .bind<bindings::native_time_set_paused>("TimeSetPaused")
       .bind<bindings::native_time_get_elapsed_time>("TimeGetElapsedTime")
       .bind<bindings::native_time_get_frame_count>("TimeGetFrameCount")
       .bind<bindings::native_frame_stats_value>("FrameStatsValue")
@@ -593,7 +637,12 @@ namespace other {
       .bind<bindings::native_transform_set_world_position>("TransformSetWorldPosition")
       .bind<bindings::native_transform_get_world_rotation>("TransformGetWorldRotation")
       .bind<bindings::native_transform_set_world_rotation>("TransformSetWorldRotation")
-      .bind<bindings::native_transform_get_world_scale>("TransformGetWorldScale");
+      .bind<bindings::native_transform_get_world_scale>("TransformGetWorldScale")
+      .bind<bindings::native_transform_get_axis>("TransformGetAxis")
+      .bind<bindings::native_transform_carry>("TransformCarry")
+      .bind<bindings::native_transform_look_at>("TransformLookAt")
+      .bind<bindings::native_transform_move>("TransformMove")
+      .bind<bindings::native_transform_turn>("TransformTurn");
 
     bindings::binding_context{ dn_host }
       /// Component Helpers
@@ -625,6 +674,17 @@ namespace other {
       .bind<bindings::native_character_launch>("CharacterLaunch")
       .bind<bindings::native_character_state>("CharacterState")
       .bind<bindings::native_physics_raycast>("PhysicsRaycast")
+      .bind<bindings::native_physics_cast>("PhysicsCast")
+      .bind<bindings::native_physics_cast_all>("PhysicsCastAll")
+      .bind<bindings::native_physics_overlap>("PhysicsOverlap")
+      .bind<bindings::native_physics_mask>("PhysicsMask")
+      .bind<bindings::native_physics_layer_names>("PhysicsLayerNames")
+      .bind<bindings::native_physics_get_gravity>("PhysicsGetGravity")
+      .bind<bindings::native_physics_set_gravity>("PhysicsSetGravity")
+      .bind<bindings::native_physics_teleport>("PhysicsTeleport")
+      .bind<bindings::native_physics_move_kinematic>("PhysicsMoveKinematic")
+      .bind<bindings::native_physics_joint_force>("PhysicsJointForce")
+      .bind<bindings::native_physics_joint_broken>("PhysicsJointBroken")
       .bind<bindings::native_camera_component_get_position>("CameraGetPosition")
       .bind<bindings::native_camera_component_look_from>("CameraLookFrom")
       .bind<bindings::native_camera_component_get_direction>("CameraGetDirection")
@@ -647,7 +707,55 @@ namespace other {
       /// Audio
       .bind<bindings::native_audio_play_one_shot>("AudioPlayOneShot")
       .bind<bindings::native_audio_set_bus_volume>("AudioSetBusVolume")
-      .bind<bindings::native_audio_get_bus_volume>("AudioGetBusVolume");
+      .bind<bindings::native_audio_get_bus_volume>("AudioGetBusVolume")
+      .bind<bindings::native_audio_source_time>("AudioSourceGetTime")
+      .bind<bindings::native_audio_source_set_time>("AudioSourceSetTime")
+      .bind<bindings::native_audio_source_length>("AudioSourceLength")
+      .bind<bindings::native_audio_stop_all>("AudioStopAll")
+      .bind<bindings::native_audio_play_one_shot_asset>("AudioPlayOneShotAsset")
+      .bind<bindings::native_audio_bus_ignores_time_scale>("AudioBusIgnoresTimeScale")
+      .bind<bindings::native_audio_set_bus_ignores_time_scale>("AudioSetBusIgnoresTimeScale")
+      .bind<bindings::native_animation_length>("AnimationLength");
+
+    bindings::binding_context{ dn_host }
+      /// The camera, the window and the game's end
+      .bind<bindings::native_camera_main>("CameraMain")
+      .bind<bindings::native_camera_set_main>("CameraSetMain")
+      .bind<bindings::native_camera_view_size>("CameraViewSize")
+      .bind<bindings::native_camera_screen_ray>("CameraScreenRay")
+      .bind<bindings::native_camera_world_to_screen>("CameraWorldToScreen")
+      .bind<bindings::native_window_size>("WindowGetSize")
+      .bind<bindings::native_window_set_size>("WindowSetSize")
+      .bind<bindings::native_window_fullscreen>("WindowGetFullscreen")
+      .bind<bindings::native_window_set_fullscreen>("WindowSetFullscreen")
+      .bind<bindings::native_window_title>("WindowGetTitle")
+      .bind<bindings::native_window_set_title>("WindowSetTitle")
+      .bind<bindings::native_window_has_keyboard>("WindowHasKeyboard")
+      .bind<bindings::native_window_in_editor>("WindowInEditor")
+      .bind<bindings::native_application_quit>("ApplicationQuit");
+
+    bindings::binding_context{ dn_host }
+      /// What is kept
+      .bind<bindings::native_storage_has>("StorageHas")
+      .bind<bindings::native_storage_get_int>("StorageGetInt")
+      .bind<bindings::native_storage_set_int>("StorageSetInt")
+      .bind<bindings::native_storage_get_float>("StorageGetFloat")
+      .bind<bindings::native_storage_set_float>("StorageSetFloat")
+      .bind<bindings::native_storage_get_bool>("StorageGetBool")
+      .bind<bindings::native_storage_set_bool>("StorageSetBool")
+      .bind<bindings::native_storage_get_text>("StorageGetText")
+      .bind<bindings::native_storage_set_text>("StorageSetText")
+      .bind<bindings::native_storage_get_vector>("StorageGetVector")
+      .bind<bindings::native_storage_set_vector>("StorageSetVector")
+      .bind<bindings::native_storage_remove>("StorageRemove")
+      .bind<bindings::native_storage_clear>("StorageClear")
+      .bind<bindings::native_storage_save>("StorageSave")
+      .bind<bindings::native_storage_save_all>("StorageSaveAll")
+      .bind<bindings::native_storage_read_file>("StorageReadFile")
+      .bind<bindings::native_storage_write_file>("StorageWriteFile")
+      .bind<bindings::native_storage_has_file>("StorageHasFile")
+      .bind<bindings::native_storage_delete_file>("StorageDeleteFile")
+      .bind<bindings::native_storage_folder>("StorageFolder");
 
     bindings::binding_context{ dn_host }
       /// Behaviors.

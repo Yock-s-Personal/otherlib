@@ -34,6 +34,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, uint, void> NativeDrawOBB;
     [NativeFunction("DrawFrustum")]
     internal static unsafe delegate* unmanaged[Cdecl]<float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, uint, void> NativeDrawFrustum;
+    [NativeFunction("DrawCameraFrustum")]
+    internal static unsafe delegate* unmanaged[Cdecl]<ulong, float, float, float, float, uint, NativeBool32> NativeDrawCameraFrustum;
     [NativeFunction("DrawTransform")]
     internal static unsafe delegate* unmanaged[Cdecl]<float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, uint, void> NativeDrawTransform;
     [NativeFunction("DrawMesh")]
@@ -108,6 +110,13 @@ namespace Other
                                  inverseViewProjection.M41, inverseViewProjection.M42, inverseViewProjection.M43, inverseViewProjection.M44,
                                  color.X, color.Y, color.Z, color.W,
                                  (uint)target); }
+    }
+
+    /// what the camera sees, in the picture the game is drawn in. false for a camera
+    ///  that is not there any more
+    public static bool Frustum(CameraComponent camera, Vec4 color, DrawTarget target = DrawTarget.Scene)
+    {
+      unsafe { return NativeDrawCameraFrustum(camera.ObjectId, color.X, color.Y, color.Z, color.W, (uint)target); }
     }
 
     /// R/G/B axis gizmo at the transform's origin

@@ -11,9 +11,11 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "core/logger.hpp"
+#include "core/named_values.hpp"
 #include "core/profiler.hpp"
 #include "thread/thread_safety.hpp"
 
+#include "vm/command_device.hpp"
 #include "vm/device_utils.hpp"
 #include "vm/vm.hpp"
 
@@ -76,11 +78,54 @@ namespace other {
       return {};
     }
 
-    /// an event's data as the kind a handler takes it, in the one register it is handed
-    ///  in. data of another kind comes as nothing: 0, an empty text, a vector of zeros. a
-    ///  text and a vector are kept after the program, for as long as the call
-    uint64_t handed_as(other_command_device* device, const callable_block& block, const value& data) {
-      const device_value_kind kind = block.takes.empty() ? device_value_kind::INTEGER : block.takes.front();
+    /// one of an event's named values as the kind a handler takes it. null, and one of
+    ///  another kind, come as that kind's nothing. a whole number is a float where a float
+    ///  is taken, and an object or an asset where one of those is: Lua has them as numbers
+    uint64_t named_as(other_command_device* device, const device_value_kind kind, const named_value* one) {
+      const auto is = [one](const value_type what) -> bool {
+        return one != nullptr && one->kind == what;
+      };
+      switch (kind) {
+        case device_value_kind::DECIMAL: return std::bit_cast<uint64_t>(is(value_type::DOUBLE) ? one->decimal : is(value_type::INT64) ? static_cast<double>(one->integer) :
+                                                                                                                                        0.0);
+        case device_value_kind::BOOLEAN: return (is(value_type::OEBOOL) || is(value_type::INT64)) && one->integer != 0 ? 1 : 0;
+        case device_value_kind::TEXT: return detail::keep_device_text(device, is(value_type::STRING) ? std::string_view{ one->text } : std::string_view{}).value_or(0);
+
+        case device_value_kind::VEC2:
+        case device_value_kind::VEC3:
+        case device_value_kind::VEC4:
+        case device_value_kind::QUAT: {
+          const value_type wanted = kind == device_value_kind::VEC2 ? value_type::VEC2 :
+            kind == device_value_kind::VEC3                         ? value_type::VEC3 :
+            kind == device_value_kind::VEC4                         ? value_type::VEC4 :
+                                                                      value_type::QUATERNION;
+          std::array<double, 4> parts = {};
+          if (is(wanted)) {
+            parts = { one->parts[0], one->parts[1], one->parts[2], one->parts[3] };
+          }
+          return detail::keep_device_decimals(device, { parts.data(), device_value_parts(kind) }).value_or(0);
+        }
+
+        case device_value_kind::OBJECT: return is(value_type::ENTITY) || is(value_type::INT64) ? static_cast<uint64_t>(one->integer) : 0;
+        case device_value_kind::ASSET: return is(value_type::ASSET) || is(value_type::INT64) ? static_cast<uint64_t>(one->integer) : 0;
+        default: return is(value_type::INT64) || is(value_type::OEBOOL) || is(value_type::ENTITY) || is(value_type::ASSET) ? static_cast<uint64_t>(one->integer) : 0;
+      }
+    }
+
+    /// an event's data as the kind a handler takes its value of that place. an event of
+    ///  named values gives each by the name the handler calls it; an event of one value
+    ///  gives it to the first, whatever its name. data of another kind comes as nothing: 0,
+    ///  an empty text, a vector of zeros. a text and a vector are kept after the program,
+    ///  for as long as the call
+    uint64_t handed_as(other_command_device* device, const callable_block& block, const size_t place, const value& data) {
+      const device_value_kind kind = place < block.takes.size() ? block.takes[place] : device_value_kind::INTEGER;
+      if (!data.is_empty() && data.type() == value_type::NAMED_VALUES) {
+        const named_values& values = data;
+        return named_as(device, kind, place < block.names.size() ? values.find(block.names[place]) : nullptr);
+      }
+      if (place != 0) {
+        return named_as(device, kind, nullptr);
+      }
       switch (kind) {
         case device_value_kind::DECIMAL: return std::bit_cast<uint64_t>(decimal_of(data));
         case device_value_kind::BOOLEAN: return number_of(data) != 0 ? 1 : 0;
@@ -192,8 +237,12 @@ namespace other {
       }
       /// what a handler is handed is kept after the program, and given back with the call
       const uint16_t kept_scratch = device->scratch_used;
-      const uint64_t one = handed != nullptr ? handed_as(device, table[i], *handed) : 0;
-      const vm::call_result result = vm::call(device, table[i].address, handed != nullptr ? std::span<const uint64_t>{ &one, 1 } : arguments);
+      std::array<uint64_t, command_device::kMaxArguments> given = {};
+      const size_t how_many = handed != nullptr ? std::clamp<size_t>(table[i].takes.size(), 1, given.size()) : 0;
+      for (size_t place = 0; place < how_many; ++place) {
+        given[place] = handed_as(device, table[i], place, *handed);
+      }
+      const vm::call_result result = vm::call(device, table[i].address, handed != nullptr ? std::span<const uint64_t>{ given.data(), how_many } : arguments);
       device->scratch_used = kept_scratch;
       if (result.returned) {
         ++came_back;

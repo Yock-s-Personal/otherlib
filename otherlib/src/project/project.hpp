@@ -11,6 +11,7 @@
 #include "file/file_handle.hpp"
 
 #include "dotnet/dotnet_assembly.hpp"
+#include "physics/physics_layers.hpp"
 
 #include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
@@ -31,6 +32,12 @@ namespace other {
   ///  the one file of projectrc-path, which is how a project named it before it could name
   ///  several
   ostd::vector<filepath> read_project_lua_files(const toml::table& project_file);
+
+  /// the physics layers a project file names, in the order it names them, and what each
+  ///  collides with: [physics] layers = [ { name = "walls" }, { name = "shots", collides =
+  ///  ["walls"] } ]. a layer that says nothing collides with every layer. one layer,
+  ///  default, for a file that names none
+  physics_layers read_project_physics_layers(const toml::table& project_file);
 
   struct load_error {
     /// scene name, csproj path or assembly path

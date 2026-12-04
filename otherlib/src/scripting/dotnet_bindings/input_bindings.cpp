@@ -5,8 +5,6 @@
  **/
 #include "scripting/dotnet_bindings/input_bindings.hpp"
 
-#include <SDL3/SDL.h>
-
 #include "input/input_system.hpp"
 
 #include "object/ui_button_component.hpp"
@@ -18,7 +16,9 @@
 #include "driver/systems/rendering_system.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
+#include "scripting/game_input.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 #include "ui/inspector_widgets.hpp"
 
 namespace other {
@@ -26,13 +26,22 @@ namespace other {
 
     namespace {
 
-      /// a script names a key by where it is on the keyboard, and the engine keeps keys
-      ///  by what the layout in use makes of them
-      key_code key_of(int32_t sdl_scancode) {
-        if (sdl_scancode <= 0 || sdl_scancode >= SDL_SCANCODE_COUNT) {
-          return key_code::UNKNOWN;
-        }
-        return subsystem<input_system>::get()->key_from_sdl(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(sdl_scancode), SDL_KMOD_NONE, false));
+      /// past the end for a number that is no key: the engine refuses that
+      key_code key_of(int32_t key) {
+        return key > 0 && key < static_cast<int32_t>(key_code::NUM_KEY_CODES) ? static_cast<key_code>(key) : key_code::NUM_KEY_CODES;
+      }
+
+      template <typename E>
+      E enum_of(int32_t number) {
+        return number >= 0 && number < 255 ? static_cast<E>(number) : static_cast<E>(255);
+      }
+
+      const driver* host() {
+        return detail::get_dotnet_native_driver_unchecked();
+      }
+
+      std::string_view text_of(const char* text) {
+        return text != nullptr ? std::string_view{ text } : std::string_view{};
       }
 
       /// the path of the asset a field names, and "" for none
@@ -49,13 +58,12 @@ namespace other {
       }
 
       /// the asset a path names, asked to load: 0 for "" and for a file that is not there
-      opt<natural_t> asset_of_path(const char* path, const std::string_view what, natural_t object_id) {
+      opt<natural_t> asset_of_path(const char* path, const std::string_view what, const asset::type kind, natural_t object_id) {
         const std::string named = path != nullptr ? path : "";
         if (named.empty()) {
           return natural_t{ 0 };
         }
-        driver* d = detail::get_dotnet_native_driver_unchecked();
-        const natural_t asset_id = d != nullptr ? d->begin_asset_load(filepath{ named }) : 0;
+        const natural_t asset_id = script_assets::of_path(named, kind);
         if (asset_id == 0) {
           CORE_LOG_ERROR("The {} '{}' could not begin loading for object ID {}.", what, named, object_id);
           return std::nullopt;
@@ -74,56 +82,160 @@ namespace other {
         return active->get_component<T>(object_id);
       }
 
-      opt<mouse_button> button_of(int32_t button) {
-        if (button < 0 || button >= static_cast<int32_t>(mouse_button::NUM_MOUSE_BUTTONS)) {
-          return std::nullopt;
-        }
-        return static_cast<mouse_button>(button);
-      }
-
     }  // namespace
 
-    nbool32 native_input_is_key_down(int32_t sdl_scancode) {
-      const bool* keyboard_state = SDL_GetKeyboardState(nullptr);
-      if (keyboard_state == nullptr || sdl_scancode < 0 || sdl_scancode >= SDL_SCANCODE_COUNT) {
-        return false;
-      }
-      return keyboard_state[sdl_scancode];
+    nbool32 native_input_is_key_down(int32_t key) {
+      return game_input::key_down(host(), key_of(key));
     }
 
-    nbool32 native_input_is_key_pressed(int32_t sdl_scancode) {
-      const key_code key = key_of(sdl_scancode);
-      return key != key_code::UNKNOWN && subsystem<input_system>::get()->is_key_pressed(key);
+    nbool32 native_input_is_key_pressed(int32_t key) {
+      return game_input::key_pressed(host(), key_of(key));
+    }
+
+    nbool32 native_input_is_key_released(int32_t key) {
+      return game_input::key_released(host(), key_of(key));
+    }
+
+    int32_t native_input_get_modifiers() {
+      int32_t held = 0;
+      for (const modifier_flags flag : { modifier_flags::SHIFT, modifier_flags::CTRL, modifier_flags::ALT, modifier_flags::SUPER }) {
+        held |= game_input::modifier_down(host(), flag) ? static_cast<int32_t>(flag) : 0;
+      }
+      return held;
+    }
+
+    const char* native_input_get_text() {
+      return returned_string(game_input::text(host()));
     }
 
     nbool32 native_input_is_mouse_button_down(int32_t button) {
-      const opt<mouse_button> which = button_of(button);
-      return which.has_value() && subsystem<input_system>::get()->is_mouse_down(*which);
+      return game_input::mouse_down(host(), enum_of<mouse_button>(button));
     }
 
     nbool32 native_input_is_mouse_button_clicked(int32_t button) {
-      const opt<mouse_button> which = button_of(button);
-      return which.has_value() && subsystem<input_system>::get()->is_mouse_pressed(*which);
+      return game_input::mouse_pressed(host(), enum_of<mouse_button>(button));
+    }
+
+    nbool32 native_input_is_mouse_button_released(int32_t button) {
+      return game_input::mouse_released(host(), enum_of<mouse_button>(button));
     }
 
     void native_input_get_mouse_position(float* out_x, float* out_y) {
-      /// in the game's own picture: the window's in a game, the Game View's in the editor
-      glm::vec2 at = subsystem<input_system>::get()->get_mouse_position();
-      if (driver* d = detail::get_dotnet_native_driver_unchecked(); d != nullptr && d->get_kernel().has_core_system<rendering_system>()) {
-        at = d->get_kernel().get_core_system<rendering_system>().game_pointer_position();
-      }
+      const glm::vec2 at = game_input::mouse_position(host());
       *out_x = at.x;
       *out_y = at.y;
     }
 
     void native_input_get_mouse_delta(float* out_x, float* out_y) {
-      const glm::vec2 moved = subsystem<input_system>::get()->get_mouse_delta();
+      const glm::vec2 moved = game_input::mouse_delta(host());
       *out_x = moved.x;
       *out_y = moved.y;
     }
 
     float native_input_get_mouse_wheel() {
-      return subsystem<input_system>::get()->get_mouse_scroll().y;
+      return game_input::mouse_scroll(host()).y;
+    }
+
+    void native_input_get_mouse_scroll(float* out_x, float* out_y) {
+      const glm::vec2 turned = game_input::mouse_scroll(host());
+      *out_x = turned.x;
+      *out_y = turned.y;
+    }
+
+    int32_t native_input_gamepad_count() {
+      return game_input::gamepad_count();
+    }
+
+    nbool32 native_input_gamepad_connected(int32_t pad) {
+      return game_input::gamepad_connected(pad);
+    }
+
+    const char* native_input_gamepad_name(int32_t pad) {
+      return returned_string(game_input::gamepad_name(pad));
+    }
+
+    nbool32 native_input_gamepad_button(int32_t button, int32_t pad, int32_t what) {
+      const gamepad_button which = enum_of<gamepad_button>(button);
+      switch (what) {
+        case 0: return game_input::gamepad_down(host(), which, pad);
+        case 1: return game_input::gamepad_pressed(host(), which, pad);
+        case 2: return game_input::gamepad_released(host(), which, pad);
+        default: return false;
+      }
+    }
+
+    float native_input_gamepad_axis(int32_t axis, int32_t pad) {
+      return game_input::gamepad_axis_value(host(), enum_of<gamepad_axis>(axis), pad);
+    }
+
+    void native_input_gamepad_stick(int32_t stick, int32_t pad, float* out_x, float* out_y) {
+      const glm::vec2 at = game_input::gamepad_stick(host(), stick != 0, pad);
+      *out_x = at.x;
+      *out_y = at.y;
+    }
+
+    float native_input_get_dead_zone(int32_t axis, int32_t pad) {
+      return game_input::dead_zone(enum_of<gamepad_axis>(axis), pad);
+    }
+
+    nbool32 native_input_set_dead_zone(int32_t axis, int32_t pad, float zone) {
+      return game_input::set_dead_zone(enum_of<gamepad_axis>(axis), pad, zone);
+    }
+
+    nbool32 native_input_has_action(const char* name) {
+      return game_input::has_action(text_of(name));
+    }
+
+    nbool32 native_input_action(const char* name, int32_t what) {
+      switch (what) {
+        case 0: return game_input::action_down(host(), text_of(name));
+        case 1: return game_input::action_pressed(host(), text_of(name));
+        case 2: return game_input::action_released(host(), text_of(name));
+        default: return false;
+      }
+    }
+
+    void native_input_action_value(const char* name, float* out_x, float* out_y) {
+      const glm::vec2 value = game_input::action_value_2d(host(), text_of(name));
+      *out_x = value.x;
+      *out_y = value.y;
+    }
+
+    nbool32 native_input_define_action(const char* name, int32_t kind, const char* context) {
+      return game_input::define_action(text_of(name), enum_of<action_value_type>(kind), text_of(context));
+    }
+
+    nbool32 native_input_bind(const char* action, int32_t from, int32_t code, int32_t pad, float scale, int32_t part) {
+      const uint8_t component = part >= 0 && part < 255 ? static_cast<uint8_t>(part) : uint8_t{ 255 };
+      switch (from) {
+        case 0: return game_input::bind_key(text_of(action), key_of(code), scale, component);
+        case 1: return game_input::bind_mouse_button(text_of(action), enum_of<mouse_button>(code));
+        case 2: return game_input::bind_mouse_axis(text_of(action), enum_of<mouse_axis>(code), scale, component);
+        case 3: return game_input::bind_gamepad_button(text_of(action), enum_of<gamepad_button>(code), pad);
+        case 4: return game_input::bind_gamepad_axis(text_of(action), enum_of<gamepad_axis>(code), pad, scale, component);
+        default: return false;
+      }
+    }
+
+    nbool32 native_input_change_context(int32_t what, const char* name) {
+      switch (what) {
+        case 0: return game_input::push_context(text_of(name));
+        case 1: return game_input::pop_context();
+        case 2: return game_input::switch_context(text_of(name));
+        default: return false;
+      }
+    }
+
+    const char* native_input_get_context() {
+      return returned_string(game_input::context());
+    }
+
+    nbool32 native_input_get_pointer(int32_t which) {
+      return which == 0 ? game_input::pointer_locked() : game_input::pointer_hidden();
+    }
+
+    nbool32 native_input_set_pointer(int32_t which, nbool32 on) {
+      return which == 0 ? game_input::set_pointer_locked(host(), on) : game_input::set_pointer_hidden(host(), on);
     }
 
     nbool32 native_ui_pointer_over_ui() {
@@ -195,7 +307,7 @@ namespace other {
 
     void native_ui_image_set_texture(natural_t object_id, const char* path) {
       if (ui_image_component* image = component_of<ui_image_component>(object_id, "UI Image"); image != nullptr) {
-        if (const opt<natural_t> asset_id = asset_of_path(path, "texture", object_id); asset_id.has_value()) {
+        if (const opt<natural_t> asset_id = asset_of_path(path, "texture", asset::TEXTURE, object_id); asset_id.has_value()) {
           image->texture_asset_id = *asset_id;
         }
       }
@@ -208,7 +320,7 @@ namespace other {
 
     void native_ui_text_set_font(natural_t object_id, const char* path) {
       if (ui_text_component* text = component_of<ui_text_component>(object_id, "UI Text"); text != nullptr) {
-        if (const opt<natural_t> asset_id = asset_of_path(path, "font", object_id); asset_id.has_value()) {
+        if (const opt<natural_t> asset_id = asset_of_path(path, "font", asset::FONT, object_id); asset_id.has_value()) {
           text->font_asset_id = *asset_id;
         }
       }

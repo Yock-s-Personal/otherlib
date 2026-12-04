@@ -128,6 +128,19 @@ namespace Other.Editor
           item.Name = name;
         }
       }
+      bool active = item.Active;
+      if (UIWidgets.Checkbox("Active", ref active))
+      {
+        using (Edits.Begin(active ? "Switch on" : "Switch off"))
+        {
+          item.Active = active;
+        }
+      }
+      if (active && !item.ActiveInScene)
+      {
+        UIWidgets.SameLine();
+        UIWidgets.TextDisabled("off: something above it is switched off");
+      }
       DrawTags(item);
       ReadPrefab(item);
       DrawPrefab(item);
@@ -226,7 +239,7 @@ namespace Other.Editor
     ///  what it was and a moment has gone by
     private void ReadPrefab(SceneObject item)
     {
-      prefab_asked += Time.DeltaTime;
+      prefab_asked += Time.UnscaledDeltaTime;
       ulong revision = SceneView.Revision;
       bool another = item.ObjectID != prefab_of;
       prefab_stale |= revision != prefab_revision;

@@ -13,6 +13,7 @@
 
 #include "scripting/lua_bindings/bind_glm_matrices.hpp"
 #include "scripting/lua_bindings/bind_glm_vectors.hpp"
+#include "scripting/lua_bindings/bind_script_maths_lua.hpp"
 
 namespace other {
 
@@ -59,6 +60,8 @@ namespace other {
     OTHER_ASSERT(type_db != nullptr, "Type database subsystem is not initialized.");
 
     type_db->get_reflection_data<glm::quat>(glm::quat{});
+
+    bind_script_maths(lua_state);
   }
 
 }  // namespace other

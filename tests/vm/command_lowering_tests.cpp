@@ -434,8 +434,8 @@ namespace other {
                                                             "fn f() {\n"
                                                             "  scene change door\n"
                                                             "  scene change \"Side\"\n"
-                                                            "  asset get_asset_id \"a\"\n"
-                                                            "  return scene.get_active_scene_id()\n"
+                                                            "  asset id \"a\"\n"
+                                                            "  return scene.active()\n"
                                                             "}\n",
                                                             &diag);
     ASSERT_TRUE(file.has_value());

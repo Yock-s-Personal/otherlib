@@ -3,6 +3,11 @@
  **/
 #include "vm/device_utils.hpp"
 
+#include <string>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include "core/logger.hpp"
 #include "memory/arena.hpp"
 
@@ -121,6 +126,23 @@ namespace other {
       }
       device->write_current_program_memory(*address, reinterpret_cast<const uint8_t*>(values.data()), values.size_bytes());
       return uint64_t{ *address };
+    }
+
+    value device_value_as_value(const device_value& given) {
+      const float* parts = given.components;
+      switch (given.kind) {
+        case device_value_kind::INTEGER: return value{ given.integer };
+        case device_value_kind::DECIMAL: return value{ given.decimal };
+        case device_value_kind::BOOLEAN: return value{ given.integer != 0 };
+        case device_value_kind::TEXT: return value{ std::string{ given.text } };
+        case device_value_kind::VEC2: return value{ glm::vec2{ parts[0], parts[1] } };
+        case device_value_kind::VEC3: return value{ glm::vec3{ parts[0], parts[1], parts[2] } };
+        case device_value_kind::VEC4: return value{ glm::vec4{ parts[0], parts[1], parts[2], parts[3] } };
+        case device_value_kind::QUAT: return value{ glm::quat{ parts[3], parts[0], parts[1], parts[2] } };
+        case device_value_kind::OBJECT:
+        case device_value_kind::ASSET: return value{ static_cast<uint64_t>(given.integer) };
+        default: return {};
+      }
     }
 
   }  // namespace detail

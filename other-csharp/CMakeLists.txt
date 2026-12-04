@@ -22,6 +22,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-host.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-fields.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-ref.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-hold.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/filesystem.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/mathf.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/int_vec2.cs
@@ -32,11 +33,19 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/vec4.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/quaternion.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/matrix.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/ray.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/plane.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/bounds.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/color.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/random.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/script-values.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/events.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/input.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/time.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/driver.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/window.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/storage.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/project.cs
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/raw-vertex.cs
@@ -79,8 +88,10 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/character-controller.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/object-tags.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/joint-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/physics-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/physics.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/audio-source-component.cs

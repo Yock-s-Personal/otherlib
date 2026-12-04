@@ -39,6 +39,10 @@ namespace other {
       bool looping = false;
       bool one_shot = false;
       bool streamed = false;  /// no buffer view; the sound owns a file stream
+      bool held = false;
+      /// a one-shot's own pitch, before the scene's time scale, and whether it is outside it
+      float own_pitch = 1.f;
+      bool outside_scale = false;
       ma_audio_buffer buffer{};
       ma_sound sound{};
     };
@@ -79,6 +83,9 @@ namespace other {
       slot.looping = false;
       slot.one_shot = false;
       slot.streamed = false;
+      slot.held = false;
+      slot.own_pitch = 1.f;
+      slot.outside_scale = false;
       slot.generation++;
       if (slot.generation == 0) {
         slot.generation = 1;
@@ -313,6 +320,9 @@ namespace other {
     free_slot->clip_hash = params.clip_hash;
     free_slot->looping = params.looping;
     free_slot->one_shot = false;
+    free_slot->held = false;
+    free_slot->own_pitch = params.pitch;
+    free_slot->outside_scale = false;
     return encode_voice(slot_index, free_slot->generation);
   }
 
@@ -322,7 +332,142 @@ namespace other {
       return;
     }
     const size_t index = (id & 0xFFFF) - 1;
-    state->slots[index].one_shot = true;
+    impl::voice_slot& slot = state->slots[index];
+    slot.one_shot = true;
+    slot.outside_scale = params.ignore_time_scale || bus_outside_time_scale(std::min(params.bus, audio_bus::UI));
+    /// begun in a scene that is slowed, it is slowed from its first sample
+    if (!slot.outside_scale) {
+      if (time_scale <= 0.f) {
+        hold_voice(id);
+      } else {
+        ma_sound_set_pitch(&slot.sound, slot.own_pitch * time_scale);
+      }
+    }
+  }
+
+  void audio_environment::set_time_scale(const float scale) {
+    ASSERT_MAIN_THREAD();
+    if (!initialized || scale == time_scale) {
+      time_scale = scale;
+      return;
+    }
+    PROFILE_SECTION("audio_environment::set_time_scale");
+    time_scale = scale;
+    for (size_t i = 0; i < state->slots.size(); ++i) {
+      impl::voice_slot& slot = state->slots[i];
+      if (!slot.in_use || !slot.one_shot || slot.outside_scale) {
+        continue;
+      }
+      const voice_id id = encode_voice(i, slot.generation);
+      if (scale <= 0.f) {
+        hold_voice(id);
+        continue;
+      }
+      ma_sound_set_pitch(&slot.sound, slot.own_pitch * scale);
+      release_voice(id);
+    }
+  }
+
+  void audio_environment::set_bus_outside_time_scale(const audio_bus bus, const bool outside) {
+    OTHER_ASSERT(bus < audio_bus::NUM_BUSES, "Invalid audio bus {}", static_cast<uint32_t>(bus));
+    buses_outside_scale[static_cast<size_t>(bus)] = outside;
+  }
+
+  bool audio_environment::bus_outside_time_scale(const audio_bus bus) const {
+    OTHER_ASSERT(bus < audio_bus::NUM_BUSES, "Invalid audio bus {}", static_cast<uint32_t>(bus));
+    return buses_outside_scale[static_cast<size_t>(bus)];
+  }
+
+  void audio_environment::reset_buses_outside_time_scale() {
+    for (size_t i = 0; i < kNumAudioBuses; ++i) {
+      buses_outside_scale[i] = static_cast<audio_bus>(i) == audio_bus::UI;
+    }
+  }
+
+  void audio_environment::hold_voice(const voice_id id) {
+    ASSERT_MAIN_THREAD();
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "hold_voice on unknown voice id {:#x}", id);
+    if (slot->held) {
+      return;
+    }
+    ma_sound_stop(&slot->sound);
+    slot->held = true;
+  }
+
+  void audio_environment::release_voice(const voice_id id) {
+    ASSERT_MAIN_THREAD();
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "release_voice on unknown voice id {:#x}", id);
+    if (!slot->held) {
+      return;
+    }
+    ma_sound_start(&slot->sound);
+    slot->held = false;
+  }
+
+  bool audio_environment::voice_held(const voice_id id) const {
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "voice_held on unknown voice id {:#x}", id);
+    return slot->held;
+  }
+
+  float audio_environment::voice_pitch(const voice_id id) const {
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "voice_pitch on unknown voice id {:#x}", id);
+    return ma_sound_get_pitch(&slot->sound);
+  }
+
+  ostd::vector<float> audio_environment::one_shot_pitches() const {
+    ostd::vector<float> pitches;
+    if (!initialized) {
+      return pitches;
+    }
+    for (const impl::voice_slot& slot : state->slots) {
+      if (slot.in_use && slot.one_shot) {
+        pitches.push_back(ma_sound_get_pitch(&slot.sound));
+      }
+    }
+    return pitches;
+  }
+
+  size_t audio_environment::held_voice_count() const {
+    size_t held = 0;
+    if (!initialized) {
+      return held;
+    }
+    for (const impl::voice_slot& slot : state->slots) {
+      if (slot.in_use && slot.held) {
+        ++held;
+      }
+    }
+    return held;
+  }
+
+  float audio_environment::voice_seconds(const voice_id id) const {
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "voice_seconds on unknown voice id {:#x}", id);
+    float seconds = 0.f;
+    if (ma_sound_get_cursor_in_seconds(&slot->sound, &seconds) != MA_SUCCESS) {
+      return 0.f;
+    }
+    return seconds;
+  }
+
+  void audio_environment::seek_voice(const voice_id id, const float seconds) {
+    ASSERT_MAIN_THREAD();
+    impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
+    OTHER_ASSERT(slot != nullptr, "seek_voice on unknown voice id {:#x}", id);
+    const audio_clip* clip = get_clip(slot->clip_hash);
+    const float length = clip != nullptr ? clip->seconds : 0.f;
+    if (ma_sound_seek_to_second(&slot->sound, std::clamp(seconds, 0.f, length)) != MA_SUCCESS) {
+      CORE_LOG_WARN("seek_voice: voice {:#x} could not be moved to {} s", id, seconds);
+    }
+  }
+
+  float audio_environment::clip_seconds(const natural_t path_hash) const {
+    const audio_clip* clip = get_clip(path_hash);
+    return clip != nullptr ? clip->seconds : 0.f;
   }
 
   void audio_environment::recycle_finished_one_shots() {
@@ -332,7 +477,7 @@ namespace other {
       return;
     }
     for (impl::voice_slot& slot : state->slots) {
-      if (slot.in_use && slot.one_shot && !slot.looping && ma_sound_at_end(&slot.sound) != MA_FALSE) {
+      if (slot.in_use && slot.one_shot && !slot.held && !slot.looping && ma_sound_at_end(&slot.sound) != MA_FALSE) {
         state->kill_slot(slot);
       }
     }
@@ -365,7 +510,7 @@ namespace other {
   bool audio_environment::voice_finished(voice_id id) const {
     impl::voice_slot* slot = initialized ? state->resolve(id) : nullptr;
     OTHER_ASSERT(slot != nullptr, "voice_finished on unknown voice id {:#x}", id);
-    if (slot->looping) {
+    if (slot->looping || slot->held) {
       return false;
     }
     return ma_sound_at_end(&slot->sound) != MA_FALSE;
@@ -396,6 +541,19 @@ namespace other {
       }
     }
     preview_stop();
+  }
+
+  void audio_environment::stop_scene_voices() {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("audio_environment::stop_scene_voices");
+    if (!initialized) {
+      return;
+    }
+    for (impl::voice_slot& slot : state->slots) {
+      if (slot.in_use) {
+        state->kill_slot(slot);
+      }
+    }
   }
 
   size_t audio_environment::live_voice_count() const {

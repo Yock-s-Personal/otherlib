@@ -24,6 +24,8 @@ namespace other {
     natural_t native_material_find(const char* path);
     /// the material an object is drawn with in place of its model's own. 0 for none
     natural_t native_material_of_object(natural_t object_id);
+    /// the loaded material of an asset. 0 for an asset that is no material, or not loaded
+    natural_t native_material_of_asset(natural_t asset_id);
     const char* native_material_name(natural_t material);
     /// false when the material is not loaded, or says nothing of that name
     nbool32 native_material_get(natural_t material, const char* name, int32_t* out_kind, float* out_four);

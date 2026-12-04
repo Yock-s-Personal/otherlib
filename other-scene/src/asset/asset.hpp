@@ -98,11 +98,16 @@ namespace other {
 
     static asset::type get_type_from_extension(const std::string_view extension);
     static asset::type get_type_from_declaration(const filepath& file_path);
+    /// what a file is before it is loaded: by its ending, and for a file of declarations
+    ///  by what it declares
+    static asset::type get_type_of_file(const filepath& file_path);
     static std::string get_name_from_declaration(const filepath& file_path);
     static ostd::vector<std::string> get_supported_extensions(asset::type asset_type);
 
     std::string get_filesystem_directory() const;
     static std::string get_filesystem_directory(asset::type asset_type);
+    /// the kind as a message to whoever wrote a script says it: "a texture", "a sound"
+    static std::string_view kind_with_article(asset::type asset_type);
   };
 
   namespace attr {
@@ -263,6 +268,10 @@ namespace other {
     OTHER_ASSERT(type >= 0 && type < asset::type::NUM_ASSET_TYPES, "Invalid asset type: {}", type);
     return kAssetTypeNames[static_cast<size_t>(type)].tag_name;
   }
+
+  /// a load of any kind that ended, each with the asset's id: what a script waits on
+  inline constexpr std::string_view kAssetLoadedEvent = "assets.loaded";
+  inline constexpr std::string_view kAssetLoadFailedEvent = "assets.load-failed";
 
   static inline std::string get_asset_event_name(asset::type type, const std::string_view event) {
     OTHER_ASSERT(type >= 0 && type < asset::type::NUM_ASSET_TYPES, "Invalid asset type: {}", type);

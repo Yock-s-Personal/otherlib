@@ -171,7 +171,7 @@ namespace other {
       }
       for (const command_hook_record& handler : handlers) {
         const callable_kind kind = handler.engine_event ? callable_kind::EVENT : (handler.moment == CMD_SCENE_MOMENT_EXIT ? callable_kind::SCENE_EXIT : callable_kind::SCENE_ENTER);
-        requests.push_back({ .kind = kind, .key = handler.engine_event ? handler.name : handler.scene, .other = handler.other, .block = handler.block, .takes = handler.takes });
+        requests.push_back({ .kind = kind, .key = handler.engine_event ? handler.name : handler.scene, .other = handler.other, .block = handler.block, .takes = handler.takes, .names = handler.take_names });
       }
       return toolchain.build_obin(bus, sources, &diag, { .callables = std::move(requests) });
     }
@@ -472,12 +472,12 @@ namespace other {
     EXPECT_EQ(total(), 2000u);
   }
 
-  TEST_F(callable_blocks_tests, a_row_keeps_the_kinds_its_block_takes) {
+  TEST_F(callable_blocks_tests, a_row_keeps_the_kinds_its_block_takes_and_the_name_of_each) {
     const std::vector<callable_block> blocks = {
-      { .kind = callable_kind::EVENT, .key = "score.changed", .address = 0x0040, .takes = { device_value_kind::DECIMAL } },
-      { .kind = callable_kind::EVENT, .key = "door.named", .address = 0x0080, .takes = { device_value_kind::TEXT } },
+      { .kind = callable_kind::EVENT, .key = "score.changed", .address = 0x0040, .takes = { device_value_kind::DECIMAL }, .names = { "amount" } },
+      { .kind = callable_kind::EVENT, .key = "door.named", .address = 0x0080, .takes = { device_value_kind::TEXT }, .names = { "name" } },
       { .kind = callable_kind::FUNCTION, .key = "fade_out", .address = 0x00C0 },
-      { .kind = callable_kind::EVENT, .key = "door.moved", .address = 0x0100, .takes = { device_value_kind::VEC3 } },
+      { .kind = callable_kind::EVENT, .key = "hit", .address = 0x0100, .takes = { device_value_kind::OBJECT, device_value_kind::VEC3 }, .names = { "who", "at" } },
     };
     const ostd::vector<uint8_t> section = obin_callables::encode(blocks);
     const opt<ostd::vector<callable_block>> back = obin_callables::decode(section);
@@ -486,18 +486,31 @@ namespace other {
     ASSERT_EQ((*back)[0].takes.size(), 1u);
     EXPECT_EQ((*back)[0].takes.front(), device_value_kind::DECIMAL);
     EXPECT_TRUE((*back)[2].takes.empty());
+    EXPECT_TRUE((*back)[2].names.empty());
+    ASSERT_EQ((*back)[3].names.size(), 2u);
+    EXPECT_EQ((*back)[3].names[0], "who");
+    EXPECT_EQ((*back)[3].names[1], "at");
 
-    /// the last row's kind is the section's last byte, and how many it takes the one before
+    /// the last row ends with how many it takes, their kinds, and each one's name with
+    ///  its length before it: 2, OBJECT, VEC3, 3 0 "who", 2 0 "at"
+    const size_t last_kind = section.size() - 10;
+    ASSERT_EQ(section[last_kind], static_cast<uint8_t>(device_value_kind::VEC3));
     ostd::vector<uint8_t> unknown_kind = section;
-    unknown_kind.back() = 0xEE;
+    unknown_kind[last_kind] = 0xEE;
     EXPECT_FALSE(obin_callables::decode(unknown_kind).has_value());
     ostd::vector<uint8_t> too_many = section;
-    too_many[too_many.size() - 2] = 200;
+    too_many[last_kind - 2] = 200;
     EXPECT_FALSE(obin_callables::decode(too_many).has_value());
+    /// a name cut short is no table
+    ostd::vector<uint8_t> cut = section;
+    cut.pop_back();
+    EXPECT_FALSE(obin_callables::decode(cut).has_value());
     /// a table written before a row had them is one of other tools
-    ostd::vector<uint8_t> older = section;
-    older[4] = 1;
-    EXPECT_FALSE(obin_callables::decode(older).has_value());
+    for (const uint8_t version : { uint8_t{ 1 }, uint8_t{ 2 } }) {
+      ostd::vector<uint8_t> older = section;
+      older[4] = version;
+      EXPECT_FALSE(obin_callables::decode(older).has_value());
+    }
   }
 
   TEST_F(callable_blocks_tests, a_handler_is_handed_the_events_data_as_the_kind_it_says) {
@@ -607,7 +620,9 @@ namespace other {
       said.clear();
       return !build_with_handlers(text).success && said.contains(part);
     };
-    EXPECT_TRUE(refused("on \"a.b\" (first, second) {\n  let n = 1\n}\n", "a handler of an event is handed one value, the event's: 'on \"score.changed\" (float amount)'")) << said;
+    EXPECT_TRUE(refused("on \"a.b\" (a, b, c, d, e, f, g, h, i) {\n  let n = 1\n}\n", "a handler of an event is handed 8 values at most, each by its name in the event: 'on \"hit\" (object who, vec3 where)'")) << said;
+    /// an event's values are asked for by name, so it may name as many as a row takes
+    EXPECT_TRUE(build_with_handlers("on \"a.b\" (first, second) {\n  let n = 1\n}\n").success) << said;
     EXPECT_TRUE(refused("on enter \"Level\" (from, to, more) {\n  let n = 1\n}\n", "a handler of a change of scene is handed two values, the scene left and the scene entered")) << said;
     EXPECT_TRUE(refused("on exit \"Level\" (float from) {\n  let n = 1\n}\n", "a handler of a change of scene is handed the two scenes as whole numbers, so 'from' cannot be a float")) << said;
     EXPECT_TRUE(refused("on post_load (when) {\n  let n = 1\n}\n", "'post_load' is a hook of the load, and is handed nothing")) << said;

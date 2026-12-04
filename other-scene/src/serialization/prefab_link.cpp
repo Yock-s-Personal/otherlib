@@ -208,6 +208,9 @@ namespace other {
           if (made.visible != of_prefab.visible) {
             differs.visible = made.visible;
           }
+          if (made.active != of_prefab.active) {
+            differs.active = made.active;
+          }
           if (made.tags != of_prefab.tags) {
             differs.tags = made.tags;
           }
@@ -284,6 +287,8 @@ namespace other {
             .tags = is_top ? record.tags : differs != nullptr && differs->tags.has_value() ? *differs->tags :
                                                                                              of_prefab.tags,
             .components = {},
+            .active = is_top ? record.active : differs != nullptr && differs->active.has_value() ? *differs->active :
+                                                                                                   of_prefab.active,
             .prefab = is_top ? record.prefab : std::string{},
             .prefab_object = of_prefab.file_id,
           };

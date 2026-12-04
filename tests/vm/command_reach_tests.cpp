@@ -15,6 +15,7 @@
 
 #include "object/character_controller_component.hpp"
 #include "object/grid_component.hpp"
+#include "object/physics_component.hpp"
 #include "object/transform.hpp"
 #include "object/ui_text_component.hpp"
 #include "scene/scene.hpp"
@@ -382,10 +383,16 @@ namespace other {
     EXPECT_TRUE(refused(with_door("door.ui_text.text = door\n"), "'ui_text_component.text' is a text, and was given an object"));
     EXPECT_TRUE(refused(with_door("out(door.grid.cell_size)\n"), "'out' takes a whole number as argument 1, and was given a float"));
     EXPECT_TRUE(refused(with_door("door.grid.plane = TextAlign.CENTER\n"), "'grid_component.plane' takes a value of 'GridPlane', and 'TextAlign.CENTER' is a value of 'TextAlign'"));
-    /// what a script does not reach yet says what is there
-    EXPECT_TRUE(refused(with_door("door.physics.settings = 1\n"), "'physics_component.settings' is a struct (it holds: "));
-    EXPECT_TRUE(refused(with_door("door.physics.settings = 1\n"), "and a field inside a struct is not reached from a script yet"));
+    /// a struct is no value, and says what is in it
+    EXPECT_TRUE(refused(with_door("door.physics.settings = 1\n"), "'physics_component.settings' is a struct, not a value; name one of its fields: body_type, mass, friction"));
+    EXPECT_TRUE(refused(with_door("outf(door.physics.settings.shape)\n"), "'physics_component.settings.shape' is a struct, not a value; name one of its fields: shape_kind, half_extents"));
     EXPECT_TRUE(refused(with_door("outf(door.physics.mass)\n"), "'physics_component' has no field 'mass'; it has: settings"));
+    EXPECT_TRUE(refused(with_door("outf(door.physics.settings.mas)\n"), "'physics_component.settings' has no field 'mas'; it has: body_type, mass, friction"));
+    EXPECT_TRUE(refused(with_door("outf(door.physics.settings.shape.raduis)\n"), "'physics_component.settings.shape' has no field 'raduis'; it has: shape_kind, half_extents, radius"));
+    EXPECT_TRUE(refused(with_door("door.physics.settings.mass = \"heavy\"\n"), "'physics_component.settings.mass' is a float"));
+    EXPECT_TRUE(refused(with_door("outf(door.physics.settings.mass.x)\n"), "'physics_component.settings.mass' is a float, which has no 'x'"));
+    EXPECT_TRUE(refused(with_door("outf(door.physics.settings.shape.half_extents.w)\n"), "'physics_component.settings.shape.half_extents' is a vec3, which has x, y and z; it has no 'w'"));
+    EXPECT_TRUE(refused(with_door("door.physics.settings.body_type = GridPlane.XY\n"), "'physics_component.settings.body_type' takes a value of '"));
 
     /// one deeper is a number of a vector, and nothing else
     EXPECT_TRUE(refused(with_door("outf(door.grid.cell_size.x)\n"), "'grid_component.cell_size' is a float, which has no 'x'"));
@@ -424,15 +431,101 @@ namespace other {
         ++checked;
       }
     }
-    /// none is today: the device's own refusal is what is left to check
-    if (checked == 0) {
-      bound_scene bound;
-      const component_binding_descriptor* described = component_reach::find_component("transform");
-      ASSERT_NE(described, nullptr);
-      const field_binding_descriptor* basis = component_reach::find_field(*described, "local-basis");
-      ASSERT_NE(basis, nullptr);
-      EXPECT_TRUE(basis->read_only);
-    }
+    /// what is inside a struct that is only read is only read: the transform's basis
+    const component_binding_descriptor* described = component_reach::find_component("transform");
+    ASSERT_NE(described, nullptr);
+    const field_binding_descriptor* basis = component_reach::find_field(*described, "local-basis");
+    ASSERT_NE(basis, nullptr);
+    ASSERT_TRUE(basis->read_only);
+    EXPECT_TRUE(refused("let door = probe object 5\ndoor.transform.local_basis.i = [1.0, 0.0, 0.0]\n", "'transform.local_basis.i' is read and not written"));
+    EXPECT_TRUE(refused("let door = probe object 5\ndoor.transform.local_basis.k.y = 1.0\n", "'transform.local_basis.k' is read and not written"));
+
+    /// the way down to it is found by its number, and says it is only read
+    const field_binding_descriptor* inner = component_reach::find_field(*basis, "i");
+    ASSERT_NE(inner, nullptr);
+    const uint64_t way = component_reach::path_id(basis->field_id, inner->field_id);
+    const opt<component_reach::field_path> found = component_reach::find_path(*described, way);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_TRUE(found->read_only);
+    EXPECT_EQ(found->field, inner);
+    EXPECT_EQ(found->offset, basis->offset + inner->offset);
+    EXPECT_FALSE(component_reach::find_path(*described, way + 1).has_value());
+
+    /// a program built against other descriptions gets past the compiler, so the row is
+    ///  asked itself: it refuses, and the basis is what it was
+    bound_scene bound;
+    transform& at = *bound.s.get_component<transform>(bound.door);
+    const glm::vec3 before = at.local_basis.i;
+    command_bus bus;
+    fill(bus);
+    command_device* component = bus.find_device_by_name("component");
+    ASSERT_NE(component, nullptr);
+    const function_descriptor* set_vec3 = component->find_function("set_vec3");
+    ASSERT_NE(set_vec3, nullptr);
+    const device_value given[] = {
+      { .kind = device_value_kind::OBJECT, .integer = static_cast<int64_t>(bound.door) },
+      { .kind = device_value_kind::INTEGER, .integer = static_cast<int64_t>(described->component_id) },
+      { .kind = device_value_kind::INTEGER, .integer = static_cast<int64_t>(way) },
+      { .kind = device_value_kind::VEC3, .components = { 9.f, 9.f, 9.f, 0.f } },
+    };
+    device_call call = { .arguments = given };
+    set_vec3->run(*component, call);
+    EXPECT_EQ(call.status, VM_BAD_ARGUMENT);
+    EXPECT_EQ(at.local_basis.i, before);
+    /// and reads it when asked to
+    const function_descriptor* get_vec3 = component->find_function("get_vec3");
+    ASSERT_NE(get_vec3, nullptr);
+    device_call read = { .arguments = std::span{ given }.first(3) };
+    get_vec3->run(*component, read);
+    EXPECT_EQ(read.status, VM_OK);
+    EXPECT_EQ(glm::vec3(read.result.components[0], read.result.components[1], read.result.components[2]), before);
+    (void)checked;
+  }
+
+  TEST_F(command_reach_tests, a_field_inside_a_struct_is_reached_by_one_name_more) {
+    bound_scene bound;
+    physics_component& body = bound.s.add_component<physics_component>(bound.door);
+    const std::string door = bound.held();
+
+    body.settings.mass = 2.5f;
+    body.settings.shape.half_extents = glm::vec3(1.f, 2.f, 3.f);
+    EXPECT_EQ(decimal(door + "outf(door.physics.settings.mass)\n"), 2.5);
+    EXPECT_EQ(decimal(door + "outf(door.physics.settings.shape.half_extents.y)\n"), 2.0);
+    EXPECT_EQ(decimal(door + "let size = door.physics.settings.shape.half_extents\noutf(size.x + size.z)\n"), 4.0);
+    /// with '-' for '_', as a component's own fields are
+    EXPECT_EQ(decimal(door + "outf(door.physics.settings.shape.half-extents.z)\n"), 3.0);
+
+    ASSERT_TRUE(finish(door + "door.physics.settings.mass = 4\ndoor.physics.settings.is_trigger = true\n").has_value());
+    EXPECT_EQ(body.settings.mass, 4.f);
+    EXPECT_TRUE(body.settings.is_trigger);
+    ASSERT_TRUE(finish(door + "door.physics.settings.shape.half_extents = [0.5, 0.25, 0.125]\ndoor.physics.settings.shape.half_extents.z = 8.0\n"
+                              "door.physics.settings.shape.radius = door.physics.settings.mass * 2\n")
+                  .has_value());
+    EXPECT_EQ(body.settings.shape.half_extents, glm::vec3(0.5f, 0.25f, 8.f));
+    EXPECT_EQ(body.settings.shape.radius, 8.f);
+    /// what is beside it in the struct is what it was
+    EXPECT_EQ(body.settings.friction, physics_body::settings{}.friction);
+
+    /// an enum inside one is named as any is: the body's type, by the names a script has
+    const component_binding_descriptor* described = component_reach::find_component("physics");
+    ASSERT_NE(described, nullptr);
+    const field_binding_descriptor* settings = component_reach::find_field(*described, "settings");
+    ASSERT_NE(settings, nullptr);
+    const field_binding_descriptor* type = component_reach::find_field(*settings, "body_type");
+    ASSERT_NE(type, nullptr);
+    ASSERT_NE(type->enumeration, nullptr);
+    const component_reach::script_enum types = component_reach::enum_for_scripts(*type->enumeration);
+    const component_reach::script_enum_value* kinematic = types.find("KINEMATIC");
+    ASSERT_NE(kinematic, nullptr) << types.name;
+    ASSERT_TRUE(finish(std::format("{}door.physics.settings.body_type = {}.KINEMATIC\n", door, types.name)).has_value());
+    EXPECT_EQ(body.settings.body_type, static_cast<uint32_t>(physics_body::KINEMATIC));
+    EXPECT_EQ(whole(std::format("{}out(door.physics.settings.body_type == {}.KINEMATIC)\n", door, types.name)), 1);
+
+    /// on an object that has no body the row says so and the program goes on
+    const natural_t bare = bound.s.create_object("Bare").id;
+    const opt<program_end> end = finish(std::format("let bare = probe object {}\nbare.physics.settings.mass = 9.0\noutf(bare.physics.settings.mass)\n", bare));
+    ASSERT_TRUE(end.has_value());
+    EXPECT_EQ(std::bit_cast<double>(end->rf), 0.0);
   }
 
   TEST_F(command_reach_tests, a_field_of_what_is_not_there_when_the_program_runs_reads_nothing) {

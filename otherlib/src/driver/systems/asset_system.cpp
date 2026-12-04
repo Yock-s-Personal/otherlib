@@ -14,6 +14,7 @@
 #include "driver/driver_mounts.hpp"
 #include "driver/systems/job_driver_system.hpp"
 #include "driver/systems/project_system.hpp"
+#include "driver/systems/scene_system.hpp"
 #include "driver/systems/system_bin.hpp"
 #include "render/pipeline_declarations.hpp"
 
@@ -79,6 +80,13 @@ namespace other {
     events.register_event("ls.assets");
     events.add_listener("ls.assets", [this](const value& data) { handle_ls_assets_event(&get_driver().get_kernel(), data); });
 
+    events.register_event(kAssetLoadedEvent);
+    events.register_event(kAssetLoadFailedEvent);
+    /// what a script let go is kept for as long as a component of a loaded scene has it
+    asset_mgr->set_named_check([kernel](natural_t asset_id) -> bool {
+      return kernel->has_core_system<scene_system>() && kernel->get_core_system<scene_system>().names_asset(asset_id);
+    });
+
     events.register_event("assets.all-assets-unloaded");
     events.add_listener("assets.all-assets-unloaded", [this](const value& data) {
       get_driver().confirm_assets_clean();
@@ -117,6 +125,15 @@ namespace other {
     if (full_unload_requested && !full_unload_confirmed && asset_mgr->all_assets_unloaded()) {
       full_unload_confirmed = true;
       get_driver().get_event_system()->trigger_event("assets.all-assets-unloaded");
+    }
+
+    /// asked now and then, not each frame: every component of every loaded scene is read
+    if (asset_mgr->has_released()) {
+      sweep_accumulator += dt;
+      if (sweep_accumulator >= kSweepInterval) {
+        sweep_accumulator = 0.0;
+        asset_mgr->sweep_released();
+      }
     }
 
     if (database != nullptr) {

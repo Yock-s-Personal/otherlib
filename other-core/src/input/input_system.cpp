@@ -3,6 +3,8 @@
  **/
 #include "input/input_system.hpp"
 
+#include <algorithm>
+
 #include <SDL3/SDL.h>
 #include <imgui/imgui.h>
 
@@ -160,15 +162,9 @@ namespace other {
     /// apply dead-zones to gamepad axes
     for (auto& pad : current.gamepads.pads) {
       if (!pad.connected) continue;
+      const int32_t pad_index = static_cast<int32_t>(&pad - current.gamepads.pads.data());
       for (size_t i = 0; i < single_gamepad_state::kNumAxes; ++i) {
-        float raw = pad.axes[i];
-        bool is_trigger =
-          static_cast<gamepad_axis>(i) == gamepad_axis::LEFT_TRIGGER ||
-          static_cast<gamepad_axis>(i) == gamepad_axis::RIGHT_TRIGGER;
-        float dz = is_trigger ?
-          map.trigger_dead_zone :
-          map.stick_dead_zone;
-        pad.axes_processed[i] = apply_dead_zone(raw, dz);
+        pad.axes_processed[i] = apply_dead_zone(pad.axes[i], get_deadzone(static_cast<gamepad_axis>(i), pad_index));
       }
     }
 
@@ -216,6 +212,8 @@ namespace other {
   void input_system::load_input_map(input_map&& map) {
     PROFILE_SECTION("input_system::load_input_map");
     this->map = std::move(map);
+    pad_stick_dead_zones.fill(-1.f);
+    pad_trigger_dead_zones.fill(-1.f);
     context_stack.clear();
     action_cache.clear();
     prev_action_cache.clear();
@@ -323,7 +321,23 @@ namespace other {
   }
 
   glm::vec2 input_system::get_mouse_delta() const {
+    if (current.mouse.relative_mode) {
+      return current.mouse.delta;
+    }
     return current.mouse.position - previous.mouse.position;
+  }
+
+  void input_system::release_all() {
+    const bool held = staging.mouse.relative_mode;
+    for (input_frame_state* state : { &staging, &current, &previous }) {
+      state->keyboard.clear();
+      state->mouse.clear();
+      state->mouse.relative_mode = held;
+    }
+  }
+
+  void input_system::set_pointer_relative(const bool held) {
+    staging.mouse.relative_mode = held;
   }
 
   glm::vec2 input_system::get_mouse_scroll() const {
@@ -335,11 +349,49 @@ namespace other {
       CORE_LOG_WARN("Attempted to set gamepad deadzone for invalid pad index {}.", pad_index);
       return;
     }
+    const float zone = glm::clamp(dead_zone, 0.f, 0.95f);
     if (axis == gamepad_axis::LEFT_TRIGGER || axis == gamepad_axis::RIGHT_TRIGGER) {
-      map.trigger_dead_zone = dead_zone;
+      pad_trigger_dead_zones[static_cast<size_t>(pad_index)] = zone;
     } else {
-      map.stick_dead_zone = dead_zone;
+      pad_stick_dead_zones[static_cast<size_t>(pad_index)] = zone;
     }
+  }
+
+  float input_system::get_deadzone(gamepad_axis axis, int32_t pad_index) const {
+    const bool trigger = axis == gamepad_axis::LEFT_TRIGGER || axis == gamepad_axis::RIGHT_TRIGGER;
+    const float of_map = trigger ? map.trigger_dead_zone : map.stick_dead_zone;
+    if (pad_index < 0 || pad_index >= static_cast<int32_t>(kMaxGamepads)) {
+      return of_map;
+    }
+    const float own = trigger ? pad_trigger_dead_zones[static_cast<size_t>(pad_index)] : pad_stick_dead_zones[static_cast<size_t>(pad_index)];
+    return own >= 0.f ? own : of_map;
+  }
+
+  void input_system::clear_pad_deadzones() {
+    pad_stick_dead_zones.fill(-1.f);
+    pad_trigger_dead_zones.fill(-1.f);
+  }
+
+  size_t input_system::gamepad_count() const {
+    size_t count = 0;
+    for (const single_gamepad_state& pad : current.gamepads.pads) {
+      count += pad.connected ? 1 : 0;
+    }
+    return count;
+  }
+
+  std::string_view input_system::get_gamepad_name(int32_t pad_index) const {
+    if (pad_index < 0 || pad_index >= static_cast<int32_t>(kMaxGamepads)) {
+      return {};
+    }
+    return current.gamepads.pads[static_cast<size_t>(pad_index)].name;
+  }
+
+  glm::vec2 input_system::get_gamepad_stick(const bool right, int32_t pad_index) const {
+    return {
+      get_gamepad_axis(right ? gamepad_axis::RIGHT_STICK_X : gamepad_axis::LEFT_STICK_X, pad_index),
+      get_gamepad_axis(right ? gamepad_axis::RIGHT_STICK_Y : gamepad_axis::LEFT_STICK_Y, pad_index),
+    };
   }
 
   bool input_system::is_gamepad_connected(int32_t index) const {
@@ -397,7 +449,121 @@ namespace other {
   }
 
   bool input_system::has_action(const std::string_view name) const {
-    return action_cache.contains(FNV(name));
+    const natural_t id = FNV(name);
+    for (const input_context& context : map.contexts) {
+      if (context.find_action(id) != nullptr) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  input_action* input_system::find_script_action(const natural_t action_id) {
+    for (input_context& context : map.contexts) {
+      if (!context.from_script) {
+        continue;
+      }
+      if (input_action* found = context.find_action(action_id); found != nullptr) {
+        return found;
+      }
+    }
+    return nullptr;
+  }
+
+  bool input_system::define_script_action(const std::string_view context, const std::string_view name, const action_value_type type) {
+    PROFILE_SECTION("input_system::define_script_action");
+    if (context.empty() || name.empty()) {
+      CORE_LOG_ERROR("An input action needs a name and a context to be in.");
+      return false;
+    }
+    if (has_action(name)) {
+      CORE_LOG_ERROR("The input action '{}' is there already; an action is made once.", name);
+      return false;
+    }
+    input_context* into = map.find_context(context);
+    if (into != nullptr && !into->from_script) {
+      CORE_LOG_ERROR("The input context '{}' is the engine's own; a script's action goes in a context of its own.", context);
+      return false;
+    }
+    if (into == nullptr) {
+      into = &map.add_context(std::string{ context }, /* transparent = */ true);
+      into->from_script = true;
+    }
+    into->add_action(std::string{ name }, type);
+    return true;
+  }
+
+  bool input_system::bind_script_action(const std::string_view name, const input_source& source, const float scale, const uint8_t component) {
+    input_action* action = find_script_action(FNV(name));
+    if (action == nullptr) {
+      CORE_LOG_ERROR("'{}' is not an input action a script made, and nothing was bound to it.", name);
+      return false;
+    }
+    if (component > 1 || (component == 1 && action->value_type != action_value_type::AXIS_2D)) {
+      CORE_LOG_ERROR("The input action '{}' has no part {}; only an action of two axes has a second, which is 1.", name, component);
+      return false;
+    }
+    action->bind(source, scale, component);
+    return true;
+  }
+
+  bool input_system::push_script_context(const std::string_view name) {
+    const input_context* context = map.find_context(name);
+    if (context == nullptr || !context->from_script) {
+      CORE_LOG_ERROR("'{}' is not an input context a script made, and was not pushed.", name);
+      return false;
+    }
+    push_context(name);
+    return true;
+  }
+
+  bool input_system::pop_script_context() {
+    const input_context* top = active_context();
+    if (top == nullptr || !top->from_script) {
+      CORE_LOG_ERROR("The input context on top is not one a script pushed, and was left.");
+      return false;
+    }
+    pop_context();
+    return true;
+  }
+
+  bool input_system::switch_script_context(const std::string_view name) {
+    const input_context* context = map.find_context(name);
+    if (context == nullptr || !context->from_script) {
+      CORE_LOG_ERROR("'{}' is not an input context a script made, and was not switched to.", name);
+      return false;
+    }
+    if (const input_context* top = active_context(); top != nullptr && top->from_script) {
+      pop_context();
+    }
+    push_context(name);
+    return true;
+  }
+
+  std::string_view input_system::script_context() const {
+    const input_context* top = active_context();
+    return top != nullptr && top->from_script ? std::string_view{ top->name } : std::string_view{};
+  }
+
+  bool input_system::context_on_stack(const std::string_view name) const {
+    return std::ranges::find(context_stack, FNV(name)) != context_stack.end();
+  }
+
+  void input_system::clear_script_contexts() {
+    PROFILE_SECTION("input_system::clear_script_contexts");
+    for (const input_context& context : map.contexts) {
+      if (!context.from_script) {
+        continue;
+      }
+      std::erase(context_stack, context.id);
+      for (const input_action& action : context.actions) {
+        action_cache.erase(action.id);
+        prev_action_cache.erase(action.id);
+      }
+    }
+    std::erase_if(map.contexts, [](const input_context& context) -> bool {
+      return context.from_script;
+    });
   }
 
   bool input_system::is_action_pressed(const std::string_view name) const {
@@ -492,6 +658,22 @@ namespace other {
       case SDLK_SCROLLLOCK: return key_code::SCROLL_LOCK;
       case SDLK_PAUSE: return key_code::PAUSE;
       case SDLK_MENU: return key_code::MENU;
+      case SDLK_KP_0: return key_code::NUMPAD_0;
+      case SDLK_KP_1: return key_code::NUMPAD_1;
+      case SDLK_KP_2: return key_code::NUMPAD_2;
+      case SDLK_KP_3: return key_code::NUMPAD_3;
+      case SDLK_KP_4: return key_code::NUMPAD_4;
+      case SDLK_KP_5: return key_code::NUMPAD_5;
+      case SDLK_KP_6: return key_code::NUMPAD_6;
+      case SDLK_KP_7: return key_code::NUMPAD_7;
+      case SDLK_KP_8: return key_code::NUMPAD_8;
+      case SDLK_KP_9: return key_code::NUMPAD_9;
+      case SDLK_KP_ENTER: return key_code::NUMPAD_ENTER;
+      case SDLK_KP_PLUS: return key_code::NUMPAD_PLUS;
+      case SDLK_KP_MINUS: return key_code::NUMPAD_MINUS;
+      case SDLK_KP_MULTIPLY: return key_code::NUMPAD_MULTIPLY;
+      case SDLK_KP_DIVIDE: return key_code::NUMPAD_DIVIDE;
+      case SDLK_KP_PERIOD: return key_code::NUMPAD_DECIMAL;
       default: return key_code::UNKNOWN;
     }
   }
@@ -716,9 +898,16 @@ namespace other {
 
         float accum_x = 0.f;
         float accum_y = 0.f;
+        /// what the mouse gives is pixels and wheel steps, and is not held to -1 to 1
+        float mouse_x = 0.f;
+        float mouse_y = 0.f;
 
         for (const auto& binding : action.bindings) {
           float raw = evaluate_binding(binding);
+          if (binding.source.device == device_type::MOUSE && binding.source.is_axis && action.value_type != action_value_type::DIGITAL) {
+            (binding.component == 0 || action.value_type == action_value_type::AXIS_1D ? mouse_x : mouse_y) += raw * binding.scale;
+            continue;
+          }
 
           if (action.value_type == action_value_type::DIGITAL) {
             if (raw != 0.f) {
@@ -735,8 +924,8 @@ namespace other {
           }
         }
 
-        state.value = glm::clamp(accum_x, -1.f, 1.f);
-        state.value_y = glm::clamp(accum_y, -1.f, 1.f);
+        state.value = glm::clamp(accum_x, -1.f, 1.f) + mouse_x;
+        state.value_y = glm::clamp(accum_y, -1.f, 1.f) + mouse_y;
 
         bool was_active = false;
         auto prev_it = prev_action_cache.find(action.id);
@@ -769,6 +958,17 @@ namespace other {
     }
   }
 
+  const single_gamepad_state* input_system::pad_of(const input_source& source) const {
+    if (source.pad < 0) {
+      return current.gamepads.primary();
+    }
+    if (static_cast<size_t>(source.pad) >= kMaxGamepads) {
+      return nullptr;
+    }
+    const single_gamepad_state& pad = current.gamepads.pads[static_cast<size_t>(source.pad)];
+    return pad.connected ? &pad : nullptr;
+  }
+
   float input_system::evaluate_binding(const action_binding& binding) const {
     const auto& src = binding.source;
 
@@ -785,15 +985,20 @@ namespace other {
 
       case device_type::MOUSE: {
         if (src.is_axis) {
-          /// mouse axes aren't really used here – mouse delta is handled
-          /// through the raw state API. But for completeness:
-          return 0.f;
+          const glm::vec2 moved = get_mouse_delta();
+          switch (src.ms_axis) {
+            case mouse_axis::MOVE_X: return moved.x;
+            case mouse_axis::MOVE_Y: return moved.y;
+            case mouse_axis::SCROLL_X: return current.mouse.scroll.x;
+            case mouse_axis::SCROLL_Y: return current.mouse.scroll.y;
+            default: return 0.f;
+          }
         }
         return current.mouse.is_down(src.mouse) ? 1.f : 0.f;
       }
 
       case device_type::GAMEPAD: {
-        const auto* pad = current.gamepads.primary();
+        const single_gamepad_state* pad = pad_of(src);
         if (!pad) {
           return 0.f;
         }

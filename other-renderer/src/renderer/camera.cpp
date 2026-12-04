@@ -123,6 +123,52 @@ namespace other {
     return projection_matrix;
   }
 
+  namespace {
+
+    /// the picture's own axes in the world, as the view matrix has them: the way the
+    ///  camera looks, and what is right and up in what it draws
+    struct picture_axes {
+      glm::vec3 look;
+      glm::vec3 across;
+      glm::vec3 upward;
+    };
+
+    picture_axes axes_of(const glm::vec3& direction, const glm::vec3& up) {
+      const glm::vec3 look = glm::normalize(direction);
+      const glm::vec3 across = glm::normalize(glm::cross(look, up));
+      return { look, across, glm::cross(across, look) };
+    }
+
+  }  // namespace
+
+  ray camera::screen_ray(const glm::vec2& point, const glm::vec2& picture) const {
+    const picture_axes axes = axes_of(direction, up());
+    if (picture.x <= 0.f || picture.y <= 0.f) {
+      return ray{ position, axes.look };
+    }
+    const real_t half_height = std::tan(glm::radians(fov) * 0.5f);
+    const real_t half_width = half_height * (picture.x / picture.y);
+    const real_t x = (2.f * point.x / picture.x - 1.f) * half_width;
+    const real_t y = (1.f - 2.f * point.y / picture.y) * half_height;
+    return ray{ position, axes.look + axes.across * x + axes.upward * y };
+  }
+
+  glm::vec3 camera::world_to_screen(const glm::vec3& point, const glm::vec2& picture) const {
+    const picture_axes axes = axes_of(direction, up());
+    const glm::vec3 to = point - position;
+    const real_t depth = glm::dot(to, axes.look);
+    if (picture.x <= 0.f || picture.y <= 0.f) {
+      return { 0.f, 0.f, depth };
+    }
+    const real_t half_height = std::tan(glm::radians(fov) * 0.5f);
+    const real_t half_width = half_height * (picture.x / picture.y);
+    /// a point level with the camera is drawn nowhere; it is told beside one just in front
+    const real_t along = std::abs(depth) > 1e-6f ? depth : 1e-6f;
+    const real_t x = glm::dot(to, axes.across) / (along * half_width);
+    const real_t y = glm::dot(to, axes.upward) / (along * half_height);
+    return { (x + 1.f) * 0.5f * picture.x, (1.f - y) * 0.5f * picture.y, depth };
+  }
+
   gpu::camera_data camera::to_gpu_data() {
     gpu::camera_data cam_data;
     cam_data.position = glm::vec4(position, 1.f);

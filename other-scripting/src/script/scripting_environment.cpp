@@ -541,6 +541,36 @@ namespace other {
     }
   }
 
+  size_t scripting_environment::send_message(integer_t id, const behavior_message& message) {
+    const behavior_runtime* runtime = get_behavior_runtime();
+    script_object* parent = get_object(id);
+    if (runtime == nullptr || runtime->message == nullptr || parent == nullptr || message.name == nullptr) {
+      return 0;
+    }
+    PROFILE_SECTION("scripting_environment::send_message");
+
+    /// the instances as they are now: what takes it may add a behaviour or take one off
+    ostd::vector<void*> asked;
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance != nullptr && handle.awake && handle.running) {
+        asked.push_back(handle.instance);
+      }
+    }
+    size_t took = 0;
+    for (void* const instance : asked) {
+      /// found again: one that went while an earlier one answered is not asked
+      parent = get_object(id);
+      if (parent == nullptr) {
+        break;
+      }
+      const bool still_there = std::ranges::any_of(parent->behavior_handles, [instance](const script_object::behavior_handle& handle) -> bool { return handle.instance == instance && handle.running; });
+      if (still_there && runtime->message(instance, &message)) {
+        ++took;
+      }
+    }
+    return took;
+  }
+
   bool scripting_environment::set_behavior_enabled(integer_t parent_id, const std::string_view behavior_name, bool enabled) {
     script_object* parent = get_object(parent_id);
     if (parent == nullptr) {

@@ -442,6 +442,29 @@ namespace Other.UI
       count++;
     }
 
+    /// what a mask of layers is shown as: the names of those it has
+    private static string LayersText(string[] layers, uint mask)
+    {
+      uint named = layers.Length >= 32 ? 0xFFFFFFFF : (1u << layers.Length) - 1;
+      if ((mask & named) == 0)
+      {
+        return "None";
+      }
+      if ((mask & named) == named && layers.Length > 1)
+      {
+        return "All";
+      }
+      string text = "";
+      for (int n = 0; n < layers.Length; n++)
+      {
+        if ((mask & (1u << n)) != 0)
+        {
+          text = text.Length == 0 ? layers[n] : text + ", " + layers[n];
+        }
+      }
+      return text;
+    }
+
     /// one field. when it is changed, the field with its new value goes into the edit
     private static void DrawField(FieldDescription d, FieldEntry f, string label, ref uint count)
     {
@@ -482,6 +505,28 @@ namespace Other.UI
         case FieldKind.UInt32:
         {
           uint v = body.Length == 4 ? BinaryPrimitives.ReadUInt32LittleEndian(body) : 0;
+          if (d.LayerMask)
+          {
+            /// a tick for each layer the project names: the value is their bits
+            string[] layers = Physics.LayerNames;
+            BeginPropertyRow(label);
+            if (UIWidgets.BeginCombo("##value", LayersText(layers, v)))
+            {
+              for (int n = 0; n < layers.Length; n++)
+              {
+                uint layer = 1u << n;
+                if (UIWidgets.Selectable(layers[n], (v & layer) != 0, SelectableFlags.NoAutoClosePopups))
+                {
+                  int at = BeginEdit(d);
+                  edit.U32(v ^ layer);
+                  EndEdit(at, ref count);
+                }
+              }
+              UIWidgets.EndCombo();
+            }
+            EndPropertyRow();
+            break;
+          }
           if (PropertyUInt(label, ref v))
           {
             int at = BeginEdit(d);

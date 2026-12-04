@@ -39,6 +39,11 @@ namespace other {
       bool is_trigger = false;
       /// continuous collision detection for fast movers
       bool continuous_cd = false;
+      /// the layers it is in, a bit for each as the project names them. the first as it stands
+      uint32_t layers = 1;
+      /// on: collides_with is its own, in the place of what its layers collide with
+      bool own_collides_with = false;
+      uint32_t collides_with = ~0u;
       physics_shape_desc shape;
 
       bool operator==(const settings&) const = default;
@@ -51,9 +56,16 @@ namespace other {
     integer_t shape_id = -1;
 
     bool active = false;
+    /// false while its object is switched off (physics_world::set_body_in_world)
+    bool in_world = true;
 
     physics_body::type body_type = physics_body::STATIC;
     float mass = 1.0f;
+
+    /// worked out from the settings and the project's layers (physics_world): the layers
+    ///  it is in, and the ones it collides with
+    uint32_t layers_in = 1;
+    uint32_t layers_collide = ~0u;
 
     /// what this body was last built from, for the revalidation dirty-check
     settings applied_settings;
@@ -90,6 +102,9 @@ OTHER_REFLECT(
   field(gravity_factor, other::attr::serializable("Gravity Factor"), other::attr::tooltip("Multiplies gravity for this body alone. At 0 it floats.")),
   field(is_trigger, other::attr::serializable("Is Trigger"), other::attr::tooltip("On: it says what overlaps it and pushes nothing.")),
   field(continuous_cd, other::attr::serializable("Continuous CD"), other::attr::tooltip("Continuous collision detection, for what moves fast enough to pass through a thin thing between two steps.")),
+  field(layers, other::attr::serializable("Layers"), other::attr::layer_mask(), other::attr::tooltip("The layers it is in, as the project file names them. Two bodies collide when each is in a layer the other collides with.")),
+  field(own_collides_with, other::attr::serializable("Own Collides With"), other::attr::tooltip("On: it collides with the layers ticked below, and not with what the project file says its layers collide with.")),
+  field(collides_with, other::attr::serializable("Collides With"), other::attr::layer_mask(), other::attr::tooltip("The layers it collides with, when it has its own.")),
   field(shape, other::attr::serializable("Collider")))
 
 #endif  // OTHER_PHYSICS_PHYSICS_WORLD_PHYSICS_BODY_HPP

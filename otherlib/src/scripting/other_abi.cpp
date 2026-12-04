@@ -15,8 +15,10 @@
 
 #include "driver/driver.hpp"
 #include "driver/systems/scene_system.hpp"
+#include "scripting/component_reach.hpp"
 #include "scripting/main_thread_only.hpp"
 #include "scripting/scene_for_bindings.hpp"
+#include "scripting/script_assets.hpp"
 
 namespace other {
   namespace detail {
@@ -62,12 +64,16 @@ namespace other {
           return {};
         }
 
-        const auto* fd = comp_desc->find_field(field_id);
-        if (fd == nullptr) {
+        if (const auto* fd = comp_desc->find_field(field_id); fd != nullptr) {
+          return { comp, fd };
+        }
+        /// a field inside a struct, by the number of the way down to it: its reader and
+        ///  its writer are given the struct it is in
+        const opt<component_reach::field_path> inside = component_reach::find_path(*comp_desc, field_id);
+        if (!inside.has_value()) {
           return {};
         }
-
-        return { comp, fd };
+        return { static_cast<uint8_t*>(comp) + inside->offset - inside->field->offset, inside->field };
       }
 
       /// adds a component and, when it was not there before, what it says it needs, each
@@ -348,6 +354,11 @@ namespace other {
     nbool32 oe_set_field_u64(uint64_t obj_id, uint64_t comp_id, uint64_t field_id, uint64_t value) {
       auto [comp, field] = detail::resolve_field(obj_id, comp_id, field_id);
       if (field == nullptr || field->type != value_type::UINT64 || field->write_fn == nullptr) {
+        return false;
+      }
+      /// an asset's number goes only where its kind goes
+      if (std::string why; field->asset_kind != asset::EMPTY && !script_assets::fits(value, field->asset_kind, &why)) {
+        CORE_LOG_ERROR("'{}' was not set: {}", field->name, why);
         return false;
       }
       return field->write_fn(comp, &value);

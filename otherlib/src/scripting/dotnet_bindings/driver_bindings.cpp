@@ -6,7 +6,9 @@
 #include "core/logger.hpp"
 
 #include "driver/driver.hpp"
+#include "scripting/game_time.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/other_abi.hpp"
 
 namespace other {
   namespace bindings {
@@ -50,11 +52,12 @@ namespace other {
     }
 
     float script_delta_time() {
-      /// the frame's length as the driver has it, which is what the scene is ticked with.
-      ///  it was ImGui's, and a driver that draws no UI never starts an ImGui frame: its
-      ///  scripts were told a sixtieth of a second whatever the frame took
+      /// what the scene's scripts are told the frame took: the driver's own length of it,
+      ///  by the playing scene's time scale. it was ImGui's, and a driver that draws no UI
+      ///  never starts an ImGui frame: its scripts were told a sixtieth of a second
+      ///  whatever the frame took
       if (s_driver != nullptr) {
-        return static_cast<float>(s_driver->frame_seconds());
+        return static_cast<float>(game_time::delta(s_driver, abi::oe_scene_or_none()));
       }
       /// no driver, as in a test that draws: what the UI says
       return ImGui::GetCurrentContext() != nullptr ? ImGui::GetIO().DeltaTime : 0.f;
@@ -62,6 +65,37 @@ namespace other {
 
     float native_time_get_delta_time() {
       return script_delta_time();
+    }
+
+    float native_time_get_unscaled_delta_time() {
+      if (s_driver != nullptr) {
+        return static_cast<float>(game_time::real_delta(s_driver));
+      }
+      return ImGui::GetCurrentContext() != nullptr ? ImGui::GetIO().DeltaTime : 0.f;
+    }
+
+    float native_time_get_fixed_step() {
+      return static_cast<float>(game_time::fixed_step());
+    }
+
+    float native_time_get_scene_time() {
+      return static_cast<float>(game_time::scene_time(abi::oe_scene_or_none()));
+    }
+
+    float native_time_get_scale() {
+      return static_cast<float>(game_time::scale(abi::oe_scene_or_none()));
+    }
+
+    nbool32 native_time_set_scale(float scale) {
+      return game_time::set_scale(abi::oe_scene_or_none(), static_cast<double>(scale));
+    }
+
+    nbool32 native_time_get_paused() {
+      return game_time::paused(abi::oe_scene_or_none());
+    }
+
+    nbool32 native_time_set_paused(nbool32 paused) {
+      return game_time::set_paused(abi::oe_scene_or_none(), paused);
     }
 
     float native_frame_stats_value(int32_t which) {

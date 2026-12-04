@@ -1,6 +1,9 @@
 /**
  * \file tests/other_test.hpp
  **/
+#ifndef OTHER_TESTS_OTHER_TEST_HPP
+#define OTHER_TESTS_OTHER_TEST_HPP
+
 #include <gtest/gtest.h>
 
 #include "core/command_line.hpp"
@@ -131,3 +134,5 @@ namespace other {
   };
 
 }  // namespace other
+
+#endif  // OTHER_TESTS_OTHER_TEST_HPP

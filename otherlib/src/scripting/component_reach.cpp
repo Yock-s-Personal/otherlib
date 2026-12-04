@@ -36,6 +36,33 @@ namespace other {
         return nullptr;
       }
 
+      std::string names_of(const ostd::vector<field_binding_descriptor>& fields) {
+        std::string result;
+        for (const field_binding_descriptor& field : fields) {
+          result += std::format("{}{}", result.empty() ? "" : ", ", field.name);
+        }
+        return result;
+      }
+
+      /// the field under a struct that the number names. outer is the struct, placed, and
+      ///  outer_id the number of the way down to it
+      opt<field_path> path_inside(const field_binding_descriptor& outer, const field_path& placed, const uint64_t outer_id, const uint64_t wanted) {
+        if (outer.is_list) {
+          return std::nullopt;
+        }
+        for (const field_binding_descriptor& inner : outer.fields) {
+          const uint64_t id = path_id(outer_id, inner.field_id);
+          const field_path here = { .field = &inner, .offset = placed.offset + inner.offset, .read_only = placed.read_only || inner.read_only };
+          if (id == wanted) {
+            return here;
+          }
+          if (opt<field_path> deeper = path_inside(inner, here, id, wanted); deeper.has_value()) {
+            return deeper;
+          }
+        }
+        return std::nullopt;
+      }
+
     }  // namespace
 
     std::string type_name(const std::string_view code_name) {
@@ -68,12 +95,28 @@ namespace other {
       return component.find_field(std::string_view{ with_underscores(written) });
     }
 
+    const field_binding_descriptor* find_field(const field_binding_descriptor& inside, const std::string_view written) {
+      return inside.find_field(std::string_view{ with_underscores(written) });
+    }
+
     std::string list_fields(const component_binding_descriptor& component) {
-      std::string result;
-      for (const field_binding_descriptor& field : component.fields) {
-        result += std::format("{}{}", result.empty() ? "" : ", ", field.name);
+      return names_of(component.fields);
+    }
+
+    std::string list_fields(const field_binding_descriptor& inside) {
+      return names_of(inside.fields);
+    }
+
+    opt<field_path> find_path(const component_binding_descriptor& component, const uint64_t id) {
+      if (const field_binding_descriptor* own = component.find_field(id); own != nullptr) {
+        return field_path{ .field = own, .offset = own->offset, .read_only = own->read_only };
       }
-      return result;
+      for (const field_binding_descriptor& field : component.fields) {
+        if (opt<field_path> found = path_inside(field, { .field = &field, .offset = field.offset, .read_only = field.read_only }, field.field_id, id); found.has_value()) {
+          return found;
+        }
+      }
+      return std::nullopt;
     }
 
     const script_enum_value* script_enum::find(const std::string_view value_name) const {

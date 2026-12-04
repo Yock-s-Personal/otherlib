@@ -7,8 +7,10 @@
 
 #include "vm/builtin_command_devices.hpp"
 #include "vm/command_bus.hpp"
+#include "vm/command_files/lexer.hpp"
 #include "vm/command_files/ocmd_headers.hpp"
 #include "vm/command_files/ocmd_toolchain.hpp"
+#include "vm/command_files/parsing_utils.hpp"
 #include "vm/command_language/command_lexer.hpp"
 #include "vm/command_language/command_lowering.hpp"
 #include "vm/command_language/command_parser.hpp"
@@ -367,6 +369,41 @@ end
     }
     EXPECT_EQ(best, 100000);
     vm::shutdown_device(&device);
+  }
+
+  /// a row named as a word of the assembly is ('clear', 'set', 'call'), or one that reads
+  ///  as a number in sixteens ('add', 'fade'), is cut from its device's name when the
+  ///  program is put together, and no program can then mean it
+  TEST_F(command_pipeline_tests, every_row_of_a_device_has_a_name_the_assembly_takes_as_a_name) {
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    size_t rows = 0;
+    for (uint32_t id = 0; id < 256; ++id) {
+      const command_device* device = bus.find_device(static_cast<uint8_t>(id));
+      if (device == nullptr) {
+        continue;
+      }
+      for (const function_descriptor& row : device->functions()) {
+        ++rows;
+        diagnostic_engine diag;
+        ocmd_lexer lexer{ row.name };
+        const ostd::vector<token> tokens = lexer.tokenize(&diag);
+        ASSERT_GE(tokens.size(), 2u) << device->device_name() << "." << row.name;
+        EXPECT_EQ(tokens[1].type, TOKEN_TYPE_IDENTIFIER) << device->device_name() << "." << row.name << " is a word of the assembly's own: a program cannot call it";
+        EXPECT_EQ(tokens[1].text, row.name) << device->device_name() << "." << row.name;
+      }
+    }
+    EXPECT_GT(rows, 100u);
+    /// and the check sees one when there is one
+    diagnostic_engine diag;
+    ocmd_lexer lexer{ "clear" };
+    const ostd::vector<token> taken = lexer.tokenize(&diag);
+    ASSERT_GE(taken.size(), 2u);
+    EXPECT_NE(taken[1].type, TOKEN_TYPE_IDENTIFIER);
+    ocmd_lexer number{ "fade" };
+    const ostd::vector<token> as_number = number.tokenize(&diag);
+    ASSERT_GE(as_number.size(), 2u);
+    EXPECT_NE(as_number[1].type, TOKEN_TYPE_IDENTIFIER);
   }
 
 }  // namespace other

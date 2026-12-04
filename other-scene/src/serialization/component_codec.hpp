@@ -72,6 +72,9 @@ namespace other {
       /// document-level, engine-free: the payload again, with every non-empty asset path it
       /// carries replaced by what rewrite returns for it; null as collect_asset_refs is
       std::function<ostd::vector<uint8_t>(std::span<const uint8_t>, const asset_path_rewrite_fn&)> rewrite_asset_refs = nullptr;
+      /// whether the object's component has the asset in one of its asset fields, as the
+      ///  scene is now; null as collect_asset_refs is
+      std::function<bool(const scene&, const scene_object*, natural_t asset_id)> names_asset = nullptr;
 
       /// -- for an instance of a prefab, which is saved as what it has that its prefab
       ///  does not. document-level, engine-free. null where a payload is compared and
@@ -110,6 +113,8 @@ namespace other {
     /// registration order = document emission order; self-populates with the builtin
     /// component codecs on first use, so no engine boot is required
     const ostd::vector<component_codec>& component_codecs();
+    /// whether a component of any object of the scene has the asset in an asset field
+    bool scene_names_asset(const scene& s, natural_t asset_id);
     const component_codec* find_component_codec(natural_t key_hash);
     const component_codec* find_component_codec(std::string_view key);
 
@@ -792,6 +797,21 @@ namespace other {
             }
           }
         });
+      };
+
+      codec.names_asset = [](const scene& s, const scene_object* object, const natural_t asset_id) -> bool {
+        const T* component = s.get_component<T>(object);
+        if (component == nullptr) {
+          return false;
+        }
+        bool named = false;
+        refl::util::for_each(refl::reflect<T>().members, [&](auto member) {
+          using member_descriptor_t = std::decay_t<decltype(member)>;
+          if constexpr (detail::is_asset_reference_member<member_descriptor_t>()) {
+            named = named || static_cast<natural_t>(member(*component)) == asset_id;
+          }
+        });
+        return named;
       };
 
       codec.rewrite_asset_refs = [](std::span<const uint8_t> payload, const asset_path_rewrite_fn& rewrite) -> ostd::vector<uint8_t> {

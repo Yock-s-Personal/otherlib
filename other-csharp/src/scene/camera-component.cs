@@ -139,5 +139,13 @@ namespace Other
         }
       }
     }
+
+    /// the line into the scene under a point of the game's picture, as this camera would
+    ///  see it. Camera.ScreenPointToRay is the main camera's
+    public Ray ScreenPointToRay(Vec2 point) => Camera.ScreenPointToRay(ObjectId, point);
+
+    /// where this camera would draw a place of the scene: X and Y in the picture's
+    ///  points, Z how far in front, below zero behind
+    public Vec3 WorldToScreenPoint(Vec3 point) => Camera.WorldToScreenPoint(ObjectId, point);
   }
 }

@@ -21,6 +21,13 @@ namespace other {
     void native_transform_get_world_rotation(natural_t id, float* out_rotation);
     void native_transform_set_world_rotation(natural_t id, float x, float y, float z, float w);
     void native_transform_get_world_scale(natural_t id, float* out_scale);
+    /// which: 0 forward, 1 right, 2 up
+    void native_transform_get_axis(natural_t id, int32_t which, float* out_axis);
+    /// what: 0 a point to the world, 1 a point back, 2 a direction to the world, 3 a direction back
+    void native_transform_carry(natural_t id, int32_t what, float x, float y, float z, float* out_carried);
+    void native_transform_look_at(natural_t id, float x, float y, float z, float up_x, float up_y, float up_z);
+    void native_transform_move(natural_t id, float x, float y, float z);
+    void native_transform_turn(natural_t id, float x, float y, float z, float degrees);
 
     int32_t native_render_component_get_num_vertices(natural_t object_id);
     int32_t native_render_component_get_num_indices(natural_t object_id);
@@ -96,7 +103,7 @@ namespace other {
     void native_audio_source_set_clip_path(natural_t object_id, const char* path);
 
     /// fire-and-forget + bus control on the audio environment; no-ops when audio is inert
-    void native_audio_play_one_shot(const char* path, float x, float y, float z, float volume, float pitch, uint32_t bus);
+    void native_audio_play_one_shot(const char* path, float x, float y, float z, float volume, float pitch, uint32_t bus, nbool32 ignore_time_scale);
     void native_audio_set_bus_volume(uint32_t bus, float volume);
     float native_audio_get_bus_volume(uint32_t bus);
 

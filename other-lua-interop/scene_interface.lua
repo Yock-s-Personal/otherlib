@@ -44,11 +44,6 @@ local function _attach_dotnet_behavior_to_object(scene_handle, native_id, behavi
   return __other_native.__scene_interface.attach_dotnet_behavior_to_object(scene_handle, native_id, behavior_type_name)
 end
 
-local function _resolve_in_scene(target)
-  --- scene overlay unless the caller explicitly asks for the debug overlay
-  return target ~= DrawTarget.Debug
-end
-
 local function _attach_model_to_object(scene_handle, native_id, model_path)
   return __other_native.__scene_interface.attach_model_to_object(scene_handle, native_id, model_path)
 end
@@ -129,8 +124,13 @@ function _SceneInterface:Active()
   return read()
 end
 
---- 0, "" and false when no scene is the active one
-function _SceneInterface:Id()
+--- the id of the project's scene of a name, 0 when the project has none of it. with no
+--- name, the active scene's: 0, "" and false when no scene is the active one
+function _SceneInterface:Id(name)
+  if name ~= nil
+  then
+    return self.Rows ~= nil and self.Rows.Id(self, name) or 0
+  end
   local active = self:Active()
   return active ~= nil and active.Id or 0
 end
@@ -246,18 +246,6 @@ end
 
 function _SceneInterface:AttachDotNetBehaviorToObject(native_id, behavior_type_name)
   return self:CallInterfaceFunction(_attach_dotnet_behavior_to_object, native_id, behavior_type_name)
-end
-
---- immediate-mode draws: submit every frame the shape should be visible (e.g. from
---- OnSceneRender, which runs whether or not the scene is playing); target defaults to Scene
-function _SceneInterface:DrawLine(a, b, color, target)
-  __other_native.__scene_interface.draw_line(a, b, color, _resolve_in_scene(target))
-end
-function _SceneInterface:DrawTriangle(a, b, c, color, target)
-  __other_native.__scene_interface.draw_triangle(a, b, c, color, _resolve_in_scene(target))
-end
-function _SceneInterface:DrawPoint(p, color, target)
-  __other_native.__scene_interface.draw_point(p, color, _resolve_in_scene(target))
 end
 
 local _Scene = _SceneInterface:new()

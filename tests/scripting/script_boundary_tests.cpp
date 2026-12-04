@@ -84,7 +84,7 @@ namespace other {
     /// nbool32 and natural_t are the integers they are made of; a pointer to a class is a handle
     EXPECT_EQ(bindings::signature_of(&bindings::native_event_subscribe), "(ptr<u8>)->u64");
     EXPECT_EQ(bindings::signature_of(&bindings::set_script_event_system), "(ptr)->void");
-    EXPECT_EQ(bindings::signature_of(&bindings::native_event_trigger_with_value), "(ptr<u8>,i32,ptr)->void");
+    EXPECT_EQ(bindings::signature_of(&bindings::native_event_trigger_with_value), "(ptr<u8>,i32,ptr,i32)->void");
   }
 
   TEST_F(script_boundary_tests, a_binding_is_made_only_when_its_two_sides_agree) {

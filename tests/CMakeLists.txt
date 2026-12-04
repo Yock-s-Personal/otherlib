@@ -65,6 +65,17 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/behavior_fields_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/scene_object_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_time_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_input_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_object_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_asset_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_physics_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_audio_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_view_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_storage_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_event_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_maths_api_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/script_draw_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/transition_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_description_tests.cpp
@@ -77,7 +88,11 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/prefab_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/game_ui_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/asset_hold_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/project_tool_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_time_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/object_transforms_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scene/object_active_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/simulation_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/shape_tests.cpp
@@ -85,6 +100,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/character_controller_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/debug_and_lifecycle_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/query_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_environment_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_import_tests.cpp

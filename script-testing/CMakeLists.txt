@@ -24,5 +24,16 @@ target_sources(DotnetTesting PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/click-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/ui-edit-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/transition-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/time-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/input-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/object-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/physics-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/audio-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/view-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/storage-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/event-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/maths-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/draw-api-probe.cs
 )
 target_link_libraries(DotnetTesting PRIVATE OtherCs OtherEditor)

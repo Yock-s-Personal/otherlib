@@ -69,6 +69,9 @@ namespace other {
     ///  and what physics reports to running ones, render to enabled ones. a behaviour is told
     ///  to start before the first thing it hears after it began running
     void call_behaviors(integer_t id, behavior_callback callback, const void* data = nullptr);
+    /// each behaviour of the object that is running is asked, at once, and how many took
+    ///  it comes back
+    size_t send_message(integer_t id, const behavior_message& message);
     /// false when the object has no behaviour of that name
     bool set_behavior_enabled(integer_t parent_id, const std::string_view behavior_name, bool enabled);
     /// the runtime's handle to that behaviour; null when the object has none or it could

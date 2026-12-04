@@ -108,6 +108,17 @@ namespace other {
     worlds.erase(itr);
   }
 
+  void physics_environment::set_layers(const physics_layers& layers) {
+    PROFILE_SECTION("physics_environment::set_layers");
+    if (project_layers == layers) {
+      return;
+    }
+    project_layers = layers;
+    for (auto& [id, world] : worlds) {
+      world->refresh_layers();
+    }
+  }
+
   void physics_environment::set_physics_api(scope<physics_api> api, const config_table& config) {
     OTHER_ASSERT(api != nullptr, "Physics API instance cannot be null.");
     PROFILE_SECTION("physics_environment::set-physics-api");

@@ -43,6 +43,13 @@ namespace other {
     environment().call_behaviors(script_object_id, behavior_callback::JOINT_BREAK, &force);
   }
 
+  size_t script_component::send_message(const behavior_message& message) {
+    if (script_object_id < 0) {
+      return 0;
+    }
+    return environment().send_message(script_object_id, message);
+  }
+
   void script_component::update(double delta_time) {
     OTHER_ASSERT(script_object_id >= 0, "Invalid script object ID: {}", script_object_id);
     environment().call_behaviors(script_object_id, behavior_callback::UPDATE);

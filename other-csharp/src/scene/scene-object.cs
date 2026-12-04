@@ -22,6 +22,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, UInt64> NativeFindObjectWithTag;
     [NativeFunction("SceneFindObjectsWithTag")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*, UInt64*, int*, int, void> NativeFindObjectsWithTag;
+    [NativeFunction("SceneSendMessage")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, int, void*, int, int> NativeSendMessage;
 
     private Transform transform;
     /// one wrapper for each kind of component, made when it is first asked for
@@ -117,11 +119,47 @@ namespace Other
       set => Scene.SetObjectName(Live(), value);
     }
 
+    /// off: it and what is under it are not drawn
     public bool Visible
     {
       get => Scene.GetObjectVisible(Live());
       set => Scene.SetObjectVisible(Live(), value);
     }
+
+    /// asks each of the object's scripts that has a method by that name to run it, and
+    ///  says how many did. a script without one is passed by, which is no error
+    public int SendMessage(string name)
+    {
+      unsafe
+      {
+        using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+        return Math.Max(NativeSendMessage(Live(), name_utf8.Pointer, 0, null, 0), 0);
+      }
+    }
+
+    /// the same with one value: what an event carries, a message carries. a method that
+    ///  takes that value is run with it, and so is one that takes nothing
+    public int SendMessage<T>(string name, T value)
+    {
+      unsafe
+      {
+        using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+        Core.ScriptValues.Pack(value, out Core.ScriptValues.Kind kind, out void* bytes, out int count);
+        return Math.Max(NativeSendMessage(Live(), name_utf8.Pointer, (int)kind, bytes, count), 0);
+      }
+    }
+
+    /// the object's own switch. off, it and all under it stop: not drawn, not in the game
+    ///  UI, out of the physics world, silent, and their behaviours told OnDisable and not
+    ///  called until it is on again, when they are told OnEnable. it is still found
+    public bool Active
+    {
+      get => Scene.GetObjectActive(Live(), false);
+      set => Scene.SetObjectActive(Live(), value);
+    }
+
+    /// whether it and everything above it are on
+    public bool ActiveInScene => Scene.GetObjectActive(Live(), true);
 
     /// null for an object at the top of the scene
     public SceneObject Parent => FromId(Scene.GetParentId(Live()));

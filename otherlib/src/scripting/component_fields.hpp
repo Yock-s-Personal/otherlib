@@ -44,8 +44,9 @@ namespace other {
     ///  behavior_field_description reads, a field may say: "shown" (the names an enum's
     ///  members are shown by, a line each, in the members' order), "flags" (an enum whose
     ///  members combine: its value is their names with ", " between), "names-object" (a
-    ///  text that is an object's name), "asset-kind" (the kind of asset a path is of), and
-    ///  "element" (what one of a list is: a description of one field)
+    ///  text that is an object's name), "layer-mask" (a number that is a mask of the project's
+    ///  physics layers), "asset-kind" (the kind of asset a path is of), and "element" (what
+    ///  one of a list is: a description of one field)
     ostd::vector<uint8_t> describe(const ostd::vector<field_binding_descriptor>& fields);
 
     /// the fields' values as a stream. owner is what they are fields of

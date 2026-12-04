@@ -351,6 +351,9 @@ namespace other {
         if (field.names_object) {
           about.add_value("names-object", kind::BOOL, uint8_t{ 1 });
         }
+        if (field.is_layer_mask) {
+          about.add_value("layer-mask", kind::BOOL, uint8_t{ 1 });
+        }
         if (as == kind::ASSET) {
           about.add_value("asset-kind", kind::UINT32, static_cast<uint32_t>(field.asset_kind));
         }

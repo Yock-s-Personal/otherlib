@@ -69,6 +69,8 @@ namespace other {
       case device_value_kind::OBJECT: return "object";
       case device_value_kind::ASSET: return "asset";
       case device_value_kind::OBJECT_LIST: return "list of objects";
+      case device_value_kind::STRUCT: return "struct";
+      case device_value_kind::STRUCT_LIST: return "list of structs";
       default: return "unknown";
     }
   }
@@ -124,7 +126,33 @@ namespace other {
     };
     row->run(*this, call);
 
-    if (parts_given != 0) {
+    if (row->returns.kind == device_value_kind::STRUCT) {
+      /// into the caller's own fields as a vector is, a place for each value and for each
+      ///  number of a vector. a row that gave none leaves them as they were
+      OTHER_ASSERT(row->returns.shape != nullptr, "'{}.{}' gives a struct and does not say which", device_name(), row->name);
+      const std::span<const value_descriptor> described = row->returns.shape->fields;
+      if (call.fields.has_value() && call.fields->size() == described.size()) {
+        ostd::vector<double> places;
+        places.reserve(row->returns.shape->places());
+        for (size_t f = 0; f < described.size(); ++f) {
+          const device_value& given = (*call.fields)[f];
+          if (const size_t parts = device_value_parts(described[f].kind); parts != 0) {
+            for (size_t i = 0; i < parts; ++i) {
+              places.push_back(static_cast<double>(given.components[i]));
+            }
+          } else if (described[f].kind == device_value_kind::DECIMAL) {
+            places.push_back(given.decimal);
+          } else {
+            places.push_back(std::bit_cast<double>(given.integer));
+          }
+        }
+        if (!detail::write_device_decimals(device, given_at, places)) {
+          CORE_LOG_ERROR("[VM] '{}.{}' gives back a {}, and the return register did not say where to put it", device_name(), row->name, row->returns.shape->name);
+          device->write_flag_register(VM_INVALID_MEMORY_ACCESS);
+          return;
+        }
+      }
+    } else if (parts_given != 0) {
       std::array<double, 4> parts = {};
       for (size_t i = 0; i < parts_given; ++i) {
         parts[i] = static_cast<double>(call.result.components[i]);

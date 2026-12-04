@@ -9,6 +9,8 @@ namespace Other.Core
     internal static unsafe delegate* unmanaged[Cdecl]<int> NativeGetState;
     [NativeFunction("DriverRequestShutdown")]
     internal static unsafe delegate* unmanaged[Cdecl]<void> NativeRequestShutdown;
+    [NativeFunction("ApplicationQuit")]
+    internal static unsafe delegate* unmanaged[Cdecl]<void> NativeQuit;
     [NativeFunction("DriverGetProjectName")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*> NativeGetProjectName;
 
@@ -28,6 +30,13 @@ namespace Other.Core
     public static void RequestShutdown()
     {
       unsafe { NativeRequestShutdown(); }
+    }
+
+    /// the game ends, at the next frame. in the editor the play is stopped and the
+    ///  editor stays
+    public static void Quit()
+    {
+      unsafe { NativeQuit(); }
     }
 
     public static string ProjectName

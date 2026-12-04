@@ -144,6 +144,12 @@ namespace Other
     public Vec4 Tint { get => GetVec4(); set => SetVec4(value); }
     [NativeField("model_asset_id")]
     public UInt64 ModelAssetId { get => GetU64(); set => SetU64(value); }
+    /// the model, from one a script holds; null for none
+    [NativeField("model_asset_id")]
+    public AssetHold? ModelAsset { set => SetAsset(value); }
+    /// the material in place of the model's own, from one a script holds; null for none
+    [NativeField("material_asset_id")]
+    public AssetHold? MaterialAsset { set => SetAsset(value); }
   }
 #nullable disable
 }

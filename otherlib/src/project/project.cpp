@@ -15,6 +15,7 @@
 #include "file/path_helpers.hpp"
 #include "serialization/scene_serializer.hpp"
 
+#include "physics/physics_environment.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "driver/driver.hpp"
@@ -128,6 +129,9 @@ namespace other {
     }
 
     detail::process_metadata(table, project_metadata);
+    if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
+      physics->set_layers(read_project_physics_layers(table));
+    }
     {
       std::stringstream ss;
       ss << project_metadata.name << " v" << project_metadata.version << " by " << project_metadata.author;
@@ -222,6 +226,11 @@ namespace other {
     }
 
     system->unload_plugins();
+
+    /// the layers were the project's
+    if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
+      physics->set_layers({});
+    }
 
     if (project_file_handle != nullptr && project_file_handle->is_open()) {
       project_file_handle->close();
@@ -399,6 +408,10 @@ namespace other {
     /// read again whatever they were: the project system runs the project's Lua again
     ///  when the list is not the one it ran
     lua_files = read_project_lua_files(table);
+    /// and its physics layers, which every body is given again
+    if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
+      physics->set_layers(read_project_physics_layers(table));
+    }
 
     if (needs_reopen.empty()) {
       project_file_notice.reset();
@@ -799,6 +812,46 @@ namespace other {
 
       system->load_plugin(plugin_name, plugin_path);
     }
+  }
+
+  physics_layers read_project_physics_layers(const toml::table& project_file) {
+    const toml::array* rows = project_file.at_path("physics.layers").as_array();
+    if (rows == nullptr || rows->empty()) {
+      return {};
+    }
+
+    physics_layers layers = physics_layers::none();
+    for (const toml::node& row : *rows) {
+      const toml::table* written = row.as_table();
+      const std::string name = written != nullptr ? (*written)["name"].value_or(std::string{}) : std::string{};
+      if (!layers.add(name)) {
+        CORE_LOG_WARN("[PROJECT] The physics layer '{}' is not taken: a layer has a name, no two have one name, and there are at most {}.", name, physics_layers::kMaxLayers);
+      }
+    }
+    if (layers.count() == 0) {
+      return {};
+    }
+
+    /// what each collides with is read once every name is known
+    for (const toml::node& row : *rows) {
+      const toml::table* written = row.as_table();
+      const opt<uint32_t> bit = written != nullptr ? layers.bit_of((*written)["name"].value_or(std::string{})) : std::nullopt;
+      const toml::array* collides = written != nullptr ? (*written)["collides"].as_array() : nullptr;
+      if (!bit.has_value() || collides == nullptr) {
+        continue;
+      }
+      uint32_t mask = 0;
+      for (const toml::node& other : *collides) {
+        const std::string with = other.value_or(std::string{});
+        if (const opt<uint32_t> named = layers.bit_of(with); named.has_value()) {
+          mask |= *named;
+        } else {
+          CORE_LOG_WARN("[PROJECT] The physics layer '{}' collides with '{}', which is no layer of the project.", (*written)["name"].value_or(std::string{}), with);
+        }
+      }
+      layers.set_collides(static_cast<size_t>(std::countr_zero(*bit)), mask);
+    }
+    return layers;
   }
 
   ostd::vector<filepath> read_project_lua_files(const toml::table& project_file) {

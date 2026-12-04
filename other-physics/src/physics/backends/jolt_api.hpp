@@ -16,6 +16,7 @@ namespace other {
   class BPLayerInterfaceImpl;
   class ObjectVsBroadPhaseLayerFilterImpl;
   class ObjectLayerPairFilterImpl;
+  class jolt_layer_table;
 
   /// per-world backend state (system + listener + this world's body map); defined in the .cpp
   struct jolt_world;
@@ -35,8 +36,13 @@ namespace other {
 
     void register_physics_body(natural_t world_id, physics_world* world, physics_body* body) override;
     void unregister_physics_body(natural_t world_id, physics_world* world, physics_body* body) override;
+    void set_body_in_world(natural_t world_id, physics_world* world, physics_body* body, bool in_world) override;
 
-    void teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform) override;
+    void teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
+                       const teleport_options& how) override;
+    bool apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) override;
+    void set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) override;
+    glm::vec3 get_gravity(natural_t world_id, const physics_world* world) const override;
     void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) override;
 
     bool set_body_shape(natural_t world_id, physics_world* world, physics_body* body,
@@ -49,7 +55,16 @@ namespace other {
     void drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) override;
 
     raycast_hit cast_ray(natural_t world_id, physics_world* world, const glm::vec3& origin,
-                         const glm::vec3& direction, float max_distance) override;
+                         const glm::vec3& direction, float max_distance, const query_filter& filter) override;
+    void cast_ray_all(natural_t world_id, physics_world* world, const glm::vec3& origin, const glm::vec3& direction,
+                      float max_distance, const query_filter& filter, ostd::vector<raycast_hit>& out) override;
+    raycast_hit cast_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                           const glm::vec3& direction, float max_distance, const query_filter& filter) override;
+    void cast_shape_all(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& origin,
+                        const glm::vec3& direction, float max_distance, const query_filter& filter,
+                        ostd::vector<raycast_hit>& out) override;
+    void overlap_shape(natural_t world_id, physics_world* world, const query_shape& shape, const glm::vec3& at,
+                       const query_filter& filter, ostd::vector<integer_t>& out) override;
 
     character_walk walk_character(natural_t world_id, physics_world* world, physics_body* body, const character_shape& shape,
                                   const glm::vec3& from, const glm::vec3& velocity, double step) override;
@@ -70,6 +85,8 @@ namespace other {
     JPH::TempAllocator* temp_allocator = nullptr;
     JPH::JobSystemThreadPool* job_system = nullptr;
 
+    /// what each of jolt's layer numbers stands for; the three filters below read it
+    jolt_layer_table* layer_table = nullptr;
     BPLayerInterfaceImpl* bp_layer_interface = nullptr;
     ObjectVsBroadPhaseLayerFilterImpl* object_vs_broadphase_layer_filter = nullptr;
     ObjectLayerPairFilterImpl* object_layer_pair_filter = nullptr;

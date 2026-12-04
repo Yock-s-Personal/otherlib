@@ -9,6 +9,8 @@ namespace Other.Editor
     public SceneObject Object { get; internal set; } = null!;
     public string Name { get; internal set; } = "";
     public bool Visible { get; internal set; }
+    /// false when it or anything above it is switched off
+    public bool ActiveInScene { get; internal set; }
     public SceneViewItem? Parent { get; internal set; }
     /// how far under the top of the scene it is; 0 for an object at the top
     public int Depth { get; internal set; }
@@ -136,6 +138,7 @@ namespace Other.Editor
         Object = found,
         Name = Scene.GetObjectName(id),
         Visible = Scene.GetObjectVisible(id),
+        ActiveInScene = Scene.GetObjectActive(id, true),
         Parent = parent,
         Depth = depth,
       };

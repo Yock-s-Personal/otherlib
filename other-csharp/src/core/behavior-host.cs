@@ -56,6 +56,30 @@ namespace Other.Core
       public delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> capture;
       public delegate* unmanaged[Cdecl]<IntPtr, byte*, int, delegate* unmanaged[Cdecl]<void*, ulong, void*>, void*, void> apply;
       public delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> describe;
+      public delegate* unmanaged[Cdecl]<IntPtr, Message*, uint> message;
+    }
+
+    /// behavior_message on the native side
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Message
+    {
+      public byte* name;
+      public int kind;
+      public int count;
+      public void* data;
+    }
+
+    /// a method a message of some name can be taken by, and what it takes: null for nothing
+    private readonly struct Taker
+    {
+      public readonly MethodInfo method;
+      public readonly Type? takes;
+
+      public Taker(MethodInfo method, Type? takes)
+      {
+        this.method = method;
+        this.takes = takes;
+      }
     }
 
     /// what a contact callback is told: behavior_contact on the native side
@@ -88,6 +112,8 @@ namespace Other.Core
     };
 
     private static readonly Dictionary<Type, uint> written = new();
+    /// the methods of a type that take a message of a name, found once for the two
+    private static readonly Dictionary<(Type, string), Taker[]> takers = new();
     /// what a capture writes into, kept so that one makes no garbage of its own
     private static readonly FieldWriter stream = new();
     private static bool watching_unloads;
@@ -111,6 +137,7 @@ namespace Other.Core
         capture = &CaptureFields,
         apply = &ApplyFields,
         describe = &DescribeFields,
+        message = &TakeMessage,
       };
       NativeSetRuntime(&runtime);
     }
@@ -180,6 +207,18 @@ namespace Other.Core
       foreach (Type type in gone)
       {
         written.Remove(type);
+      }
+      var gone_takers = new List<(Type, string)>();
+      foreach ((Type, string) key in takers.Keys)
+      {
+        if (key.Item1.Assembly == assembly)
+        {
+          gone_takers.Add(key);
+        }
+      }
+      foreach ((Type, string) key in gone_takers)
+      {
+        takers.Remove(key);
       }
       BehaviorFields.Forget(assembly);
 
@@ -351,6 +390,75 @@ namespace Other.Core
       {
         string name = callback >= 0 && callback < callback_names.Length ? callback_names[callback][1] : "a callback";
         Logger.LogError($"'{behavior?.GetType().FullName ?? "A behaviour"}' threw in {name}: {e}");
+        return 0;
+      }
+    }
+
+    /// the methods a behaviour's own code has by that name that take one value or none,
+    ///  those that take one first: a method of the engine's base classes is no message's
+    private static Taker[] Takers(Type type, string name)
+    {
+      if (takers.TryGetValue((type, name), out Taker[]? known))
+      {
+        return known;
+      }
+
+      var found = new List<Taker>();
+      foreach (MethodInfo method in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+      {
+        if (method.Name != name || method.IsGenericMethodDefinition || method.DeclaringType == null || method.DeclaringType.IsAssignableFrom(typeof(SceneBehavior)))
+        {
+          continue;
+        }
+        ParameterInfo[] parameters = method.GetParameters();
+        if (parameters.Length == 1)
+        {
+          found.Insert(0, new Taker(method, parameters[0].ParameterType));
+        }
+        else if (parameters.Length == 0)
+        {
+          found.Add(new Taker(method, null));
+        }
+      }
+      Taker[] all = found.ToArray();
+      takers[(type, name)] = all;
+      return all;
+    }
+
+    /// 1 when the behaviour had a method by the message's name that took it
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static uint TakeMessage(IntPtr instance, Message* message)
+    {
+      object? target = null;
+      string name = string.Empty;
+      try
+      {
+        target = GCHandle.FromIntPtr(instance).Target;
+        if (target == null || message == null || message->name == null)
+        {
+          return 0;
+        }
+
+        name = Utf8Arg.Read(message->name);
+        foreach (Taker taker in Takers(target.GetType(), name))
+        {
+          if (taker.takes == null)
+          {
+            taker.method.Invoke(target, null);
+            return 1;
+          }
+          if (ScriptValues.Read((ScriptValues.Kind)message->kind, (IntPtr)message->data, message->count, taker.takes, out object? value))
+          {
+            taker.method.Invoke(target, new[] { value });
+            return 1;
+          }
+        }
+        return 0;
+      }
+      catch (Exception e)
+      {
+        Exception thrown = e is TargetInvocationException && e.InnerException != null ? e.InnerException : e;
+        Logger.LogError($"'{target?.GetType().FullName ?? "A behaviour"}' threw taking the message '{name}': {thrown}");
         return 0;
       }
     }

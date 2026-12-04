@@ -30,6 +30,7 @@ namespace other {
       natural_t file_id = 0;
       opt<std::string> name = std::nullopt;
       opt<bool> visible = std::nullopt;
+      opt<bool> active = std::nullopt;
       opt<ostd::vector<std::string>> tags = std::nullopt;
       /// of a component the prefab's object has, the fields that differ; one it lacks, whole
       ostd::vector<component_record> components = {};
@@ -44,6 +45,8 @@ namespace other {
       bool visible = true;
       ostd::vector<std::string> tags = {};
       ostd::vector<component_record> components = {};
+      /// the object's own switch (scene_object::active)
+      bool active = true;
 
       /// for the top of a prefab's instance: the prefab, as an asset's path. empty otherwise
       std::string prefab = "";

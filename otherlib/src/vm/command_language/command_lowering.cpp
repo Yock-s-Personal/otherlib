@@ -62,6 +62,10 @@ namespace other {
       if (have == CMD_KIND_NOTHING || want == CMD_KIND_NOTHING) {
         return false;
       }
+      /// a struct is kept and read by its names, and is no value to anything else
+      if (have == CMD_KIND_STRUCT || want == CMD_KIND_STRUCT) {
+        return false;
+      }
       if (parts_of(have) != 0 || parts_of(want) != 0) {
         return have == want;
       }
@@ -87,6 +91,7 @@ namespace other {
         case device_value_kind::QUAT: return CMD_KIND_QUAT;
         case device_value_kind::OBJECT: return CMD_KIND_OBJECT;
         case device_value_kind::ASSET: return CMD_KIND_ASSET;
+        case device_value_kind::STRUCT: return CMD_KIND_STRUCT;
         default: return std::nullopt;
       }
     }
@@ -146,6 +151,16 @@ namespace other {
     /// the field of one of a vector's numbers
     std::string part(const std::string_view place, const size_t index) {
       return std::format("p{}_{}", index, place);
+    }
+
+    /// the name the fields of one of a struct's values share
+    std::string value_place(const std::string_view place, const std::string_view name) {
+      return std::format("{}_{}", place, name);
+    }
+
+    /// how many fields one of a struct's values is in
+    constexpr size_t places_of(const value_descriptor& value) {
+      return std::max<size_t>(device_value_parts(value.kind), 1);
     }
 
     std::string_view op_text(const command_token_type op) {
@@ -270,6 +285,14 @@ namespace other {
       return std::format("{} argument(s){}{}", count, count == 0 ? "" : ": ", result);
     }
 
+    std::string list_values(const struct_descriptor& shape) {
+      std::string result;
+      for (const value_descriptor& value : shape.fields) {
+        result += std::format("{}{}", result.empty() ? "" : ", ", value.name);
+      }
+      return result;
+    }
+
     std::string list_functions(const command_device& device) {
       std::string result;
       for (const function_descriptor& function : device.functions()) {
@@ -337,6 +360,7 @@ namespace other {
       case CMD_KIND_VEC3: return "a vec3";
       case CMD_KIND_VEC4: return "a vec4";
       case CMD_KIND_QUAT: return "a quat";
+      case CMD_KIND_STRUCT: return "a struct";
       default: return "nothing";
     }
   }
@@ -433,6 +457,22 @@ namespace other {
       data.push_back(std::format("  .{} : = 0", part(place, i)));
     }
     return place;
+  }
+
+  std::string command_lowering::new_struct_place(const std::string_view prefix, const struct_descriptor& shape, const std::string_view name) {
+    std::string place = name.empty() ? std::format("{}_{}", prefix, next_field++) : std::format("{}_{}_{}", prefix, next_field++, name);
+    for (const value_descriptor& value : shape.fields) {
+      for (size_t i = 0; i < places_of(value); ++i) {
+        data.push_back(std::format("  .{} : = 0", part(value_place(place, value.name), i)));
+      }
+    }
+    return place;
+  }
+
+  void command_lowering::copy_struct(const std::string& from, const std::string& to, const struct_descriptor& shape) {
+    for (const value_descriptor& value : shape.fields) {
+      copy_place(value_place(from, value.name), value_place(to, value.name), places_of(value));
+    }
   }
 
   uint8_t command_lowering::take_temp(const source_span& span) {
@@ -592,6 +632,19 @@ namespace other {
       return;
     }
 
+    /// a struct's fields are named apart from every other variable's: 'a.b' of one must
+    ///  not be the field of a variable 'a_b'
+    if (const struct_descriptor* shape = struct_of(value); shape != nullptr) {
+      const std::string place = std::format("sv_{}", stmt.name);
+      for (const value_descriptor& held : shape->fields) {
+        for (size_t i = 0; i < places_of(held); ++i) {
+          data.push_back(data_field_for_bits(part(value_place(place, held.name), i), 0));
+        }
+      }
+      scopes.front()[stmt.name] = { .field = place, .kind = CMD_KIND_STRUCT, .shape = shape };
+      return;
+    }
+
     /// a command that gives nothing back is refused where its line is lowered
     const command_kind found = kind_of(value);
     const command_kind kind = found == CMD_KIND_NOTHING ? CMD_KIND_WHOLE : found;
@@ -729,16 +782,17 @@ namespace other {
       fail(SEMA_DUPLICATE_NAME, hook.span, std::format("this file already has a handler for '{}'", record.name));
     }
 
-    /// what it is handed: an event's one value, as the kind the handler says, and the two
-    ///  scenes of a change, which are whole numbers
+    /// what it is handed: an event's values, each as the kind the handler says and by the
+    ///  name it gives it, and the two scenes of a change, which are whole numbers
     const bool of_scenes = hook.moment != CMD_SCENE_MOMENT_NONE;
-    const size_t most = of_scenes ? 2 : (hook.engine_event ? 1 : 0);
+    const size_t most = of_scenes ? 2 : (hook.engine_event ? command_device::kMaxArguments : 0);
     if (hook.params.size() > most) {
       if (of_scenes) {
         fail(SEMA_BAD_CALL, hook.span, "a handler of a change of scene is handed two values, the scene left and the scene entered: 'on enter \"Level\" (from, to)'");
       }
       if (hook.engine_event) {
-        fail(SEMA_BAD_CALL, hook.span, "a handler of an event is handed one value, the event's: 'on \"score.changed\" (float amount)'");
+        fail(SEMA_BAD_CALL, hook.span,
+             std::format("a handler of an event is handed {} values at most, each by its name in the event: 'on \"hit\" (object who, vec3 where)'", command_device::kMaxArguments));
       }
       fail(SEMA_BAD_CALL, hook.span,
            std::format("'{}' is a hook of the load, and is handed nothing; a handler of an event or of a change of scene names what it is handed", hook.name));
@@ -750,8 +804,11 @@ namespace other {
         fail(SEMA_BAD_VALUE, hook.span, std::format("a handler of a change of scene is handed the two scenes as whole numbers, so '{}' cannot be {}", hook.params[i], kind_name(handed.back())));
       }
     }
-    if (hook.engine_event && !handed.empty()) {
-      record.takes.push_back(device_kind_of(handed.front()));
+    if (hook.engine_event) {
+      for (size_t i = 0; i < handed.size(); ++i) {
+        record.takes.push_back(device_kind_of(handed[i]));
+        record.take_names.push_back(hook.params[i]);
+      }
     }
     in_function = true;
 
@@ -880,6 +937,18 @@ namespace other {
         if (target->edge.has_value()) {
           fail(SEMA_NOT_SUPPORTED, stmt.span, std::format("'{}' is an edge between two scenes and cannot be given a new value", stmt.name));
         }
+        if (target->kind == CMD_KIND_STRUCT) {
+          const struct_descriptor* shape = target->shape;
+          if (struct_of(stmt.exprs.front()) != shape) {
+            fail(SEMA_BAD_VALUE, stmt.exprs.front().span, std::format("'{}' holds a {}, and is given one by what gives one", stmt.name, shape->name));
+          }
+          const std::string place = target->field;
+          const lowered given = lower_struct(stmt.exprs.front());
+          if (given.place != place) {
+            copy_struct(given.place, place, *shape);
+          }
+          break;
+        }
         /// a variable keeps the kind it was made with
         const std::string field = target->field;
         const command_kind kind = target->kind;
@@ -983,6 +1052,16 @@ namespace other {
       if (target == nullptr || needs_no_code(value) || enum_value(value, true).has_value()) {
         return;
       }
+      if (target->kind == CMD_KIND_STRUCT) {
+        const struct_descriptor* shape = target->shape;
+        const std::string place = target->field;
+        if (struct_of(value) != shape) {
+          fail(SEMA_BAD_VALUE, value.span, std::format("'{}' was taken for a {} by what is written above it", stmt.name, shape->name));
+        }
+        const lowered given = lower_struct(value);
+        copy_struct(given.place, place, *shape);
+        return;
+      }
       /// its kind was read before any code was: a name written below it was not known then
       const std::string field = target->field;
       const command_kind kind = target->kind;
@@ -994,6 +1073,16 @@ namespace other {
 
     if (scopes.back().contains(stmt.name)) {
       fail(SEMA_DUPLICATE_NAME, stmt.span, std::format("'{}' is already declared in this block", stmt.name));
+    }
+    if (const struct_descriptor* shape = struct_of(value); shape != nullptr) {
+      const lowered given = lower_struct(value);
+      variable held = { .kind = CMD_KIND_STRUCT, .shape = shape };
+      held.field = given.owned ? given.place : new_struct_place("l", *shape, stmt.name);
+      if (!given.owned) {
+        copy_struct(given.place, held.field, *shape);
+      }
+      scopes.back()[stmt.name] = std::move(held);
+      return;
     }
     /// the value is worked out first, so 'let x = x + 1' reads the outer x. the variable is
     ///  the kind its value is
@@ -1026,6 +1115,11 @@ namespace other {
       const uint8_t target = take_temp(expr.span);
       load_integer(reg(target), named->value, expr.span);
       return { .reg = target };
+    }
+    if (const struct_descriptor* shape = struct_of(expr); shape != nullptr) {
+      fail(SEMA_BAD_VALUE, expr.span,
+           std::format("this is a {0}, which is several values under names. it is kept in a variable and read by them: 'let found = ...', then 'found.{1}'. it has: {2}", shape->name,
+                       shape->fields.front().name, list_values(*shape)));
     }
 
     switch (expr.kind) {
@@ -1078,6 +1172,15 @@ namespace other {
 
       case CMD_EXPR_CALL:
       case CMD_EXPR_MEMBER: {
+        if (const opt<struct_part> held = struct_part_of(expr); held.has_value()) {
+          /// a vector is read where it is
+          if (!held->part.has_value() && parts_of(held->kind) != 0) {
+            return { .kind = held->kind, .place = held->place };
+          }
+          const uint8_t target = take_temp(expr.span);
+          emit("set {}, [{}.{}]", reg(target), data_block, part(held->place, held->part.value_or(0)));
+          return { .reg = target, .kind = held->part.has_value() ? CMD_KIND_FLOAT : held->kind };
+        }
         if (const opt<field_place> at = field_of(expr); at.has_value()) {
           return read_field(*at, expr.span);
         }
@@ -1407,14 +1510,31 @@ namespace other {
       fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' has no field '{}'; it has: {}", component->name, path.front(), component_reach::list_fields(*component)));
     }
 
-    field_place at = { .object = held->field, .component = component, .field = field, .name = std::format("{}.{}", component->name, field->name) };
-    const behavior_field_kind described = component_fields::kind_of(*field);
-    if (described == behavior_field_kind::STRUCT) {
-      std::string inside;
-      for (const field_binding_descriptor& inner : field->fields) {
-        inside += std::format("{}{}", inside.empty() ? "" : ", ", inner.name);
+    field_place at = {
+      .object = held->field,
+      .component = component,
+      .field = field,
+      .id = field->field_id,
+      .read_only = field->read_only,
+      .name = std::format("{}.{}", component->name, field->name),
+    };
+    /// a struct is gone into by the next name, as deep as the names go
+    size_t next = 1;
+    behavior_field_kind described = component_fields::kind_of(*field);
+    while (described == behavior_field_kind::STRUCT) {
+      if (next == path.size()) {
+        fail(SEMA_BAD_VALUE, span, std::format("'{}' is a struct, not a value; name one of its fields: {}", at.name, component_reach::list_fields(*at.field)));
       }
-      fail(SEMA_NOT_SUPPORTED, span, std::format("'{}' is a struct (it holds: {}), and a field inside a struct is not reached from a script yet", at.name, inside));
+      const field_binding_descriptor* inner = component_reach::find_field(*at.field, path[next]);
+      if (inner == nullptr) {
+        fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' has no field '{}'; it has: {}", at.name, path[next], component_reach::list_fields(*at.field)));
+      }
+      at.id = component_reach::path_id(at.id, inner->field_id);
+      at.read_only = at.read_only || inner->read_only;
+      at.name = std::format("{}.{}", at.name, inner->name);
+      at.field = inner;
+      described = component_fields::kind_of(*inner);
+      ++next;
     }
     if (described == behavior_field_kind::LIST) {
       fail(SEMA_NOT_SUPPORTED, span, std::format("'{}' is a list, and a list is not reached from a script yet", at.name));
@@ -1424,24 +1544,25 @@ namespace other {
       fail(SEMA_NOT_SUPPORTED, span, std::format("'{}' is of a kind a script has no value for", at.name));
     }
     at.kind = *kind;
-    if (path.size() == 1) {
+    const std::span<const std::string> rest = path.subspan(next);
+    if (rest.empty()) {
       return at;
     }
 
     /// one deeper: a number of a field that is a vector
-    if (path.size() > 2) {
-      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}.{}' is one value, and has no '{}'", at.name, path[1], path[2]));
+    if (rest.size() > 1) {
+      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}.{}' is one value, and has no '{}'", at.name, rest[0], rest[1]));
     }
     if (at.kind == CMD_KIND_QUAT) {
       fail(SEMA_NOT_SUPPORTED, span, std::format("'{}' is a quat: it is kept and handed on, and its numbers are not read or changed", at.name));
     }
     const size_t parts = parts_of(at.kind);
     if (parts == 0) {
-      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' is {}, which has no '{}'", at.name, kind_name(at.kind), path[1]));
+      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' is {}, which has no '{}'", at.name, kind_name(at.kind), rest[0]));
     }
-    const size_t index = static_cast<size_t>(std::ranges::find(kPartNames, path[1]) - kPartNames.begin());
+    const size_t index = static_cast<size_t>(std::ranges::find(kPartNames, rest[0]) - kPartNames.begin());
     if (index >= parts) {
-      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' is {}, which has {}; it has no '{}'", at.name, kind_name(at.kind), kPartLists[parts], path[1]));
+      fail(SEMA_UNKNOWN_NAME, span, std::format("'{}' is {}, which has {}; it has no '{}'", at.name, kind_name(at.kind), kPartLists[parts], rest[0]));
     }
     at.part = index;
     return at;
@@ -1464,7 +1585,7 @@ namespace other {
     }
     emit("set r0, [{}.{}]", data_block, at.object);
     load_bits("r1", at.component->component_id);
-    load_bits("r2", at.field->field_id);
+    load_bits("r2", at.id);
   }
 
   command_lowering::lowered command_lowering::read_field(const field_place& at, const source_span& span) {
@@ -1491,7 +1612,7 @@ namespace other {
 
   /// the value is worked out first: what it calls uses the registers the row's arguments go in
   void command_lowering::write_field(const field_place& at, const command_expr& value) {
-    if (at.field->read_only) {
+    if (at.read_only) {
       fail(SEMA_BAD_VALUE, value.span, std::format("'{}' is read and not written", at.name));
     }
 
@@ -1536,6 +1657,11 @@ namespace other {
     const variable* target = find_variable(stmt.name);
     if (target == nullptr) {
       fail(SEMA_UNKNOWN_NAME, stmt.span, std::format("'{0}' is not a variable; declare it with 'let {0} = ...'", stmt.name));
+    }
+    if (target->kind == CMD_KIND_STRUCT) {
+      fail(SEMA_NOT_SUPPORTED, stmt.span,
+           std::format("'{0}' holds a {1}, whose values are read and not changed one at a time; give '{0}' a whole new one, or keep the value in a variable of its own", stmt.name,
+                       target->shape->name));
     }
 
     if (const size_t parts = parts_of(target->kind); parts != 0) {
@@ -1723,6 +1849,75 @@ namespace other {
     }
   }
 
+  const struct_descriptor* command_lowering::struct_of(const command_expr& expr) const {
+    if (expr.kind == CMD_EXPR_NAME) {
+      const variable* held = find_variable(expr.text);
+      return held != nullptr && held->kind == CMD_KIND_STRUCT ? held->shape : nullptr;
+    }
+    if (expr.kind != CMD_EXPR_CALL) {
+      return nullptr;
+    }
+    /// a command there is no such thing as is an error where its line is lowered, not here
+    try {
+      /// one value of a struct, a field, a number of a vector: none of them is a row
+      if (struct_part_of(expr).has_value() || field_of(expr).has_value() || vector_part(expr).has_value() || conversion_kind(expr).has_value() || enum_value(expr, true).has_value()) {
+        return nullptr;
+      }
+      const opt<command_expr> follow = edge_command(expr);
+      const call_target target = resolve(follow.has_value() ? *follow : expr);
+      return target.syscall != nullptr && target.syscall->returns.kind == device_value_kind::STRUCT ? target.syscall->returns.shape : nullptr;
+    } catch (const ocmd_toolchain_error&) {
+      return nullptr;
+    }
+  }
+
+  command_lowering::lowered command_lowering::lower_struct(const command_expr& expr) {
+    if (expr.kind == CMD_EXPR_NAME) {
+      const variable* held = find_variable(expr.text);
+      OTHER_ASSERT(held != nullptr && held->shape != nullptr, "'{}' was taken for a variable that holds a struct", expr.text);
+      return { .kind = CMD_KIND_STRUCT, .place = held->field, .shape = held->shape };
+    }
+    return lower_call(expr, true);
+  }
+
+  opt<command_lowering::struct_part> command_lowering::struct_part_of(const command_expr& expr) const {
+    const bool as_command = expr.kind == CMD_EXPR_CALL && !expr.member.empty() && expr.word_form && expr.operands.empty();
+    if (expr.kind != CMD_EXPR_MEMBER && !as_command) {
+      return std::nullopt;
+    }
+    const variable* held = find_variable(expr.text);
+    if (held == nullptr || held->kind != CMD_KIND_STRUCT) {
+      return std::nullopt;
+    }
+
+    const struct_descriptor& shape = *held->shape;
+    const auto value = std::ranges::find(shape.fields, std::string_view{ expr.member }, &value_descriptor::name);
+    if (value == shape.fields.end()) {
+      fail(SEMA_UNKNOWN_NAME, expr.span, std::format("'{}' holds a {}, which has no '{}'; it has: {}", expr.text, shape.name, expr.member, list_values(shape)));
+    }
+    struct_part found = { .place = value_place(held->field, value->name), .kind = kind_of_device(value->kind).value_or(CMD_KIND_WHOLE) };
+    if (expr.path.empty()) {
+      return found;
+    }
+
+    const size_t parts = parts_of(found.kind);
+    if (expr.path.size() > 1 || parts == 0) {
+      fail(SEMA_UNKNOWN_NAME, expr.span,
+           std::format("'{0}.{1}' is {2}, which has no '{3}'{4}", expr.text, expr.member, kind_name(found.kind), expr.path.front(),
+                       found.kind == CMD_KIND_OBJECT ? std::format("; keep it in a variable to reach its components: 'let it = {}.{}'", expr.text, expr.member) : std::string{}));
+    }
+    if (found.kind == CMD_KIND_QUAT) {
+      fail(SEMA_NOT_SUPPORTED, expr.span, std::format("'{}.{}' is a quat: it is kept and handed on, and its numbers are not read", expr.text, expr.member));
+    }
+    const size_t index = static_cast<size_t>(std::ranges::find(kPartNames, expr.path.front()) - kPartNames.begin());
+    if (index >= parts) {
+      fail(SEMA_UNKNOWN_NAME, expr.span,
+           std::format("'{}.{}' is {}, which has {}; it has no '{}'", expr.text, expr.member, kind_name(found.kind), kPartLists[parts], expr.path.front()));
+    }
+    found.part = index;
+    return found;
+  }
+
   opt<std::string> command_lowering::vector_part(const command_expr& expr) const {
     const bool as_command = expr.kind == CMD_EXPR_CALL && !expr.member.empty() && expr.word_form && expr.operands.empty();
     if (expr.kind != CMD_EXPR_MEMBER && !as_command) {
@@ -1798,6 +1993,9 @@ namespace other {
         /// a field or a command there is no such thing as is an error where its line is
         ///  lowered, not here
         try {
+          if (const opt<struct_part> held = struct_part_of(expr); held.has_value()) {
+            return held->part.has_value() ? CMD_KIND_FLOAT : held->kind;
+          }
           if (const opt<field_place> at = field_of(expr); at.has_value()) {
             return at->part.has_value() ? CMD_KIND_FLOAT : at->kind;
           }
@@ -2050,11 +2248,18 @@ namespace other {
     }
 
     std::string given;
+    const struct_descriptor* given_shape = nullptr;
     if (target.syscall != nullptr) {
       /// a row writes a vector where rf says, so it is told where even when the answer is not kept
       if (const size_t parts = device_value_parts(target.syscall->returns.kind); parts != 0) {
         given = new_place("t", parts);
         emit("set rf, {}.{}", data_block, part(given, 0));
+      } else if (target.syscall->returns.kind == device_value_kind::STRUCT) {
+        /// and a struct, into as many fields as its values take
+        given_shape = target.syscall->returns.shape;
+        OTHER_ASSERT(given_shape != nullptr && !given_shape->fields.empty(), "'{}' gives a struct and does not say which", target.symbol);
+        given = new_struct_place("t", *given_shape);
+        emit("set rf, {}.{}", data_block, part(value_place(given, given_shape->fields.front().name), 0));
       }
       /// a device reads nothing out of rflag and always writes its status there
       emit("syscall {}", target.symbol);
@@ -2086,6 +2291,9 @@ namespace other {
       kind = target.function->kind;
     }
 
+    if (kind == CMD_KIND_STRUCT) {
+      return { .kind = kind, .place = given, .owned = true, .shape = given_shape };
+    }
     const size_t parts = parts_of(kind);
     if (parts == 0) {
       const uint8_t result = take_temp(call.span);

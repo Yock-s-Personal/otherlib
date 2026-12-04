@@ -71,10 +71,25 @@ namespace other {
     bool is_mouse_pressed(mouse_button btn) const;
     bool is_mouse_released(mouse_button btn) const;
     glm::vec2 get_mouse_position() const;
+    /// how far the pointer moved this frame. while it is held (set_pointer_relative) it
+    ///  is the move the mouse made, since the pointer itself goes nowhere
     glm::vec2 get_mouse_delta() const;
     glm::vec2 get_mouse_scroll() const;
+    /// the pointer is held where it is and only its move is told. whoever holds it in
+    ///  the window (SDL's relative mode) says so here
+    void set_pointer_relative(bool held);
+    bool pointer_relative() const { return staging.mouse.relative_mode; }
 
+    /// a pad's own dead zone, for its sticks or for its triggers by which the axis is.
+    ///  a pad that was given none has the input map's
     void set_deadzone(gamepad_axis axis, float dead_zone, int32_t pad_index = 0);
+    float get_deadzone(gamepad_axis axis, int32_t pad_index = 0) const;
+    /// every pad has the input map's dead zones again
+    void clear_pad_deadzones();
+    size_t gamepad_count() const;
+    std::string_view get_gamepad_name(int32_t pad_index = 0) const;
+    /// a stick's two axes with the dead zone taken off
+    glm::vec2 get_gamepad_stick(bool right, int32_t pad_index = 0) const;
     bool is_gamepad_connected(int32_t index = 0) const;
     bool is_gamepad_button_down(gamepad_button btn, int32_t pad_index = 0) const;
     bool is_gamepad_button_pressed(gamepad_button btn, int32_t pad_index = 0) const;
@@ -94,8 +109,29 @@ namespace other {
     float get_action_value(const std::string_view name) const;
     glm::vec2 get_action_value_2d(const std::string_view name) const;
 
+    /// what a game's script makes while it plays (a project's own map will be loaded the
+    ///  same way). a context is made the first time an action is put in it, and is see-
+    ///  through: the driver's own actions go on under it. false, with why in the log, for
+    ///  a name the driver's map has or an action there is already
+    bool define_script_action(const std::string_view context, const std::string_view name, action_value_type type);
+    bool bind_script_action(const std::string_view name, const input_source& source, float scale = 1.f, uint8_t component = 0);
+    /// only a context a script made is pushed, popped or switched to by one: the
+    ///  driver's own stay under whatever a game does
+    bool push_script_context(const std::string_view name);
+    bool pop_script_context();
+    bool switch_script_context(const std::string_view name);
+    /// "" when the context on top is not a script's
+    std::string_view script_context() const;
+    bool context_on_stack(const std::string_view name) const;
+    /// every context a script made, off the stack and out of the map: a play has ended
+    void clear_script_contexts();
+
     void on_gamepad_connection(gamepad_connection_callback cb);
     void on_input_change_state(input_state_change_callback cb);
+
+    /// every key and button up and the pointer at rest, as when the window has lost the
+    ///  keyboard. the pads stay as they are
+    void release_all();
 
     /// the engine's key for one of SDL's, by what the key is and not where it is
     key_code key_from_sdl(uint32_t sdl_key) const { return translate_sdl_keycode(sdl_key); }
@@ -126,6 +162,13 @@ namespace other {
       int32_t our_index = -1;
     };
     ostd::vector<sdl_gamepad_entry> sdl_gamepads;
+
+    /// below 0: the input map's
+    std::array<float, kMaxGamepads> pad_stick_dead_zones{ -1.f, -1.f, -1.f, -1.f };
+    std::array<float, kMaxGamepads> pad_trigger_dead_zones{ -1.f, -1.f, -1.f, -1.f };
+
+    input_action* find_script_action(natural_t action_id);
+    const single_gamepad_state* pad_of(const input_source& source) const;
 
     ostd::vector<gamepad_connection_callback> gamepad_connection_callbacks;
     ostd::vector<input_state_change_callback> action_edge_callbacks;

@@ -14,7 +14,9 @@
 #include "scene/scene.hpp"
 
 #include "scripting/component_fields.hpp"
+#include "scripting/component_reach.hpp"
 #include "scripting/other_abi.hpp"
+#include "scripting/script_assets.hpp"
 #include "vm/vm_error.hpp"
 
 namespace other {
@@ -34,7 +36,9 @@ namespace other {
     opt<reached> reach(device_call& call, const bool to_write) {
       const natural_t object = call.id(0);
       const component_binding_descriptor* component = abi::oe_get_registry().find_component(static_cast<uint64_t>(call.integer(1)));
-      const field_binding_descriptor* field = component != nullptr ? component->find_field(static_cast<uint64_t>(call.integer(2))) : nullptr;
+      const opt<component_reach::field_path> path =
+        component != nullptr ? component_reach::find_path(*component, static_cast<uint64_t>(call.integer(2))) : std::nullopt;
+      const field_binding_descriptor* field = path.has_value() ? path->field : nullptr;
       if (field == nullptr) {
         CORE_LOG_ERROR("[VM] a field was asked for that no component is described with: component {:#018x}, field {:#018x}", static_cast<uint64_t>(call.integer(1)),
                        static_cast<uint64_t>(call.integer(2)));
@@ -59,12 +63,12 @@ namespace other {
         call.fail(VM_BAD_ARGUMENT);
         return std::nullopt;
       }
-      if (to_write && field->read_only) {
+      if (to_write && path->read_only) {
         CORE_LOG_ERROR("[VM] '{}.{}' is read and not written", component->name, field->name);
         call.fail(VM_BAD_ARGUMENT);
         return std::nullopt;
       }
-      return reached{ .where = field->address_in(owner), .component = component, .field = field, .kind = component_fields::kind_of(*field) };
+      return reached{ .where = static_cast<uint8_t*>(owner) + path->offset, .component = component, .field = field, .kind = component_fields::kind_of(*field) };
     }
 
     /// the compiler holds a row to its field's kind, so this is a program built against
@@ -105,8 +109,18 @@ namespace other {
         case field_kind::INT64:
         case field_kind::UINT64:
         case field_kind::ENUM: component_fields::store_whole(*at->field, at->where, call.integer(3)); break;
-        case field_kind::OBJECT:
-        case field_kind::ASSET: *static_cast<natural_t*>(at->where) = static_cast<natural_t>(call.integer(3)); break;
+        case field_kind::OBJECT: *static_cast<natural_t*>(at->where) = static_cast<natural_t>(call.integer(3)); break;
+        case field_kind::ASSET: {
+          /// the compiler knows the value is an asset, and only here what kind of one
+          std::string why;
+          if (!script_assets::fits(static_cast<natural_t>(call.integer(3)), at->field->asset_kind, &why)) {
+            CORE_LOG_ERROR("[VM] '{}.{}' was not set: {}", at->component->name, at->field->name, why);
+            call.fail(VM_BAD_ARGUMENT);
+            break;
+          }
+          *static_cast<natural_t*>(at->where) = static_cast<natural_t>(call.integer(3));
+        } break;
+
         default: refuse_kind(call, *at, "a whole number"); break;
       }
     }
@@ -222,6 +236,8 @@ namespace other {
 
     constexpr value_descriptor kNothing = { device_value_kind::NOTHING, "nothing" };
 
+    /// 'field' is the number of the way down to it (component_reach::path_id), which for a
+    ///  field of the component's own is the field's id
     constexpr value_descriptor kField[] = {
       { device_value_kind::OBJECT, "object" },
       { device_value_kind::INTEGER, "component" },

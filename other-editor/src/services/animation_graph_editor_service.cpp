@@ -15,6 +15,9 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "object/animation_component.hpp"
+#include "scene/scene.hpp"
+
 #include "render/animation_graph_declarations.hpp"
 
 namespace other {
@@ -43,6 +46,12 @@ namespace other {
       out << text;
       out.close();
       return !out.fail();
+    }
+
+    /// one file under two spellings is one file
+    bool same_file(const filepath& a, const filepath& b) {
+      std::error_code failed;
+      return std::filesystem::equivalent(a, b, failed);
     }
 
     bool is_any(const std::string_view from) {
@@ -715,6 +724,24 @@ namespace other {
       redone.clear();
     }
     changed();
+  }
+
+  opt<animation_graph_editor_service::live_graph> animation_graph_editor_service::live(scene* played, const std::span<const natural_t> objects, const std::function<opt<filepath>(natural_t)>& file_of) const {
+    if (!opened || played == nullptr || !(played->is_playing() || played->is_paused())) {
+      return std::nullopt;
+    }
+    for (const natural_t object : objects) {
+      animation_component* animation = played->has_object(object) ? played->try_get_component<animation_component>(object) : nullptr;
+      /// one whose player has not begun is at no state yet: its first tick begins it
+      if (animation == nullptr || animation->graph_asset_id == 0 || !animation->player.runs(animation->graph)) {
+        continue;
+      }
+      const opt<filepath> file = file_of(animation->graph_asset_id);
+      if (file.has_value() && same_file(*file, path)) {
+        return live_graph{ .object = object, .player = &animation->player };
+      }
+    }
+    return std::nullopt;
   }
 
 }  // namespace other

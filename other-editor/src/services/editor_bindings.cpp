@@ -227,6 +227,10 @@ namespace other {
       bind<native_editor_animation_graph_places_begin>(host, "EditorAnimationGraphPlacesBegin", refused);
       bind<native_editor_animation_graph_place_set>(host, "EditorAnimationGraphPlaceSet", refused);
       bind<native_editor_animation_graph_places_end>(host, "EditorAnimationGraphPlacesEnd", refused);
+      bind<native_editor_animation_graph_live>(host, "EditorAnimationGraphLive", refused);
+      bind<native_editor_animation_graph_live_text>(host, "EditorAnimationGraphLiveText", refused);
+      bind<native_editor_animation_graph_live_value>(host, "EditorAnimationGraphLiveValue", refused);
+      bind<native_editor_animation_graph_live_set>(host, "EditorAnimationGraphLiveSet", refused);
       bind<native_editor_open_with_system>(host, "EditorOpenWithSystem", refused);
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);

@@ -393,6 +393,13 @@ namespace other {
     void native_editor_animation_graph_places_begin();
     void native_editor_animation_graph_place_set(const char* node, float x, float y);
     void native_editor_animation_graph_places_end(const char* step, nbool32 recorded);
+    /// while a game plays and a selected object runs the graph that is open: how far its
+    ///  state and its transition are. the text is 0 its state, 1 the state it is entering,
+    ///  2 the object's name. a parameter is the object's, and set, it is set on the object
+    nbool32 native_editor_animation_graph_live(float* out_phase, float* out_faded);
+    const char* native_editor_animation_graph_live_text(int32_t which);
+    nbool32 native_editor_animation_graph_live_value(const char* parameter, float* out_value);
+    nbool32 native_editor_animation_graph_live_set(const char* parameter, float value);
 
     /// Prefabs: what an object is to a prefab. the answer is the prefab's path, and
     ///  after it a line for each thing that differs: the object, the component, the field

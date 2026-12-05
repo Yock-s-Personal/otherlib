@@ -5,8 +5,13 @@
  * editor's own until it is saved, with an undo of its own, and where its nodes are drawn
  * kept apart from it
  **/
+#include <array>
 #include <filesystem>
 #include <fstream>
+
+#include "object/animation_component.hpp"
+#include "object/render_component.hpp"
+#include "scene/scene.hpp"
 
 #include "render/animation_graph_declarations.hpp"
 #include "render/pipeline_declarations.hpp"
@@ -365,6 +370,90 @@ namespace other {
     alone.end_places("Move State", true);
     EXPECT_NE(alone.place_of("idle"), nullptr);
     EXPECT_TRUE(alone.places_file().empty());
+  }
+
+  /// a scene that plays wants the profile a game has
+  class animation_graph_live_tests : public animation_graph_editor_service_tests {
+   protected:
+    bool script_and_physics() const override { return true; }
+  };
+
+  TEST_F(animation_graph_live_tests, a_selected_object_that_runs_the_open_graph_is_followed_while_a_game_plays) {
+    const filepath file = write_file("walker.oass", kWalker);
+    const filepath another = write_file("another.oass", kWalker);
+    ASSERT_EQ(service.open(file), "");
+
+    /// the engine's own graph of the file, as a component holds one once it is loaded
+    animation_graph_parse_result read = read_animation_graph_declarations(file);
+    ASSERT_TRUE(read.success());
+    const animation_graph running = std::move(*read.graph);
+
+    constexpr natural_t kWalkerAsset = 7;
+    constexpr natural_t kAnotherAsset = 8;
+    const auto file_of = [&](const natural_t asset) -> opt<filepath> {
+      if (asset == kWalkerAsset) {
+        return file;
+      }
+      return asset == kAnotherAsset ? opt<filepath>{ another } : std::nullopt;
+    };
+
+    scene s{ "Played" };
+    const natural_t bystander = s.create_object(std::string{ "Bystander" }).id;
+    scene_object& made = s.create_object(std::string{ "Walker" });
+    const natural_t walker = made.id;
+    s.add_component<render_component>(&made);
+    s.add_component<animation_component>(&made, animation_component{});
+    const std::array both = { bystander, walker };
+    const std::array other_only = { bystander };
+
+    /// what its tick would do once its graph's asset is loaded
+    const auto begin = [&]() -> animation_component& {
+      animation_component& animation = *s.try_get_component<animation_component>(walker);
+      animation.graph_asset_id = kWalkerAsset;
+      animation.graph = &running;
+      ostd::vector<graph_notice> told;
+      EXPECT_TRUE(animation.player.begin(running, told));
+      return animation;
+    };
+
+    /// with no game playing nothing is followed
+    begin();
+    EXPECT_FALSE(service.live(&s, both, file_of).has_value());
+    EXPECT_FALSE(service.live(nullptr, both, file_of).has_value());
+
+    s.play();
+    animation_component* animation = &begin();
+    opt<animation_graph_editor_service::live_graph> live = service.live(&s, both, file_of);
+    ASSERT_TRUE(live.has_value());
+    EXPECT_EQ(live->object, walker);
+    ASSERT_EQ(live->player, &animation->player);
+    ASSERT_GE(live->player->state(), 0);
+    EXPECT_EQ(running.states[live->player->state()].name, "idle");
+    /// a parameter set by hand is set on the object, and the copy is as it was
+    EXPECT_TRUE(live->player->set("pace", 2.f));
+    EXPECT_EQ(animation->player.value("pace"), opt<float>{ 2.f });
+    EXPECT_FALSE(service.dirty());
+    EXPECT_FLOAT_EQ(service.copy().parameters[0].starts_at, 0.f);
+
+    /// held, it is still followed
+    s.pause();
+    EXPECT_TRUE(service.live(&s, both, file_of).has_value());
+    s.play();
+    animation = &begin();
+
+    /// not when the object is not among those selected, runs another file's graph, or
+    ///  has not begun, and not when no graph is open
+    EXPECT_FALSE(service.live(&s, other_only, file_of).has_value());
+    animation->graph_asset_id = kAnotherAsset;
+    EXPECT_FALSE(service.live(&s, both, file_of).has_value());
+    animation->graph_asset_id = kWalkerAsset;
+    animation->player.end();
+    EXPECT_FALSE(service.live(&s, both, file_of).has_value());
+    begin();
+    EXPECT_TRUE(service.live(&s, both, file_of).has_value());
+    service.close();
+    EXPECT_FALSE(service.live(&s, both, file_of).has_value());
+    s.stop();
   }
 
 }  // namespace other

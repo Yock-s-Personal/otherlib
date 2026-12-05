@@ -60,6 +60,20 @@ namespace Other.Editor
     public List<AnimationClipName> Blend { get; } = new();
   }
 
+  /// what an object of the game that plays is doing in the graph that is open
+  public sealed class AnimationGraphLive
+  {
+    public string Object { get; internal set; } = "";
+    public string State { get; internal set; } = "";
+    /// the state a transition under way enters, or empty
+    public string Entering { get; internal set; } = "";
+    /// how far its state is, 0 to 1
+    public float Phase { get; internal set; }
+    /// how far the transition is, 0 to 1
+    public float Faded { get; internal set; }
+    public bool InTransition => Entering.Length > 0;
+  }
+
   public sealed class AnimationCondition
   {
     public string Parameter { get; internal set; } = "";
@@ -188,6 +202,14 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<byte*, float, float, void> NativePlaceSet;
     [NativeFunction("EditorAnimationGraphPlacesEnd")]
     internal static delegate* unmanaged[Cdecl]<byte*, NativeBool32, void> NativePlacesEnd;
+    [NativeFunction("EditorAnimationGraphLive")]
+    internal static delegate* unmanaged[Cdecl]<float*, float*, NativeBool32> NativeLive;
+    [NativeFunction("EditorAnimationGraphLiveText")]
+    internal static delegate* unmanaged[Cdecl]<int, byte*> NativeLiveText;
+    [NativeFunction("EditorAnimationGraphLiveValue")]
+    internal static delegate* unmanaged[Cdecl]<byte*, float*, NativeBool32> NativeLiveValue;
+    [NativeFunction("EditorAnimationGraphLiveSet")]
+    internal static delegate* unmanaged[Cdecl]<byte*, float, NativeBool32> NativeLiveSet;
 
     /// what the node every state can be left from is called where places are kept and a
     ///  transition is asked for. no state can be called it
@@ -543,6 +565,46 @@ namespace Other.Editor
     {
       using var step_utf8 = new Utf8Arg(step, stackalloc byte[Utf8Arg.StackSize]);
       NativePlacesEnd(step_utf8.Pointer, recorded);
+    }
+
+    /// while a game plays, or is held, and a selected object runs the graph that is open:
+    ///  where that object is in it. null otherwise
+    public static AnimationGraphLive? Live
+    {
+      get
+      {
+        float phase = 0f;
+        float faded = 0f;
+        if (!NativeLive(&phase, &faded))
+        {
+          return null;
+        }
+        return new AnimationGraphLive
+        {
+          Object = Utf8Arg.Read(NativeLiveText(2)),
+          State = Utf8Arg.Read(NativeLiveText(0)),
+          Entering = Utf8Arg.Read(NativeLiveText(1)),
+          Phase = phase,
+          Faded = faded,
+        };
+      }
+    }
+
+    /// a parameter as that object has it now. false for one the running graph has not
+    public static bool TryGetLiveValue(string parameter, out float value)
+    {
+      using var parameter_utf8 = new Utf8Arg(parameter, stackalloc byte[Utf8Arg.StackSize]);
+      float now = 0f;
+      bool known = NativeLiveValue(parameter_utf8.Pointer, &now);
+      value = now;
+      return known;
+    }
+
+    /// sets it on the object, as a script would: the graph and its file are not changed
+    public static bool SetLiveValue(string parameter, float value)
+    {
+      using var parameter_utf8 = new Utf8Arg(parameter, stackalloc byte[Utf8Arg.StackSize]);
+      return NativeLiveSet(parameter_utf8.Pointer, value);
     }
   }
 }

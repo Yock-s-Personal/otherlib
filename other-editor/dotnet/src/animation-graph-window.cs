@@ -22,6 +22,10 @@ namespace Other.Editor
     private static readonly Vec4 kEntryHeader = new(0.16f, 0.42f, 0.24f, 1f);
     private static readonly Vec4 kAnyHeader = new(0.30f, 0.30f, 0.34f, 1f);
     private static readonly Vec4 kProblem = new(0.95f, 0.75f, 0.35f, 1f);
+    /// what an object of the game that plays is at
+    private static readonly Vec4 kLive = new(1f, 0.62f, 0.15f, 1f);
+    private static readonly Vec4 kLiveHeader = new(0.80f, 0.42f, 0.05f, 1f);
+    private static readonly Vec4 kPlainHeader = new(0.20f, 0.20f, 0.23f, 1f);
     private static readonly AssetKind[] kClips = { AssetKind.Animation };
     private static readonly string[] kKindNames = { "number", "whole number", "flag", "trigger" };
     private static readonly string[] kCompareNames = { "over", "under", "is", "is not" };
@@ -49,6 +53,9 @@ namespace Other.Editor
 
     private string new_parameter = "";
     private AnimationParameterKind new_parameter_kind = AnimationParameterKind.Number;
+
+    /// while a game plays and a selected object runs this graph: where it is in it
+    private AnimationGraphLive? live;
 
     private string message = "";
     private float message_left;
@@ -151,6 +158,7 @@ namespace Other.Editor
         AnimationGraphEdit.CheckDisk();
       }
 
+      live = AnimationGraphEdit.Live;
       DrawToolbar();
       if (AnimationGraphEdit.ChangedOnDisk)
       {
@@ -195,6 +203,11 @@ namespace Other.Editor
       {
         message_left -= Time.UnscaledDeltaTime;
         UIWidgets.TextColored(kProblem, message);
+      }
+      else if (live != null)
+      {
+        UIWidgets.TextColored(kLive, live.InTransition ? $"Live: '{live.Object}' goes from '{live.State}' to '{live.Entering}', {(int)(live.Faded * 100f)}%. The parameters' 'now' are its own."
+                                                       : $"Live: '{live.Object}' is in '{live.State}', {(int)(live.Phase * 100f)}% through. The parameters' 'now' are its own.");
       }
       else
       {
@@ -379,6 +392,7 @@ namespace Other.Editor
             }
             break;
         }
+        DrawLiveValue(parameter);
         UIWidgets.PopID();
       }
 
@@ -397,6 +411,72 @@ namespace Other.Editor
         new_parameter = "";
       }
       UIWidgets.EndDisabled();
+    }
+
+    /// what the object of the game has the parameter at, set here by hand as a script
+    ///  would set it. it is the object's: the graph is not changed by it
+    private void DrawLiveValue(AnimationParameter parameter)
+    {
+      if (live == null || !AnimationGraphEdit.TryGetLiveValue(parameter.Name, out float now))
+      {
+        return;
+      }
+      UIWidgets.TextColored(kLive, "now");
+      UIWidgets.SameLine();
+      switch (parameter.Kind)
+      {
+        case AnimationParameterKind.Flag:
+        {
+          bool up = now != 0f;
+          if (UIWidgets.Checkbox("up###parameter-now", ref up))
+          {
+            AnimationGraphEdit.SetLiveValue(parameter.Name, up ? 1f : 0f);
+          }
+          break;
+        }
+
+        case AnimationParameterKind.Trigger:
+          if (UIWidgets.SmallButton("Raise###parameter-now"))
+          {
+            AnimationGraphEdit.SetLiveValue(parameter.Name, 1f);
+          }
+          UIWidgets.SameLine();
+          UIWidgets.TextDisabled(now != 0f ? "up" : "down");
+          break;
+
+        default:
+          if (Number("###parameter-now", now, out float given, 70f))
+          {
+            AnimationGraphEdit.SetLiveValue(parameter.Name, given);
+          }
+          break;
+      }
+    }
+
+    /// a state the object is in is lit, and through a transition the light goes from the
+    ///  state that is left to the one that is entered
+    private Vec4? HeaderOf(AnimationState state)
+    {
+      Vec4? plain = state.IsEntry ? kEntryHeader : null;
+      if (live == null)
+      {
+        return plain;
+      }
+      float lit = 0f;
+      if (state.Name == live.State)
+      {
+        lit = live.InTransition ? 1f - live.Faded : 1f;
+      }
+      else if (state.Name == live.Entering)
+      {
+        lit = live.Faded;
+      }
+      if (lit <= 0f)
+      {
+        return plain;
+      }
+      Vec4 from = plain ?? kPlainHeader;
+      return new Vec4(from.X + (kLiveHeader.X - from.X) * lit, from.Y + (kLiveHeader.Y - from.Y) * lit, from.Z + (kLiveHeader.Z - from.Z) * lit, 1f);
     }
 
     private void DrawCanvas(Vec2 size)
@@ -433,7 +513,7 @@ namespace Other.Editor
       {
         ulong node = NodeOf(state.Name);
         state_of_node[node] = state.Name;
-        canvas.BeginNode(node, state.IsEntry ? state.Name + "  (entry)" : state.Name, state.IsEntry ? kEntryHeader : null);
+        canvas.BeginNode(node, state.IsEntry ? state.Name + "  (entry)" : state.Name, HeaderOf(state));
         state_of_pin[canvas.InputPin("in")] = state.Name;
         state_of_pin[canvas.OutputPin("out")] = state.Name;
         canvas.EndNode();
@@ -444,7 +524,9 @@ namespace Other.Editor
       {
         if (drawn.Add((transition.From, transition.To)))
         {
-          canvas.Link(LinkOf(transition.From, transition.To), LinkLook.Arrow);
+          /// the link a transition under way goes along is lit
+          bool taken = live != null && live.InTransition && transition.To == live.Entering && transition.From == live.State;
+          canvas.Link(LinkOf(transition.From, transition.To), LinkLook.Arrow, taken ? kLive : null);
         }
       }
       canvas.End();

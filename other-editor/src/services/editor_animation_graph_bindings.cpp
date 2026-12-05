@@ -10,7 +10,10 @@
 
 #include "core/profiler.hpp"
 
+#include "scene/scene.hpp"
+
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 
 #include "services/editor_bindings.hpp"
 #include "services/editor_services.hpp"
@@ -38,6 +41,18 @@ namespace other {
       template <typename T>
       const T* listed(const ostd::vector<T>& list, const int32_t index) {
         return index >= 0 && static_cast<size_t>(index) < list.size() ? &list[index] : nullptr;
+      }
+
+      /// the selected object that runs the open graph in the game that plays, if one does
+      opt<animation_graph_editor_service::live_graph> live_now() {
+        editor_services* editor = get_editor_services();
+        const asset_handler* assets = script_assets::handler();
+        if (editor == nullptr || assets == nullptr) {
+          return std::nullopt;
+        }
+        return editor->animation_graphs.live(editor->current_selection.scene_ptr, editor->current_selection.objects, [assets](const natural_t asset) -> opt<filepath> {
+          return assets->get_local_asset_path(asset);
+        });
       }
 
       /// what a change answers: nothing when it was made, and otherwise why it was not
@@ -348,6 +363,42 @@ namespace other {
       if (animation_graph_editor_service* service = graphs(); service != nullptr) {
         service->end_places(text_or_empty(step), recorded != 0);
       }
+    }
+
+    nbool32 native_editor_animation_graph_live(float* out_phase, float* out_faded) {
+      const opt<animation_graph_editor_service::live_graph> live = live_now();
+      out_phase[0] = live.has_value() ? live->player->phase() : 0.f;
+      out_faded[0] = live.has_value() ? live->player->faded() : 0.f;
+      return live.has_value();
+    }
+
+    const char* native_editor_animation_graph_live_text(int32_t which) {
+      const opt<animation_graph_editor_service::live_graph> live = live_now();
+      if (!live.has_value()) {
+        return returned_string(std::string_view{});
+      }
+      const graph_player& player = *live->player;
+      const auto state_name = [&player](const int32_t state) -> std::string_view {
+        return state >= 0 ? std::string_view{ player.graph()->states[state].name } : std::string_view{};
+      };
+      switch (which) {
+        case 0: return returned_string(state_name(player.state()));
+        case 1: return returned_string(state_name(player.entering()));
+        case 2: return returned_string(std::string_view{ get_editor_services()->current_selection.scene_ptr->get_object(live->object).name });
+        default: return returned_string(std::string_view{});
+      }
+    }
+
+    nbool32 native_editor_animation_graph_live_value(const char* parameter, float* out_value) {
+      const opt<animation_graph_editor_service::live_graph> live = live_now();
+      const opt<float> value = live.has_value() ? live->player->value(text_or_empty(parameter)) : std::nullopt;
+      out_value[0] = value.value_or(0.f);
+      return value.has_value();
+    }
+
+    nbool32 native_editor_animation_graph_live_set(const char* parameter, float value) {
+      const opt<animation_graph_editor_service::live_graph> live = live_now();
+      return live.has_value() && live->player->set(text_or_empty(parameter), value);
     }
 
   }  // namespace bindings

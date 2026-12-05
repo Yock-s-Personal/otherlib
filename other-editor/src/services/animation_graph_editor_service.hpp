@@ -9,6 +9,7 @@
 #define OTHER_EDITOR_SERVICES_ANIMATION_GRAPH_EDITOR_SERVICE_HPP
 
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -19,6 +20,8 @@
 #include "services/graph_layout.hpp"
 
 namespace other {
+
+  class scene;
 
   class animation_graph_editor_service {
    public:
@@ -116,6 +119,15 @@ namespace other {
     void set_place(std::string_view node, const glm::vec2& position);
     void end_places(std::string_view step_name, bool recorded);
     filepath places_file() const;
+
+    /// an object that runs the graph in a game, and with it where it is in the graph
+    struct live_graph {
+      natural_t object = 0;
+      graph_player* player = nullptr;
+    };
+    /// the first of the objects whose graph is the file that is open, in a scene that
+    ///  plays or is held. file_of says which file an asset is
+    opt<live_graph> live(scene* played, std::span<const natural_t> objects, const std::function<opt<filepath>(natural_t)>& file_of) const;
 
     static int64_t file_written_at(const filepath& file);
 

@@ -29,3 +29,5 @@ default = { file = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf", size
 mono    = { file = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf", size = 15.0 }
 heading = { file = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf", size = 19.0 }
 small   = { file = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf", size = 13.0 }
+# the symbols on buttons that have no words, such as the Scene View's toolbar
+icons   = { file = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf", size = 20.0 }

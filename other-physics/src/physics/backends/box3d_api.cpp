@@ -649,13 +649,19 @@ namespace other {
       OTHER_ASSERT(body != nullptr, "Physics body {} in box3d world {} has no engine-side body.", engine_id, world_id);
 
       b3BodyId body_id = b3LoadBodyId(backend_bits);
+      if (!b3Body_IsAwake(body_id)) {
+        continue;
+      }
       glm::vec3 position = from_b3(b3Body_GetPosition(body_id));
       glm::quat rotation = from_b3(b3Body_GetRotation(body_id));
-
-      glm::mat4 transform = compose_mat4(position, rotation, glm::vec3(1.f));
-      body->previous_transform = body->current_transform;
-      body->current_transform = transform;
+      world->take_pose(body, compose_mat4(position, rotation, glm::vec3(1.f)));
     }
+  }
+
+  glm::mat4 box3d_api::body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const {
+    OTHER_ASSERT(body != nullptr, "Physics body is null when its pose was asked for.");
+    const b3BodyId body_id = b3LoadBodyId(body->backend_id);
+    return compose_mat4(from_b3(b3Body_GetPosition(body_id)), from_b3(b3Body_GetRotation(body_id)), glm::vec3(1.f));
   }
 
   void box3d_api::drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) {

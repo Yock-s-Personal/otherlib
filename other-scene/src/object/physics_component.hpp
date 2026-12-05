@@ -4,6 +4,7 @@
 #ifndef OTHER_SCENE_OBJECT_PHYSICS_COMPONENT_HPP
 #define OTHER_SCENE_OBJECT_PHYSICS_COMPONENT_HPP
 
+#include "math/definitions.hpp"
 #include "serialization/reflection.hpp"
 
 #include "physics_world/physics_body.hpp"
@@ -17,6 +18,15 @@ namespace other {
     physics_shape* shape = nullptr;
 
     physics_body::settings settings;
+
+    /// where the scene last put the object for its body, and the scale its shape was last
+    ///  found right at. while a body rests and these still hold, a frame has nothing to
+    ///  work out for it (scene::sync_physics_transforms, scene::revalidate_physics)
+    bool shown = false;
+    glm::vec3 shown_position = {};
+    glm::quat shown_rotation = { 1.f, 0.f, 0.f, 0.f };
+    bool scale_checked = false;
+    glm::vec3 checked_scale = { 1.f, 1.f, 1.f };
 
     physics_component() = default;
     physics_component(const physics_body::settings& settings) : settings(settings) {}

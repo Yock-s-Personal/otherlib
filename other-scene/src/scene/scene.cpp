@@ -679,22 +679,41 @@ namespace other {
     PROFILE_SECTION("scene::sync_physics_transforms");
     storage->physics->interpolate_active_transforms(alpha);
 
+    const scene_object* top = &root_object();
+    const glm::mat4 top_world = get_world_transform(top->id);
+    const bool top_as_shown = top_world == shown_top;
+    shown_top = top_world;
+
     storage->registry.view<object_handle, physics_component, transform>().each(
-      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
+      [this, top, top_as_shown](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
         physics_body* body = phys_comp.body;
         if (body == nullptr || !body->active || !body->in_world || body->body_type != physics_body::DYNAMIC) {
           return;  /// statics don't move, kinematics are entity-driven, one out of the world is where its object is
         }
 
+        /// a body at rest whose object is still where this put it has nothing to be told.
+        ///  one something else has put elsewhere is put back, and one under an object that
+        ///  may have moved is worked out again, as every one was each frame before
+        const scene_object* parent = get_parent(handle.id);
+        const bool under_the_top = parent == nullptr || (parent == top && top_as_shown);
+        if (body->moving_at < 0 && under_the_top && phys_comp.shown &&
+            trans.local_position == phys_comp.shown_position && trans.local_rotation_quat == phys_comp.shown_rotation) {
+          return;
+        }
+
         /// the body pose is world space, the entity stores local TRS under its parent
         glm::mat4 local = body->interpolated_transform;
-        if (const scene_object* parent = get_parent(handle.id); parent != nullptr) {
+        if (parent != nullptr) {
           local = multiply_affine(inverse_affine(get_world_transform(parent->id)), local);
         }
 
         glm::vec3 unused_scale;  /// physics never writes scale
         decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
+        phys_comp.shown = true;
+        phys_comp.shown_position = trans.local_position;
+        phys_comp.shown_rotation = trans.local_rotation_quat;
       });
+    storage->physics->release_rested();
 
     /// what walks is shown between its last two steps, as a body is. one that was put
     ///  somewhere else since it was last shown is left there: its next step starts from it
@@ -902,30 +921,59 @@ namespace other {
   void scene::revalidate_physics() {
     PROFILE_SECTION("scene::revalidate_physics");
     fit_character_bodies();
-    storage->registry.view<object_handle, physics_component>().each(
-      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp) {
+
+    const scene_object* top = &root_object();
+    /// under a top object that changes nothing, the world's matrix is the object's own
+    const bool top_changes_nothing = get_world_transform(top->id) == glm::mat4(1.f);
+    const bool replica = storage->network.role == replication_role::REPLICA;
+
+    storage->registry.view<object_handle, physics_component, transform>().each(
+      [this, top, top_changes_nothing, replica](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
         if (phys_comp.body == nullptr) {
           return;  /// physics-off profile
         }
 
         /// effective body diverged from the built body (restore, inspector, a script, replica-role
         ///  change). only another type makes the body again, and the fresh one starts shapeless
-        ///  and falls through to the shape check below; anything else the live body takes
-        const physics_body::settings wanted = effective_body_settings(handle.id, phys_comp);
-        if (wanted.body_type != phys_comp.body->applied_settings.body_type) {
+        ///  and falls through to the shape check below; anything else the live body takes.
+        ///  only a replica's body is built as other than its settings say: every other is
+        ///  compared as it stands, with no copy made of it each frame
+        if (replica) {
+          const physics_body::settings wanted = effective_body_settings(handle.id, phys_comp);
+          if (wanted.body_type != phys_comp.body->applied_settings.body_type) {
+            rebuild_physics_body(entity, phys_comp);
+          } else if (!(wanted == phys_comp.body->applied_settings)) {
+            storage->physics->apply_settings(phys_comp.body, wanted);
+          }
+        } else if (phys_comp.settings.body_type != phys_comp.body->applied_settings.body_type) {
           rebuild_physics_body(entity, phys_comp);
-        } else if (!(wanted == phys_comp.body->applied_settings)) {
-          storage->physics->apply_settings(phys_comp.body, wanted);
+        } else if (!(phys_comp.settings == phys_comp.body->applied_settings)) {
+          storage->physics->apply_settings(phys_comp.body, phys_comp.settings);
+        }
+
+        const bool never_built = phys_comp.shape == nullptr;
+        const bool desc_dirty = !never_built && !(phys_comp.settings.shape == phys_comp.shape->applied);
+        if (never_built || desc_dirty) {
+          phys_comp.scale_checked = false;
+          apply_component_shape(entity, phys_comp);
+          return;
+        }
+
+        /// an object right under the top is sized by its own scale: while that is what it
+        ///  was when its shape was last found right, the world's matrix is not taken apart
+        const scene_object* parent = get_parent(handle.id);
+        const bool under_the_top = parent == nullptr || (parent == top && top_changes_nothing);
+        if (under_the_top && phys_comp.scale_checked && trans.local_scale == phys_comp.checked_scale) {
+          return;
         }
 
         glm::vec3 position, scale;
         glm::quat rotation;
         decompose_mat4(get_world_transform(handle.id), position, rotation, scale);
-
-        const bool never_built = phys_comp.shape == nullptr;
-        const bool desc_dirty = !never_built && !(phys_comp.settings.shape == phys_comp.shape->applied);
-        const bool scale_dirty = !never_built && glm::length(scale - phys_comp.shape->applied_scale) > 0.0001f;
-        if (never_built || desc_dirty || scale_dirty) {
+        const bool scale_dirty = glm::length(scale - phys_comp.shape->applied_scale) > 0.0001f;
+        phys_comp.scale_checked = !scale_dirty;
+        phys_comp.checked_scale = trans.local_scale;
+        if (scale_dirty) {
           apply_component_shape(entity, phys_comp);
         }
       });

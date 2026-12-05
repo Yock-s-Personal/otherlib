@@ -194,7 +194,11 @@ namespace other {
                                 const shape_geometry* geometry) = 0;
 
     virtual void step_simulation(natural_t world_id, physics_world* world, double delta_time) = 0;
+    /// gives the world the pose of every body that is awake (physics_world::take_pose).
+    ///  one asleep or static is where it was, and is not gone through
     virtual void update_active_transforms(natural_t world_id, physics_world* world, double delta_time) = 0;
+    /// where a body is now, awake or not
+    virtual glm::mat4 body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const = 0;
 
     /// pull the contact transitions recorded during the last step; engine body ids on return
     virtual void drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) = 0;

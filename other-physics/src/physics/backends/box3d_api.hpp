@@ -43,6 +43,7 @@ namespace other {
 
     void step_simulation(natural_t world_id, physics_world* world, double delta_time) override;
     void update_active_transforms(natural_t world_id, physics_world* world, double delta_time) override;
+    glm::mat4 body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const override;
 
     void drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) override;
 

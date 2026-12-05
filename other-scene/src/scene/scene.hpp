@@ -580,6 +580,9 @@ namespace other {
     /// the behaviours and the bodies as they were when the bodies were last told who hears
     uint64_t heard_behaviors_at = ~0ull;
     uint64_t heard_bodies_at = ~0ull;
+    /// the top object's matrix when the bodies were last shown: while it is the same, an
+    ///  object right under it is where it was put
+    glm::mat4 shown_top = glm::mat4(0.f);
 
     bool playing = false;
 

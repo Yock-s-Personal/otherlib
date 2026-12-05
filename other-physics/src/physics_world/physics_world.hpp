@@ -45,6 +45,13 @@ namespace other {
     void move_kinematic(physics_body* body, const glm::mat4& world_transform, double step);
     void interpolate_active_transforms(double alpha);
 
+    /// the backend, each step, for a body that is awake: where it is now
+    void take_pose(physics_body* body, const glm::mat4& pose);
+    /// the bodies whose pose changed in the last steps. one that stopped stays until a
+    ///  frame has shown it where it stopped, and release_rested is that frame's last word
+    const ostd::vector<physics_body*>& moving_bodies() const { return moving; }
+    void release_rested();
+
     physics_body* create_physics_body(const physics_body::settings& settings, const glm::mat4& world_transform);
     void destroy_physics_body(physics_body* body);
     /// a body out of the world meets nothing and does not move, and is not asked to: a
@@ -128,6 +135,10 @@ namespace other {
     natural_t world_id = 0;
     bool every_contact_heard = false;
     uint64_t bodies_made = 0;
+    uint64_t steps = 0;
+    ostd::vector<physics_body*> moving;
+
+    void forget_moving(physics_body* body);
 
    private:
     scope<class physics_api>& physics_api();

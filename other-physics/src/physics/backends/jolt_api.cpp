@@ -289,6 +289,8 @@ namespace other {
     jolt_body_table table;
     /// pairs whose contact jolt took away because they fell asleep touching (drain_contacts)
     ostd::vector<held_pair> asleep_touching;
+    /// the bodies awake after a step, as jolt lists them (update_active_transforms)
+    JPH::BodyIDVector awake;
     /// the drain's own: a step's meetings by their pair, and which of them were dropped
     ostd::vector<begun_contact> begun;
     ostd::vector<uint8_t> dropped;
@@ -841,32 +843,48 @@ namespace other {
     }
   }
 
+  namespace {
+
+    /// where jolt has a body, as the engine keeps a pose
+    glm::mat4 pose_of(const JPH::BodyInterface& bodies, const JPH::BodyID id) {
+      const JPH::RMat44 t = bodies.GetWorldTransform(id);
+      const JPH::RVec3 position = t.GetTranslation();
+      const JPH::Quat rotation = t.GetQuaternion();
+
+      const glm::vec3 jolt_position(static_cast<float>(position.GetX()), static_cast<float>(position.GetY()), static_cast<float>(position.GetZ()));
+      /// glm takes w first. given x first, every number of the rotation went one place
+      ///  round, which is still a rotation, and not the body's
+      const glm::quat jolt_rotation(static_cast<float>(rotation.GetW()), static_cast<float>(rotation.GetX()), static_cast<float>(rotation.GetY()), static_cast<float>(rotation.GetZ()));
+      return compose_mat4(jolt_position, jolt_rotation, glm::vec3(1.f));
+    }
+
+  }  // namespace
+
   void jolt_api::update_active_transforms(natural_t world_id, physics_world* world, double delta_time) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Jolt update active transforms.");
     PROFILE_SECTION("jolt_api::update_active_transforms");
 
     jolt_world& jw = world_state(world_id);
 
-    JPH::BodyInterface& body_interface = jw.system->GetBodyInterface();
-    for (auto [id, body_id] : jw.bodies) {
-      physics_body* b = world->body_by_id(id);
-      OTHER_ASSERT(b != nullptr, "Physics body {} in jolt world {} has no engine-side body.", id, world_id);
-
-      JPH::RMat44 t = body_interface.GetWorldTransform(JPH::BodyID(body_id));
-      JPH::RVec3 position = t.GetTranslation();
-      JPH::Quat rotation = t.GetQuaternion();
-
-      glm::vec3 jolt_position(static_cast<float>(position.GetX()), static_cast<float>(position.GetY()), static_cast<float>(position.GetZ()));
-      /// glm takes w first. given x first, every number of the rotation went one place
-      ///  round, which is still a rotation, and not the body's
-      glm::quat jolt_rotation(static_cast<float>(rotation.GetW()), static_cast<float>(rotation.GetX()), static_cast<float>(rotation.GetY()), static_cast<float>(rotation.GetZ()));
-      glm::vec3 scale(1.0f, 1.0f, 1.0f);
-
-      glm::mat4 transform = compose_mat4(jolt_position, jolt_rotation, scale);
-
-      b->previous_transform = b->current_transform;
-      b->current_transform = transform;
+    /// jolt knows which are awake: a pile at rest is not gone through. nothing else has
+    ///  the bodies between steps, so none of them is locked to be asked
+    jw.awake.clear();
+    jw.system->GetActiveBodies(JPH::EBodyType::RigidBody, jw.awake);
+    const JPH::BodyInterface& bodies = jw.system->GetBodyInterfaceNoLock();
+    for (const JPH::BodyID id : jw.awake) {
+      const jolt_body_table::entry* known = jw.table.find(id);
+      if (known == nullptr) {
+        continue;  /// one of jolt's own, that the engine has no body for
+      }
+      physics_body* b = world->body_by_id(known->engine_id);
+      OTHER_ASSERT(b != nullptr, "Physics body {} in jolt world {} has no engine-side body.", known->engine_id, world_id);
+      world->take_pose(b, pose_of(bodies, id));
     }
+  }
+
+  glm::mat4 jolt_api::body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const {
+    OTHER_ASSERT(body != nullptr, "Physics body is null when its pose was asked for.");
+    return pose_of(world_state(world_id).system->GetBodyInterfaceNoLock(), JPH::BodyID(static_cast<uint32_t>(body->backend_id)));
   }
 
   void jolt_api::drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) {

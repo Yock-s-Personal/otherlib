@@ -32,6 +32,15 @@ namespace other {
   struct animation_end {
     natural_t object = 0;
     std::string clip;
+    /// the state of the object's graph that ended, where a graph played it
+    std::string state;
+  };
+
+  /// an object's animation graph came to a state, or went from one
+  struct animation_state_change {
+    natural_t object = 0;
+    std::string state;
+    bool entered = false;
   };
 
   /// what happened between two bodies or to a weld, as it is told outside the scene
@@ -152,6 +161,8 @@ namespace other {
 
     /// the animations that came to their end in the last update
     const ostd::vector<animation_end>& animation_ends() const { return ended_animations; }
+    /// the states objects' graphs left and entered in the last update, in the order they did
+    const ostd::vector<animation_state_change>& animation_state_changes() const { return changed_animation_states; }
 
     /// one fixed tick (physics step + script FixedUpdate surfaces)
     /// only ever invoked at the configured fixed step (physics_environment::get_fixed_step, 60 Hz default) by update()'s accumulator
@@ -575,6 +586,7 @@ namespace other {
     ostd::vector<physics_notice> physics_notices = {};
     bool keeps_physics_notices = false;
     ostd::vector<animation_end> ended_animations = {};
+    ostd::vector<animation_state_change> changed_animation_states = {};
 
     double fixed_accumulator = 0.0;
     uint64_t fixed_steps = 0;

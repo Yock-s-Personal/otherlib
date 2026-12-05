@@ -1314,6 +1314,33 @@ namespace other {
       return ended;
     }
 
+    /// the component's graph in the place of its clip: its player is begun when the
+    ///  graph or the play is new, moved on by the frame's time, and its pose made the model's
+    void tick_animation_graph(animation_component& anim, render_component& render, double delta_time, ostd::vector<graph_notice>& told) {
+      PROFILE_SECTION("tick_animation_graph");
+      const model_source* source = render.obj_model.source;
+      if (source == nullptr || source->source_data().skel.empty()) {
+        return;
+      }
+      if (!anim.player.runs(anim.graph) && !anim.player.begin(*anim.graph, told)) {
+        return;
+      }
+
+      const skeleton& skel = source->source_data().skel;
+      const graph_player::clip_finder find = [source](const graph_clip& clip) -> const animation_clip* {
+        if (clip.asset == 0) {
+          return source->find_clip(clip.name);
+        }
+        /// a clip in a file of its own is the renderer's once it is loaded
+        const renderer_backend* backend = subsystem<renderer_backend>::get();
+        return backend != nullptr ? backend->get_animation(clip.asset) : nullptr;
+      };
+      anim.player.advance(static_cast<float>(delta_time), skel, find, anim.working_pose, told);
+
+      render.obj_model.bone_matrices.resize(skel.joints.size());
+      build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
+    }
+
   }  // namespace
 
   void scene::update(double real_delta, scope<asset_handler>& asset_handler) {
@@ -1390,10 +1417,26 @@ namespace other {
     /// after the script view and the lua scene hook: every script surface that drives
     ///  animation state ran this frame before sampling
     ended_animations.clear();
+    changed_animation_states.clear();
+    /// what one object's graph did in its tick, before it is told by the object's id
+    ostd::vector<graph_notice> graph_notices;
     storage->registry.view<object_handle, animation_component, render_component>().each(
-      [this, delta_time, &asset_handler](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
+      [this, delta_time, &asset_handler, &graph_notices](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
         /// one that is switched off stands where it was
         if (handle.object != nullptr && !handle.object->active_in_scene) {
+          return;
+        }
+        if (anim.graph != nullptr) {
+          graph_notices.clear();
+          tick_animation_graph(anim, render, delta_time, graph_notices);
+          for (const graph_notice& notice : graph_notices) {
+            const graph_state& state = anim.graph->states[notice.state];
+            if (notice.what == graph_notice::FINISHED) {
+              ended_animations.push_back({ .object = handle.id, .clip = state.clip.name, .state = state.name });
+            } else {
+              changed_animation_states.push_back({ .object = handle.id, .state = state.name, .entered = notice.what == graph_notice::ENTERED });
+            }
+          }
           return;
         }
         if (tick_animation(anim, render, delta_time, asset_handler)) {

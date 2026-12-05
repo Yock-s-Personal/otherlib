@@ -9,6 +9,7 @@
 #include "core/defines.hpp"
 #include "serialization/reflection.hpp"
 
+#include "model/animation_graph.hpp"
 #include "model/pose.hpp"
 
 #include "object/component_needs.hpp"
@@ -37,6 +38,11 @@ namespace other {
     const skeleton* bound_skeleton = nullptr;
     clip_binding binding;
     pose working_pose;
+
+    /// with a graph, the graph drives the object and the clip's fields above are not
+    ///  used. runtime state as the clip's is: a play begins it at the graph's entry state
+    const animation_graph* graph = nullptr;
+    graph_player player;
   };
 
   /// a pose is the pose of a model, which is the render component's

@@ -111,6 +111,8 @@ namespace other {
     ///  where no sound runs
     events->register_event(kAudioFinishedEvent);
     events->register_event(kAnimationFinishedEvent);
+    events->register_event(kAnimationStateEnteredEvent);
+    events->register_event(kAnimationStateLeftEvent);
     script_window::register_events(*events);
     events->register_event("scene.change-ready");
     events->register_event("scene.change-failed");
@@ -151,6 +153,7 @@ namespace other {
       if (contacts_heard) {
         raise_physics_events(*active_scene);
       }
+      raise_animation_state_changes(*events, *active_scene);
       raise_animation_ends(*events, *active_scene);
       active_scene->late_update(dt);
       /// not gated on playback, scripts draw debug/scene overlays every frame
@@ -162,7 +165,19 @@ namespace other {
     for (const animation_end& ended : active.animation_ends()) {
       named_values told;
       told.object("object", ended.object).text("clip", ended.clip);
+      /// one a graph played says which of its states it was
+      if (!ended.state.empty()) {
+        told.text("state", ended.state);
+      }
       events.trigger_event(kAnimationFinishedEvent, told);
+    }
+  }
+
+  void raise_animation_state_changes(event_system& events, const scene& active) {
+    for (const animation_state_change& change : active.animation_state_changes()) {
+      named_values told;
+      told.object("object", change.object).text("state", change.state);
+      events.trigger_event(change.entered ? kAnimationStateEnteredEvent : kAnimationStateLeftEvent, told);
     }
   }
 

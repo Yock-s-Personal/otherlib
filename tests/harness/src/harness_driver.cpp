@@ -5,6 +5,8 @@
 
 #include "core/logger.hpp"
 
+#include "renderer/render_pipeline.hpp"
+
 #include "soak_scenario.hpp"
 #include "stress_scenario.hpp"
 
@@ -48,7 +50,46 @@ namespace other {
     }
   }
 
+  void harness_driver::on_rendering_pipeline_loaded(natural_t asset_id, render_pipeline* pipeline) {
+    /// asked here: get_screen_texture asserts on a pipeline with no display texture
+    if (pipeline->get_name() == main_pipeline_name && pipeline->get_final_output_texture().has_value()) {
+      main_pipeline = pipeline;
+    }
+  }
+
+  void harness_driver::on_rendering_pipeline_unloaded(natural_t asset_id, render_pipeline* pipeline) {
+    if (pipeline == main_pipeline) {
+      main_pipeline = nullptr;
+    }
+  }
+
+  void harness_driver::on_begin_frame(render_data* frame_data) {
+    frame_presentable = false;
+    if (frame_data == nullptr || frame_data->primary_camera == nullptr) {
+      return;
+    }
+
+    /// zero while minimised
+    const glm::ivec2 window_size = get_renderer().get_window_size();
+    if (window_size.x <= 0 || window_size.y <= 0) {
+      return;
+    }
+
+    /// no viewport sizes the camera here, so the projection takes the window's shape
+    frame_data->primary_camera->set_viewport_size(glm::vec2(window_size));
+    frame_data->primary_camera->calculate_matrices(window_size);
+    frame_presentable = true;
+  }
+
+  void harness_driver::on_render() {
+    if (!frame_presentable || main_pipeline == nullptr || !main_pipeline->is_valid()) {
+      return;
+    }
+    get_renderer().present_texture(main_pipeline->get_screen_texture());
+  }
+
   void harness_driver::on_shutdown() {
+    main_pipeline = nullptr;
     if (active_scenario == nullptr) {
       return;
     }

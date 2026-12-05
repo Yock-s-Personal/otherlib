@@ -1,0 +1,6 @@
+# a smooth grey metal
+material steel {
+  base_color = [0.62, 0.64, 0.68, 1.0]
+  roughness = 0.35
+  metalness = 1.0
+}

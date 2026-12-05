@@ -1,0 +1,6 @@
+# the floor and the walls
+material ground {
+  base_color = [0.2, 0.2, 0.22, 1.0]
+  roughness = 0.7
+  metalness = 0.0
+}

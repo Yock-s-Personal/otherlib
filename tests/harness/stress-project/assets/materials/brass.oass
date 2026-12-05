@@ -1,0 +1,6 @@
+# a warm metal, a little rough
+material brass {
+  base_color = [0.89, 0.72, 0.38, 1.0]
+  roughness = 0.45
+  metalness = 1.0
+}

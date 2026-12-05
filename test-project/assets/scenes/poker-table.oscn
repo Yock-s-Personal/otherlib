@@ -9,14 +9,14 @@ id = 37
 name = "Player"
 [objects.components.transform]
 local_position = [ 0.0, 0.1, 0.0 ]
-local_scale = [ 0.1, 0.1, 0.1 ]
+local_scale = [ 0.2, 0.2, 0.2 ]
 local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
 [objects.components.transform.local_basis]
 i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
-model_asset_id = "engine://resources/models/cube.fbx"
+model_asset_id = "engine://resources/meshes/box.glb"
 material_asset_id = "test-project://assets/materials/gold.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
@@ -34,8 +34,8 @@ continuous_cd = false
 [objects.components.physics.settings.shape]
 shape_kind = "PHYSICS_SHAPE_CAPSULE"
 half_extents = [ 0.5, 0.5, 0.5 ]
-radius = 0.3
-half_height = 0.59999996
+radius = 0.15
+half_height = 0.29999998
 fit_render_bounds = false
 [objects.components.character-controller]
 height = 4.0
@@ -82,14 +82,14 @@ id = 39
 name = "Floor"
 [objects.components.transform]
 local_position = [ 0.0, -0.2, 0.0 ]
-local_scale = [ 1.0, 0.1, 1.0 ]
+local_scale = [ 2.0, 0.2, 2.0 ]
 local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
 [objects.components.transform.local_basis]
 i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
-model_asset_id = "engine://resources/models/cube.fbx"
+model_asset_id = "engine://resources/meshes/box.glb"
 material_asset_id = "test-project://assets/materials/floor.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
@@ -106,7 +106,7 @@ is_trigger = false
 continuous_cd = false
 [objects.components.physics.settings.shape]
 shape_kind = "PHYSICS_SHAPE_BOX"
-half_extents = [ 0.5, 0.05, 0.5 ]
+half_extents = [ 0.25, 0.025, 0.25 ]
 radius = 0.5
 half_height = 0.5
 fit_render_bounds = false

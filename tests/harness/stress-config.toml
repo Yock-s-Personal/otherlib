@@ -1,18 +1,20 @@
-## frame-load stress run (python cli.py test --stress); the stress-arena scene is also
-##  the human tracy target: Profile build, run test-project, activate StressArena
+## frame-load stress run (python cli.py test --stress) on the harness's own project, whose
+##  arena tools/gen_stress_scene.py makes; a Profile build of the harness is the tracy target
 
 [application]
 name = "Other Stress Harness"
 metadata = [
   { key = "name", value = "Other Stress Harness"},
-  { key = "description", value = "Frame-load stress against the stress-arena scene"},
+  { key = "description", value = "Frame-load stress against the stress project's arena"},
   { key = "author", value = "N/A"},
   { key = "version", value = "0.1.0"}
 ]
 core-log-level = "info"
 core-log-file = "logs/stress.log"
+## no limit: a held frame rate hides what a frame costs
+frame-rate-limit = 0
 auto-play-loaded-scenes = true
-project-file = "test-project/test-project.toml"
+project-file = "tests/harness/stress-project/stress-project.toml"
 
 [rendering]
 pipelines = [
@@ -34,6 +36,7 @@ other-lua-directory = "other-lua-interop"
 scenario = "stress"
 
 [harness.stress]
+## a scene is known by its file's name, not by the name the project gives it
 scene = "stress-arena"
 duration-seconds = 90.0
 warmup-seconds = 10.0

@@ -1,0 +1,24 @@
+# the project the stress harness runs (tests/harness/stress-config.toml). its one scene is
+# made by tools/gen_stress_scene.py; open it in the editor to look at what is measured
+
+[project]
+metadata = [
+  { key = "name", value = "Stress Project"},
+  { key = "description", value = "The stress arena the harness measures the engine under"},
+  { key = "author", value = "N/A"},
+  { key = "version", value = "0.1.0"}
+]
+
+[filesystem]
+working-directory = "tests/harness/stress-project"
+
+[scripting]
+cs_project = "tests/harness/stress-project/StressProject.csproj"
+lua-behaviors = "tests/harness/stress-project/assets/behaviors"
+
+[scene-graph]
+starting-scene = "StressArena"
+scenes = [
+  { name = "StressArena", path = "tests/harness/stress-project/assets/scenes/stress-arena.oscn" },
+]
+transitions = []

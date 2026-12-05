@@ -16,7 +16,11 @@
 
 namespace other {
 
-  template <typename T, size_t Max = 1024>
+  /// how many a pool holds when its user does not say: the objects of a scene, the bodies
+  ///  and shapes of the physics, and the script objects (one a scene object) all take it
+  inline constexpr size_t kDefaultPoolObjects = 16384;
+
+  template <typename T, size_t Max = kDefaultPoolObjects>
     requires requires() { T{}; }
   class memory_pool : public ref_counted {
    public:

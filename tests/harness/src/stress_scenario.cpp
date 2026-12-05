@@ -50,6 +50,12 @@ namespace other {
   void stress_scenario::activate_stress_scene(driver& host) {
     auto& scenes = host.get_kernel().get_core_system<scene_system>();
     target_scene_id = scenes.get_id_of_scene(scene_name);
+    if (!scenes.get_scene_graph().has_scene(target_scene_id)) {
+      /// asking the scene system for a scene it does not have ends the process: fail the run instead
+      failure = std::format("the project has no scene named '{}'", scene_name);
+      finishing = true;
+      return;
+    }
 
     scene* active = scenes.get_active_scene();
     if (active != nullptr && active->id == target_scene_id) {
@@ -73,7 +79,7 @@ namespace other {
     if (!switch_requested) {
       switch_requested = true;
       activate_stress_scene(host);
-      return true;
+      return !finishing;
     }
     if (!measuring) {
       return true;  /// waiting for the stress scene activation callback
@@ -143,7 +149,9 @@ namespace other {
     const bool pass = completed && stall_ok && budget_ok && memory_ok;
 
     std::string reason;
-    if (!completed) {
+    if (!failure.empty()) {
+      reason = failure;
+    } else if (!completed) {
       reason = "stress scene never activated or produced no frames";
     } else {
       reason = std::format("{} frames | avg {:.2f}ms p95 {:.2f}ms max {:.2f}ms | growth {} live / {} bytes{}{}",

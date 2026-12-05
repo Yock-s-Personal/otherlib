@@ -126,7 +126,8 @@ namespace other {
     std::vector<physics_body*> bodies;
     physics_body::settings settings;
     settings.body_type = physics_body::STATIC;
-    for (int i = 0; i < 3000; ++i) {
+    const size_t more_than_fit = memory_pool<physics_body>::kMaxObjects + 8;
+    for (size_t i = 0; i < more_than_fit; ++i) {
       physics_body* body = world->create_physics_body(settings, glm::mat4(1.f));
       if (body == nullptr) {
         break;
@@ -134,7 +135,7 @@ namespace other {
       bodies.push_back(body);
     }
 
-    EXPECT_LT(bodies.size(), 3000u);                                           /// it did run out
+    EXPECT_LT(bodies.size(), more_than_fit);                                   /// it did run out
     EXPECT_EQ(world->create_physics_body(settings, glm::mat4(1.f)), nullptr);  /// and stays out
 
     for (physics_body* body : bodies) {

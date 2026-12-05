@@ -1,8 +1,8 @@
 /**
  * \file tests/harness/src/stress_scenario.hpp
  *
- * frame-load stress on the stress-arena scene: frame times + memory, gated on
- * completion/stall/leak. the same scene is the human tracy target (Profile build).
+ * frame-load stress on the stress project's arena (tests/harness/stress-project): frame
+ * times + memory, gated on completion/stall/leak. a Profile build of it is the tracy target.
  **/
 #ifndef OTHER_TESTS_HARNESS_STRESS_SCENARIO_HPP
 #define OTHER_TESTS_HARNESS_STRESS_SCENARIO_HPP
@@ -41,6 +41,7 @@ namespace other {
     bool switch_requested = false;
     bool measuring = false;
     bool finishing = false;
+    std::string failure;  /// why the run could not be made, when it could not
     uint64_t frame_index = 0;
     natural_t target_scene_id = 0;
     std::chrono::steady_clock::time_point start_time;

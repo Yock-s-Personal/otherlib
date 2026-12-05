@@ -425,6 +425,18 @@ namespace other {
     const char* native_editor_prefab_write(natural_t object, const char* component, const char* field);
     void native_editor_prefab_cut_loose(natural_t object);
 
+    /// Type names: the names of a listed kind that more than one loaded script assembly
+    ///  has a type of. a line for each: the name, its kind, the assembly its answer
+    ///  names or nothing, and then each assembly that has it, the rule's first, with whose
+    ///  it is (0 the project's, 1 the editor's, 2 the engine's), with a tab between
+    uint64_t native_editor_type_names_stamp();
+    const char* native_editor_type_names_shared();
+    /// the answers the project file has: a line for each, the name and the assembly
+    const char* native_editor_type_names_kept();
+    /// writes the answer into the project file, which is read again at once; no assembly
+    ///  takes the answer away. nothing when it was done, and otherwise why it was not
+    const char* native_editor_type_names_choose(const char* name, const char* assembly);
+
     /// fn is a void (*)(), called once a frame while the UI is drawn: where the C# side
     ///  checks its commands' keys. null for none
     void native_editor_set_frame_function(void* fn);

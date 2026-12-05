@@ -1166,6 +1166,46 @@ namespace other {
     return renamed;
   }
 
+  void scripting_environment::choose_script_type(const std::string_view name, const std::string_view assembly) {
+    PROFILE_SECTION("scripting_environment::choose_script_type");
+    type_cache* types = dotnet.get_type_cache();
+    if (types->choice_of(name) == assembly) {
+      return;
+    }
+
+    const dotnet_type* before = types->get_type(name);
+    const int32_t before_id = before != nullptr ? before->dotnet_id : -1;
+    types->set_choice(name, assembly);
+    const dotnet_type* meant = types->get_type(name);
+    if (before == nullptr || meant == before) {
+      return;
+    }
+
+    /// as when the assembly of the type that was meant is unloaded, but the type stays:
+    ///  what was made from it is retired by its name, and made again from the other
+    CORE_LOG_INFO("The type '{}' is now the one in '{}': what was made from the other is made again.", name, meant->owner != nullptr ? meant->owner->get_name() : std::string{ "no loaded assembly" });
+    keep_dotnet_behavior_fields(before_id);
+    invalidate_dotnet_script_objects_of_type(before_id);
+    reattach_invalidated_dotnet_behaviors();
+  }
+
+  void scripting_environment::set_script_type_choices(std::span<const std::pair<std::string, std::string>> answers) {
+    PROFILE_SECTION("scripting_environment::set_script_type_choices");
+    /// names that had an answer and have none now, first: taken as a copy, since each is erased
+    ostd::vector<std::string> unsaid;
+    for (const auto& [name, assembly] : dotnet.get_type_cache()->choices()) {
+      if (!std::ranges::contains(answers, name, &std::pair<std::string, std::string>::first)) {
+        unsaid.push_back(name);
+      }
+    }
+    for (const std::string& name : unsaid) {
+      choose_script_type(name, {});
+    }
+    for (const auto& [name, assembly] : answers) {
+      choose_script_type(name, assembly);
+    }
+  }
+
   void scripting_environment::say_names_in_both() {
     PROFILE_SECTION("scripting_environment::say_names_in_both");
     const behavior_maker* lua_maker = get_behavior_maker(behavior_language::LUA);

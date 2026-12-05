@@ -229,6 +229,15 @@ namespace other {
 
     system->unload_plugins();
 
+    /// the answers were the project's. its assembly is gone, so nothing is made again
+    if (!subsystem<scripting_environment>::inert && subsystem<scripting_environment>::get() != nullptr) {
+      type_cache* types = subsystem<scripting_environment>::get()->get_dotnet_host().get_type_cache();
+      for (const script_type_choice& choice : type_choices) {
+        types->set_choice(choice.name, {});
+      }
+    }
+    type_choices.clear();
+
     /// the layers were the project's
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
       physics->set_layers({});
@@ -412,6 +421,9 @@ namespace other {
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
     input_maps_listed = read_project_input_maps(table);
+    /// which assembly a type name means is taken as the file has it now: what was made
+    ///  from the other is made again
+    take_script_type_choices(table);
     /// and its physics layers, which every body is given again
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
       physics->set_layers(read_project_physics_layers(table));
@@ -948,11 +960,31 @@ namespace other {
     return folders;
   }
 
+  void project::take_script_type_choices(const toml::table& table) {
+    PROFILE_SECTION("project::take_script_type_choices");
+    ostd::vector<std::string> problems;
+    type_choices = read_script_type_choices(table, &problems);
+    for (const std::string& problem : problems) {
+      CORE_LOG_WARN("[PROJECT] In the project file, {}.", problem);
+    }
+    if (subsystem<scripting_environment>::inert || subsystem<scripting_environment>::get() == nullptr) {
+      return;
+    }
+
+    ostd::vector<std::pair<std::string, std::string>> answers;
+    for (const script_type_choice& choice : type_choices) {
+      answers.emplace_back(choice.name, choice.assembly);
+    }
+    subsystem<scripting_environment>::get()->set_script_type_choices(answers);
+  }
+
   bool project::process_scripting_sections(const toml::table& table, driver_kernel* kernel) {
     PROFILE_SECTION("project::process_scripting_sections");
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
     input_maps_listed = read_project_input_maps(table);
+    /// before any script assembly of the project is loaded, so a name means its type from the first
+    take_script_type_choices(table);
     CORE_LOG_DEBUG("The project names {} Lua file(s) and {} folder(s) of Lua behaviors", lua_files.size(), lua_behavior_folders.size());
     /// a scene may be loaded before the project's Lua has run: a behaviour nobody has
     ///  yet is then kept by its name

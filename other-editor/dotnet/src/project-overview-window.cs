@@ -40,6 +40,7 @@ namespace Other.Editor
 
       RenderMetadata();
       RenderScripts();
+      TypeNamesList.Render();
       RenderLoadErrors();
     }
 

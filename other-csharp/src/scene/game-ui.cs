@@ -94,10 +94,13 @@ namespace Other
       string type_name = written.Substring(0, dot);
       string method_name = written.Substring(dot + 1);
       const BindingFlags kStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+      /// where more than one assembly has a type of the name, the one the engine means is
+      ///  the only one looked in. a type the engine does not know is looked for in each
+      Type? meant = ScriptTypes.Find(type_name);
       foreach (Assembly assembly in ScriptAssemblies.All)
       {
         Type? type = assembly.GetType(type_name);
-        if (type == null)
+        if (type == null || (meant != null && type != meant))
         {
           continue;
         }

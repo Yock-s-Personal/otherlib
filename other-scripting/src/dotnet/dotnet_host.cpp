@@ -14,6 +14,7 @@
 #include "serialization/reflection.hpp"
 
 #include "bindings/native_logger.hpp"
+#include "bindings/native_script_types.hpp"
 #include "dotnet/binding_signature.hpp"
 #include "dotnet/interop_interface.hpp"
 #include "dotnet/native_string.hpp"
@@ -565,6 +566,19 @@ namespace other {
       native_scoped_string signature = native_string::new_str(bindings::signature_of(&bindings::native_log_message));
       const int32_t result = interop().register_internal_call(function_name, reinterpret_cast<void*>(&bindings::native_log_message), signature);
       OTHER_ASSERT(result == static_cast<int32_t>(binding_result::BOUND), "The logger's binding was refused by the managed side ({}); its two declarations disagree.", result);
+    }
+    {
+      /// what a type name means is asked of this side by the loader's own lookups, which
+      ///  are used before any script assembly is bound
+      native_scoped_string chosen_name = native_string::new_str("OtherCsBindings.ScriptTypes+NativeChosen, OtherCsBindings");
+      native_scoped_string chosen_signature = native_string::new_str(bindings::signature_of(&bindings::native_script_type_chosen));
+      const int32_t chosen = interop().register_internal_call(chosen_name, reinterpret_cast<void*>(&bindings::native_script_type_chosen), chosen_signature);
+      OTHER_ASSERT(chosen == static_cast<int32_t>(binding_result::BOUND), "The binding of ScriptTypes.NativeChosen was refused by the managed side ({}); its two declarations disagree.", chosen);
+
+      native_scoped_string stamp_name = native_string::new_str("OtherCsBindings.ScriptTypes+NativeStamp, OtherCsBindings");
+      native_scoped_string stamp_signature = native_string::new_str(bindings::signature_of(&bindings::native_script_type_stamp));
+      const int32_t stamp = interop().register_internal_call(stamp_name, reinterpret_cast<void*>(&bindings::native_script_type_stamp), stamp_signature);
+      OTHER_ASSERT(stamp == static_cast<int32_t>(binding_result::BOUND), "The binding of ScriptTypes.NativeStamp was refused by the managed side ({}); its two declarations disagree.", stamp);
     }
   }
 

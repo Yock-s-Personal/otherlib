@@ -69,6 +69,7 @@ namespace OtherCsBindings
       cached_fields.RemoveWhere(f => f.Module.Assembly == asm);
       cached_properties.RemoveWhere(p => p.Module.Assembly == asm);
       cached_attributes.RemoveWhere(a => a.GetType().Assembly == asm);
+      ScriptTypes.Forget();
     }
 
     private static Dictionary<Type, ManagedType> type_converters = new()
@@ -139,7 +140,8 @@ namespace OtherCsBindings
 
       if (type == null)
       {
-        type = cached_types.FirstOrDefault(t => t.FullName == name);
+        /// a script assembly's type: where more than one has the name, the one the engine means
+        type = ScriptTypes.Find(name);
       }
 
       return type;

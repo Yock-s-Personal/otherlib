@@ -26,6 +26,9 @@ namespace Other.Editor
     private static bool watching;
     private static bool scripts_loaded = true;
 
+    /// its prompt is up: another prompt waits, as opening one closes the other
+    internal static bool Asking { get; private set; }
+
     public override void OnSceneView()
     {
       if (!watching)
@@ -79,7 +82,8 @@ namespace Other.Editor
 
     private void Draw()
     {
-      if (!UIWidgets.BeginPopupModal(kPrompt, (int)WindowFlags.AlwaysAutoResize))
+      Asking = UIWidgets.BeginPopupModal(kPrompt, (int)WindowFlags.AlwaysAutoResize);
+      if (!Asking)
       {
         return;
       }

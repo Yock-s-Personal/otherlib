@@ -29,6 +29,7 @@ target_sources(other_editor_services
     src/services/editor_animation_graph_bindings.cpp
     src/services/prefab_edits.cpp
     src/services/editor_prefab_bindings.cpp
+    src/services/editor_type_name_bindings.cpp
     src/services/asset_picture.cpp
 )
 target_include_directories(other_editor_services

@@ -132,6 +132,13 @@ namespace other {
     /// every behaviour written as one name is written as the other: one that is there is
     ///  made again under it, with what its fields held. how many there were
     size_t rename_behaviors(const std::string_view from, const std::string_view to);
+    /// which assembly a type name that more than one has means, and "" to give the name
+    ///  back to the rule. what was made from the type that was meant before is made again
+    ///  from the one that is meant now, with what its fields held
+    void choose_script_type(const std::string_view name, const std::string_view assembly);
+    /// every answer at once, as a project has them: a name that is not among them goes
+    ///  back to the rule
+    void set_script_type_choices(std::span<const std::pair<std::string, std::string>> answers);
     /// while a language's runtime is expected and not there, a behaviour nobody has is kept
     ///  by its name and not called an error: a scene may be loaded before its project's Lua
     void expect_behavior_runtime(behavior_language language, bool expected);

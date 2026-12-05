@@ -18,10 +18,19 @@ JPH_IMPLEMENT_RTTI_VIRTUAL(ComputeSystemVKWithAllocator)
 	JPH_ADD_BASE_CLASS(ComputeSystemVKWithAllocator, ComputeSystemVK)
 }
 
+bool ComputeSystemVKWithAllocator::Initialize(VkInstance inInstance, VkPhysicalDevice inPhysicalDevice, PFN_vkGetInstanceProcAddr inGetInstanceProcAddr, PFN_vkGetDeviceProcAddr inVkGetDeviceProcAddr, VkDevice inDevice, uint32 inComputeQueueIndex, ComputeSystemResult &outResult)
+{
+	#define JPH_LOAD_VK_INST(name) mVk##name = reinterpret_cast<PFN_vk##name>(reinterpret_cast<void *>(inGetInstanceProcAddr(inInstance, "vk" #name))); JPH_ASSERT(mVk##name != nullptr)
+	JPH_LOAD_VK_INST(GetPhysicalDeviceMemoryProperties);
+	#undef JPH_LOAD_VK_INST
+
+	return ComputeSystemVK::Initialize(inPhysicalDevice, inVkGetDeviceProcAddr, inDevice, inComputeQueueIndex, outResult);
+}
+
 bool ComputeSystemVKWithAllocator::InitializeMemory()
 {
 	// Get memory properties
-	vkGetPhysicalDeviceMemoryProperties(mPhysicalDevice, &mMemoryProperties);
+	mVkGetPhysicalDeviceMemoryProperties(mPhysicalDevice, &mMemoryProperties);
 
 	return true;
 }
@@ -43,6 +52,10 @@ uint32 ComputeSystemVKWithAllocator::FindMemoryType(uint32 inTypeFilter, VkMemor
 			&& (mMemoryProperties.memoryTypes[i].propertyFlags & inProperties) == inProperties)
 			return i;
 
+	// Host cached is a performance hint, some GPUs (e.g. Mali) don't have memory that is both host coherent and host cached, so try again without it
+	if (inProperties & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+		return FindMemoryType(inTypeFilter, inProperties & ~VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+
 	JPH_ASSERT(false, "Failed to find memory type!");
 	return 0;
 }
@@ -58,12 +71,12 @@ void ComputeSystemVKWithAllocator::AllocateMemory(VkDeviceSize inSize, uint32 in
 	alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 	alloc_info.allocationSize = inSize;
 	alloc_info.memoryTypeIndex = FindMemoryType(inMemoryTypeBits, inProperties);
-	vkAllocateMemory(mDevice, &alloc_info, nullptr, &ioMemory.mMemory);
+	mVkAllocateMemory(mDevice, &alloc_info, nullptr, &ioMemory.mMemory);
 }
 
 void ComputeSystemVKWithAllocator::FreeMemory(MemoryVK &ioMemory)
 {
-	vkFreeMemory(mDevice, ioMemory.mMemory, nullptr);
+	mVkFreeMemory(mDevice, ioMemory.mMemory, nullptr);
 	ioMemory.mMemory = VK_NULL_HANDLE;
 }
 
@@ -77,14 +90,14 @@ bool ComputeSystemVKWithAllocator::CreateBuffer(VkDeviceSize inSize, VkBufferUsa
 	create_info.size = inSize;
 	create_info.usage = inUsage;
 	create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-	if (VKFailed(vkCreateBuffer(mDevice, &create_info, nullptr, &outBuffer.mBuffer)))
+	if (VKFailed(mVkCreateBuffer(mDevice, &create_info, nullptr, &outBuffer.mBuffer)))
 	{
 		outBuffer.mBuffer = VK_NULL_HANDLE;
 		return false;
 	}
 
 	VkMemoryRequirements mem_requirements;
-	vkGetBufferMemoryRequirements(mDevice, outBuffer.mBuffer, &mem_requirements);
+	mVkGetBufferMemoryRequirements(mDevice, outBuffer.mBuffer, &mem_requirements);
 
 	if (mem_requirements.size > cMaxAllocSize)
 	{
@@ -122,7 +135,7 @@ bool ComputeSystemVKWithAllocator::CreateBuffer(VkDeviceSize inSize, VkBufferUsa
 	}
 
 	// Bind the memory to the buffer
-	vkBindBufferMemory(mDevice, outBuffer.mBuffer, outBuffer.mMemory->mMemory, outBuffer.mOffset);
+	mVkBindBufferMemory(mDevice, outBuffer.mBuffer, outBuffer.mMemory->mMemory, outBuffer.mOffset);
 	return true;
 }
 
@@ -131,7 +144,7 @@ void ComputeSystemVKWithAllocator::FreeBuffer(BufferVK &ioBuffer)
 	if (ioBuffer.mBuffer != VK_NULL_HANDLE)
 	{
 		// Destroy the buffer
-		vkDestroyBuffer(mDevice, ioBuffer.mBuffer, nullptr);
+		mVkDestroyBuffer(mDevice, ioBuffer.mBuffer, nullptr);
 		ioBuffer.mBuffer = VK_NULL_HANDLE;
 
 		// Hand the memory back to the cache
@@ -148,7 +161,7 @@ void ComputeSystemVKWithAllocator::FreeBuffer(BufferVK &ioBuffer)
 void *ComputeSystemVKWithAllocator::MapBuffer(BufferVK& ioBuffer)
 {
 	if (++ioBuffer.mMemory->mMappedCount == 1
-		&& VKFailed(vkMapMemory(mDevice, ioBuffer.mMemory->mMemory, 0, VK_WHOLE_SIZE, 0, &ioBuffer.mMemory->mMappedPtr)))
+		&& VKFailed(mVkMapMemory(mDevice, ioBuffer.mMemory->mMemory, 0, VK_WHOLE_SIZE, 0, &ioBuffer.mMemory->mMappedPtr)))
 	{
 		ioBuffer.mMemory->mMappedCount = 0;
 		return nullptr;
@@ -162,7 +175,7 @@ void ComputeSystemVKWithAllocator::UnmapBuffer(BufferVK& ioBuffer)
 	JPH_ASSERT(ioBuffer.mMemory->mMappedCount > 0);
 	if (--ioBuffer.mMemory->mMappedCount == 0)
 	{
-		vkUnmapMemory(mDevice, ioBuffer.mMemory->mMemory);
+		mVkUnmapMemory(mDevice, ioBuffer.mMemory->mMemory);
 		ioBuffer.mMemory->mMappedPtr = nullptr;
 	}
 }

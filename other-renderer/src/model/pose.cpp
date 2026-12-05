@@ -9,6 +9,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "core/profiler.hpp"
+#include "math/matrix.hpp"
 
 namespace other {
 
@@ -108,15 +109,14 @@ namespace other {
     PROFILE_SECTION("build_palette");
 
     /// parents precede children (skeleton import invariant), so one forward pass
-    ///  completes every model-space chain
+    ///  completes every model-space chain. every matrix here places, turns and sizes, so
+    ///  the engine's own products do: glm's are five calls a joint in a build not optimised
     glm::mat4 model_space[kMaxBones];
     for (size_t i = 0; i < joint_count; ++i) {
       const joint& j = skel.joints[i];
-      const glm::mat4 local = glm::translate(glm::mat4(1.f), p.positions[i]) *
-        glm::mat4_cast(p.rotations[i]) *
-        glm::scale(glm::mat4(1.f), p.scales[i]);
-      model_space[i] = j.parent < 0 ? local : model_space[j.parent] * local;
-      out_palette[i] = skel.root_transform * model_space[i] * j.inverse_bind;
+      const glm::mat4 local = compose_mat4(p.positions[i], p.rotations[i], p.scales[i]);
+      model_space[i] = j.parent < 0 ? local : multiply_affine(model_space[j.parent], local);
+      out_palette[i] = multiply_affine(multiply_affine(skel.root_transform, model_space[i]), j.inverse_bind);
     }
   }
 

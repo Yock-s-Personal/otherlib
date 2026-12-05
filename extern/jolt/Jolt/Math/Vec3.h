@@ -23,6 +23,8 @@ public:
 	using Type = __m128;
 #elif defined(JPH_USE_NEON)
 	using Type = float32x4_t;
+#elif defined(JPH_USE_VSX)
+	using Type = __vector float;
 #else
 	using Type = Vec4::Type;
 #endif
@@ -123,6 +125,10 @@ public:
 	JPH_INLINE float			GetX() const									{ return vgetq_lane_f32(mValue, 0); }
 	JPH_INLINE float			GetY() const									{ return vgetq_lane_f32(mValue, 1); }
 	JPH_INLINE float			GetZ() const									{ return vgetq_lane_f32(mValue, 2); }
+#elif defined(JPH_USE_VSX)
+	JPH_INLINE float			GetX() const									{ return vec_extract(mValue, 0); }
+	JPH_INLINE float			GetY() const									{ return vec_extract(mValue, 1); }
+	JPH_INLINE float			GetZ() const									{ return vec_extract(mValue, 2); }
 #else
 	JPH_INLINE float			GetX() const									{ return mF32[0]; }
 	JPH_INLINE float			GetY() const									{ return mF32[1]; }
@@ -153,7 +159,7 @@ public:
 	/// Test if vector is near zero
 	JPH_INLINE bool				IsNearZero(float inMaxDistSq = 1.0e-12f) const;
 
-	/// Test if vector is normalized
+	/// Test if length^2 of this vector is within the range [1 - inTolerance, 1 + inTolerance]
 	JPH_INLINE bool				IsNormalized(float inTolerance = 1.0e-6f) const;
 
 	/// Test if vector contains NaN elements
@@ -223,8 +229,14 @@ public:
 	/// Reciprocal vector (1 / value) for each of the components
 	JPH_INLINE Vec3				Reciprocal() const;
 
+	/// Calculates inA * inB - inC * inD with more precision when FMA instructions are available. See DifferenceOfProducts.
+	JPH_INLINE static Vec3		sDifferenceOfProducts(Vec3Arg inA, Vec3Arg inB, Vec3Arg inC, Vec3Arg inD);
+
 	/// Cross product
 	JPH_INLINE Vec3				Cross(Vec3Arg inV2) const;
+
+	/// Cross product (more precise version when FMA is available)
+	JPH_INLINE Vec3				CrossPrecise(Vec3Arg inV2) const;
 
 	/// Dot product, returns the dot product in X, Y and Z components
 	JPH_INLINE Vec3				DotV(Vec3Arg inV2) const;
@@ -261,6 +273,9 @@ public:
 
 	/// Get the maximum of X, Y and Z
 	JPH_INLINE float			ReduceMax() const;
+
+	/// Get the sum of X, Y and Z
+	JPH_INLINE float			ReduceSum() const;
 
 	/// Component wise square root
 	JPH_INLINE Vec3				Sqrt() const;
@@ -301,7 +316,7 @@ public:
 	};
 };
 
-static_assert(std::is_trivial<Vec3>(), "Is supposed to be a trivial type!");
+static_assert(std::is_trivially_default_constructible<Vec3>() && std::is_trivially_copyable<Vec3>(), "Is supposed to be a trivial type!");
 
 JPH_NAMESPACE_END
 

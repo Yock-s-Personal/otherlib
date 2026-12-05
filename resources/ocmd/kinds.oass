@@ -35,6 +35,12 @@ struct texture(type, format, size) {
   int[]          size = []
   # a file whose bytes it starts as
   text           seed = ""
+  # how many levels it has: 1 is no smaller ones, 0 is every one down to a single texel
+  int            mips = 1
+  # whether the smaller levels are made from the largest when it is filled
+  bool           make-mips = false
+  # none: nothing of the engine's is looked up by it
+  name           tag = null
 }
 
 struct shader {
@@ -76,17 +82,20 @@ struct lighting {
   text light-space = "OE_light_space_matrix"
 }
 
-# a pass reads a buffer or a texture. as: the shader's own name for it, where it has one
+# a pass reads a buffer or a texture. as: the shader's own name for it, where it has one.
+# mip: which level of a texture, the largest being 0
 struct read names buffer, texture {
   text   as = ""
   int    at = 0
   access access = read
+  int    mip = 0
 }
 
 struct write names buffer, texture {
   attachment attach = color
   text       as = ""
   int        at = 0
+  int        mip = 0
 }
 
 # a pass is given one of the pipeline's bindings at a binding point
@@ -112,6 +121,8 @@ struct pass {
   # none of its own: the window's
   int[]       size = []
   bool        framebuffer = true
+  # how many samples a texel of its framebuffer has; over 1 is multisampling
+  int         samples = 1
   # none: its framebuffer's
   float[]     clear-color = []
   clear-bit[] clear = [default]

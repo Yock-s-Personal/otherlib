@@ -127,7 +127,7 @@ namespace other {
     ostd::vector<pipeline_shader_definition> shaders;
     ostd::vector<pipeline_pass_definition> passes;
 
-    /// the material block this pipeline's shaders read ([materials.layout] in the TOML);
+    /// the material block this pipeline's shaders read (its material-layout);
     ///  materials are layout-agnostic value bags packed against this at bind time
     opt<material_layout> materials;
 
@@ -143,20 +143,10 @@ namespace other {
   std::string_view executor_type_to_string(executor_type type);
   gpu_buffer::buf_type buffer_type_from_binding(binding_type type);
 
-  gpu_buffer::buf_type buffer_type_from_string(const std::string_view str);
-  gpu_buffer::usage buffer_usage_from_string(const std::string_view str);
-  texture::tex_type texture_type_from_string(const std::string_view str);
-  texture::format texture_format_from_string(const std::string_view str);
-  render_pass::type render_pass_type_from_string(const std::string_view str);
-  framebuffer::clear_mask_bit render_pass_clear_bits_from_strings(const std::span<const std::string> str);
-  binding_scope pass_binding_scope_from_string(const std::string_view str);
-  binding_type pass_binding_type_from_string(const std::string_view str);
-  framebuffer::attachment_type framebuffer_attachment_type_from_string(const std::string_view str);
-
   resource_tag resource_tag_from_string(const std::string_view str);
 
-  /// a .toml file is read here. any other is a file of declarations, read by what
-  ///  set_pipeline_declarations_reader was given
+  /// a pipeline is a file of declarations, read by what set_pipeline_declarations_reader
+  ///  was given. a definition with no name when the file is none the renderer takes
   pipeline_definition read_pipeline_definition_from_file(const filepath& path);
 
   /// reads a pipeline from a file of declarations; a definition with no name when it cannot

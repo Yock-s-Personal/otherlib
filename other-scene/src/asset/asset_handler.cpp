@@ -195,7 +195,12 @@ namespace other {
     asset::type asset_type = asset::get_type_from_extension(extension);
     std::string name = file_path.filename().string();
     if (asset_type == asset::type::EMPTY) {
-      CORE_LOG_ERROR("Unsupported asset file extension: {}", extension);
+      if (extension == ".omat" || extension == ".toml") {
+        /// what a material and a pipeline once were
+        CORE_LOG_ERROR("'{}' is an asset written as TOML, which is no longer read: a material or a pipeline is a file of declarations (.oass)", file_path.string());
+      } else {
+        CORE_LOG_ERROR("Unsupported asset file extension: {}", extension);
+      }
       return 0;
     }
 
@@ -228,7 +233,7 @@ namespace other {
     }
 
     if (asset_type == asset::ASSET_DECLARATION) {
-      // have to read file and see what it is (.toml)
+      /// a file of declarations is what it declares
       asset_type = asset::get_type_from_declaration(file_path);
       if (asset_type == asset::type::EMPTY) {
         CORE_LOG_ERROR("Failed to determine asset type from declaration file: {}", file_path.string());

@@ -10,7 +10,6 @@
 #include <format>
 #include <fstream>
 
-#include <toml++/toml.hpp>
 
 #include <xxHash/xxh3.h>
 
@@ -33,23 +32,6 @@ namespace other {
     ///  system gives a file it loads from there, but asked of any name a disk can hold
     natural_t id_of(const std::string_view mount_path) {
       return XXH3_64bits(mount_path.data(), mount_path.size());
-    }
-
-    /// what a TOML file says it is, with `asset-type`. most TOML files say nothing, being
-    ///  no asset, and that is not worth a word in the log
-    asset::type kind_a_toml_file_names(const filepath& file) {
-      std::string named;
-      try {
-        named = toml::parse_file(file.string()).at_path("asset-type").value_or(std::string{});
-      } catch (const std::exception&) {
-        return asset::EMPTY;
-      }
-      switch (FNV(named)) {
-        case FNV("rendering-pipeline"): return asset::RENDERING_PIPELINE;
-        case FNV("scene"): return asset::SCENE;
-        case FNV("material"): return asset::MATERIAL;
-        default: return asset::EMPTY;
-      }
     }
 
     /// what a file of the command language's declarations declares first, by a look at
@@ -111,7 +93,7 @@ namespace other {
       if (by_ending != asset::ASSET_DECLARATION) {
         return by_ending;
       }
-      return ending == ".toml" ? kind_a_toml_file_names(file) : kind_a_declaration_file_declares(file);
+      return kind_a_declaration_file_declares(file);
     }
 
     /// why a file or folder cannot be called that. none when it can

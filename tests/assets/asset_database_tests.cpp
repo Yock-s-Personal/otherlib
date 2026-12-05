@@ -31,7 +31,7 @@ namespace other {
       other_test::TearDown();
     }
 
-    /// path is under the test's own folder: "game/assets/gold.omat"
+    /// path is under the test's own folder: "game/assets/gold.oass"
     filepath write(const std::string_view path, const std::string_view text = "x") {
       const filepath file = folder / path;
       std::filesystem::create_directories(file.parent_path());
@@ -49,7 +49,7 @@ namespace other {
       write("game/.other/scene-graph.toml");
       write("game/scripts/player.cs");
       write("game/assets/scenes/menu.oscn");
-      write("game/assets/materials/gold.omat");
+      write("game/assets/materials/gold.oass", "material gold { }\n");
       write("game/assets/materials/glass.oass", "# clear\nmaterial glass {\n  roughness = 0.1\n}\n");
       write("game/assets/textures/wall.PNG");
       write("game/assets/textures/notes.txt");
@@ -87,7 +87,7 @@ namespace other {
       return entry != nullptr ? entry->kind : asset::NUM_ASSET_TYPES;
     };
     EXPECT_EQ(kind_of("assets/scenes/menu.oscn"), asset::SCENE);
-    EXPECT_EQ(kind_of("assets/materials/gold.omat"), asset::MATERIAL);
+    EXPECT_EQ(kind_of("assets/materials/gold.oass"), asset::MATERIAL);
     EXPECT_EQ(kind_of("scripts/player.cs"), asset::SCRIPT_FILE);
     EXPECT_EQ(kind_of("Game.csproj"), asset::SCRIPT_PROJECT);
     /// an ending is an ending in any case
@@ -124,36 +124,38 @@ namespace other {
     const asset_root roots[] = { game_root(), { .name = "engine", .prefix = "resources/", .folder = folder / "game" / "assets", .writable = false } };
     database.set_roots(roots);
 
-    const asset_entry* gold = database.find(0, "assets/materials/gold.omat");
+    const asset_entry* gold = database.find(0, "assets/materials/gold.oass");
     ASSERT_NE(gold, nullptr);
-    EXPECT_EQ(database.written(*gold), "game://assets/materials/gold.omat");
-    EXPECT_EQ(database.mount_path(*gold), "game/assets/materials/gold.omat");
-    EXPECT_TRUE(std::filesystem::equivalent(database.file_of(*gold), folder / "game/assets/materials/gold.omat"));
+    EXPECT_EQ(database.written(*gold), "game://assets/materials/gold.oass");
+    EXPECT_EQ(database.mount_path(*gold), "game/assets/materials/gold.oass");
+    EXPECT_TRUE(std::filesystem::equivalent(database.file_of(*gold), folder / "game/assets/materials/gold.oass"));
     EXPECT_EQ(database.find(gold->id), gold);
-    EXPECT_EQ(database.find_written("game://assets/materials/gold.omat"), gold);
-    EXPECT_EQ(database.find_file(folder / "game/assets/materials/gold.omat"), gold);
-    EXPECT_EQ(database.find_written("game://assets/materials/lead.omat"), nullptr);
-    EXPECT_EQ(database.find_written("other://assets/materials/gold.omat"), nullptr);
+    EXPECT_EQ(database.find_written("game://assets/materials/gold.oass"), gold);
+    EXPECT_EQ(database.find_file(folder / "game/assets/materials/gold.oass"), gold);
+    EXPECT_EQ(database.find_written("game://assets/materials/lead.oass"), nullptr);
+    EXPECT_EQ(database.find_written("other://assets/materials/gold.oass"), nullptr);
     EXPECT_EQ(database.find(natural_t{ 12345 }), nullptr);
 
     /// the same file under another root is another entry, named with what stands before it
-    const asset_entry* engines = database.find(1, "materials/gold.omat");
+    const asset_entry* engines = database.find(1, "materials/gold.oass");
     ASSERT_NE(engines, nullptr);
     EXPECT_NE(engines->id, gold->id);
-    EXPECT_EQ(database.written(*engines), "engine://resources/materials/gold.omat");
-    EXPECT_EQ(database.find_written("engine://resources/materials/gold.omat"), engines);
+    EXPECT_EQ(database.written(*engines), "engine://resources/materials/gold.oass");
+    EXPECT_EQ(database.find_written("engine://resources/materials/gold.oass"), engines);
 
     /// looked at again, and the roots given again, an entry's id is what it was
     const natural_t id = gold->id;
     database.refresh();
-    EXPECT_EQ(database.find(0, "assets/materials/gold.omat")->id, id);
+    EXPECT_EQ(database.find(0, "assets/materials/gold.oass")->id, id);
     database.set_roots(roots);
-    EXPECT_EQ(database.find(0, "assets/materials/gold.omat")->id, id);
+    EXPECT_EQ(database.find(0, "assets/materials/gold.oass")->id, id);
   }
 
-  TEST_F(asset_database_tests, a_file_of_declarations_is_the_kind_it_declares_and_most_toml_is_none) {
+  TEST_F(asset_database_tests, a_file_of_declarations_is_the_kind_it_declares_and_toml_is_none) {
+    /// the TOML a material and a pipeline once were, which says what it is and is not asked
     write("game/a.toml", "asset-type = \"material\"\nname = \"a\"\n");
     write("game/b.toml", "asset-type = \"rendering-pipeline\"\n");
+    write("game/old.omat", "asset-type = \"material\"\nname = \"old\"\n");
     write("game/config.toml", "[application]\nname = \"x\"\n");
     write("game/broken.toml", "[application\nname =");
     write("game/glass.oass", "# a material of glass\n\nmaterial glass {\n  roughness = 0.1\n}\n");
@@ -164,8 +166,9 @@ namespace other {
     asset_database database;
     const asset_root roots[] = { game_root() };
     database.set_roots(roots);
-    EXPECT_EQ(database.find(0, "a.toml")->kind, asset::MATERIAL);
-    EXPECT_EQ(database.find(0, "b.toml")->kind, asset::RENDERING_PIPELINE);
+    EXPECT_EQ(database.find(0, "a.toml")->kind, asset::EMPTY);
+    EXPECT_EQ(database.find(0, "b.toml")->kind, asset::EMPTY);
+    EXPECT_EQ(database.find(0, "old.omat")->kind, asset::EMPTY);
     EXPECT_EQ(database.find(0, "config.toml")->kind, asset::EMPTY);
     EXPECT_EQ(database.find(0, "broken.toml")->kind, asset::EMPTY);
     EXPECT_EQ(database.find(0, "glass.oass")->kind, asset::MATERIAL);
@@ -175,9 +178,9 @@ namespace other {
     EXPECT_EQ(database.find(0, "later.oass")->kind, asset::MATERIAL);
 
     /// a file written again may declare something else
-    write("game/config.toml", "asset-type = \"scene\"\n# and a little longer than it was\n");
+    write("game/glass.oass", "# what was a material of glass\n\npipeline glass {\n  pass a { }\n}\n");
     database.refresh();
-    EXPECT_EQ(database.find(0, "config.toml")->kind, asset::SCENE);
+    EXPECT_EQ(database.find(0, "glass.oass")->kind, asset::RENDERING_PIPELINE);
   }
 
   TEST_F(asset_database_tests, looking_again_finds_what_was_added_changed_and_removed_and_says_so) {
@@ -191,14 +194,14 @@ namespace other {
     database.refresh();
     EXPECT_EQ(database.revision(), settled);
 
-    write("game/assets/materials/lead.omat");
+    write("game/assets/materials/lead.oass");
     write("game/assets/new-folder/inside.png");
-    write("game/assets/materials/gold.omat", "written again, and longer than it was");
+    write("game/assets/materials/gold.oass", "material gold { }\n# written again, and longer than it was\n");
     std::filesystem::remove(folder / "game/assets/scenes/menu.oscn");
     database.refresh();
     EXPECT_GT(database.revision(), settled);
 
-    EXPECT_NE(database.find(0, "assets/materials/lead.omat"), nullptr);
+    EXPECT_NE(database.find(0, "assets/materials/lead.oass"), nullptr);
     EXPECT_NE(database.find(0, "assets/new-folder"), nullptr);
     EXPECT_NE(database.find(0, "assets/new-folder/inside.png"), nullptr);
     EXPECT_EQ(database.find(0, "assets/scenes/menu.oscn"), nullptr);
@@ -206,10 +209,10 @@ namespace other {
     const auto said = [&database](asset_change::kind what, const std::string_view path) -> bool {
       return std::ranges::any_of(database.last_changes(), [&](const asset_change& change) -> bool { return change.what == what && change.entry.path == path; });
     };
-    EXPECT_TRUE(said(asset_change::kind::ADDED, "assets/materials/lead.omat"));
+    EXPECT_TRUE(said(asset_change::kind::ADDED, "assets/materials/lead.oass"));
     EXPECT_TRUE(said(asset_change::kind::ADDED, "assets/new-folder"));
     EXPECT_TRUE(said(asset_change::kind::ADDED, "assets/new-folder/inside.png"));
-    EXPECT_TRUE(said(asset_change::kind::CHANGED, "assets/materials/gold.omat"));
+    EXPECT_TRUE(said(asset_change::kind::CHANGED, "assets/materials/gold.oass"));
     EXPECT_TRUE(said(asset_change::kind::REMOVED, "assets/scenes/menu.oscn"));
     EXPECT_EQ(database.last_changes().size(), 5u);
 
@@ -243,12 +246,12 @@ namespace other {
     const uint32_t materials = asset_query::kind_bit(asset::MATERIAL);
     const uint32_t textures = asset_query::kind_bit(asset::TEXTURE);
     EXPECT_EQ(paths_of(database.list({ .root = 0, .under = "assets", .recursive = true, .kinds = materials, .folders = false })),
-              (std::vector<std::string>{ "assets/materials/glass.oass", "assets/materials/gold.omat" }));
+              (std::vector<std::string>{ "assets/materials/glass.oass", "assets/materials/gold.oass" }));
     EXPECT_EQ(paths_of(database.list({ .recursive = true, .kinds = materials | textures, .folders = false })),
-              (std::vector<std::string>{ "assets/bin/kept.png", "assets/materials/glass.oass", "assets/materials/gold.omat", "assets/textures/wall.PNG" }));
+              (std::vector<std::string>{ "assets/bin/kept.png", "assets/materials/glass.oass", "assets/materials/gold.oass", "assets/textures/wall.PNG" }));
 
     /// by a part of the name, in any case; of the name, and not of the folders above it
-    EXPECT_EQ(paths_of(database.list({ .recursive = true, .text = "GOL" })), (std::vector<std::string>{ "assets/materials/gold.omat" }));
+    EXPECT_EQ(paths_of(database.list({ .recursive = true, .text = "GOL" })), (std::vector<std::string>{ "assets/materials/gold.oass" }));
     EXPECT_EQ(paths_of(database.list({ .recursive = true, .text = "materials", .folders = false })), (std::vector<std::string>{}));
     EXPECT_EQ(paths_of(database.list({ .recursive = true, .text = "terial" })), (std::vector<std::string>{ "assets/materials" }));
 
@@ -278,13 +281,13 @@ namespace other {
       return false;
     };
 
-    write("game/assets/materials/lead.omat");
-    EXPECT_TRUE(wait_for("assets/materials/lead.omat", true));
-    std::filesystem::rename(folder / "game/assets/materials/lead.omat", folder / "game/assets/materials/tin.omat");
-    EXPECT_TRUE(wait_for("assets/materials/tin.omat", true));
-    EXPECT_TRUE(wait_for("assets/materials/lead.omat", false));
-    std::filesystem::remove(folder / "game/assets/materials/tin.omat");
-    EXPECT_TRUE(wait_for("assets/materials/tin.omat", false));
+    write("game/assets/materials/lead.oass");
+    EXPECT_TRUE(wait_for("assets/materials/lead.oass", true));
+    std::filesystem::rename(folder / "game/assets/materials/lead.oass", folder / "game/assets/materials/tin.oass");
+    EXPECT_TRUE(wait_for("assets/materials/tin.oass", true));
+    EXPECT_TRUE(wait_for("assets/materials/lead.oass", false));
+    std::filesystem::remove(folder / "game/assets/materials/tin.oass");
+    EXPECT_TRUE(wait_for("assets/materials/tin.oass", false));
 
     /// with nothing changing, nothing is handed over
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -296,12 +299,12 @@ namespace other {
 
     /// stopped, it finds nothing more until it is asked to look
     database.watch(0.0);
-    write("game/assets/materials/zinc.omat");
+    write("game/assets/materials/zinc.oass");
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     EXPECT_FALSE(database.tick());
-    EXPECT_EQ(database.find(0, "assets/materials/zinc.omat"), nullptr);
+    EXPECT_EQ(database.find(0, "assets/materials/zinc.oass"), nullptr);
     database.refresh();
-    EXPECT_NE(database.find(0, "assets/materials/zinc.omat"), nullptr);
+    EXPECT_NE(database.find(0, "assets/materials/zinc.oass"), nullptr);
   }
 
   TEST_F(asset_database_tests, a_folder_is_made_where_there_is_none_of_that_name) {
@@ -320,7 +323,7 @@ namespace other {
     EXPECT_FALSE(database.make_folder(0, "assets", "sounds").empty());
     EXPECT_FALSE(database.make_folder(0, "assets", "materials").empty());
     EXPECT_FALSE(database.make_folder(0, "assets/nowhere", "x").empty());
-    EXPECT_FALSE(database.make_folder(0, "assets/materials/gold.omat", "x").empty());
+    EXPECT_FALSE(database.make_folder(0, "assets/materials/gold.oass", "x").empty());
     for (const std::string_view name : { "", ".", "..", "a/b", "a\\b", "what?", " lead", "trail ", "dot." }) {
       EXPECT_FALSE(database.make_folder(0, "assets", name).empty()) << name;
     }
@@ -337,25 +340,25 @@ namespace other {
     const asset_root roots[] = { game_root() };
     database.set_roots(roots);
 
-    const natural_t gold = database.find(0, "assets/materials/gold.omat")->id;
-    EXPECT_TRUE(database.rename(gold, "brass.omat").empty());
-    EXPECT_TRUE(std::filesystem::exists(folder / "game/assets/materials/brass.omat"));
-    EXPECT_FALSE(std::filesystem::exists(folder / "game/assets/materials/gold.omat"));
-    EXPECT_EQ(database.find(0, "assets/materials/gold.omat"), nullptr);
-    const asset_entry* brass = database.find(0, "assets/materials/brass.omat");
+    const natural_t gold = database.find(0, "assets/materials/gold.oass")->id;
+    EXPECT_TRUE(database.rename(gold, "brass.oass").empty());
+    EXPECT_TRUE(std::filesystem::exists(folder / "game/assets/materials/brass.oass"));
+    EXPECT_FALSE(std::filesystem::exists(folder / "game/assets/materials/gold.oass"));
+    EXPECT_EQ(database.find(0, "assets/materials/gold.oass"), nullptr);
+    const asset_entry* brass = database.find(0, "assets/materials/brass.oass");
     ASSERT_NE(brass, nullptr);
     /// another name is another entry: what named the old one no longer finds it
     EXPECT_NE(brass->id, gold);
-    EXPECT_FALSE(database.rename(gold, "again.omat").empty());
+    EXPECT_FALSE(database.rename(gold, "again.oass").empty());
 
     EXPECT_FALSE(database.rename(brass->id, "brass.oscn").empty());
     EXPECT_FALSE(database.rename(brass->id, "brass").empty());
     EXPECT_FALSE(database.rename(brass->id, "glass.oass").empty());
-    EXPECT_FALSE(database.rename(brass->id, "a/b.omat").empty());
+    EXPECT_FALSE(database.rename(brass->id, "a/b.oass").empty());
     /// its own name again is no change and no refusal, and its letters' case can change
-    EXPECT_TRUE(database.rename(brass->id, "brass.omat").empty());
-    EXPECT_TRUE(database.rename(brass->id, "Brass.OMAT").empty());
-    EXPECT_NE(database.find(0, "assets/materials/Brass.OMAT"), nullptr);
+    EXPECT_TRUE(database.rename(brass->id, "brass.oass").empty());
+    EXPECT_TRUE(database.rename(brass->id, "Brass.OASS").empty());
+    EXPECT_NE(database.find(0, "assets/materials/Brass.OASS"), nullptr);
 
     const natural_t textures = database.find(0, "assets/textures")->id;
     EXPECT_FALSE(database.rename(textures, "materials").empty());
@@ -386,7 +389,7 @@ namespace other {
     database.refresh();
     EXPECT_FALSE(database.move(at_top, "assets/scenes").empty());
     EXPECT_FALSE(database.move(at_top, "assets/nowhere").empty());
-    EXPECT_FALSE(database.move(at_top, "assets/materials/gold.omat").empty());
+    EXPECT_FALSE(database.move(at_top, "assets/materials/gold.oass").empty());
 
     /// a folder goes with what is in it, and not into itself
     const natural_t materials = database.find(0, "assets/materials")->id;
@@ -395,7 +398,7 @@ namespace other {
     database.refresh();
     EXPECT_FALSE(database.move(materials, "assets/materials/metals").empty());
     EXPECT_TRUE(database.move(materials, "assets/empty").empty());
-    EXPECT_NE(database.find(0, "assets/empty/materials/gold.omat"), nullptr);
+    EXPECT_NE(database.find(0, "assets/empty/materials/gold.oass"), nullptr);
     EXPECT_EQ(database.find(0, "assets/materials"), nullptr);
   }
 
@@ -404,11 +407,11 @@ namespace other {
     asset_database database;
     const asset_root roots[] = { game_root(), { .name = "engine", .prefix = "", .folder = folder / "game" / "assets", .writable = false } };
     database.set_roots(roots);
-    const natural_t gold = database.find(0, "assets/materials/gold.omat")->id;
+    const natural_t gold = database.find(0, "assets/materials/gold.oass")->id;
 
     /// given nothing, it deletes nothing
     EXPECT_FALSE(database.remove(gold).empty());
-    EXPECT_TRUE(std::filesystem::exists(folder / "game/assets/materials/gold.omat"));
+    EXPECT_TRUE(std::filesystem::exists(folder / "game/assets/materials/gold.oass"));
 
     std::vector<filepath> taken;
     database.take_away = [&taken](const filepath& file) -> bool {
@@ -418,8 +421,8 @@ namespace other {
     };
     EXPECT_TRUE(database.remove(gold).empty());
     ASSERT_EQ(taken.size(), 1u);
-    EXPECT_EQ(taken[0].filename(), "gold.omat");
-    EXPECT_EQ(database.find(0, "assets/materials/gold.omat"), nullptr);
+    EXPECT_EQ(taken[0].filename(), "gold.oass");
+    EXPECT_EQ(database.find(0, "assets/materials/gold.oass"), nullptr);
     EXPECT_FALSE(database.remove(gold).empty());
 
     /// a folder with what is in it
@@ -458,23 +461,23 @@ namespace other {
       ++reads;
       if (file.filename() == "menu.oscn") {
         EXPECT_EQ(kind, asset::SCENE);
-        return { "game/assets/materials/gold.omat" };
+        return { "game/assets/materials/gold.oass" };
       }
-      if (file.filename() == "gold.omat") {
+      if (file.filename() == "gold.oass") {
         EXPECT_EQ(kind, asset::MATERIAL);
         return { "game/assets/textures/wall.PNG", "game/assets/textures/gone.png" };
       }
       return {};
     };
 
-    const asset_entry* gold = database.find(0, "assets/materials/gold.omat");
+    const asset_entry* gold = database.find(0, "assets/materials/gold.oass");
     const asset_entry* wall = database.find(0, "assets/textures/wall.PNG");
     EXPECT_EQ(paths_of(database.referrers_of(*gold)), (std::vector<std::string>{ "assets/scenes/menu.oscn" }));
-    EXPECT_EQ(paths_of(database.referrers_of(*wall)), (std::vector<std::string>{ "assets/materials/gold.omat" }));
+    EXPECT_EQ(paths_of(database.referrers_of(*wall)), (std::vector<std::string>{ "assets/materials/gold.oass" }));
     EXPECT_TRUE(database.referrers_of(*database.find(0, "assets/scenes/level.oscn")).empty());
     /// a folder is referred to by whatever refers to something in it, from outside or in
-    EXPECT_EQ(paths_of(database.referrers_of(*database.find(0, "assets/textures"))), (std::vector<std::string>{ "assets/materials/gold.omat" }));
-    EXPECT_EQ(paths_of(database.referrers_of(*database.find(0, "assets"))), (std::vector<std::string>{ "assets/materials/gold.omat", "assets/scenes/menu.oscn" }));
+    EXPECT_EQ(paths_of(database.referrers_of(*database.find(0, "assets/textures"))), (std::vector<std::string>{ "assets/materials/gold.oass" }));
+    EXPECT_EQ(paths_of(database.referrers_of(*database.find(0, "assets"))), (std::vector<std::string>{ "assets/materials/gold.oass", "assets/scenes/menu.oscn" }));
 
     /// the two scenes and the two materials were each read once, however often it was asked
     EXPECT_EQ(reads, 4);
@@ -488,13 +491,13 @@ namespace other {
     };
     write("game/assets/scenes/menu.oscn", "written again, and longer than it was");
     database.refresh();
-    EXPECT_TRUE(database.referrers_of(*database.find(0, "assets/materials/gold.omat")).empty());
+    EXPECT_TRUE(database.referrers_of(*database.find(0, "assets/materials/gold.oass")).empty());
     EXPECT_EQ(reads, 5);
 
     /// whoever asks every frame is told to wait: a file is read a tick, and none by asking
     write("game/assets/scenes/level.oscn", "written again too, and longer than it was");
     database.refresh();
-    const asset_entry* gold_again = database.find(0, "assets/materials/gold.omat");
+    const asset_entry* gold_again = database.find(0, "assets/materials/gold.oass");
     EXPECT_FALSE(database.referrers_when_read(*gold_again).has_value());
     EXPECT_EQ(reads, 5);
     database.tick();
@@ -509,7 +512,7 @@ namespace other {
     /// with no way to read a file, nothing refers to anything
     asset_database plain;
     plain.set_roots(roots);
-    EXPECT_TRUE(plain.referrers_of(*plain.find(0, "assets/materials/gold.omat")).empty());
+    EXPECT_TRUE(plain.referrers_of(*plain.find(0, "assets/materials/gold.oass")).empty());
   }
 
 }  // namespace other

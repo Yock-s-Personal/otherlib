@@ -8,7 +8,7 @@ using Other.Core;
 public static class AssetApiProbe
 {
   public const string kWalk = "heldassets://walk.oanim";
-  public const string kHull = "heldassets://hull.omat";
+  public const string kHull = "heldassets://hull.oass";
 
   private static AssetHold walk;
   private static AssetHold hull;

@@ -67,7 +67,10 @@ namespace other {
     EXPECT_EQ(asset::get_type_from_extension(".oscn"), asset::SCENE);
     EXPECT_EQ(asset::get_type_from_extension(".oscnb"), asset::SCENE);
     EXPECT_EQ(asset::get_type_from_extension(".os"), asset::SCRIPT);
-    EXPECT_EQ(asset::get_type_from_extension(".omat"), asset::MATERIAL);
+    /// a material and a pipeline are files of declarations; the TOML each once was is no asset
+    EXPECT_EQ(asset::get_type_from_extension(".oass"), asset::ASSET_DECLARATION);
+    EXPECT_EQ(asset::get_type_from_extension(".omat"), asset::EMPTY);
+    EXPECT_EQ(asset::get_type_from_extension(".toml"), asset::EMPTY);
     EXPECT_EQ(asset::get_type_from_extension(".oprefab"), asset::PREFAB);
     EXPECT_EQ(asset::get_type_from_extension(".oprefabb"), asset::PREFAB);
     EXPECT_EQ(asset::get_type_from_extension(".unknown"), asset::EMPTY);
@@ -106,8 +109,8 @@ namespace other {
     EXPECT_EQ(std::find(scene_exts.begin(), scene_exts.end(), ".lua"), scene_exts.end());
 
     auto material_exts = asset::get_supported_extensions(asset::MATERIAL);
-    EXPECT_NE(std::find(material_exts.begin(), material_exts.end(), ".omat"), material_exts.end());
-    EXPECT_EQ(material_exts.size(), 1u);
+    /// a material has no ending of its own: it is what a file of declarations declares
+    EXPECT_TRUE(material_exts.empty());
 
     auto animation_exts = asset::get_supported_extensions(asset::ANIMATION);
     EXPECT_NE(std::find(animation_exts.begin(), animation_exts.end(), ".oanim"), animation_exts.end());
@@ -406,20 +409,28 @@ worker_count = {}
     const filepath mat_dir = std::filesystem::temp_directory_path() / "other-material-asset-tests";
     std::filesystem::remove_all(mat_dir);
     std::filesystem::create_directories(mat_dir);
-    const filepath omat = mat_dir / "hull.omat";
+    register_declaration_readers();
+    const filepath hull = mat_dir / "hull.oass";
     {
-      std::ofstream out(omat);
-      out << "asset-type = \"material\"\n"
-             "name = \"hull\"\n"
-             "\n"
-             "[params]\n"
-             "base_color = [0.8, 0.85, 0.9, 1.0]\n"
-             "roughness = 0.35\n";
+      std::ofstream out(hull);
+      out << "material hull {\n"
+             "  base_color = [0.8, 0.85, 0.9, 1.0]\n"
+             "  roughness = 0.35\n"
+             "}\n";
+    }
+    /// what a material once was is no asset: nothing is loaded for it
+    const filepath old = mat_dir / "old.omat";
+    {
+      std::ofstream out(old);
+      out << "asset-type = \"material\"\nname = \"old\"\n\n[params]\nroughness = 0.35\n";
     }
     /// stable ids virtualize against the mount table, so the temp dir must be mounted
     ASSERT_NE(subsystem<file_system>::get()->mount_directory("materialassets", mat_dir), nullptr);
 
-    natural_t asset_id = handler->load_asset(omat);
+    EXPECT_EQ(handler->load_asset(old), 0);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 0u);
+
+    natural_t asset_id = handler->load_asset(hull);
     ASSERT_NE(asset_id, 0);
     pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(asset_id) != asset_state::LOADING; });
     ASSERT_EQ(handler->get_asset_state(asset_id), asset_state::LOADED);
@@ -441,7 +452,7 @@ worker_count = {}
 
     /// reload = the refresh sequence's unload/load halves; the revision must keep climbing
     /// so pipeline pack caches can never alias a stale blob
-    natural_t reloaded_id = handler->load_asset(omat);
+    natural_t reloaded_id = handler->load_asset(hull);
     ASSERT_NE(reloaded_id, 0);
     pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(reloaded_id) != asset_state::LOADING; });
     ASSERT_EQ(handler->get_asset_state(reloaded_id), asset_state::LOADED);

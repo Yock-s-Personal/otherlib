@@ -4,13 +4,10 @@
 #include "gpu_resource/material.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <format>
-
-#include <toml++/toml.hpp>
 
 #include "core/fnv.hpp"
 #include "core/profiler.hpp"
@@ -18,37 +15,6 @@
 namespace other {
 
   namespace {
-
-    opt<material_value> value_from_node(const toml::node& node) {
-      if (node.is_floating_point()) {
-        return material_value::from(static_cast<float>(node.as_floating_point()->get()));
-      }
-      if (node.is_boolean()) {
-        return material_value::from(node.as_boolean()->get());
-      }
-      if (node.is_integer()) {
-        return material_value::from(static_cast<int32_t>(node.as_integer()->get()));
-      }
-      if (const toml::array* arr = node.as_array(); arr != nullptr && arr->size() >= 2 && arr->size() <= 4) {
-        glm::vec4 v(0.f);
-        for (size_t i = 0; i < arr->size(); ++i) {
-          const toml::node& e = (*arr)[i];
-          if (e.is_floating_point()) {
-            v[static_cast<glm::length_t>(i)] = static_cast<float>(e.as_floating_point()->get());
-          } else if (e.is_integer()) {
-            v[static_cast<glm::length_t>(i)] = static_cast<float>(e.as_integer()->get());
-          } else {
-            return std::nullopt;
-          }
-        }
-        switch (arr->size()) {
-          case 2: return material_value::from(glm::vec2(v));
-          case 3: return material_value::from(glm::vec3(v));
-          default: return material_value::from(v);
-        }
-      }
-      return std::nullopt;
-    }
 
     constinit material_declarations_reader declarations_reader = nullptr;
 
@@ -61,23 +27,6 @@ namespace other {
         text += ".0";
       }
       return text;
-    }
-
-    /// a key TOML takes bare is written bare
-    std::string toml_key(const std::string_view name) {
-      const bool bare = !name.empty() && std::ranges::all_of(name, [](const char c) -> bool { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '-'; });
-      return bare ? std::string{ name } : std::format("\"{}\"", name);
-    }
-
-    std::string toml_text(const std::string_view text) {
-      std::string quoted = "\"";
-      for (const char c : text) {
-        if (c == '\\' || c == '"') {
-          quoted += '\\';
-        }
-        quoted += c;
-      }
-      return quoted + "\"";
     }
 
   }  // namespace
@@ -157,101 +106,20 @@ namespace other {
     return names;
   }
 
-  std::string material_toml_text(const material& mat, std::span<const std::string> first) {
-    std::string text = std::format("asset-type = \"material\"\nname = {}\n", toml_text(mat.name));
-
-    const ostd::vector<std::string> params = material_param_order(mat, first);
-    if (!params.empty()) {
-      text += "\n[params]\n";
-      for (const std::string& name : params) {
-        text += std::format("{} = {}\n", toml_key(name), material_value_text(mat.params.at(FNV(name))));
-      }
-    }
-
-    const ostd::vector<std::string> textures = material_texture_order(mat);
-    if (!textures.empty()) {
-      text += "\n[textures]\n";
-      for (const std::string& name : textures) {
-        text += std::format("{} = {}\n", toml_key(name), toml_text(mat.texture_paths.at(FNV(name))));
-      }
-    }
-    return text;
-  }
-
   void set_material_declarations_reader(const material_declarations_reader reader) {
     declarations_reader = reader;
   }
 
   material_parse_result read_material_file(const filepath& path) {
+    PROFILE_SECTION("read_material_file");
     const filepath extension = path.extension();
     if (extension == ".omat" || extension == ".toml") {
-      return parse_material_toml(path);
+      return { .error = std::format("'{}' is a material written as TOML, which is no longer read: write it as a file of declarations (.oass)", path.string()) };
     }
     if (declarations_reader == nullptr) {
-      return { .error = std::format("'{}' is not a TOML material, and nothing that reads a file of declarations has been started", path.string()) };
+      return { .error = std::format("'{}' is a file of declarations, and nothing that reads one has been started", path.string()) };
     }
     return declarations_reader(path);
-  }
-
-  material_parse_result parse_material_toml(const filepath& path) {
-    PROFILE_SECTION("parse_material_toml");
-    material_parse_result result;
-
-    toml::table table;
-    try {
-      table = toml::parse_file(path.string());
-    } catch (const std::exception& e) {
-      result.error = std::format("failed to parse material '{}': {}", path.string(), e.what());
-      return result;
-    } catch (...) {
-      result.error = std::format("failed to parse material '{}': unknown error", path.string());
-      return result;
-    }
-
-    material mat;
-    if (const auto name = table.at_path("name"); name && name.is_string()) {
-      mat.name = name.as_string()->get();
-    } else {
-      mat.name = path.stem().string();
-    }
-
-    if (const auto params = table.at_path("params"); params) {
-      const toml::table* param_table = params.as_table();
-      if (param_table == nullptr) {
-        result.error = std::format("material '{}': [params] is not a table", path.string());
-        return result;
-      }
-      for (const auto& [key, node] : *param_table) {
-        const opt<material_value> value = value_from_node(node);
-        if (!value.has_value()) {
-          result.warnings.push_back(std::format("material '{}': param '{}' has an unsupported value shape (expected float, int, bool, or [f,f]/[f,f,f]/[f,f,f,f]); ignored",
-                                                path.string(), key.str()));
-          continue;
-        }
-        const natural_t hash = FNV(key.str());
-        mat.params[hash] = *value;
-        mat.param_names[hash] = std::string{ key.str() };
-      }
-    }
-
-    if (const auto textures = table.at_path("textures"); textures) {
-      const toml::table* texture_table = textures.as_table();
-      if (texture_table == nullptr) {
-        result.error = std::format("material '{}': [textures] is not a table", path.string());
-        return result;
-      }
-      for (const auto& [key, node] : *texture_table) {
-        if (!node.is_string()) {
-          result.warnings.push_back(std::format("material '{}': texture slot '{}' is not a path string; ignored", path.string(), key.str()));
-          continue;
-        }
-        mat.texture_paths[FNV(key.str())] = node.as_string()->get();
-        mat.texture_names[FNV(key.str())] = std::string{ key.str() };
-      }
-    }
-
-    result.mat = std::move(mat);
-    return result;
   }
 
 }  // namespace other

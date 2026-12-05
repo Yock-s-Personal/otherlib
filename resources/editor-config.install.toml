@@ -42,7 +42,7 @@ watch-assets = true
 # game-ui-font = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf"
 ui-layout-ini = "${other-directory}/resources/ui/editor-layout.ini"
 imgui-font = "${other-directory}/resources/fonts/BlexMonoNerdFont-Regular.ttf"
-pipelines = [ "${other-directory}/resources/editor-assets/default-pipeline.toml" ]
+pipelines = [ "${other-directory}/resources/editor-assets/default-pipeline.oass" ]
 
 [ui]
 enable-environment-menu-bar = true

@@ -81,13 +81,13 @@ namespace Other
     public int Root { get; internal set; }
     public bool IsFolder { get; internal set; }
     public AssetKind Kind { get; internal set; }
-    /// under its root, with forward slashes: "assets/materials/gold.omat"
+    /// under its root, with forward slashes: "assets/materials/gold.oass"
     public string Path { get; internal set; } = "";
     public ulong Size { get; internal set; }
     /// when it was last written, as the file system counts it: only to tell a change by
     public long Modified { get; internal set; }
 
-    /// its last part: "gold.omat"
+    /// its last part: "gold.oass"
     public string Name
     {
       get
@@ -107,7 +107,7 @@ namespace Other
       }
     }
 
-    /// as a scene writes it: "test-project://assets/materials/gold.omat"
+    /// as a scene writes it: "test-project://assets/materials/gold.oass"
     public string Written => Assets.WrittenOf(Id);
     /// where it is on the disk
     public string File => Assets.FileOf(Id);
@@ -263,7 +263,7 @@ namespace Other
       return kind >= 0 && kind <= (int)AssetKind.Other ? (AssetKind)kind : AssetKind.Other;
     }
 
-    /// by what a scene writes ("test-project://assets/materials/gold.omat") or by where
+    /// by what a scene writes ("test-project://assets/materials/gold.oass") or by where
     ///  the file is. null when the database has no such file
     public static Asset? Get(string written)
     {

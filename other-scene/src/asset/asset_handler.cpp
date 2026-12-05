@@ -265,6 +265,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(asset_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for asset ID: {}", asset_id);
     CORE_LOG_DEBUG("Beginning load for asset ID: {} (Type: {}, Path: {})", asset_id, asset_type, file_path.string());
 
@@ -316,6 +317,7 @@ namespace other {
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(model_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for model source asset ID: {}", model_id);
     CORE_LOG_DEBUG("Beginning add_model_source_asset for asset ID: {} (Name: {})", model_id, name);
 
@@ -356,6 +358,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert scene asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(scene_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for scene asset ID: {}", scene_id);
     CORE_LOG_DEBUG("Beginning add_scene_asset for asset ID: {} (Name: {})", scene_id, it->second.loading_asset.virtual_path.string());
 
@@ -386,6 +389,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(pl_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for rendering pipeline asset ID: {}", pl_id);
     CORE_LOG_DEBUG("Beginning add_rendering_pipeline_asset for asset ID: {} (Name: {})", pl_id, it->second.loading_asset.virtual_path.string());
 
@@ -427,6 +431,7 @@ namespace other {
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
 
     loaded_assets.erase(it);
+    ++table_changes;
     pl_itr->second.pipeline->start_unload(
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
@@ -566,6 +571,7 @@ namespace other {
       OTHER_ASSERT(it != loaded_assets.end(), "Asset not found in loaded assets map for asset ID: {}", asset_id);
       asset_to_reload = std::move(it->second);
       loaded_assets.erase(it);
+      ++table_changes;
     }
 
     auto [pl_itr, inserted] = asset_pipelines.emplace(asset_id, pipeline_context{
@@ -744,6 +750,7 @@ namespace other {
     OTHER_ASSERT(pl_itr != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto rit = loaded_assets.erase(it);
+    ++table_changes;
     pl_itr->second.pipeline->start_unload(
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
@@ -805,6 +812,7 @@ namespace other {
     OTHER_ASSERT(pending_itr != asset_pipelines.end(), "Loaded asset not found in loading assets");
 
     auto [itr, success] = loaded_assets.insert({ id, std::move(pending_itr->second.loading_asset) });
+    ++table_changes;
     OTHER_ASSERT(success, "Failed to insert loaded asset into loaded assets map");
     if (pending_itr->second.on_complete) {
       pending_itr->second.on_complete(&itr->second);
@@ -838,6 +846,7 @@ namespace other {
 
     state_itr->second.handle_event(asset_event::LOAD_FAILED);
     asset_states.erase(state_itr);
+    ++table_changes;
 
     // fully remove it since error occurred
     auto it = unloaded_assets.find(id);
@@ -871,6 +880,7 @@ namespace other {
 
         runtime_by_stable.erase(it.first->second.stable_id);
         asset_states.erase(state_itr);
+        ++table_changes;
       }
 
       pending_itr->second.pipeline = nullptr;
@@ -900,6 +910,7 @@ namespace other {
 
     state_itr->second.handle_event(asset_event::UNLOAD_FAILED);
     asset_states.erase(state_itr);
+    ++table_changes;
 
     // fully remove it since error occurred
     runtime_by_stable.erase(failed_asset.stable_id);

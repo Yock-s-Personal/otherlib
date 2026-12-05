@@ -637,6 +637,25 @@ namespace other {
     return false;
   }
 
+  uint32_t scripting_environment::heard_now(integer_t id) {
+    const script_object* parent = get_object(id);
+    if (parent == nullptr) {
+      return 0;
+    }
+    constexpr uint32_t kStart = behavior_callback_bit(behavior_callback::START);
+    uint32_t heard = 0;
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance == nullptr) {
+        continue;
+      }
+      heard |= handle.callbacks & ~kStart;
+      if (handle.running && !handle.started && (handle.callbacks & kStart) != 0) {
+        heard |= kStart;
+      }
+    }
+    return heard;
+  }
+
   void scripting_environment::call_behaviors(integer_t id, behavior_callback callback, const void* data) {
     script_object* parent = get_object(id);
     if (parent == nullptr || parent->behavior_handles.empty()) {

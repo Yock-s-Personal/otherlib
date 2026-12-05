@@ -962,6 +962,64 @@ worker_count = {}
     handler = nullptr;
   }
 
+  /// what a component's ids came to is kept between frames, and asked again when the asset
+  ///  tables or the renderer's change: a model unloaded is not drawn from what was kept
+  TEST_F(animation_draw_tests, a_model_unloaded_is_not_drawn_and_one_loaded_again_is) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 2);
+
+    const filepath model_path = "tests/resources/models/suzanne3.fbx";
+    const natural_t model_id = handler->load_asset(model_path);
+    ASSERT_NE(model_id, 0);
+    pump_until(io_context, jobs, *handler, [&] {
+      return handler->asset_loaded(model_id);
+    });
+
+    scene s("Kept Model Scene");
+    scene_object& obj = s.create_object("Shown");
+    const natural_t object_id = obj.id;
+    render_component made = {};
+    made.model_asset_id = model_id;
+    s.add_component<render_component>(&obj, std::move(made));
+
+    const size_t drawn = s.prepare_render_data(handler).draw_calls.size();
+    ASSERT_GT(drawn, 0u);
+
+    /// nothing has changed, so nothing is asked again and the same is drawn
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+    const uint64_t tables = handler->tables_changed_count();
+    const uint64_t resources = backend->resources_changed_count();
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), drawn);
+    EXPECT_EQ(handler->tables_changed_count(), tables);
+    EXPECT_EQ(backend->resources_changed_count(), resources);
+
+    handler->unload_asset(model_id);
+    EXPECT_NE(handler->tables_changed_count(), tables);
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(model_id) != asset_state::UNLOADING; });
+    EXPECT_NE(backend->resources_changed_count(), resources);
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), 0u);
+
+    const natural_t again = handler->load_asset(model_path);
+    ASSERT_NE(again, 0);
+    pump_until(io_context, jobs, *handler, [&] {
+      return handler->asset_loaded(again);
+    });
+    render_component* render = s.try_get_component<render_component>(object_id);
+    ASSERT_NE(render, nullptr);
+    render->model_asset_id = again;
+    EXPECT_EQ(s.prepare_render_data(handler).draw_calls.size(), drawn);
+
+    handler = nullptr;
+  }
+
   /// a draw holds gpu::kMaxMaterials instances; the rest roll over into further draws for the
   ///  same mesh instead of being dropped
   TEST_F(animation_draw_tests, instances_past_the_per_draw_cap_roll_into_more_draws) {

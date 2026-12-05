@@ -50,6 +50,9 @@ namespace other {
 
     void add_model_source(natural_t handle, ref<model_source> source);
     ref<model_source> get_model_source(natural_t handle) const;
+    /// goes up when a model source or a material is added or taken away: what was found
+    ///  by a handle before it moved is what would be found now
+    uint64_t resources_changed_count() const { return resource_changes; }
     void remove_model_source(natural_t handle);
 
     /// gpu half of a model source; upload interleaves via vertex::to_gpu_buffer into one MESH
@@ -111,6 +114,7 @@ namespace other {
     ostd::map<natural_t, material> material_assets;
     ostd::map<natural_t, uint32_t> material_revisions;  //< high-water marks, survive remove_material
     ostd::map<natural_t, animation_clip> animation_assets;
+    uint64_t resource_changes = 1;
 
     resource_handle fallback_white = {};
     resource_handle fallback_flat_normal = {};

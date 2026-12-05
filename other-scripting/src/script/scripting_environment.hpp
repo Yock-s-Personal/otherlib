@@ -75,6 +75,9 @@ namespace other {
     /// whether a behaviour of the object has one of these callbacks (behavior_callback_bit),
     ///  running or not: what is costly to gather is not gathered for an object that has none
     bool hears(integer_t id, uint32_t callbacks);
+    /// one bit for each callback a behaviour of the object is to hear as things stand:
+    ///  those its type has written, and START only while a running one has yet to be started
+    uint32_t heard_now(integer_t id);
     /// goes up when a behaviour is made, taken off or let go anywhere: who asked what
     ///  the objects hear asks again only when it has
     uint64_t behaviors_changed_count() const { return behaviors_changed; }

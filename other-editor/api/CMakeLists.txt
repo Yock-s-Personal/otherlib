@@ -37,5 +37,6 @@ target_sources(OtherEditor PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/material-edit.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/animation-graph-edit.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/prefabs.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/type-names.cs
 )
 target_link_libraries(OtherEditor PUBLIC OtherCs OtherCsBindings)

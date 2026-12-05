@@ -47,6 +47,7 @@ target_sources(otherlib
     src/project/project.cpp
     src/project/project_lua.cpp
     src/project/scene_transitions.cpp
+    src/project/script_type_choices.cpp
     src/project/script_assembly.cpp
     src/project/pipeline_collector.cpp
     src/project/project_compiler.cpp

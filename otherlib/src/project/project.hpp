@@ -15,6 +15,7 @@
 
 #include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
+#include "project/script_type_choices.hpp"
 #include "tools/project_tool.hpp"
 
 namespace other {
@@ -238,6 +239,10 @@ namespace other {
 
     inline std::span<const load_error> get_load_errors() const { return load_errors; }
 
+    /// the answers the project file has for the type names more than one script assembly
+    ///  has, by name. they are given to the scripting environment as they are read
+    inline std::span<const script_type_choice> get_script_type_choices() const { return type_choices; }
+
    private:
     struct project_args {
       std::string name;
@@ -299,6 +304,10 @@ namespace other {
     opt<file_notice> project_file_notice;
 
     void clear_script_failure();
+
+    ostd::vector<script_type_choice> type_choices;
+    /// reads the file's answers and has the scripting environment mean those types
+    void take_script_type_choices(const toml::table& table);
 
     void attach_project_dll(const filepath& dll_path);
     void attach_project_cs_file(const filepath& cs_file);

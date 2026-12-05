@@ -83,6 +83,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_description_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_fields_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/type_choice_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp
@@ -170,6 +171,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/project/project_file_changes_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_recovery_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_transitions_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/script_type_choices_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_services_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_camera_tests.cpp

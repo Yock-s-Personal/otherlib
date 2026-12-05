@@ -248,6 +248,10 @@ namespace other {
       bind<native_editor_prefab_put_back>(host, "EditorPrefabPutBack", refused);
       bind<native_editor_prefab_write>(host, "EditorPrefabWrite", refused);
       bind<native_editor_prefab_cut_loose>(host, "EditorPrefabCutLoose", refused);
+      bind<native_editor_type_names_stamp>(host, "EditorTypeNamesStamp", refused);
+      bind<native_editor_type_names_shared>(host, "EditorTypeNamesShared", refused);
+      bind<native_editor_type_names_kept>(host, "EditorTypeNamesKept", refused);
+      bind<native_editor_type_names_choose>(host, "EditorTypeNamesChoose", refused);
       /// SceneGraph.
       bind<native_editor_graph_revision>(host, "EditorGraphRevision", refused);
       bind<native_editor_graph_has_project>(host, "EditorGraphHasProject", refused);

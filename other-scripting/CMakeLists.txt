@@ -2,6 +2,7 @@ add_library(other_scripting STATIC)
 target_sources(other_scripting
 PRIVATE
   src/bindings/native_logger.cpp
+  src/bindings/native_script_types.cpp
 
   src/dotnet/csproj_helpers.cpp
   src/dotnet/dotnet_memory.cpp

@@ -9,6 +9,7 @@
 #include <SDL3/SDL_mouse.h>
 
 #include "core/defines.hpp"
+#include "core/engine_stats.hpp"
 #include "thread/thread_safety.hpp"
 
 #include "gpu_resource/material.hpp"
@@ -68,6 +69,8 @@ namespace other {
       scene_data = data;
       partition_draw_calls(*data);
       rendering()->api()->set_clear_color(data->clear_color);
+      OTHER_STAT_COUNT("draw.scene-draws", data->num_draw_calls);
+      OTHER_STAT_COUNT("draw.lights", data->lights.size());
     }
     rendering()->api()->begin_frame();
   }
@@ -733,9 +736,11 @@ namespace other {
       pl->apply_material_sampler_uniforms(current_node);
     }
 
+    uint64_t instances = 0;
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
       const draw_call& call = scene_data->draw_calls[i];
+      instances += call.instance_count;
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
 
       pl->bind_draw_resources(runtime, *scene_data, i);
@@ -746,6 +751,8 @@ namespace other {
       const auto& key = scene_data->mesh_keys[i];
       api->execute_draw_call(key.render_state, key.draw_mode, call);
     }
+    OTHER_STAT_COUNT("draw.calls", draws.size());
+    OTHER_STAT_COUNT("draw.instances", instances);
   }
 
   renderer_backend* renderer::rendering() {
@@ -841,6 +848,11 @@ namespace other {
         continue;
       }
       PROFILE_SECTION("renderer::render--viewport");
+      if (vp.time_stat == engine_stats::kNone) {
+        vp.time_stat = engine_stats::get().find_or_add(std::format("draw.view.{}", vp.name), engine_stats::kind::TIME);
+      }
+      const stat_timer view_timed{ vp.time_stat };
+      OTHER_STAT_COUNT("draw.views-drawn", 1);
 
       rendering()->api()->debug_group_begin(std::format("Render Viewport: {}", vp.name).c_str());
 

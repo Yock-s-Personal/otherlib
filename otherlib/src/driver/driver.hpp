@@ -368,6 +368,9 @@ namespace other {
 
     using loop_time = std::chrono::steady_clock::time_point;
     void record_frame(loop_time begun, loop_time updated, loop_time rendered, loop_time ended, bool write_down);
+    /// what stands at some size, read when the frames are summed up for whoever shows the
+    ///  engine's numbers
+    void gather_engine_stats();
 
     driver_state_machine state_machine;
     mode current_mode = CORE;

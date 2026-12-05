@@ -307,7 +307,10 @@ namespace other {
     render_data prepared_data = {};
     if (active_scene != nullptr && drawn_somewhere) {
       PROFILE_SECTION("rendering_system::render--prepare_render_data");
-      prepared_data = active_scene->prepare_render_data(asset_mgr);
+      {
+        OTHER_STAT_TIME("draw.prepare");
+        prepared_data = active_scene->prepare_render_data(asset_mgr);
+      }
       data_ptr = &prepared_data;
 
       if (game_ui_enabled) {
@@ -342,7 +345,10 @@ namespace other {
               .far_plane = game_camera->clip.far_plane,
             };
           }
-          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
+          {
+            OTHER_STAT_TIME("draw.game-ui");
+            prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
+          }
           if (game_ui_report_seconds > 0.0) {
             report_game_ui(active_scene->canvases().counts());
           }
@@ -355,13 +361,17 @@ namespace other {
       renderer_ptr->begin_frame(data_ptr);
       get_driver().on_begin_frame(data_ptr);
 
-      renderer_ptr->render(viewports);
+      {
+        OTHER_STAT_TIME("draw.views");
+        renderer_ptr->render(viewports);
+      }
       get_driver().on_render();
       get_driver().on_debug_render(data_ptr);
 
       const bool ui_enabled = get_driver().get_config_value<bool>("ui.enable", true);
       if (ui_enabled) {
         PROFILE_SECTION("rendering_system::render--ui");
+        OTHER_STAT_TIME("draw.windows");
         renderer_ptr->begin_ui_frame();
         /// ImGui draws the pointer anew each frame, so a hidden one is hidden each frame
         if (game_input::pointer_hidden_now(&get_driver())) {
@@ -372,7 +382,10 @@ namespace other {
         renderer_ptr->end_ui_frame();
       }
 
-      renderer_ptr->end_frame();
+      {
+        OTHER_STAT_TIME("draw.present");
+        renderer_ptr->end_frame();
+      }
     }
   }
 

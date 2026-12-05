@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <format>
 #include <mutex>
 
 #define GLM_ENABLE_EXPERIMENTAL
@@ -20,6 +22,8 @@
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/Profiler.h>
+#include <Jolt/Core/TickCounter.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
@@ -48,6 +52,7 @@
 #include <Jolt/Renderer/DebugRendererSimple.h>
 // clang-format on
 
+#include "core/engine_stats.hpp"
 #include "core/profiler.hpp"
 #include "data-structures/std_container.hpp"
 #include "math/matrix.hpp"
@@ -276,6 +281,114 @@ namespace other {
     size_t at = 0;
 
     auto operator<=>(const begun_contact&) const = default;
+  };
+
+  namespace {
+
+    std::atomic<uint64_t> profiles_made = 0;
+    /// what a sample's place is named until a section ends in it
+    constexpr const char* kNoSection = "(none yet)";
+    /// the profile that keeps this thread's samples, by its number; 0 for none
+    thread_local uint64_t stepping_under = 0;
+
+  }  // namespace
+
+  /// jolt's own profiler, read after each step. jolt keeps a thread's samples where they
+  ///  can be read and hands them over no other way: each is a section that ended, by name
+  struct jolt_profile {
+    struct section {
+      engine_stats::stat_id time = engine_stats::kNone;
+      engine_stats::stat_id calls = engine_stats::kNone;
+      uint64_t ticks = 0;
+      uint64_t ended = 0;
+    };
+
+    uint64_t serial = 0;
+    /// held while a thread is added or the samples are read: a worker adds itself
+    std::mutex adding;
+    ostd::vector<JPH::ProfileThread*> threads;
+    /// the ones made here, for a thread that steps. jolt makes and ends its workers' own
+    ostd::vector<JPH::ProfileThread*> made;
+    /// a section's numbers by its name, which jolt keeps at one place
+    ostd::unordered_map<const char*, section> sections;
+    /// a sample is in the processor's ticks: these two say how long a tick is
+    uint64_t first_tick = 0;
+    std::chrono::steady_clock::time_point first_time;
+
+    void add_thread(JPH::ProfileThread* thread) {
+      if (thread == nullptr) {
+        return;
+      }
+      /// a sample's place is taken when its section begins and written when it ends, so one
+      ///  may be read between the two: it must then be a sample, and not what the memory
+      ///  held. jolt's chart reads them too, so it is a whole one of no length
+      const uint64_t tick = JPH::GetProcessorTickCount();
+      for (JPH::uint i = 0; i < JPH::ProfileThread::cMaxSamples; ++i) {
+        JPH::ProfileSample& sample = thread->mSamples[i];
+        sample.mName = kNoSection;
+        sample.mColor = 0;
+        sample.mDepth = 0;
+        sample.mStartCycle = tick;
+        sample.mEndCycle = tick;
+      }
+      std::lock_guard lock(adding);
+      threads.push_back(thread);
+    }
+
+    /// the thread that steps is not one of jolt's, and has no samples until it is given room
+    void begin_step() {
+      if (stepping_under == serial) {
+        return;
+      }
+      JPH::ProfileThread* mine = new JPH::ProfileThread("Step");
+      JPH::ProfileThread::sSetInstance(mine);
+      stepping_under = serial;
+      made.push_back(mine);
+      add_thread(mine);
+    }
+
+    /// every thread's sections of the step are added up by name, in time and in how many.
+    ///  a section's time has in it what it called, and is over all the threads. a worker
+    ///  may still be leaving its last section: its place then has an earlier step's sample
+    ///  of it, which is counted in its stead. the samples are left as they are for the chart
+    void end_step() {
+      const uint64_t tick = JPH::GetProcessorTickCount();
+      const double passed = std::chrono::duration<double>(std::chrono::steady_clock::now() - first_time).count();
+      const double tick_seconds = passed > 0.001 && tick > first_tick ? passed / static_cast<double>(tick - first_tick) : 0.0;
+
+      std::lock_guard lock(adding);
+      for (JPH::ProfileThread* thread : threads) {
+        const JPH::uint most = JPH::ProfileThread::cMaxSamples;
+        const JPH::uint count = thread->mCurrentSample < most ? thread->mCurrentSample : most;
+        for (JPH::uint i = 0; i < count; ++i) {
+          const JPH::ProfileSample& sample = thread->mSamples[i];
+          if (sample.mName == kNoSection || sample.mEndCycle < sample.mStartCycle) {
+            continue;
+          }
+          section& one = sections[sample.mName];
+          one.ticks += sample.mEndCycle - sample.mStartCycle;
+          ++one.ended;
+        }
+      }
+
+      engine_stats& stats = engine_stats::get();
+      for (auto& [name, one] : sections) {
+        if (one.ended == 0) {
+          continue;
+        }
+        if (one.time == engine_stats::kNone) {
+          one.time = stats.find_or_add(std::format("jolt.{}", name), engine_stats::kind::TIME);
+          one.calls = stats.find_or_add(std::format("jolt-calls.{}", name), engine_stats::kind::COUNT);
+        }
+        stats.add_seconds(one.time, static_cast<double>(one.ticks) * tick_seconds);
+        stats.add_count(one.calls, one.ended);
+        one.ticks = 0;
+        one.ended = 0;
+      }
+
+      /// jolt's samples begin again, and its chart is written here when it was asked for
+      JPH::Profiler::sInstance->NextFrame();
+    }
   };
 
   struct jolt_world {
@@ -820,13 +933,28 @@ namespace other {
     return true;
   }
 
+  bool jolt_api::write_profile_chart() {
+    if (profile == nullptr) {
+      return false;
+    }
+    /// jolt writes it when its samples next begin again: after the next step
+    JPH::Profiler::sInstance->Dump("jolt");
+    return true;
+  }
+
   void jolt_api::step_simulation(natural_t world_id, physics_world* world, double delta_time) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Jolt step simulation.");
     PROFILE_SECTION("jolt_api::step_simulation");
 
     const JPH::uint cCollisionSteps = 1;
     jolt_world& jw = world_state(world_id);
+    if (profile != nullptr) {
+      profile->begin_step();
+    }
     const JPH::EPhysicsUpdateError ran_out = jw.system->Update(delta_time, cCollisionSteps, temp_allocator, job_system);
+    if (profile != nullptr) {
+      profile->end_step();
+    }
 
     /// a step that runs out of room leaves contacts unsolved, and what they held apart
     ///  goes through each other: said once a limit, since it is every step from then on
@@ -1404,7 +1532,23 @@ namespace other {
     if (worker_threads == 0) {
       worker_threads = std::min(4u, std::max(1u, std::thread::hardware_concurrency() - 1));
     }
-    job_system = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(worker_threads));
+    /// jolt's profiler is made before its workers: each takes room for its samples as it
+    ///  starts, and only when the profiler is there. off, a section of jolt's costs a look
+    if (configuration.get_value<bool>("physics.jolt-profiler", false)) {
+      profile = new jolt_profile();
+      profile->serial = ++profiles_made;
+      profile->first_tick = JPH::GetProcessorTickCount();
+      profile->first_time = std::chrono::steady_clock::now();
+      JPH::Profiler::sInstance = new JPH::Profiler;
+      CORE_LOG_INFO("jolt: its profiler is on (physics.jolt-profiler)");
+    }
+    job_system = new JPH::JobSystemThreadPool();
+    if (profile != nullptr) {
+      job_system->SetThreadInitFunction([kept = profile](int) -> void { kept->add_thread(JPH::ProfileThread::sGetInstance()); });
+    }
+    job_system->Init(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, static_cast<int>(worker_threads));
+    engine_stats::get().set_value(engine_stats::get().find_or_add("physics.worker-threads", engine_stats::kind::VALUE), static_cast<double>(worker_threads));
+    engine_stats::get().set_value(engine_stats::get().find_or_add("physics.jolt-profiler", engine_stats::kind::VALUE), profile != nullptr ? 1.0 : 0.0);
 
     layer_table = new jolt_layer_table();
 
@@ -1446,6 +1590,21 @@ namespace other {
 
     delete job_system;
     delete temp_allocator;
+
+    /// after the workers, which take their samples out of jolt's profiler as they end
+    if (profile != nullptr) {
+      for (JPH::ProfileThread* mine : profile->made) {
+        delete mine;
+      }
+      if (stepping_under == profile->serial) {
+        JPH::ProfileThread::sSetInstance(nullptr);
+        stepping_under = 0;
+      }
+      delete JPH::Profiler::sInstance;
+      JPH::Profiler::sInstance = nullptr;
+      delete profile;
+      profile = nullptr;
+    }
 
     JPH::UnregisterTypes();
     delete JPH::Factory::sInstance;

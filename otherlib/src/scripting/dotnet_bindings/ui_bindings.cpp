@@ -220,7 +220,9 @@ namespace other {
     }
 
     nbool32 native_ui_collapsing_header(const char* label, int32_t flags) {
-      return ImGui::CollapsingHeader(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      const bool open = ImGui::CollapsingHeader(label, static_cast<ImGuiTreeNodeFlags>(flags));
+      note_item(label);
+      return open;
     }
 
     nbool32 native_ui_selectable(const char* label, nbool32 selected, int32_t flags) {

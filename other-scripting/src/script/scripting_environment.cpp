@@ -507,6 +507,39 @@ namespace other {
     }
   }
 
+  scripting_environment::behavior_timing::behavior_timing(scripting_environment* env) {
+    /// a stage begun inside another is the outer one's
+    if (env == nullptr || env->timed.on) {
+      return;
+    }
+    scripts = env;
+    scripts->timed = { .on = true, .language = behavior_language::DOTNET, .since = std::chrono::steady_clock::now(), .calls = 0 };
+  }
+
+  scripting_environment::behavior_timing::~behavior_timing() {
+    if (scripts == nullptr) {
+      return;
+    }
+    /// a stage that called nothing took nothing: what lies between two readings of the
+    ///  clock is not a behaviour's
+    if (scripts->timed.calls > 0) {
+      scripts->time_language(scripts->timed.language);
+      OTHER_STAT_COUNT("scripts.calls", scripts->timed.calls);
+    }
+    scripts->timed.on = false;
+  }
+
+  void scripting_environment::time_language(behavior_language next) {
+    static const std::array<engine_stats::stat_id, static_cast<size_t>(behavior_language::NUM_LANGUAGES)> kTimes = {
+      engine_stats::get().find_or_add("scene.scripts-csharp", engine_stats::kind::TIME),
+      engine_stats::get().find_or_add("scene.scripts-lua", engine_stats::kind::TIME),
+    };
+    const auto now = std::chrono::steady_clock::now();
+    engine_stats::get().add_seconds(kTimes[static_cast<size_t>(timed.language)], std::chrono::duration<double>(now - timed.since).count());
+    timed.language = next;
+    timed.since = now;
+  }
+
   void scripting_environment::call_behavior(script_object* parent, size_t index, behavior_callback callback, const void* data) {
     if (index >= parent->behavior_handles.size()) {
       return;
@@ -519,6 +552,12 @@ namespace other {
     void* const instance = parent->behavior_handles[index].instance;
     if (instance == nullptr || (parent->behavior_handles[index].callbacks & behavior_callback_bit(callback)) == 0) {
       return;
+    }
+    if (timed.on) {
+      ++timed.calls;
+      if (parent->behavior_handles[index].language != timed.language) {
+        time_language(parent->behavior_handles[index].language);
+      }
     }
     if (runtime->call(instance, static_cast<int32_t>(callback), data)) {
       return;

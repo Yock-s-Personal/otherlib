@@ -5,6 +5,7 @@
 
 #include <ranges>
 
+#include "core/engine_stats.hpp"
 #include "core/logger.hpp"
 
 #include "driver/driver.hpp"
@@ -165,18 +166,48 @@ namespace other {
     }
   }
 
+  namespace {
+
+    /// what each built-in system's tick is timed under, in the order of driver_system_type
+    constexpr std::array<std::string_view, NUM_BUILTIN_DRIVER_SYSTEMS> kSystemStatNames = {
+      "system.network",
+      "system.jobs",
+      "system.events",
+      "system.input",
+      "system.assets",
+      "system.scripting",
+      "system.rendering",
+      "system.vm",
+      "system.scene",
+      "system.audio",
+      "system.project",
+    };
+
+    std::array<engine_stats::stat_id, NUM_BUILTIN_DRIVER_SYSTEMS> system_tick_stats() {
+      std::array<engine_stats::stat_id, NUM_BUILTIN_DRIVER_SYSTEMS> ids = {};
+      for (size_t i = 0; i < ids.size(); ++i) {
+        ids[i] = engine_stats::get().find_or_add(kSystemStatNames[i], engine_stats::kind::TIME);
+      }
+      return ids;
+    }
+
+  }  // namespace
+
   void driver_kernel::tick(double dt) {
     PROFILE_SECTION("driver_kernel::tick");
     {
       PROFILE_SECTION("driver_kernel::tick--builtin_systems");
+      static const std::array<engine_stats::stat_id, NUM_BUILTIN_DRIVER_SYSTEMS> tick_stats = system_tick_stats();
       for (const auto type : system_order) {
         OTHER_ASSERT(builtin_systems[static_cast<size_t>(type)] != nullptr, "Builtin system of type {} is not initialized.", static_cast<uint32_t>(type));
+        const stat_timer timed{ tick_stats[static_cast<size_t>(type)] };
         builtin_systems[static_cast<size_t>(type)]->tick(this, dt);
       }
     }
 
     {
       PROFILE_SECTION("driver_kernel::tick--plugin_systems");
+      OTHER_STAT_TIME("system.plugins");
       for (auto& [key, plugin] : plugin_systems) {
         OTHER_ASSERT(plugin != nullptr, "Plugin with type {} and index {} is null.", key.type, key.index);
         if (plugin->active()) {

@@ -4,6 +4,7 @@
 #ifndef OTHER_SCRIPTING_SCRIPT_SCRIPTING_ENVIRONMENT_HPP
 #define OTHER_SCRIPTING_SCRIPT_SCRIPTING_ENVIRONMENT_HPP
 
+#include "core/engine_stats.hpp"
 #include "core/memory_pool.hpp"
 #include "core/profiler.hpp"
 #include "core/scope.hpp"
@@ -72,6 +73,22 @@ namespace other {
     ///  and what physics reports to running ones, render to enabled ones. a behaviour is told
     ///  to start before the first thing it hears after it began running
     void call_behaviors(integer_t id, behavior_callback callback, const void* data = nullptr);
+
+    /// while one of these stands, what the behaviours that are called take is timed, C#'s
+    ///  and Lua's apart, and they are counted. the clock is read only where the calls of one
+    ///  language give way to the other's, so a stage of thousands costs two readings
+    class behavior_timing {
+     public:
+      explicit behavior_timing(scripting_environment* env);
+      ~behavior_timing();
+
+      behavior_timing(const behavior_timing&) = delete;
+      behavior_timing& operator=(const behavior_timing&) = delete;
+
+     private:
+      scripting_environment* scripts = nullptr;
+    };
+
     /// whether a behaviour of the object has one of these callbacks (behavior_callback_bit),
     ///  running or not: what is costly to gather is not gathered for an object that has none
     bool hears(integer_t id, uint32_t callbacks);
@@ -258,6 +275,16 @@ namespace other {
     /// the object as the handle's runtime knows it; null when that runtime has none for it
     void* object_handle(const script_object* parent, behavior_language language) const;
     void bind_object_to_runtime(script_object* obj);
+
+    struct timed_calls {
+      bool on = false;
+      behavior_language language = behavior_language::DOTNET;
+      std::chrono::steady_clock::time_point since;
+      uint64_t calls = 0;
+    };
+    timed_calls timed;
+    /// what has passed since the clock was last read is the language's that was being called
+    void time_language(behavior_language next);
 
     /// the calls below take the behaviour's place in its parent's list and not a reference:
     ///  a callback may add or remove behaviours, which moves the list

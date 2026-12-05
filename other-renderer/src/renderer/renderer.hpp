@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include "core/config_table.hpp"
+#include "core/engine_stats.hpp"
 
 #include "gpu_resource/renderer_resource.hpp"
 #include "renderer/camera.hpp"
@@ -108,6 +109,9 @@ namespace other {
     camera* cam = nullptr;
 
     resource_handle texture;
+
+    /// what its drawing is timed under, found by its name when it is first drawn
+    engine_stats::stat_id time_stat = engine_stats::kNone;
   };
 
   class renderer {

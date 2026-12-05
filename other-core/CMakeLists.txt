@@ -18,6 +18,7 @@ target_sources(other_core
 		src/core/command_line.cpp
 		src/core/config_table.cpp
 		src/core/defines.cpp
+		src/core/engine_stats.cpp
 		src/core/logger.cpp
 		src/core/profiler_backend.cpp
 		src/core/arena_buffer.cpp

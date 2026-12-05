@@ -23,6 +23,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/core/settled_changes_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/exe_adjacent_config_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/frame_statistics_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/engine_stats_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/bounding_box_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/euler_tests.cpp
 
@@ -105,6 +106,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/debug_and_lifecycle_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/query_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/jolt_profiler_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_environment_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_import_tests.cpp

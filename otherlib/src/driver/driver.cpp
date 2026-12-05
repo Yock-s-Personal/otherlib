@@ -8,10 +8,18 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_events.h>
 
+#include "core/engine_stats.hpp"
 #include "core/frame_rate_enforcer.hpp"
 #include "core/logger_sinks.hpp"
+#include "memory/arena.hpp"
 #include "thread/thread_safety.hpp"
 
+#include "physics_world/physics_world.hpp"
+#include "script/scripting_environment.hpp"
+
+#include "scene/scene.hpp"
+
+#include "driver/systems/asset_system.hpp"
 #include "driver/systems/network_system.hpp"
 #include "driver/systems/project_system.hpp"
 #include "driver/systems/scene_system.hpp"
@@ -23,6 +31,8 @@
 #include "scripting/lua_environment_info.hpp"
 #include "tools/environment_console_sink.hpp"
 #include "tools/scene_cli_tool.hpp"
+
+#include "audio/audio_environment.hpp"
 
 namespace other {
 
@@ -166,12 +176,64 @@ namespace other {
       .fixed_steps = fixed_steps,
     });
 
+    engine_stats::get().end_frame();
+    if (statistics.summary_is_new()) {
+      gather_engine_stats();
+      engine_stats::get().summarize();
+    }
+
     /// once a second
     if (write_down && statistics.summary_is_new() && ++summaries_since_logged >= 2) {
       summaries_since_logged = 0;
       const frame_statistics::summary& s = statistics.latest();
       CORE_LOG_INFO("[FRAMES] {:.1f} a second, {:.2f} ms each (longest {:.2f}): update {:.2f}, render {:.2f}, wait {:.2f}. told to the scene: {:.3f} s a second, to scripts: {:.3f} s a second. {:.1f} fixed steps a second",
                     s.frames_a_second, s.frame_ms, s.longest_frame_ms, s.update_ms, s.render_ms, s.wait_ms, s.engine_seconds_a_second, s.script_seconds_a_second, s.fixed_steps_a_second);
+    }
+  }
+
+  void driver::gather_engine_stats() {
+    PROFILE_SECTION("driver::gather_engine_stats");
+    engine_stats& stats = engine_stats::get();
+    const auto set = [&stats](const std::string_view name, const size_t value) -> void {
+      stats.set_value(stats.find_or_add(name, engine_stats::kind::VALUE), static_cast<double>(value));
+    };
+
+    if (!subsystem<arena>::inert) {
+      const arena::stats memory = subsystem<arena>::get()->get_stats();
+      set("memory.allocations-live", memory.live_allocations);
+      set("memory.allocations-made", memory.total_allocations);
+      set("memory.bytes-asked", memory.requested_memory);
+      set("memory.bytes-used", memory.used_memory);
+      set("memory.large-allocations", memory.large_allocations);
+      set("memory.large-bytes", memory.large_memory);
+    }
+
+    if (driver_kernel_ptr->has_core_system<asset_system>()) {
+      if (const scope<asset_handler>& assets = driver_kernel_ptr->get_core_system<asset_system>().get_asset_manager(); assets != nullptr) {
+        set("assets.loaded", assets->get_num_loaded_assets());
+        set("assets.loading", assets->get_num_loading_assets());
+        set("assets.failed", assets->get_failed_loads().size());
+        set("assets.unloads-waiting", assets->get_num_pending_unloads());
+      }
+    }
+
+    /// of the scene that is active: with none, there is none of these
+    scene* active = get_active_scene();
+    physics_world* world = active != nullptr ? active->physics() : nullptr;
+    /// the scene's own root is counted with its objects, and is none of them to who made the scene
+    set("scene.objects", active != nullptr && active->get_num_objects() > 0 ? active->get_num_objects() - 1 : 0);
+    set("physics.bodies", world != nullptr ? world->body_count() : 0);
+    set("physics.bodies-awake", world != nullptr ? world->awake_body_count() : 0);
+    set("physics.contacts", active != nullptr ? active->last_contact_events().size() : 0);
+    set("ui.canvases", active != nullptr ? active->canvases().counts().canvases : 0);
+    set("ui.elements", active != nullptr ? active->canvases().counts().elements : 0);
+
+    if (!subsystem<scripting_environment>::inert) {
+      set("scripts.managed-objects", subsystem<scripting_environment>::get()->get_dotnet_host().managed_object_count());
+    }
+    if (!subsystem<audio_environment>::inert) {
+      set("sound.voices-live", subsystem<audio_environment>::get()->live_voice_count());
+      set("sound.voices-held", subsystem<audio_environment>::get()->held_voice_count());
     }
   }
 
@@ -660,6 +722,7 @@ namespace other {
 
     driver_kernel_ptr->tick(dt);
 
+    OTHER_STAT_TIME("update.driver");
     {
       PROFILE_SECTION("driver::update--on_update");
       on_update();

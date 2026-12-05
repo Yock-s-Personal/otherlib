@@ -3,7 +3,10 @@
  **/
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 
+#include "core/engine_stats.hpp"
 #include "core/logger.hpp"
+
+#include "physics/physics_environment.hpp"
 
 #include "driver/driver.hpp"
 #include "scripting/game_time.hpp"
@@ -122,6 +125,38 @@ namespace other {
         return 0;
       }
       return static_cast<int32_t>(s_driver->get_frame_statistics().copy_history(std::span<float>{ out_ms, static_cast<size_t>(capacity) }));
+    }
+
+    int32_t native_engine_stats_count() {
+      return static_cast<int32_t>(engine_stats::get().size());
+    }
+
+    const char* native_engine_stats_name(int32_t index) {
+      /// a name is a whole text of the table's own, which is never moved
+      const std::string_view name = index >= 0 ? engine_stats::get().name_at(static_cast<engine_stats::stat_id>(index)) : std::string_view{};
+      return name.empty() ? "" : name.data();
+    }
+
+    int32_t native_engine_stats_kind(int32_t index) {
+      return index >= 0 ? static_cast<int32_t>(engine_stats::get().kind_at(static_cast<engine_stats::stat_id>(index))) : static_cast<int32_t>(engine_stats::kind::VALUE);
+    }
+
+    double native_engine_stats_value(int32_t index) {
+      return index >= 0 ? engine_stats::get().shown(static_cast<engine_stats::stat_id>(index)) : 0.0;
+    }
+
+    int32_t native_engine_stats_find(const char* name) {
+      const engine_stats::stat_id found = name != nullptr ? engine_stats::get().find(name) : engine_stats::kNone;
+      return found != engine_stats::kNone ? static_cast<int32_t>(found) : -1;
+    }
+
+    natural_t native_engine_stats_revision() {
+      return engine_stats::get().revision();
+    }
+
+    nbool32 native_physics_write_profile_chart() {
+      physics_environment* physics = subsystem<physics_environment>::get();
+      return physics != nullptr && physics->has_api() && physics->api()->write_profile_chart() ? 1 : 0;
     }
 
     float native_time_get_elapsed_time() {

@@ -209,7 +209,7 @@ namespace other {
     gpu::model_matrix_buffer placed = {};
     placed.model_matrices[0] = glm::mat4(1.f);
     data.model_buffers.emplace_back() = placed;
-    data.bone_buffers.emplace_back() = gpu::bone_matrix_buffer{};
+    data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
     data.mesh_indices.insert({ key, 0 });
     data.num_draw_calls = 1;
 

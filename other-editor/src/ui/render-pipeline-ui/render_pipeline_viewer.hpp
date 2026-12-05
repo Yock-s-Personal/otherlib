@@ -33,8 +33,8 @@ namespace other {
      private:
       static constexpr float kValidationBannerHeight = 24.f;
       static constexpr size_t kTagBuffSize = 64;
-      static constexpr std::array<std::string_view, 7> kKnownTags = {
-        "camera", "model", "material", "bone", "light", "simulation_environment", "screen"
+      static constexpr std::array<std::string_view, 8> kKnownTags = {
+        "camera", "model", "material", "bone", "palette", "light", "simulation_environment", "screen"
       };
 
       editor_context& editor_ctx;

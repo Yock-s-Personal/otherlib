@@ -67,7 +67,10 @@ namespace other {
     ostd::frame_vector<const material*> draw_materials;
     ostd::frame_vector<draw_instance_tints> draw_tints;
     ostd::frame_vector<gpu::model_matrix_buffer> model_buffers;
-    ostd::frame_vector<gpu::bone_matrix_buffer> bone_buffers;
+    ostd::frame_vector<gpu::bone_range_buffer> bone_buffers;
+    /// every posed object's bone matrices, one object after another, once each however many
+    ///  draws it is in. a draw's bone buffer says where each of its instances has its own
+    ostd::frame_vector<glm::mat4> palettes;
 
     /// partition of live draws in [0, num_draw_calls), rebuilt in renderer::begin_frame: transparent
     ///  when the material's or any live tint's base_color alpha < 1 (folds into fragment alpha)

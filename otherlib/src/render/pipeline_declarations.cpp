@@ -9,6 +9,8 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "renderer/gpu_structs.hpp"
+
 #include "render/animation_graph_declarations.hpp"
 #include "render/material_declarations.hpp"
 #include "vm/command_bus.hpp"
@@ -410,6 +412,15 @@ namespace other {
             state.fail("binding '{}': its size {} is not the {} the material layout comes to; leave the size out, it is worked out", part.name, element_size, derived);
           }
           element_size = derived;
+        }
+        if (tag.value() == resource_tag::kBoneTag && scope->scope == binding_scope::PER_DRAW_CALL && element_size != sizeof(gpu::bone_range_buffer)) {
+          /// the engine fills this block, so a size that is not its own is a pipeline written
+          ///  for the block as it was, a draw's whole pose, and nothing would be drawn right
+          state.fail(
+            "binding '{}': its size {} is not the {} the engine fills. The bone block says where each instance of a draw has its pose and no longer holds the pose: give it "
+            "the size {}, and give the pipeline 'buffer palette_buffer storage dynamic palette' and 'binding palette per-frame storage', with 'bind palette' and "
+            "'read palette_buffer' in each pass that binds bone",
+            part.name, element_size, sizeof(gpu::bone_range_buffer), sizeof(gpu::bone_range_buffer));
         }
         pass.bindings.push_back({
           .name = binding_label(scope->prefix, part.name),

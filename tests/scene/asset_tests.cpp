@@ -888,19 +888,29 @@ worker_count = {}
 
   namespace {
 
-    const gpu::bone_matrix_buffer* find_draw_buffer(const render_data& data, resource_handle source_handle) {
+    opt<size_t> find_draw(const render_data& data, resource_handle source_handle) {
       for (size_t i = 0; i < data.mesh_keys.size(); ++i) {
         if (data.mesh_keys[i].model_source_handle.id == source_handle.id) {
-          return &data.bone_buffers[i];
+          return i;
         }
       }
-      return nullptr;
+      return std::nullopt;
+    }
+
+    /// the matrices one instance of a draw is posed by; none for an instance that is not posed
+    std::span<const glm::mat4> pose_of(const render_data& data, size_t draw, size_t instance) {
+      const glm::ivec4 range = data.bone_buffers[draw].ranges[instance];
+      if (range.y <= 0) {
+        return {};
+      }
+      EXPECT_LE(static_cast<size_t>(range.x) + static_cast<size_t>(range.y), data.palettes.size());
+      return std::span<const glm::mat4>{ data.palettes.data(), data.palettes.size() }.subspan(static_cast<size_t>(range.x), static_cast<size_t>(range.y));
     }
 
   }  // namespace
 
-  /// each draw's bone buffer holds its own entity's palette, non-destructively, with
-  ///  use_bones set only for rigged draws
+  /// each posed object's instance points at its own palette, non-destructively, and an
+  ///  instance of what is not posed points at none
   TEST_F(animation_draw_tests, bone_buffers_per_draw) {
     dtor ___destructor_guard;
 
@@ -948,8 +958,9 @@ worker_count = {}
     /// first prepare produces the model instances; no palettes exist yet
     render_data first = s.prepare_render_data(handler);
     ASSERT_EQ(first.draw_calls.size(), 5u);  /// 1 + 1 rigged submeshes + 3 static submeshes
-    for (const gpu::bone_matrix_buffer& bone_buff : first.bone_buffers) {
-      EXPECT_EQ(bone_buff.use_bones, 0);
+    EXPECT_TRUE(first.palettes.empty());
+    for (size_t i = 0; i < first.bone_buffers.size(); ++i) {
+      EXPECT_TRUE(pose_of(first, i, 0).empty());
     }
 
     /// distinct palettes, written the way the animation tick writes them
@@ -970,24 +981,27 @@ worker_count = {}
     ASSERT_EQ(data.draw_calls.size(), 5u);
 
     renderer_backend* backend = subsystem<renderer_backend>::get();
-    const gpu::bone_matrix_buffer* rig_a_buffer = find_draw_buffer(data, backend->get_model_source(handler->get_asset_hash(rig_a_id))->get_mesh_handle());
-    const gpu::bone_matrix_buffer* rig_b_buffer = find_draw_buffer(data, backend->get_model_source(handler->get_asset_hash(rig_b_id))->get_mesh_handle());
-    const gpu::bone_matrix_buffer* static_buffer = find_draw_buffer(data, backend->get_model_source(handler->get_asset_hash(static_id))->get_mesh_handle());
-    ASSERT_NE(rig_a_buffer, nullptr);
-    ASSERT_NE(rig_b_buffer, nullptr);
-    ASSERT_NE(static_buffer, nullptr);
+    const opt<size_t> rig_a_draw = find_draw(data, backend->get_model_source(handler->get_asset_hash(rig_a_id))->get_mesh_handle());
+    const opt<size_t> rig_b_draw = find_draw(data, backend->get_model_source(handler->get_asset_hash(rig_b_id))->get_mesh_handle());
+    const opt<size_t> static_draw = find_draw(data, backend->get_model_source(handler->get_asset_hash(static_id))->get_mesh_handle());
+    ASSERT_TRUE(rig_a_draw.has_value());
+    ASSERT_TRUE(rig_b_draw.has_value());
+    ASSERT_TRUE(static_draw.has_value());
 
-    /// each draw holds ITS OWN palette
-    EXPECT_EQ(rig_a_buffer->use_bones, 1);
-    EXPECT_EQ(rig_a_buffer->bone_matrices[0], rig_a_render->obj_model.bone_matrices[0]);
-    EXPECT_EQ(rig_a_buffer->bone_matrices[1], rig_a_render->obj_model.bone_matrices[1]);
-    EXPECT_EQ(rig_b_buffer->use_bones, 1);
-    EXPECT_EQ(rig_b_buffer->bone_matrices[0], rig_b_render->obj_model.bone_matrices[0]);
-    EXPECT_EQ(rig_b_buffer->bone_matrices[1], rig_b_render->obj_model.bone_matrices[1]);
-    EXPECT_NE(rig_a_buffer->bone_matrices[0], rig_b_buffer->bone_matrices[0]);
+    /// each object's instance is posed by ITS OWN palette, and the frame holds each once
+    const std::span<const glm::mat4> rig_a_pose = pose_of(data, *rig_a_draw, 0);
+    const std::span<const glm::mat4> rig_b_pose = pose_of(data, *rig_b_draw, 0);
+    ASSERT_EQ(rig_a_pose.size(), 2u);
+    ASSERT_EQ(rig_b_pose.size(), 2u);
+    EXPECT_EQ(rig_a_pose[0], rig_a_render->obj_model.bone_matrices[0]);
+    EXPECT_EQ(rig_a_pose[1], rig_a_render->obj_model.bone_matrices[1]);
+    EXPECT_EQ(rig_b_pose[0], rig_b_render->obj_model.bone_matrices[0]);
+    EXPECT_EQ(rig_b_pose[1], rig_b_render->obj_model.bone_matrices[1]);
+    EXPECT_NE(rig_a_pose[0], rig_b_pose[0]);
+    EXPECT_EQ(data.palettes.size(), 4u);
 
     /// the static draw is untouched by every other entity's palette
-    EXPECT_EQ(static_buffer->use_bones, 0);
+    EXPECT_TRUE(pose_of(data, *static_draw, 0).empty());
 
     /// the fill is NOT destructive: the palette survives for the next frame's prepare
     EXPECT_EQ(rig_a_render->obj_model.bone_matrices.size(), 2u);
@@ -1024,6 +1038,117 @@ worker_count = {}
     handler = nullptr;
     std::error_code ec;
     std::filesystem::remove_all(rig_dir, ec);
+  }
+
+  /// objects of one model in one material are one draw, and each of its instances is still
+  ///  posed by its own object's palette: they used all to be drawn as the last one gathered
+  TEST_F(animation_draw_tests, instances_of_one_draw_keep_their_own_palettes) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const natural_t rig_id = handler->load_asset(filepath{ "tests/resources/models/bone-test-2-1.glb" });
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    constexpr size_t kCopies = 3;
+    scene s("Shared Draw Scene");
+    natural_t objects[kCopies] = {};
+    for (size_t i = 0; i < kCopies; ++i) {
+      scene_object& obj = s.create_object(std::format("Rig{}", i));
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      /// the tint says which object an instance of the draw is
+      render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
+      s.add_component<render_component>(&obj, std::move(render));
+      objects[i] = obj.id;
+    }
+
+    /// the first prepare makes the models; then each is posed as the tick would pose it
+    ASSERT_EQ(s.prepare_render_data(handler).draw_calls.size(), 1u);
+    for (size_t i = 0; i < kCopies; ++i) {
+      render_component* render = s.try_get_component<render_component>(objects[i]);
+      ASSERT_NE(render, nullptr);
+      const float along = static_cast<float>(i + 1);
+      render->obj_model.bone_matrices = {
+        glm::translate(glm::mat4(1.f), glm::vec3(along, 0.f, 0.f)),
+        glm::translate(glm::mat4(1.f), glm::vec3(0.f, along, 0.f)),
+      };
+    }
+
+    render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), 1u);
+    ASSERT_EQ(data.draw_calls[0].instance_count, kCopies);
+    EXPECT_EQ(data.palettes.size(), kCopies * 2);
+
+    bool seen[kCopies] = {};
+    for (size_t slot = 0; slot < kCopies; ++slot) {
+      const size_t which = static_cast<size_t>(data.draw_tints[0].tints[slot].x);
+      ASSERT_LT(which, kCopies);
+      seen[which] = true;
+      const render_component* render = s.try_get_component<render_component>(objects[which]);
+      const std::span<const glm::mat4> pose = pose_of(data, 0, slot);
+      ASSERT_EQ(pose.size(), 2u);
+      EXPECT_EQ(pose[0], render->obj_model.bone_matrices[0]);
+      EXPECT_EQ(pose[1], render->obj_model.bone_matrices[1]);
+    }
+    EXPECT_TRUE(seen[0] && seen[1] && seen[2]);
+
+    handler = nullptr;
+  }
+
+  /// whether an instance is posed is its own: one with no palette, in a draw with one that
+  ///  has, is drawn as it was modelled
+  TEST_F(animation_draw_tests, an_unposed_instance_beside_a_posed_one_stays_unposed) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const natural_t rig_id = handler->load_asset(filepath{ "tests/resources/models/bone-test-2-1.glb" });
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    scene s("Mixed Draw Scene");
+    natural_t objects[2] = {};
+    for (size_t i = 0; i < 2; ++i) {
+      scene_object& obj = s.create_object(i == 0 ? "Posed" : "Unposed");
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
+      s.add_component<render_component>(&obj, std::move(render));
+      objects[i] = obj.id;
+    }
+
+    ASSERT_EQ(s.prepare_render_data(handler).draw_calls.size(), 1u);
+    render_component* posed = s.try_get_component<render_component>(objects[0]);
+    ASSERT_NE(posed, nullptr);
+    posed->obj_model.bone_matrices = {
+      glm::translate(glm::mat4(1.f), glm::vec3(1.f, 0.f, 0.f)),
+      glm::translate(glm::mat4(1.f), glm::vec3(2.f, 0.f, 0.f)),
+    };
+
+    render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), 1u);
+    ASSERT_EQ(data.draw_calls[0].instance_count, 2u);
+    EXPECT_EQ(data.palettes.size(), 2u);
+    for (size_t slot = 0; slot < 2; ++slot) {
+      const bool is_posed = data.draw_tints[0].tints[slot].x == 0.f;
+      EXPECT_EQ(pose_of(data, 0, slot).size(), is_posed ? 2u : 0u);
+    }
+
+    handler = nullptr;
   }
 
   /// a model taken off a component stays off: the draw used to put the old one back with an
@@ -1236,7 +1361,7 @@ worker_count = {}
     /// first prepare produces the model; the tick needs obj_model.source resolved
     render_data first = s.prepare_render_data(handler);
     ASSERT_EQ(first.draw_calls.size(), 1u);
-    EXPECT_EQ(first.bone_buffers[0].use_bones, 0);
+    EXPECT_TRUE(pose_of(first, 0, 0).empty());
 
     s.play();
     s.update(0.1, handler);
@@ -1254,9 +1379,10 @@ worker_count = {}
 
     render_data data = s.prepare_render_data(handler);
     ASSERT_EQ(data.draw_calls.size(), 1u);
-    EXPECT_EQ(data.bone_buffers[0].use_bones, 1);
-    EXPECT_EQ(data.bone_buffers[0].bone_matrices[0], render->obj_model.bone_matrices[0]);
-    EXPECT_EQ(data.bone_buffers[0].bone_matrices[1], render->obj_model.bone_matrices[1]);
+    const std::span<const glm::mat4> pose = pose_of(data, 0, 0);
+    ASSERT_EQ(pose.size(), 2u);
+    EXPECT_EQ(pose[0], render->obj_model.bone_matrices[0]);
+    EXPECT_EQ(pose[1], render->obj_model.bone_matrices[1]);
 
     /// stop's restore rewinds the clock to the pre-play serialized time; runtime state
     ///  is rebuilt (not resurrected) by the next tick

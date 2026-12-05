@@ -2430,6 +2430,8 @@ namespace other {
         const auto& sm_idxs = draw_model->submesh_indices;
         /// where the object is, once for all its submeshes
         const glm::mat4 world_transform = get_world_transform(handle.id);
+        /// where its pose is in the frame's palettes, once it has been put there
+        glm::ivec4 bone_range{ 0 };
         for (const auto& sm_idx : sm_idxs) {
           mesh_key key = {
             .model_source_handle = draw_model->source->get_mesh_handle(),
@@ -2464,7 +2466,7 @@ namespace other {
             data.draw_materials.emplace_back() = draw_material;
             data.draw_tints.emplace_back() = draw_instance_tints{};
             data.model_buffers.emplace_back() = gpu::model_matrix_buffer{};
-            data.bone_buffers.emplace_back() = gpu::bone_matrix_buffer{};
+            data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
 
             if (it == data.mesh_indices.end()) {
               auto [itr, inserted] = data.mesh_indices.insert({ key, draw_index });
@@ -2496,13 +2498,17 @@ namespace other {
           data.draw_tints[mesh_index].tints[index] = render.tint;
           data.model_buffers[mesh_index].model_matrices[index] = world_transform;
 
-          /// instances sharing one draw share one palette (per-draw buffer); the tick
-          ///  recomputes it every frame, so no clear. unrigged draws keep use_bones = 0
+          /// each instance has its own pose: the object's matrices go into the frame's palettes
+          ///  once, at its first rigged submesh, and every instance of it says where they are.
+          ///  an instance with none keeps its zeros and is drawn as it was modelled
           if (sm.rigged && !draw_model->bone_matrices.empty()) {
-            gpu::bone_matrix_buffer& bone_buff = data.bone_buffers[mesh_index];
-            const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
-            std::copy_n(draw_model->bone_matrices.begin(), bone_count, bone_buff.bone_matrices);
-            bone_buff.use_bones = 1;
+            if (bone_range.y == 0) {
+              const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
+              bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
+              const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
+              data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+            }
+            data.bone_buffers[mesh_index].ranges[index] = bone_range;
           }
         }
       });

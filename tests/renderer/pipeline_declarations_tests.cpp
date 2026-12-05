@@ -139,11 +139,11 @@ namespace other {
 
     EXPECT_EQ(declared.version, 1u);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
-    EXPECT_EQ(declared.buffers.size(), 3u);
+    EXPECT_EQ(declared.buffers.size(), 4u);
     EXPECT_EQ(declared.textures.size(), 20u);
     EXPECT_EQ(declared.shaders.size(), 17u);
     EXPECT_EQ(declared.passes.size(), 16u);
-    EXPECT_EQ(declared.required_tags.size(), 3u);
+    EXPECT_EQ(declared.required_tags.size(), 4u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 4u);
     EXPECT_EQ(declared.materials->texture_slots.size(), 2u);
@@ -214,7 +214,7 @@ namespace other {
     EXPECT_EQ(area->tag, resource_tag_from_string("shadow_atlas"));
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
-    EXPECT_EQ(tagged->required_tags.size(), 3u);
+    EXPECT_EQ(tagged->required_tags.size(), 4u);
     EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 19);
   }
 
@@ -285,6 +285,8 @@ namespace other {
     EXPECT_FALSE(read_pipeline_declarations(changed("uniform.oass", "set OE_gamma 2.2", "set OE_gamma \"bright\"")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("default.oass", "param roughness      { type = float  default = 1.0 }", "param roughness      { type = float  default = [1.0, 2.0] }")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("clear-color.oass", "clear-color = [0.0, 0.0, 0.0, 0.0]", "clear-color = [0.0, 0.0]")).has_value());
+    /// the bone block as it was, a draw's whole pose: the engine no longer fills that
+    EXPECT_FALSE(read_pipeline_declarations(changed("old-bone.oass", "binding bone                   per-draw  uniform 1600", "binding bone                   per-draw  uniform 6416")).has_value());
     /// and through the renderer's reader a refusal is a definition with no name
     const pipeline_definition refused = read_pipeline_definition_from_file(changed("refused.oass", "with voxel_dim 128", "with voxel_size 128"));
     EXPECT_TRUE(refused.name.empty());

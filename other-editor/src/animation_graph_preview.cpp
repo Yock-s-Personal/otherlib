@@ -305,11 +305,15 @@ namespace other {
       gpu::model_matrix_buffer matrices = {};
       matrices.model_matrices[0] = placed;
       data.model_buffers.emplace_back() = matrices;
-      gpu::bone_matrix_buffer& moved = data.bone_buffers.emplace_back();
-      moved = gpu::bone_matrix_buffer{};
+      /// the one pose is in the view's palettes once, and every rigged part's one instance has it
+      gpu::bone_range_buffer& moved = data.bone_buffers.emplace_back();
+      moved = gpu::bone_range_buffer{};
       if (part.rigged && !bones.empty()) {
-        std::copy_n(bones.begin(), std::min(bones.size(), kMaxBones), moved.bone_matrices);
-        moved.use_bones = 1;
+        if (data.palettes.empty()) {
+          const std::span<const glm::mat4> kept = bones.first(std::min(bones.size(), kMaxBones));
+          data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+        }
+        moved.ranges[0] = glm::ivec4{ 0, static_cast<int32_t>(data.palettes.size()), 0, 0 };
       }
       data.mesh_indices.insert({ key, index });
     }

@@ -120,7 +120,9 @@ namespace Other.UI
       unsafe
       {
         int count = NativeBehaviorCount(id);
-        ulong stamp = BehaviorNames.NativeStamp();
+        /// a name two assemblies have may mean the other's type from one frame to the next,
+        ///  with no assembly unloaded: its fields are then another type's
+        ulong stamp = BehaviorNames.NativeStamp() + ScriptTypes.Stamp;
         if (stamp != behavior_rows_stamp)
         {
           behavior_rows_stamp = stamp;

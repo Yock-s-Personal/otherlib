@@ -20,6 +20,19 @@ namespace OtherCsBindings
     private static readonly Dictionary<string, Type?> found = new();
     private static ulong found_at = ulong.MaxValue;
 
+    /// another number whenever a name may mean another type than it did: a type came or
+    ///  went, or the project's answer for a name did. 0 before the host has bound it
+    public static ulong Stamp
+    {
+      get
+      {
+        unsafe
+        {
+          return NativeStamp != null ? NativeStamp() : 0;
+        }
+      }
+    }
+
     /// the type of that full name among the script assemblies' types; null when none has it
     public static Type? Find(string? full_name)
     {

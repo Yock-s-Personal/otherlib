@@ -191,6 +191,11 @@ namespace other {
         backend->update_material(handle, mat);
       }
     };
+    /// where an animation graph's nodes are drawn is kept with the open project
+    context.animation_graphs.data_folder = [this]() -> filepath {
+      const opt<filepath>& project_file = get_kernel().get_core_system<project_system>().get_project_file();
+      return project_file.has_value() ? editor_data_folder(*project_file) : filepath{};
+    };
     /// the scene graph as the editor changes it: the open project takes the file as it
     ///  was just written, without waiting to notice that it changed
     context.scene_graph.file_was_written = [this]() {

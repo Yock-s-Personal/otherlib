@@ -18,6 +18,7 @@
 
 #include "scene/scene.hpp"
 
+#include "services/animation_graph_editor_service.hpp"
 #include "services/asset_picture.hpp"
 #include "services/compile_service.hpp"
 #include "services/edit_stack.hpp"
@@ -194,6 +195,9 @@ namespace other {
     /// the material that is being edited: the editor's own copy of it, and its picture
     material_editor_service materials;
     material_preview_state preview;
+
+    /// the animation graph that is being edited: the editor's own copy of it
+    animation_graph_editor_service animation_graphs;
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;

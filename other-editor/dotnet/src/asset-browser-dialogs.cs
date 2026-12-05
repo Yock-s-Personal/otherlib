@@ -17,6 +17,7 @@ namespace Other.Editor
       Move,
       NewFolder,
       NewMaterial,
+      NewAnimationGraph,
     }
 
     /// the most names a question lists before it says how many more there are
@@ -116,6 +117,14 @@ namespace Other.Editor
       if (UIWidgets.MenuItem("New Material...", "", false, at.Writable))
       {
         dialog = Dialog.NewMaterial;
+        dialog_opens = true;
+        dialog_root = root;
+        dialog_folder = folder;
+        dialog_name = "";
+      }
+      if (UIWidgets.MenuItem("New Animation Graph...", "", false, at.Writable))
+      {
+        dialog = Dialog.NewAnimationGraph;
         dialog_opens = true;
         dialog_root = root;
         dialog_folder = folder;
@@ -285,6 +294,23 @@ namespace Other.Editor
       }
     }
 
+    /// an animation graph's file, new, with one state: the rest is made in its window
+    private void MakeAnimationGraph()
+    {
+      string name = dialog_name.Trim();
+      string file = System.IO.Path.Combine(roots[dialog_root].Folder, dialog_folder, name + ".oass");
+      if (!Say(AnimationGraphEdit.Create(file)))
+      {
+        return;
+      }
+      /// the database has it before the folder is next drawn
+      Assets.Refresh();
+      if (dialog_root == root && dialog_folder == folder)
+      {
+        select_path = folder.Length == 0 ? name + ".oass" : folder + "/" + name + ".oass";
+      }
+    }
+
     /// a prefab of an object of the scene, in the folder that is shown. the object is an
     ///  instance of it from then on
     private void MakePrefab(SceneObject item)
@@ -317,6 +343,7 @@ namespace Other.Editor
         Dialog.Delete => "Delete",
         Dialog.Move => "Move",
         Dialog.NewMaterial => "New Material",
+        Dialog.NewAnimationGraph => "New Animation Graph",
         _ => "New Folder",
       } + "###asset-dialog";
       if (dialog_opens)
@@ -400,6 +427,22 @@ namespace Other.Editor
           if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
           {
             MakeMaterial();
+            done = true;
+          }
+          UIWidgets.EndDisabled();
+          break;
+        }
+
+        case Dialog.NewAnimationGraph:
+        {
+          string where = dialog_folder.Length == 0 ? roots[dialog_root].Name : dialog_folder;
+          UIWidgets.Text($"A new animation graph in '{where}'");
+          bool entered = DrawNameField();
+          UIWidgets.TextDisabled("Its file is named for it, and ends in '.oass'.");
+          UIWidgets.BeginDisabled(dialog_name.Trim().Length == 0);
+          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
+          {
+            MakeAnimationGraph();
             done = true;
           }
           UIWidgets.EndDisabled();

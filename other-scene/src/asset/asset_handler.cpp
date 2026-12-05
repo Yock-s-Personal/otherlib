@@ -588,6 +588,46 @@ namespace other {
       std::bind_front(&asset_handler::notify_asset_unload_failed, this));
   }
 
+  bool asset_handler::load_failed(const filepath& path) const {
+    return std::ranges::contains(failed_loads, FNV(std::filesystem::absolute(path).string()), &failed_load::path_hash);
+  }
+
+  void asset_handler::forget_failed_loads() {
+    if (failed_loads.empty()) {
+      return;
+    }
+    failed_loads.clear();
+    ++table_changes;
+  }
+
+  bool asset_handler::load_again(const filepath& path) {
+    PROFILE_SECTION("asset_handler::load_again");
+    const natural_t path_hash = FNV(std::filesystem::absolute(path).string());
+    if (const natural_t id = get_asset_id_by_path_hash(path_hash); id != 0) {
+      const auto held = loaded_assets.find(id);
+      if (held == loaded_assets.end()) {
+        return false;
+      }
+      /// what the plan reached is resolved again, so that what it needs follows it
+      if (in_snapshot(held->second.stable_id)) {
+        re_resolve(filepath{ held->second.load_path });
+      } else {
+        reload_asset(id);
+      }
+      return true;
+    }
+
+    const auto failed = std::ranges::find(failed_loads, path_hash, &failed_load::path_hash);
+    if (failed == failed_loads.end() || failed->kind == asset::type::SCENE) {
+      return false;
+    }
+    /// the plan asks for what it reached again; what a scene or a script asked for by
+    ///  itself is asked for here. the same file is never loaded twice over
+    const filepath file = failed->path;
+    re_resolve(file);
+    return get_asset_id_by_path_hash(path_hash) != 0 || load_asset(file) != 0;
+  }
+
   asset* asset_handler::get_asset(natural_t asset_id) {
     PROFILE_SECTION("asset_handler::get_asset");
     if (auto it = loaded_assets.find(asset_id); it != loaded_assets.end()) {
@@ -702,6 +742,14 @@ namespace other {
     PROFILE_SECTION("asset_handler::begin_load");
 
     asset* loading_asset = &pipeline_it->second.loading_asset;
+
+    /// asked for again: what its last load came to is no longer what is known of it
+    if (!failed_loads.empty() && !loading_asset->absolute_path.empty()) {
+      const natural_t path_hash = FNV(loading_asset->absolute_path.string());
+      if (std::erase_if(failed_loads, [path_hash](const failed_load& failed) -> bool { return failed.path_hash == path_hash; }) > 0) {
+        ++table_changes;
+      }
+    }
 
     CORE_LOG_TRACE("Executing load operation for asset ID: {}", loading_asset->id);
     state_it->second.handle_event(asset_event::LOAD_REQUESTED, loading_asset);
@@ -840,6 +888,13 @@ namespace other {
     const natural_t stable = pending_itr->second.loading_asset.stable_id;
     const std::string error = pending_itr->second.pipeline->get_last_error();
     CORE_LOG_ERROR("Failed to load asset (ID: {}): {}", id, error);
+
+    /// what is made in memory has no file to be tried again from
+    if (const asset& failed = pending_itr->second.loading_asset; !failed.load_path.empty()) {
+      const natural_t path_hash = FNV(failed.absolute_path.string());
+      std::erase_if(failed_loads, [path_hash](const failed_load& known) -> bool { return known.path_hash == path_hash; });
+      failed_loads.push_back({ .path = failed.absolute_path, .kind = failed.asset_type, .reason = error, .path_hash = path_hash });
+    }
 
     pending_itr->second.pipeline = nullptr;
     asset_pipelines.erase(pending_itr);

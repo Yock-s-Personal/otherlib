@@ -47,6 +47,9 @@ namespace other {
     void begin_asset_unload(natural_t asset_id);
 
     void reload_asset(natural_t asset_id);
+    /// loads a file's asset again, whether it is loaded or its last load failed. false
+    ///  when there is nothing of that file to load again
+    bool load_again(const filepath& path);
 
     natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);

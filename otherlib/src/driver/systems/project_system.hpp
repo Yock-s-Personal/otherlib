@@ -52,6 +52,10 @@ namespace other {
       return last_loaded_project_file;
     }
 
+    /// tries a scene the open project dropped again: it is put back among the project's
+    ///  scenes and loaded as its turn comes. empty when it was put back; otherwise why not
+    std::string retry_scene(const std::string_view name);
+
     /// the open project's file changed on disk and has stopped changing: a loaded project
     ///  re-reads what it can take as it is
     void project_file_changed();
@@ -88,8 +92,12 @@ namespace other {
 
     /// asset ids from scene.asset-load-failed; their scenes are dropped on the next tick
     ostd::vector<natural_t> failed_scene_assets;
+    /// a starting scene that was dropped and is tried again: made active once it is
+    ///  loaded, while no other scene is
+    natural_t returning_starting_scene = 0;
 
     void drop_failed_scenes(driver_kernel* kernel);
+    void activate_returning_starting_scene(driver_kernel* kernel);
     void rebuild_script_project(driver_kernel* kernel);
     void cancel_asset_plan();
 

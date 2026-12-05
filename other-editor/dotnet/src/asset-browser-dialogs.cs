@@ -91,6 +91,17 @@ namespace Other.Editor
         {
           UIWidgets.ClipboardText = asset.Written;
         }
+        if (!asset.IsFolder)
+        {
+          /// a scene is tried again by its project, and the C# project by a rebuild
+          AssetLoadState state = Assets.LoadStateOf(asset);
+          bool by_file = asset.Kind != AssetKind.Scene && asset.Kind != AssetKind.ScriptProject;
+          if (UIWidgets.MenuItem("Load Again", "", false, by_file && (state == AssetLoadState.Loaded || state == AssetLoadState.Failed)))
+          {
+            LoadRecovery.LoadAgain(asset.File);
+            details_stale = true;
+          }
+        }
         UIWidgets.Separator();
         if (UIWidgets.MenuItem("Rename...", "F2", false, writable))
         {

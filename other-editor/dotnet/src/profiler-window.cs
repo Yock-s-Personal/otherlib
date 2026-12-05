@@ -64,6 +64,10 @@ namespace Other.Editor
     /// Jolt's own sections, longest first; there are none while its profiler is off
     private readonly List<Row> jolt = new();
     private bool jolt_is_on = false;
+    /// .NET's count of every byte it has handed out, and when it was last read
+    private long dotnet_allocated = 0;
+    private long dotnet_ticks = 0;
+    private double dotnet_rate = 0.0;
     private string chart_text = "";
     /// the engine's names by their places, which they keep: read once each
     private readonly List<string> names = new();
@@ -280,17 +284,29 @@ namespace Other.Editor
 
       memory.Clear();
       memory.Add(Line("The arena, in use", Megabytes(Stat("memory.bytes-used"))));
-      memory.Add(Line("Asked of it", Megabytes(Stat("memory.bytes-asked"))));
       memory.Add(Line("Allocations, live", $"{Stat("memory.allocations-live"):N0}"));
-      memory.Add(Line("Allocations, ever", $"{Stat("memory.allocations-made"):N0}"));
       memory.Add(Line("Taken from the system", $"{Stat("memory.large-allocations"):N0}, {Megabytes(Stat("memory.large-bytes"))}"));
+      memory.Add(Line("Allocated a frame", $"{Stat("memory.allocations-a-frame"):N0}, {Stat("memory.bytes-a-frame") / 1024.0:F1} KB"));
+      /// a total since the program started: it only ever grows, and is not memory in use
+      memory.Add(Line("Allocated since the start", $"{Stat("memory.allocations-made"):N0}, {Megabytes(Stat("memory.bytes-asked"))}"));
 
       scripts.Clear();
       scripts.Add(Line("Objects", $"{Stat("scene.objects"):N0}"));
       scripts.Add(Line("Behavior calls a frame", $"{Stat("scripts.calls"):N0}"));
       scripts.Add(Line("Managed objects held", $"{Stat("scripts.managed-objects"):N0}"));
       scripts.Add(Line("VM instructions a frame", $"{Stat("vm.instructions"):N0}"));
+      /// .NET's memory in use rises until it collects and then falls: what it allocates a
+      ///  second says how fast, and is what a script's own garbage shows up in
+      long allocated = GC.GetTotalAllocatedBytes(false);
+      long ticks = Environment.TickCount64;
+      if (ticks - dotnet_ticks >= 400)
+      {
+        dotnet_rate = dotnet_ticks == 0 ? 0.0 : (allocated - dotnet_allocated) * 1000.0 / (ticks - dotnet_ticks);
+        dotnet_allocated = allocated;
+        dotnet_ticks = ticks;
+      }
       scripts.Add(Line(".NET memory in use", Megabytes(GC.GetTotalMemory(false))));
+      scripts.Add(Line(".NET allocated a second", $"{dotnet_rate / 1024.0:F0} KB"));
       scripts.Add(Line(".NET collections", $"{GC.CollectionCount(0)} / {GC.CollectionCount(1)} / {GC.CollectionCount(2)} (gen 0 / 1 / 2)"));
       scripts.Add(Line(".NET paused, in all", $"{GC.GetTotalPauseDuration().TotalMilliseconds:F0} ms"));
 

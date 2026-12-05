@@ -231,7 +231,7 @@ set(DOTNET_LIBRARIES nethost)
 find_package(Threads REQUIRED)
 
 add_compile_definitions(OTHER_PROJECT_FILE_TOML_FORMAT)
-## toml++ debug asserts abort on hostile text (fuzz gate); force its NDEBUG semantics
+## toml++ debug asserts abort on hostile text; force its NDEBUG semantics
 add_compile_definitions("TOML_ASSERT=static_cast<void>")
 
 add_subdirectory(other-core)

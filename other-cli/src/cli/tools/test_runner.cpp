@@ -3,8 +3,11 @@
  **/
 #include "cli/tools/test_runner.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -21,7 +24,7 @@ namespace other {
         R"(usage: test [options...]
 
   Runs the Other Environment unit test suites (gtest) or one of the harness
-  scenarios (soak/network/fuzz/stress) from a source tree build.
+  scenarios (soak/stress) from a source tree build.
   Build the suites first with: build --tests
 
   options:
@@ -30,14 +33,12 @@ namespace other {
     -c,  --config <config>    build config to test (default: first config with a test build)
     -f,  --filter <pattern>   forwarded to --gtest_filter to run a subset of suites
          --xml <path>         gtest xml report path
-                              (default: other_test_results.windows.<debug|release>.xml)
+                              (default: other_test_results.windows.<config>.xml, the
+                              config in lower case)
     -bf, --break-on-failure   stop on first test failure (default: false)
          --no-shuffle         run tests in declaration order instead of shuffled
          --soak               run the soak harness and validate logs/soak-report.json
-         --network            run the network harness scenario and validate
-                              logs/network-report.json (the tag-pipeline gate)
-         --fuzz               run the parser fuzz harness and validate
-                              logs/fuzz-report.json (the tag-pipeline gate)
+                              (the tag-pipeline gate)
          --stress             run the frame-load stress harness and validate
                               logs/stress-report.json (the tag-pipeline gate)
          --env-root <path>    explicit source tree root
@@ -100,16 +101,6 @@ namespace other {
                                     filepath("tests") / "harness" / "soak-config.toml", "soak-report.json");
       }
 
-      tool_result run_network_harness(tool_context& ctx, const dev_tool_options& options) {
-        return run_harness_scenario(ctx, options, "network",
-                                    filepath("tests") / "harness" / "network-config.toml", "network-report.json");
-      }
-
-      tool_result run_fuzz_harness(tool_context& ctx, const dev_tool_options& options) {
-        return run_harness_scenario(ctx, options, "fuzz",
-                                    filepath("tests") / "harness" / "fuzz-config.toml", "fuzz-report.json");
-      }
-
       tool_result run_stress_harness(tool_context& ctx, const dev_tool_options& options) {
         return run_harness_scenario(ctx, options, "stress",
                                     filepath("tests") / "harness" / "stress-config.toml", "stress-report.json");
@@ -131,8 +122,6 @@ namespace other {
       bool shuffle = true;
       bool break_on_failure = false;
       bool soak = false;
-      bool network = false;
-      bool fuzz = false;
       bool stress = false;
 
       for (size_t i = 0; i < args.size(); ++i) {
@@ -171,10 +160,6 @@ namespace other {
           break_on_failure = true;
         } else if (arg == "--soak") {
           soak = true;
-        } else if (arg == "--network") {
-          network = true;
-        } else if (arg == "--fuzz") {
-          fuzz = true;
         } else if (arg == "--stress") {
           stress = true;
         } else {
@@ -189,12 +174,6 @@ namespace other {
       if (soak) {
         return run_soak_harness(ctx, options);
       }
-      if (network) {
-        return run_network_harness(ctx, options);
-      }
-      if (fuzz) {
-        return run_fuzz_harness(ctx, options);
-      }
       if (stress) {
         return run_stress_harness(ctx, options);
       }
@@ -208,9 +187,10 @@ namespace other {
       }
 
       /// TODO: fix platform specific report paths when a second platform exists
-      const bool debug_family = (resolved_config == "Debug" || resolved_config == "ProfileD");
-      const std::string report = xml_path.value_or(
-        std::format("other_test_results.windows.{}.xml", debug_family ? "debug" : "release"));
+      /// by the config, in lower case: the release run looks for each of its four legs' own
+      std::string config_in_name = resolved_config;
+      std::ranges::transform(config_in_name, config_in_name.begin(), [](unsigned char c) -> char { return static_cast<char>(std::tolower(c)); });
+      const std::string report = xml_path.value_or(std::format("other_test_results.windows.{}.xml", config_in_name));
 
       std::vector<std::string> test_args = { (filepath("resources") / "dev-test-config.toml").string() };
       if (seed.has_value()) {

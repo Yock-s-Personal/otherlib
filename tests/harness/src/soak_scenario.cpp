@@ -54,7 +54,7 @@ namespace other {
     double elapsed = elapsed_now();
 
     if (elapsed >= next_sample_at) {
-      take_sample(elapsed);
+      take_sample(host, elapsed);
       next_sample_at += sample_interval_seconds;
     }
 
@@ -65,7 +65,7 @@ namespace other {
 
     if (elapsed >= duration_seconds) {
       CORE_LOG_INFO("[SOAK] duration reached after {} frames, shutting down", frame_index);
-      take_sample(elapsed);
+      take_sample(host, elapsed);
       finishing = true;
       return false;
     }
@@ -79,7 +79,10 @@ namespace other {
     CORE_LOG_INFO("[SOAK] scene activated: {:#x} (activation #{})", scene_id, scenes_activated);
   }
 
-  void soak_scenario::take_sample(double elapsed) {
+  void soak_scenario::take_sample(driver& host, double elapsed) {
+    /// the Console keeps the last lines logged whether its window is drawn or not, each
+    ///  an allocation or more: emptied here, a line logged is not counted as growth
+    host.get_event_system()->trigger_event("console.clear");
     memory_sample sample = take_memory_sample(elapsed, frame_index);
     samples.push_back(sample);
     CORE_LOG_INFO("[SOAK] t={:.1f}s frame={} | arena live={} used={} KiB | process ws={} MiB",

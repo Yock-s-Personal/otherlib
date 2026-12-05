@@ -166,6 +166,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/theme_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/node_editor_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/node_layout_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/environment_console_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/project/script_assembly_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/pipeline_collector_tests.cpp

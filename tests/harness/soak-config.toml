@@ -1,5 +1,5 @@
 ## engine + harness configuration for the memory soak run against test-project.
-## run from the repo root:  python cli.py -soak
+## run from the repo root:  python cli.py test --soak
 
 [application]
 name = "Other Soak Harness"

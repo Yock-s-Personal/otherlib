@@ -3,6 +3,13 @@
  **/
 #include "harness_driver.hpp"
 
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string>
+
+#include <nlohmann/json.hpp>
+
 #include "core/logger.hpp"
 
 #include "renderer/render_pipeline.hpp"
@@ -11,6 +18,49 @@
 #include "stress_scenario.hpp"
 
 namespace other {
+  namespace {
+
+    /// stands in for a scenario the harness does not have: it runs nothing and writes a
+    ///  failing report where the config says, so the gate that asked for it fails by name
+    class refused_scenario : public harness_scenario {
+     public:
+      explicit refused_scenario(const std::string_view asked)
+          : asked_for(asked) {}
+
+      std::string_view name() const override { return asked_for; }
+
+      void initialize(driver&, const config_table& config) override {
+        report_path = config.get_value<std::string>(std::format("harness.{}.report-path", asked_for), std::format("logs/{}-report.json", asked_for));
+      }
+
+      bool update(driver&) override { return false; }
+
+      bool finalize(driver&) override {
+        const std::string reason = std::format("the harness has no scenario named '{}'", asked_for);
+        nlohmann::json report;
+        report["scenario"] = asked_for;
+        report["pass"] = false;
+        report["reason"] = reason;
+
+        const filepath out_path{ report_path };
+        if (out_path.has_parent_path()) {
+          std::error_code ec;
+          std::filesystem::create_directories(out_path.parent_path(), ec);
+        }
+        std::ofstream out(out_path);
+        out << report.dump(2);
+        out.close();
+
+        CORE_LOG_ERROR("[HARNESS] FAIL - {}; report written to '{}'", reason, report_path);
+        return false;
+      }
+
+     private:
+      std::string asked_for;
+      std::string report_path;
+    };
+
+  }  // namespace
 
   scope<harness_scenario> harness_driver::create_scenario(std::string_view scenario_name) {
     if (scenario_name == "soak") {
@@ -20,9 +70,10 @@ namespace other {
       return make_scope<stress_scenario>();
     }
 
-    /// future scenarios (replay, ...) register here
-    CORE_LOG_ERROR("[HARNESS] unknown scenario '{}', falling back to 'soak'", scenario_name);
-    return make_scope<soak_scenario>();
+    /// a scenario that is not here was once run as the soak in its place, and its gate
+    ///  then read the soak's verdict or none
+    CORE_LOG_ERROR("[HARNESS] unknown scenario '{}'", scenario_name);
+    return make_scope<refused_scenario>(scenario_name);
   }
 
   void harness_driver::on_initialize() {

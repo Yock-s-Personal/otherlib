@@ -149,11 +149,15 @@ namespace other {
       }
     }
     if (elapsed >= next_sample_at) {
+      /// as the soak does: the lines the Console keeps are not growth. a slow build warns
+      ///  of dropped simulation time many times a run, and each warning is a line
+      host.get_event_system()->trigger_event("console.clear");
       samples.push_back(take_memory_sample(elapsed, frame_index));
       next_sample_at += sample_interval_seconds;
     }
     if (elapsed >= duration_seconds) {
       CORE_LOG_INFO("[STRESS] duration reached after {} frames", frame_index);
+      host.get_event_system()->trigger_event("console.clear");
       samples.push_back(take_memory_sample(elapsed, frame_index));
       finishing = true;
       return false;

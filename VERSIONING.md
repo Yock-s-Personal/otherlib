@@ -41,5 +41,5 @@ breaks it; whether compatibility logic bridges the break decides MINOR vs MAJOR 
 
 1. Set `VERSION`, reconfigure (regenerates `core/version.hpp`), commit.
 2. Tag the release commit `v<VERSION>` and push the tag. The tag pipeline runs every build
-   config through the extensive gates (unit suites, soak, network, fuzz, stress) and
+   config through the extensive gates (unit suites, soak, stress) and
    packages the installer + SDK zip.

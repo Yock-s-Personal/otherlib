@@ -49,7 +49,7 @@ namespace other {
     ostd::vector<memory_sample> samples;
 
     double elapsed_now() const;
-    void take_sample(double elapsed);
+    void take_sample(driver& host, double elapsed);
     void cycle_scene(driver& host);
   };
 

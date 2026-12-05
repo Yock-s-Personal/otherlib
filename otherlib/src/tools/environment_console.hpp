@@ -31,6 +31,10 @@ namespace other {
   };
 
   class environment_console {
+#ifdef OTHER_TEST_ENVIRONMENT
+    friend class environment_console_tests;
+#endif
+
    public:
     static void initialize(lua_script* console_script);
     static inline bool is_initialized() {

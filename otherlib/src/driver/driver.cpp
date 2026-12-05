@@ -206,6 +206,16 @@ namespace other {
       set("memory.bytes-used", memory.used_memory);
       set("memory.large-allocations", memory.large_allocations);
       set("memory.large-bytes", memory.large_memory);
+
+      /// the two totals only ever grow, and read as memory that is never given back: what
+      ///  the frames since the last summary added to them is told beside them. the arena
+      ///  is the program's, so what was counted before is kept for the program too
+      static size_t made_before = memory.total_allocations;
+      static size_t asked_before = memory.requested_memory;
+      stats.add_count(stats.find_or_add("memory.allocations-a-frame", engine_stats::kind::COUNT), memory.total_allocations - made_before);
+      stats.add_count(stats.find_or_add("memory.bytes-a-frame", engine_stats::kind::COUNT), memory.requested_memory - asked_before);
+      made_before = memory.total_allocations;
+      asked_before = memory.requested_memory;
     }
 
     if (driver_kernel_ptr->has_core_system<asset_system>()) {

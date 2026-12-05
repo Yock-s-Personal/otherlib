@@ -405,6 +405,9 @@ namespace other {
 
   void asset_handler::unload_asset(natural_t asset_id) {
     PROFILE_SECTION("asset_handler::unload_asset");
+    if (was_unloaded(asset_id)) {
+      return;
+    }
     auto state_itr = asset_states.find(asset_id);
     if (state_itr == asset_states.end()) {
       CORE_LOG_ERROR("Asset state machine not found for asset ID: {}", asset_id);
@@ -679,7 +682,7 @@ namespace other {
     if (it != asset_states.end()) {
       return it->second.get_current_state();
     }
-    return asset_state::ERROR_STATE;
+    return was_unloaded(asset_id) ? asset_state::UNLOADED : asset_state::ERROR_STATE;
   }
 
   natural_t asset_handler::get_asset_hash(natural_t asset_id) const {
@@ -941,6 +944,11 @@ namespace other {
         runtime_by_stable.erase(it.first->second.stable_id);
         asset_states.erase(state_itr);
         ++table_changes;
+      } else {
+        /// its state record stayed for good, one more for each unload: a scene that was
+        ///  left and come back to grew the program without end
+        unloaded_ids.insert(std::ranges::lower_bound(unloaded_ids, id), id);
+        asset_states.erase(state_itr);
       }
 
       pending_itr->second.pipeline = nullptr;
@@ -1151,7 +1159,7 @@ namespace other {
 
     const dependency_snapshot::node& n = snapshot.nodes[slot];
     const natural_t id = runtime_id(n.stable_id);
-    if (id != 0 && !asset_loaded(id) && asset_states.contains(id)) {
+    if (id != 0 && !asset_loaded(id) && asset_exists(id)) {
       return;
     }
 

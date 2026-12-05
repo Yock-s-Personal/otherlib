@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "memory/arena.hpp"
 #include "serialization/component_codec.hpp"
 
 #include "object/animation_component.hpp"
@@ -174,6 +175,40 @@ namespace other {
     ASSERT_TRUE(rig.unloaded(good));
     rig.step();
     EXPECT_EQ(loaded.size(), 1u);
+  }
+
+  TEST_F(asset_hold_tests, a_file_held_and_let_go_many_times_leaves_nothing_but_its_ids) {
+    asset_rig rig;
+    const filepath walk = rig.clip("walk");
+    arena* memory = subsystem<arena>::get();
+
+    /// each time round is a new asset with a new id: what an unloaded one leaves behind
+    ///  is there once for each
+    constexpr uint32_t kSettling = 8;
+    constexpr uint32_t kRounds = 72;
+    size_t settled = 0;
+    natural_t first = 0;
+    natural_t last = 0;
+    for (uint32_t round = 0; round < kRounds; ++round) {
+      last = rig.handler->hold_asset(walk, asset::ANIMATION);
+      ASSERT_NE(last, 0u);
+      ASSERT_TRUE(rig.loaded(last));
+      ASSERT_TRUE(rig.handler->release_hold(last));
+      ASSERT_TRUE(rig.unloaded(last));
+      if (round == 0) {
+        first = last;
+      }
+      if (round + 1 == kSettling) {
+        settled = memory->get_stats().live_allocations;
+      }
+    }
+    ASSERT_NE(last, first);
+    EXPECT_LE(memory->get_stats().live_allocations, settled + 8);
+
+    /// and the first of them is still known for what it is
+    EXPECT_TRUE(rig.handler->asset_exists(first));
+    EXPECT_EQ(rig.handler->get_asset_state(first), asset_state::UNLOADED);
+    EXPECT_EQ(rig.handler->get_asset_state(last + 1000), asset_state::ERROR_STATE);
   }
 
 }  // namespace other

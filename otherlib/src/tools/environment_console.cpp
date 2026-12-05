@@ -82,6 +82,11 @@ namespace other {
           .message_type = type_flags,
           .timestamp = input.timestamp,
         });
+        /// every line the log window shows comes through here: without the limit each one
+        ///  was kept for as long as the program ran
+        if (history_lines().size() > max_history_lines) {
+          history_lines().erase(history_lines().begin());
+        }
 
         if (is_command && console_lua_script != nullptr) {
           console_lua_script->call_function<void>("__handle_console_command", std::string(input.input_text));

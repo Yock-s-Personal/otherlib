@@ -173,6 +173,9 @@ namespace other {
     virtual void set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) = 0;
     virtual glm::vec3 get_gravity(natural_t world_id, const physics_world* world) const = 0;
 
+    /// the bodies the next step will move: what is asleep costs a step next to nothing
+    virtual size_t awake_body_count(natural_t world_id, const physics_world* world) const = 0;
+
     /// sweep a kinematic body toward the target pose over one fixed step, with contact response
     virtual void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) = 0;
 

@@ -617,7 +617,7 @@ namespace other {
   }
 
   natural_t asset_handler::get_asset_hash(natural_t asset_id) const {
-    PROFILE_SECTION("asset_handler::get_asset_hash");
+    PROFILE_SECTION_VERBOSE("asset_handler::get_asset_hash");
     if (auto it = loaded_assets.find(asset_id); it != loaded_assets.end()) {
       return it->second.path_hash;
     }

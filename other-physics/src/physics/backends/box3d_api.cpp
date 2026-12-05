@@ -413,6 +413,10 @@ namespace other {
     return from_b3(b3World_GetGravity(world_state(world_id).world));
   }
 
+  size_t box3d_api::awake_body_count(natural_t world_id, const physics_world* world) const {
+    return static_cast<size_t>(b3World_GetAwakeBodyCount(world_state(world_id).world));
+  }
+
   void box3d_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
                                 const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Box3D body teleport.");

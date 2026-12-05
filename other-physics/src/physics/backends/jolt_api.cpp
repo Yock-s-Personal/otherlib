@@ -543,6 +543,10 @@ namespace other {
     return { gravity.GetX(), gravity.GetY(), gravity.GetZ() };
   }
 
+  size_t jolt_api::awake_body_count(natural_t world_id, const physics_world* world) const {
+    return world_state(world_id).system->GetNumActiveBodies(JPH::EBodyType::RigidBody);
+  }
+
   void jolt_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
                                const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Jolt body teleport.");

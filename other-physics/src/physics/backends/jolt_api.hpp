@@ -43,6 +43,7 @@ namespace other {
     bool apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) override;
     void set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) override;
     glm::vec3 get_gravity(natural_t world_id, const physics_world* world) const override;
+    size_t awake_body_count(natural_t world_id, const physics_world* world) const override;
     void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) override;
 
     bool set_body_shape(natural_t world_id, physics_world* world, physics_body* body,

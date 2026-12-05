@@ -206,6 +206,10 @@ namespace other {
     return physics_api()->get_gravity(world_id, this);
   }
 
+  size_t physics_world::awake_body_count() const {
+    return physics_api()->awake_body_count(world_id, this);
+  }
+
   integer_t physics_world::create_fixed_joint(physics_body* body_a, physics_body* body_b) {
     OTHER_ASSERT(body_a != nullptr && body_b != nullptr, "Cannot weld a null physics body.");
     return physics_api()->create_fixed_joint(world_id, this, body_a, body_b);

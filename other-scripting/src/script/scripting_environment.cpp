@@ -625,7 +625,7 @@ namespace other {
     if (parent == nullptr || parent->behavior_handles.empty()) {
       return;
     }
-    PROFILE_SECTION("scripting_environment::call_behaviors");
+    PROFILE_SECTION_VERBOSE("scripting_environment::call_behaviors");
 
     const bool to_enabled = callback == behavior_callback::RENDER;
     for (size_t i = 0; i < parent->behavior_handles.size(); ++i) {

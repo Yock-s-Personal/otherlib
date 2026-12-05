@@ -642,13 +642,18 @@ namespace other {
       storage->physics->step_simulation(delta_time);  /// exactly one fixed step
       step_contacts.clear();
       storage->physics->drain_contacts(step_contacts);
+      PROFILE_PLOT_VALUE("contacts a step", step_contacts.size());
       dispatch_contact_events(step_contacts);  /// scripts hear contacts before their FixedUpdate
       check_joint_breaks(delta_time);
     }
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
-      comp.fixed_update(delta_time);
-    });
+    {
+      /// one zone for them all: a zone a call was eleven thousand zones a frame
+      PROFILE_SECTION("scene::fixed_update--behaviors");
+      storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
+        comp.fixed_update(delta_time);
+      });
+    }
 
     if (sol::protected_function on_fixed_update_fn = (*storage->sandbox)["OnSceneFixedUpdate"]; on_fixed_update_fn.valid()) {
       sol::protected_function_result result = on_fixed_update_fn(delta_time);
@@ -1234,11 +1239,19 @@ namespace other {
       /// presentation sync: entity transforms show the buffered fixed-step poses blended up
       ///  to this frame's leftover time; physics state itself only advances in fixed_update
       sync_physics_transforms(static_cast<float>(fixed_accumulator / step));
+
+      /// a capture says what it was a capture of: without these a frame's cost has no scale
+      PROFILE_PLOT_VALUE("scene objects", get_num_objects());
+      PROFILE_PLOT_VALUE("bodies awake", storage->physics->awake_body_count());
+      PROFILE_PLOT_VALUE("fixed steps a frame", steps);
     }
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
-      comp.update(delta_time);
-    });
+    {
+      PROFILE_SECTION("scene::update--behaviors");
+      storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
+        comp.update(delta_time);
+      });
+    }
 
     if ((*storage->sandbox)["OnSceneUpdate"].valid()) {
       sol::protected_function on_update_fn = (*storage->sandbox)["OnSceneUpdate"];
@@ -1347,19 +1360,19 @@ namespace other {
 
   scene_object* scene::get_parent(natural_t id) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent");
+    PROFILE_SECTION_VERBOSE("scene::get_parent");
     return storage->tree.get_parent(id);
   }
 
   const scene_object* scene::get_parent(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent_const");
+    PROFILE_SECTION_VERBOSE("scene::get_parent_const");
     return const_cast<scene*>(this)->get_parent(id);
   }
 
   scene_object* scene::get_parent(scene_object* object) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent");
+    PROFILE_SECTION_VERBOSE("scene::get_parent");
     if (object == nullptr) {
       return nullptr;
     }
@@ -1368,7 +1381,7 @@ namespace other {
 
   const scene_object* scene::get_parent(const scene_object* object) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent_const");
+    PROFILE_SECTION_VERBOSE("scene::get_parent_const");
     if (object == nullptr) {
       return nullptr;
     }
@@ -1675,14 +1688,14 @@ namespace other {
 
   bool scene::has_object(const std::string_view name) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::has_object_by_id");
+    PROFILE_SECTION_VERBOSE("scene::has_object_by_id");
     auto* node = storage->tree.find_object_by_name(name);
     return node != nullptr;
   }
 
   bool scene::has_object(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::has_object_by_id");
+    PROFILE_SECTION_VERBOSE("scene::has_object_by_id");
     /// asked with an id from anywhere, a script's included: one past the tree is not an object
     if (id >= scene_tree::kMaxNodes) {
       return false;
@@ -1721,7 +1734,7 @@ namespace other {
 
   const scene_object& scene::get_object(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_object_const");
+    PROFILE_SECTION_VERBOSE("scene::get_object_const");
     const scene_tree::node* node = storage->tree.node_at(id);
     OTHER_ASSERT(node != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
     OTHER_ASSERT(node->object != nullptr, "Scene object with ID {} no longer exists.", id);

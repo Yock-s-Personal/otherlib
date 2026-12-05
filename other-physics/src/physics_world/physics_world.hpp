@@ -59,6 +59,7 @@ namespace other {
 
     void set_gravity(const glm::vec3& gravity);
     glm::vec3 get_gravity() const;
+    size_t awake_body_count() const;
 
     /// rebuilds the body's collider from its authored desc; geometry required for hull/mesh,
     ///  fit_bounds for fit_render_bounds. a build that can't proceed leaves `applied` untouched for retry

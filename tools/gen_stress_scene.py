@@ -258,6 +258,7 @@ def arena(made, scale):
   with open(path, "w", newline="\n") as f:
     f.write("\n".join(scene.out) + "\n")
   print(f"wrote {made['out']}: {scene.next_id - 1} objects, {bodies} bodies")
+  return scene.next_id - 1, bodies
 
 
 def main():

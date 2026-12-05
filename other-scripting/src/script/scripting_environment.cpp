@@ -177,6 +177,7 @@ namespace other {
       retire_behavior(obj, i);
     }
     obj->behavior_handles.clear();
+    ++behaviors_changed;
 
     if (obj->dotnet_object != nullptr) {
       CORE_LOG_DEBUG(" - destroying .NET object for script object with ID {}", id);
@@ -458,6 +459,7 @@ namespace other {
     handle.managed = nullptr;
     handle.instance = instance;
     handle.callbacks = callbacks;
+    ++behaviors_changed;
     handle.awake = false;
     handle.running = false;
     handle.started = false;
@@ -489,6 +491,7 @@ namespace other {
     handle.managed = behavior_dotnet_obj;
     handle.instance = behavior_dotnet_obj->managed_object;
     handle.callbacks = callbacks;
+    ++behaviors_changed;
     handle.awake = false;
     handle.running = false;
     handle.started = false;
@@ -599,6 +602,7 @@ namespace other {
     handle.managed = nullptr;
     handle.instance = nullptr;
     handle.callbacks = 0;
+    ++behaviors_changed;
     handle.awake = false;
     handle.running = false;
     handle.started = false;
@@ -620,12 +624,44 @@ namespace other {
     }
   }
 
+  bool scripting_environment::hears(integer_t id, const uint32_t callbacks) {
+    const script_object* parent = get_object(id);
+    if (parent == nullptr) {
+      return false;
+    }
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance != nullptr && (handle.callbacks & callbacks) != 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  uint32_t scripting_environment::heard_now(integer_t id) {
+    const script_object* parent = get_object(id);
+    if (parent == nullptr) {
+      return 0;
+    }
+    constexpr uint32_t kStart = behavior_callback_bit(behavior_callback::START);
+    uint32_t heard = 0;
+    for (const script_object::behavior_handle& handle : parent->behavior_handles) {
+      if (handle.instance == nullptr) {
+        continue;
+      }
+      heard |= handle.callbacks & ~kStart;
+      if (handle.running && !handle.started && (handle.callbacks & kStart) != 0) {
+        heard |= kStart;
+      }
+    }
+    return heard;
+  }
+
   void scripting_environment::call_behaviors(integer_t id, behavior_callback callback, const void* data) {
     script_object* parent = get_object(id);
     if (parent == nullptr || parent->behavior_handles.empty()) {
       return;
     }
-    PROFILE_SECTION("scripting_environment::call_behaviors");
+    PROFILE_SECTION_VERBOSE("scripting_environment::call_behaviors");
 
     const bool to_enabled = callback == behavior_callback::RENDER;
     for (size_t i = 0; i < parent->behavior_handles.size(); ++i) {
@@ -919,6 +955,7 @@ namespace other {
     });
     if (it != parent->behavior_handles.end()) {
       parent->behavior_handles.erase(it);
+      ++behaviors_changed;
     }
     CORE_LOG_DEBUG("[script {}] behavior '{}' detached", parent_id, behavior_name);
   }
@@ -934,6 +971,7 @@ namespace other {
       retire_behavior(parent, i);
     }
     parent->behavior_handles.clear();
+    ++behaviors_changed;
   }
 
   void scripting_environment::keep_dotnet_behavior_fields(int32_t dotnet_type_id) {

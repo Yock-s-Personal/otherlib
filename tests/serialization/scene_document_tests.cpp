@@ -4,6 +4,10 @@
  * document-level scene persistence: the field codec, component codecs (payload<->toml),
  * and the .oscn/.oscnb readers/writers - no live scene, no engine boot beyond minimal.
  **/
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+
 #include <gtest/gtest.h>
 
 #include "serialization/component_codec.hpp"
@@ -339,6 +343,32 @@ name = "B"
     EXPECT_TRUE(text.contains("model_asset_id = \"engine://resources/models/crate.fbx\"")) << text;
     EXPECT_TRUE(text.contains("visible = false")) << text;
     EXPECT_TRUE(text.contains("0.25, 0.5, 0.75")) << text;
+  }
+
+  TEST_F(scene_document_tests, a_scene_file_noted_as_good_is_good_until_it_is_written_again) {
+    const filepath file = std::filesystem::temp_directory_path() / "other-noted-scene-test.oscn";
+    {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << "anything";
+    }
+    /// set by hand, so a file an earlier run noted at this place is not this one
+    std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+    EXPECT_FALSE(good_scene_file(file).has_value());
+
+    note_good_scene_file(file, { "one warning" });
+    const opt<ostd::vector<std::string>> noted = good_scene_file(file);
+    ASSERT_TRUE(noted.has_value());
+    ASSERT_EQ(noted->size(), 1u);
+    EXPECT_EQ(noted->front(), "one warning");
+
+    /// written since: what was known of it is known no more
+    std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now());
+    EXPECT_FALSE(good_scene_file(file).has_value());
+
+    std::filesystem::remove(file);
+    EXPECT_FALSE(good_scene_file(file).has_value());
+    note_good_scene_file(file, {});  /// a file that is not there is not noted
+    EXPECT_FALSE(good_scene_file(file).has_value());
   }
 
 }  // namespace other

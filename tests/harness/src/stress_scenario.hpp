@@ -48,11 +48,22 @@ namespace other {
     std::chrono::steady_clock::time_point last_frame_time;
     double next_sample_at = 0.0;
 
+    /// what the run was a run of, for whoever reads the report beside another
+    double load_seconds = 0.0;  /// launch to the end of the scene's first frame
+    size_t scene_objects = 0;
+    size_t awake_first = 0;
+    size_t awake_last = 0;
+    size_t most_contacts = 0;  /// in one step, of the steps a frame ended on
+    uint64_t steps_at_start = 0;
+    uint64_t steps_at_end = 0;
+
     ostd::vector<double> frame_ms;  /// post-warmup frame times
+    ostd::vector<double> frame_at;  /// when each ended, in seconds of the run
     ostd::vector<memory_sample> samples;
 
     double elapsed_now() const;
     void activate_stress_scene(driver& host);
+    void begin_measuring(driver& host);
   };
 
 }  // namespace other

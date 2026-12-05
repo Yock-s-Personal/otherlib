@@ -156,6 +156,7 @@ namespace other {
       }
       model_sources.clear();
       material_assets.clear();
+      ++resource_changes;
 
       if (fallback_white.id != 0) {
         texture::destroy_texture(fallback_white);
@@ -205,6 +206,7 @@ namespace other {
     }
 
     model_sources[handle] = std::move(source);
+    ++resource_changes;
     CORE_LOG_DEBUG("Added model source with handle: {}", handle);
   }
 
@@ -223,6 +225,7 @@ namespace other {
       destroy_model(*it->second);
 
       model_sources.erase(it);
+      ++resource_changes;
       CORE_LOG_DEBUG("Removed model source with handle: {}", handle);
     } else {
       CORE_LOG_ERROR("Model source with handle {} not found.", handle);
@@ -344,13 +347,19 @@ namespace other {
     mat.key = handle;
     mat.revision = ++material_revisions[handle];
     material_assets[handle] = std::move(mat);
+    ++resource_changes;
     CORE_LOG_DEBUG("Added material with handle: {} (revision {})", handle, material_assets[handle].revision);
   }
 
   void renderer_backend::update_material(natural_t handle, material mat) {
     mat.key = handle;
     mat.revision = ++material_revisions[handle];
+    /// one given other values stays where it is; only a new one changes what a handle finds
+    const bool is_new = material_assets.find(handle) == material_assets.end();
     material_assets[handle] = std::move(mat);
+    if (is_new) {
+      ++resource_changes;
+    }
   }
 
   const material* renderer_backend::get_material(natural_t handle) const {
@@ -366,6 +375,7 @@ namespace other {
     auto it = material_assets.find(handle);
     if (it != material_assets.end()) {
       material_assets.erase(it);
+      ++resource_changes;
       CORE_LOG_DEBUG("Removed material with handle: {}", handle);
     } else {
       CORE_LOG_ERROR("Material with handle {} not found.", handle);

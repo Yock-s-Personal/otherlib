@@ -172,7 +172,7 @@ namespace other {
   }
 
   scene_object* scene_tree::get_parent(natural_t id) {
-    PROFILE_SECTION("scene_tree::get_parent");
+    PROFILE_SECTION_VERBOSE("scene_tree::get_parent");
     OTHER_ASSERT(objects != nullptr, "Memory pool for scene objects is not initialized.");
     OTHER_ASSERT(nodes != nullptr, "Node array is not initialized.");
     OTHER_ASSERT(id < kMaxNodes, "ID out of bounds for scene tree nodes.");
@@ -191,7 +191,7 @@ namespace other {
   }
 
   scene_object* scene_tree::get_parent(scene_object* object) {
-    PROFILE_SECTION("scene_tree::get_parent");
+    PROFILE_SECTION_VERBOSE("scene_tree::get_parent");
     if (object == nullptr) {
       return nullptr;
     }

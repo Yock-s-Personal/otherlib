@@ -34,7 +34,7 @@ namespace other {
   }
 
   void* arena::allocate(size_t size, size_t alignment) {
-    PROFILE_SECTION("arena::allocate");
+    PROFILE_SECTION_VERBOSE("arena::allocate");
     OTHER_ASSERT(size > 0, "arena::allocate called with size 0.");
     OTHER_ASSERT(alignment <= page::kAlignment, "arena supports alignment <= {} (requested {}).", page::kAlignment, alignment);
 
@@ -70,7 +70,7 @@ namespace other {
   }
 
   void arena::free(void* ptr, std::size_t size) {
-    PROFILE_SECTION("arena::free");
+    PROFILE_SECTION_VERBOSE("arena::free");
     if (ptr != nullptr) {
       auto* header = static_cast<alloc_header*>(ptr) - 1;
       OTHER_ASSERT(header->magic == kAllocationTag, "arena::free called on a pointer the arena does not own.");
@@ -80,7 +80,7 @@ namespace other {
   }
 
   void arena::free(void* ptr) {
-    PROFILE_SECTION("arena::free");
+    PROFILE_SECTION_VERBOSE("arena::free");
     if (ptr == nullptr) {
       return;
     }

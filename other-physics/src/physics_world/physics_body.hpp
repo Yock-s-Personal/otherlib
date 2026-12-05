@@ -51,6 +51,7 @@ namespace other {
 
     integer_t id = 0;
     uint64_t backend_id = 0;        /// the backend's own id for this body (jolt: BodyID bits)
+    bool contacts_heard = false;    /// someone is told what it touches (physics_world::hear_contacts_of)
     natural_t owner_object_id = 0;  /// scene-tree id of the owning scene object
 
     integer_t shape_id = -1;
@@ -69,6 +70,12 @@ namespace other {
 
     /// what this body was last built from, for the revalidation dirty-check
     settings applied_settings;
+
+    /// its place among the world's bodies whose pose is still changing, -1 while it rests.
+    ///  only those are gone through each step and each frame (physics_world::moving_bodies)
+    integer_t moving_at = -1;
+    uint64_t posed_at = 0;  /// the step its pose was last taken while it was awake
+    bool at_rest = false;   /// still among them and changing no more: let go once it has been shown
 
     glm::mat4 previous_transform = glm::mat4(1.0f);
     glm::mat4 current_transform = glm::mat4(1.0f);

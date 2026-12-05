@@ -46,11 +46,21 @@ namespace other {
       return resolved.found() ? serialization::prefabs().get(resolved.resolved) : nullptr;
     };
     scene_codec_services.resolve_asset = [this](const std::string& path, const filepath& document) -> natural_t {
+      std::string asked = std::format("{}|{}", document.string(), path);
+      if (const auto found = resolved_this_frame.find(asked); found != resolved_this_frame.end()) {
+        if (asset_mgr->asset_loaded(found->second) || asset_mgr->asset_loading(found->second)) {
+          return found->second;
+        }
+      }
       const asset_path resolved = resolve_asset_path(path, document);
       if (!resolved.found()) {
         return 0;
       }
-      return begin_asset_load(resolved.resolved);
+      const natural_t id = begin_asset_load(resolved.resolved);
+      if (id != 0) {
+        resolved_this_frame.insert_or_assign(std::move(asked), id);
+      }
+      return id;
     };
 
     watch_assets = get_driver().get_config_value<bool>("filesystem.watch-assets", false);
@@ -119,6 +129,8 @@ namespace other {
 
   void asset_system::tick(driver_kernel* kernel, double dt) {
     PROFILE_SECTION("asset_system::tick");
+    resolved_this_frame.clear();
+    saved_paths_this_frame.clear();
     asset_mgr->update_pipelines();
     /// once, when a requested full unload has drained. not on any tick with nothing held:
     ///  that is also true at start-up, before anything has begun loading
@@ -338,7 +350,13 @@ namespace other {
     if (held == nullptr) {
       return "";
     }
-    return held->absolute_path.empty() ? held->virtual_path.generic_string() : to_saved_asset_path(held->absolute_path);
+    if (held->absolute_path.empty()) {
+      return held->virtual_path.generic_string();
+    }
+    if (const auto found = saved_paths_this_frame.find(asset_id); found != saved_paths_this_frame.end()) {
+      return found->second;
+    }
+    return saved_paths_this_frame.emplace(asset_id, to_saved_asset_path(held->absolute_path)).first->second;
   }
 
   asset* asset_system::get_asset_by_virtual_path(const filepath& virtual_path) {

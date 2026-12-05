@@ -43,6 +43,9 @@ namespace other {
     bool apply_body_settings(natural_t world_id, physics_world* world, physics_body* body) override;
     void set_gravity(natural_t world_id, physics_world* world, const glm::vec3& gravity) override;
     glm::vec3 get_gravity(natural_t world_id, const physics_world* world) const override;
+    size_t awake_body_count(natural_t world_id, const physics_world* world) const override;
+    void set_body_heard(natural_t world_id, physics_world* world, physics_body* body, bool heard) override;
+    void hear_every_contact(natural_t world_id, physics_world* world, bool every) override;
     void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) override;
 
     bool set_body_shape(natural_t world_id, physics_world* world, physics_body* body,
@@ -51,6 +54,7 @@ namespace other {
 
     void step_simulation(natural_t world_id, physics_world* world, double delta_time) override;
     void update_active_transforms(natural_t world_id, physics_world* world, double delta_time) override;
+    glm::mat4 body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const override;
 
     void drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) override;
 
@@ -94,7 +98,7 @@ namespace other {
     /// raw-owned: jolt_world is cpp-local (JPH kept out of headers) and map values must be complete
     ostd::map<natural_t, jolt_world*> jolt_worlds;
 
-    /// main-thread scratch for per-step contact drains (std:: - carries events queued by jolt workers)
+    /// main-thread scratch for per-step contact drains
     ostd::vector<contact_event> scratch_events;
 
     jolt_world& world_state(natural_t world_id);

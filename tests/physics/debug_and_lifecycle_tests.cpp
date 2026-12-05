@@ -65,6 +65,7 @@ namespace other {
       scene_object& obj = s.create_object("crate", glm::vec3(0.f, 3.f, 0.f));
       physics_component& crate = add_body(s, obj, physics_body::DYNAMIC);
 
+      s.keep_physics_notices(true);  /// contacts are gathered for whoever listens: this does
       s.play();
       bool collided = false;
       for (int i = 0; i < 240 && !collided; ++i) {

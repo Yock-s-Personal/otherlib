@@ -76,7 +76,7 @@ namespace other {
   }  // namespace
 
   void decompose_mat4(const glm::mat4& mat, glm::vec3& out_translation, glm::quat& out_rotation, glm::vec3& out_scale) {
-    PROFILE_SECTION("decompose_mat4");
+    PROFILE_SECTION_VERBOSE("decompose_mat4");
     const float* m = glm::value_ptr(mat);
 
     out_translation.x = 0.f;
@@ -208,7 +208,7 @@ namespace other {
   }
 
   glm::mat4 compose_mat4(const glm::vec3& translation, const glm::quat& rotation, const glm::vec3& scale) {
-    PROFILE_SECTION("compose_mat4");
+    PROFILE_SECTION_VERBOSE("compose_mat4");
     /// the rotation's matrix as glm::mat3_cast writes it, each column times its scale
     const float x = rotation.x;
     const float y = rotation.y;
@@ -246,7 +246,7 @@ namespace other {
   }
 
   glm::mat4 multiply_affine(const glm::mat4& left, const glm::mat4& right) {
-    PROFILE_SECTION("multiply_affine");
+    PROFILE_SECTION_VERBOSE("multiply_affine");
     const float* a = glm::value_ptr(left);
     const float* b = glm::value_ptr(right);
     glm::mat4 out;
@@ -271,7 +271,7 @@ namespace other {
   }
 
   glm::mat4 inverse_affine(const glm::mat4& mat) {
-    PROFILE_SECTION("inverse_affine");
+    PROFILE_SECTION_VERBOSE("inverse_affine");
     const float* m = glm::value_ptr(mat);
     /// the three by three part by its cofactors, and the translation taken back through it
     const float c00 = m[5] * m[10] - m[9] * m[6];

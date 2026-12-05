@@ -55,10 +55,59 @@ namespace other {
     auto* phys_env = subsystem<physics_environment>::get();
     OTHER_ASSERT(phys_env != nullptr, "Physics environment is not initialized.");
 
+    ++steps;
     physics_api()->step_simulation(world_id, this, delta_time);
     /// pull the post-step poses into the previous/current buffer, exactly once per step;
     ///  interpolation between the buffered poses is a pure read and can run per frame
     physics_api()->update_active_transforms(world_id, this, delta_time);
+
+    /// one that was moving and is awake no more has stopped. the step it fell asleep in
+    ///  moved it, so its pose is taken once more, and when two steps agree it is at rest
+    for (physics_body* body : moving) {
+      if (body->posed_at == steps) {
+        continue;
+      }
+      body->previous_transform = body->current_transform;
+      if (body->in_world) {
+        body->current_transform = physics_api()->body_pose(world_id, this, body);
+      }
+      body->at_rest = body->previous_transform == body->current_transform;
+    }
+  }
+
+  void physics_world::take_pose(physics_body* body, const glm::mat4& pose) {
+    OTHER_ASSERT(body != nullptr, "A pose was given for a body that is not there.");
+    body->previous_transform = body->current_transform;
+    body->current_transform = pose;
+    body->posed_at = steps;
+    body->at_rest = false;
+    if (body->moving_at < 0) {
+      body->moving_at = static_cast<integer_t>(moving.size());
+      moving.push_back(body);
+    }
+  }
+
+  void physics_world::forget_moving(physics_body* body) {
+    if (body->moving_at < 0) {
+      return;
+    }
+    /// the last one takes its place
+    const size_t at = static_cast<size_t>(body->moving_at);
+    moving[at] = moving.back();
+    moving[at]->moving_at = static_cast<integer_t>(at);
+    moving.pop_back();
+    body->moving_at = -1;
+    body->at_rest = false;
+  }
+
+  void physics_world::release_rested() {
+    for (size_t i = 0; i < moving.size();) {
+      if (moving[i]->at_rest) {
+        forget_moving(moving[i]);  /// and the one put in its place is looked at next
+      } else {
+        ++i;
+      }
+    }
   }
 
   void physics_world::drain_contacts(ostd::vector<contact_event>& out) {
@@ -206,6 +255,27 @@ namespace other {
     return physics_api()->get_gravity(world_id, this);
   }
 
+  size_t physics_world::awake_body_count() const {
+    return physics_api()->awake_body_count(world_id, this);
+  }
+
+  void physics_world::hear_contacts_of(physics_body* body, const bool heard) {
+    OTHER_ASSERT(body != nullptr, "A body that is not there cannot be heard.");
+    if (body->contacts_heard == heard) {
+      return;
+    }
+    body->contacts_heard = heard;
+    physics_api()->set_body_heard(world_id, this, body, heard);
+  }
+
+  void physics_world::hear_every_contact(const bool every) {
+    if (every_contact_heard == every) {
+      return;
+    }
+    every_contact_heard = every;
+    physics_api()->hear_every_contact(world_id, this, every);
+  }
+
   integer_t physics_world::create_fixed_joint(physics_body* body_a, physics_body* body_b) {
     OTHER_ASSERT(body_a != nullptr && body_b != nullptr, "Cannot weld a null physics body.");
     return physics_api()->create_fixed_joint(world_id, this, body_a, body_b);
@@ -278,6 +348,12 @@ namespace other {
   void physics_world::teleport_body(physics_body* body, const glm::mat4& world_transform, const teleport_options& how) {
     OTHER_ASSERT(body != nullptr, "Cannot teleport a null physics body.");
     physics_api()->teleport_body(world_id, this, body, world_transform, how);
+    /// one put somewhere while it rests is shown there by the next frame all the same
+    if (body->moving_at < 0) {
+      body->moving_at = static_cast<integer_t>(moving.size());
+      moving.push_back(body);
+      body->at_rest = true;
+    }
   }
 
   void physics_world::move_kinematic(physics_body* body, const glm::mat4& world_transform, double step) {
@@ -291,12 +367,11 @@ namespace other {
 
   void physics_world::interpolate_active_transforms(double alpha) {
     PROFILE_SECTION("physics_world::interpolate_active_transforms");
-    for (auto& live_obj : live_objects) {
-      if (live_obj.object == nullptr || !live_obj.object->active) {
-        continue;
+    /// one at rest is shown where it stopped already
+    for (physics_body* body : moving) {
+      if (body->active) {
+        body->interpolated_transform = interpolate_transform(body->previous_transform, body->current_transform, alpha);
       }
-
-      live_obj.object->interpolated_transform = interpolate_transform(live_obj.object->previous_transform, live_obj.object->current_transform, alpha);
     }
   }
 
@@ -308,6 +383,7 @@ namespace other {
       return nullptr;
     }
     auto [body, idx] = physics_bodies->emplace();
+    ++bodies_made;
 
     live_body& live_obj = live_objects[idx];
     OTHER_ASSERT(live_obj.object == nullptr, "Physics body at index {} is already allocated.", idx);
@@ -350,6 +426,7 @@ namespace other {
     live_body& live_obj = live_objects[idx];
     OTHER_ASSERT(live_obj.object == body, "Physics body at index {} does not match the provided body.", idx);
 
+    forget_moving(body);
     physics_api()->unregister_physics_body(world_id, this, live_obj.object);
 
     physics_bodies->free(idx);

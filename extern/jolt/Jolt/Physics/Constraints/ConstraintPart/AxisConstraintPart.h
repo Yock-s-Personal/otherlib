@@ -53,16 +53,17 @@ class AxisConstraintPart
 			//
 			// Euler velocity integration:
 			// v' = v + M^-1 P
+			Vec3 impulse = inLambda * inWorldSpaceAxis;
 			if (ioBody1.IsDynamic())
 			{
 				MotionProperties *mp1 = ioBody1.GetMotionPropertiesUnchecked();
-				mp1->SubLinearVelocityStep((inLambda * mp1->GetInverseMass()) * inWorldSpaceAxis);
+				mp1->SubLinearVelocityStep(mp1->GetInverseMass() * impulse);
 				mp1->SubAngularVelocityStep(inLambda * Vec3::sLoadFloat3Unsafe(mInvI1_R1PlusUxAxis));
 			}
 			if (ioBody2.IsDynamic())
 			{
 				MotionProperties *mp2 = ioBody2.GetMotionPropertiesUnchecked();
-				mp2->AddLinearVelocityStep((inLambda * mp2->GetInverseMass()) * inWorldSpaceAxis);
+				mp2->AddLinearVelocityStep(mp2->GetInverseMass() * impulse);
 				mp2->AddAngularVelocityStep(inLambda * Vec3::sLoadFloat3Unsafe(mInvI2_R2xAxis));
 			}
 			return true;
@@ -135,7 +136,7 @@ class AxisConstraintPart
 	}
 
 public:
-	/// Calculate properties used during the functions below
+	/// Calculate properties used during the functions below. Creates a constraint without spring.
 	/// @param inBody1 The first body that this constraint is attached to
 	/// @param inBody2 The second body that this constraint is attached to
 	/// @param inR1PlusU See equations above (r1 + u)
@@ -146,7 +147,7 @@ public:
 	{
 		float inv_effective_mass = CalculateInverseEffectiveMass(inBody1, inR1PlusU, inBody2, inR2, inWorldSpaceAxis);
 
-		if (inv_effective_mass == 0.0f)
+		if (inv_effective_mass < FLT_MIN)
 			Deactivate();
 		else
 		{
@@ -155,7 +156,7 @@ public:
 		}
 	}
 
-	/// Calculate properties used during the functions below
+	/// Calculate properties used during the functions below. Set inFrequency to zero if you don't want to drive using a spring.
 	/// @param inDeltaTime Time step
 	/// @param inBody1 The first body that this constraint is attached to
 	/// @param inBody2 The second body that this constraint is attached to
@@ -170,13 +171,18 @@ public:
 	{
 		float inv_effective_mass = CalculateInverseEffectiveMass(inBody1, inR1PlusU, inBody2, inR2, inWorldSpaceAxis);
 
-		if (inv_effective_mass == 0.0f)
+		if (inv_effective_mass < FLT_MIN)
 			Deactivate();
-		else
+		else if (inFrequency > 0.0f)
 			mSpringPart.CalculateSpringPropertiesWithFrequencyAndDamping(inDeltaTime, inv_effective_mass, inBias, inC, inFrequency, inDamping, mEffectiveMass);
+		else
+		{
+			mEffectiveMass = 1.0f / inv_effective_mass;
+			mSpringPart.CalculateSpringPropertiesWithBias(inBias);
+		}
 	}
 
-	/// Calculate properties used during the functions below
+	/// Calculate properties used during the functions below. Set inFrequency and inDamping to zero if you don't want to drive using a spring.
 	/// @param inDeltaTime Time step
 	/// @param inBody1 The first body that this constraint is attached to
 	/// @param inBody2 The second body that this constraint is attached to
@@ -191,23 +197,46 @@ public:
 	{
 		float inv_effective_mass = CalculateInverseEffectiveMass(inBody1, inR1PlusU, inBody2, inR2, inWorldSpaceAxis);
 
-		if (inv_effective_mass == 0.0f)
+		if (inv_effective_mass < FLT_MIN)
 			Deactivate();
-		else
+		else if (inStiffness > 0.0f || inDamping > 0.0f)
 			mSpringPart.CalculateSpringPropertiesWithStiffnessAndDamping(inDeltaTime, inv_effective_mass, inBias, inC, inStiffness, inDamping, mEffectiveMass);
+		else
+		{
+			mEffectiveMass = 1.0f / inv_effective_mass;
+			mSpringPart.CalculateSpringPropertiesWithBias(inBias);
+		}
 	}
 
-	/// Selects one of the above functions based on the spring settings
-	inline void					CalculateConstraintPropertiesWithSettings(float inDeltaTime, const Body &inBody1, Vec3Arg inR1PlusU, const Body &inBody2, Vec3Arg inR2, Vec3Arg inWorldSpaceAxis, float inBias, float inC, const SpringSettings &inSpringSettings)
+	/// Calculate properties used during the functions below based on inSpringSettings.
+	/// Turns to a hard limit when inSpringSettings has stiffness / frequency = 0
+	inline void					CalculateConstraintPropertiesWithSettingsForLimit(float inDeltaTime, const Body &inBody1, Vec3Arg inR1PlusU, const Body &inBody2, Vec3Arg inR2, Vec3Arg inWorldSpaceAxis, float inBias, float inC, const SpringSettings &inSpringSettings)
 	{
 		float inv_effective_mass = CalculateInverseEffectiveMass(inBody1, inR1PlusU, inBody2, inR2, inWorldSpaceAxis);
 
-		if (inv_effective_mass == 0.0f)
+		if (inv_effective_mass < FLT_MIN)
 			Deactivate();
-		else if (inSpringSettings.mMode == ESpringMode::FrequencyAndDamping)
-			mSpringPart.CalculateSpringPropertiesWithFrequencyAndDamping(inDeltaTime, inv_effective_mass, inBias, inC, inSpringSettings.mFrequency, inSpringSettings.mDamping, mEffectiveMass);
+		else if (!inSpringSettings.HasStiffness())
+		{
+			mEffectiveMass = 1.0f / inv_effective_mass;
+			mSpringPart.CalculateSpringPropertiesWithBias(inBias);
+		}
 		else
-			mSpringPart.CalculateSpringPropertiesWithStiffnessAndDamping(inDeltaTime, inv_effective_mass, inBias, inC, inSpringSettings.mStiffness, inSpringSettings.mDamping, mEffectiveMass);
+			mSpringPart.CalculateSpringPropertiesWithSettings(inDeltaTime, inv_effective_mass, inBias, inC, inSpringSettings, mEffectiveMass);
+	}
+
+	/// Calculate properties used during the functions below based on inSpringSettings.
+	/// Assumes the spring has either stiffness or damping.
+	inline void					CalculateConstraintPropertiesWithSettingsForMotor(float inDeltaTime, const Body &inBody1, Vec3Arg inR1PlusU, const Body &inBody2, Vec3Arg inR2, Vec3Arg inWorldSpaceAxis, float inBias, float inC, const SpringSettings &inSpringSettings)
+	{
+		JPH_ASSERT(inSpringSettings.HasStiffnessOrDamping());
+
+		float inv_effective_mass = CalculateInverseEffectiveMass(inBody1, inR1PlusU, inBody2, inR2, inWorldSpaceAxis);
+
+		if (inv_effective_mass < FLT_MIN)
+			Deactivate();
+		else
+			mSpringPart.CalculateSpringPropertiesWithSettings(inDeltaTime, inv_effective_mass, inBias, inC, inSpringSettings, mEffectiveMass);
 	}
 
 	/// Deactivate this constraint
@@ -243,29 +272,32 @@ public:
 	/// @param inMaxLambda Maximum value of constraint impulse to apply (N s)
 	inline bool					SolveVelocityConstraint(Body &ioBody1, Body &ioBody2, Vec3Arg inWorldSpaceAxis, float inMinLambda, float inMaxLambda)
 	{
-		const MotionProperties *mp1 = ioBody1.GetMotionPropertiesUnchecked();
-		const MotionProperties *mp2 = ioBody2.GetMotionPropertiesUnchecked();
-
 		// Calculate jacobian multiplied by linear velocity
-		float jv;
+		Vec3 acc;
 		if (!ioBody1.IsStatic())
 		{
+			const MotionProperties *mp1 = ioBody1.GetMotionPropertiesUnchecked();
+
 			if (!ioBody2.IsStatic())
-				jv = inWorldSpaceAxis.Dot(mp1->GetLinearVelocity() - mp2->GetLinearVelocity());
+			{
+				const MotionProperties *mp2 = ioBody2.GetMotionPropertiesUnchecked();
+				acc = inWorldSpaceAxis * (mp1->GetLinearVelocity() - mp2->GetLinearVelocity());
+				acc -= Vec3::sLoadFloat3Unsafe(mR2xAxis) * mp2->GetAngularVelocity();
+			}
 			else
-				jv = inWorldSpaceAxis.Dot(mp1->GetLinearVelocity());
+				acc = inWorldSpaceAxis * mp1->GetLinearVelocity();
+
+			acc += Vec3::sLoadFloat3Unsafe(mR1PlusUxAxis) * mp1->GetAngularVelocity();
 		}
 		else
 		{
 			JPH_ASSERT(!ioBody2.IsStatic());
-			jv = inWorldSpaceAxis.Dot(-mp2->GetLinearVelocity());
+			const MotionProperties *mp2 = ioBody2.GetMotionPropertiesUnchecked();
+			acc = inWorldSpaceAxis * (-mp2->GetLinearVelocity());
+			acc -= Vec3::sLoadFloat3Unsafe(mR2xAxis) * mp2->GetAngularVelocity();
 		}
 
-		// Calculate jacobian multiplied by angular velocity
-		if (!ioBody1.IsStatic())
-			jv += Vec3::sLoadFloat3Unsafe(mR1PlusUxAxis).Dot(mp1->GetAngularVelocity());
-		if (!ioBody2.IsStatic())
-			jv -= Vec3::sLoadFloat3Unsafe(mR2xAxis).Dot(mp2->GetAngularVelocity());
+		float jv = acc.ReduceSum();
 
 		// Lagrange multiplier is:
 		//
@@ -317,14 +349,15 @@ public:
 			// Solving Constraints' by Erin Catto presented at GDC 2007. On slide 78 it is suggested to split up the Baumgarte
 			// stabilization for positional drift so that it does not actually add to the momentum. We combine an Euler velocity
 			// integrate + a position integrate and then discard the velocity change.
+			Vec3 impulse = lambda * inWorldSpaceAxis;
 			if (ioBody1.IsDynamic())
 			{
-				ioBody1.SubPositionStep((lambda * ioBody1.GetMotionProperties()->GetInverseMass()) * inWorldSpaceAxis);
+				ioBody1.SubPositionStep(ioBody1.GetMotionPropertiesUnchecked()->GetInverseMass() * impulse);
 				ioBody1.SubRotationStep(lambda * Vec3::sLoadFloat3Unsafe(mInvI1_R1PlusUxAxis));
 			}
 			if (ioBody2.IsDynamic())
 			{
-				ioBody2.AddPositionStep((lambda * ioBody2.GetMotionProperties()->GetInverseMass()) * inWorldSpaceAxis);
+				ioBody2.AddPositionStep(ioBody2.GetMotionPropertiesUnchecked()->GetInverseMass() * impulse);
 				ioBody2.AddRotationStep(lambda * Vec3::sLoadFloat3Unsafe(mInvI2_R2xAxis));
 			}
 			return true;

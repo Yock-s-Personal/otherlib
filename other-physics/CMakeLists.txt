@@ -12,7 +12,7 @@ target_sources(other_physics
     src/physics/physics_environment.cpp
 )
 
-# ABI-sensitive defines matching the prebuilt extern/jolt 5.5.1 binaries; no Jolt header escapes
+# ABI-sensitive defines matching the prebuilt extern/jolt 5.7.0 binaries; no Jolt header escapes
 #  this module, so PRIVATE is safe - must become PUBLIC if a header ever includes Jolt
 target_compile_definitions(other_physics
   PRIVATE

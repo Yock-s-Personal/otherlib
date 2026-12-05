@@ -9,6 +9,10 @@
 #include "script/behavior.hpp"
 #include "script/scripting_environment.hpp"
 
+#include "object/script_component.hpp"
+#include "scene/scene.hpp"
+
+#include "asset/asset_handler.hpp"
 #include "other_test.hpp"
 
 namespace other {
@@ -159,6 +163,68 @@ namespace other {
     frame();
     frame();
     EXPECT_EQ(probe("UpdateOnlyUpdates"), 2);
+  }
+
+  /// a stage of a scene's frame goes only to the objects a behaviour of theirs hears it on,
+  ///  found once a frame: one given its behaviour while the scene plays is told from the
+  ///  next frame on, and one that is gone is not looked for
+  TEST_F(behavior_lifecycle_tests, a_scene_tells_the_objects_that_hear_a_stage_as_they_come_and_go) {
+    scene s("StageListeners");
+    scene_object& early = s.create_object("early");
+    const natural_t late_id = s.create_object("late").id;
+    s.create_object("silent");
+    s.get_component<script_component>(&early)->add_behavior("UpdateOnlyBehavior");
+
+    scope<asset_handler> assets = nullptr;
+    const auto frame_of = [&s, &assets]() -> void {
+      s.update(0.01, assets);
+      s.late_update(0.01);
+      s.render_update(0.01);
+    };
+    s.play();
+    int32_t before = probe("UpdateOnlyUpdates");
+    frame_of();
+    EXPECT_EQ(probe("UpdateOnlyUpdates") - before, 1);
+
+    s.get_component<script_component>(s.find_object(late_id))->add_behavior("UpdateOnlyBehavior");
+    before = probe("UpdateOnlyUpdates");
+    frame_of();
+    EXPECT_EQ(probe("UpdateOnlyUpdates") - before, 2);
+
+    s.destroy_object(late_id);
+    before = probe("UpdateOnlyUpdates");
+    frame_of();
+    EXPECT_EQ(probe("UpdateOnlyUpdates") - before, 1);
+    s.stop();
+  }
+
+  /// what an object's behaviours are to hear: START is among it only until they are started
+  TEST_F(behavior_lifecycle_tests, heard_now_has_start_only_until_a_behavior_is_started) {
+    const uint32_t start = behavior_callback_bit(behavior_callback::START);
+    const uint32_t update = behavior_callback_bit(behavior_callback::UPDATE);
+    EXPECT_EQ(env->heard_now(parent_id), 0u);
+
+    env->attach_dotnet_behavior(parent_id, "RecordingBehavior");
+    /// not running yet: nothing is to be started
+    EXPECT_EQ(env->heard_now(parent_id) & start, 0u);
+    EXPECT_NE(env->heard_now(parent_id) & update, 0u);
+
+    env->set_object_playing(parent_id, true);
+    EXPECT_NE(env->heard_now(parent_id) & start, 0u);
+    env->call_behaviors(parent_id, behavior_callback::UPDATE);
+    EXPECT_EQ(env->heard_now(parent_id) & start, 0u);
+    EXPECT_NE(env->heard_now(parent_id) & update, 0u);
+    probe("Clear");
+  }
+
+  TEST_F(behavior_lifecycle_tests, hears_says_whether_an_object_has_a_callback) {
+    const uint32_t collision = behavior_callback_bit(behavior_callback::COLLISION_ENTER);
+    env->attach_dotnet_behavior(parent_id, "UpdateOnlyBehavior");
+    EXPECT_TRUE(env->hears(parent_id, behavior_callback_bit(behavior_callback::UPDATE)));
+    EXPECT_FALSE(env->hears(parent_id, collision));
+
+    env->attach_dotnet_behavior(parent_id, "RecordingBehavior");
+    EXPECT_TRUE(env->hears(parent_id, collision));
   }
 
   TEST_F(behavior_lifecycle_tests, what_physics_reports_arrives_with_its_data) {

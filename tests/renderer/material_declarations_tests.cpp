@@ -30,6 +30,13 @@ namespace other {
       return lines;
     }
 
+    /// reads a file of declarations as the engine does, and counts how often it is asked to
+    int files_described = 0;
+    opt<asset::declared> counting_describer(const filepath& path) {
+      ++files_described;
+      return describe_declarations(path);
+    }
+
   }  // namespace
 
   class material_declarations_tests : public other_test {
@@ -185,6 +192,35 @@ namespace other {
     EXPECT_TRUE(read_material_file(toml).success());
     register_declaration_readers();
     EXPECT_TRUE(read_material_file(declaration).success());
+  }
+
+  TEST_F(material_declarations_tests, a_file_of_declarations_is_read_once_until_it_is_written_again) {
+    const filepath file = write_file("gold.oass", "material gold { roughness = 0.3 }\n");
+    files_described = 0;
+    asset::set_declaration_describer(&counting_describer);
+
+    for (int i = 0; i < 4; ++i) {
+      EXPECT_EQ(asset::get_type_from_declaration(file), asset::MATERIAL);
+      EXPECT_EQ(asset::get_name_from_declaration(file), "gold");
+    }
+    EXPECT_EQ(files_described, 2);  /// once for what it is, once for what it is called
+
+    /// written again, it is read again. the time is set by hand: two writes close together
+    ///  can have one time on a disk that keeps it coarsely
+    write_file("gold.oass", "material silver { roughness = 0.1 }\n");
+    std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds(5));
+    EXPECT_EQ(asset::get_name_from_declaration(file), "silver");
+    EXPECT_EQ(asset::get_name_from_declaration(file), "silver");
+    EXPECT_EQ(files_described, 3);
+
+    /// one that cannot be read is not kept as nothing: it is asked for each time
+    const filepath broken = write_file("broken.oass", "material {\n");
+    files_described = 0;
+    EXPECT_EQ(asset::get_type_from_declaration(broken), asset::EMPTY);
+    EXPECT_EQ(asset::get_type_from_declaration(broken), asset::EMPTY);
+    EXPECT_EQ(files_described, 2);
+
+    register_declaration_readers();
   }
 
   TEST_F(material_declarations_tests, a_footprint_that_is_no_material_is_no_material) {

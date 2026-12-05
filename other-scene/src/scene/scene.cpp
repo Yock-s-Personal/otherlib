@@ -637,18 +637,30 @@ namespace other {
     ++fixed_steps;
 
     if (storage->physics != nullptr) {
-      walk_characters(delta_time);                    /// what walks goes its step, and its entity with it
-      push_kinematic_targets(delta_time);             /// entity transform -> kinematic sweep target
+      walk_characters(delta_time);         /// what walks goes its step, and its entity with it
+      push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
+      hear_contacts();
       storage->physics->step_simulation(delta_time);  /// exactly one fixed step
       step_contacts.clear();
       storage->physics->drain_contacts(step_contacts);
+      PROFILE_PLOT_VALUE("contacts a step", step_contacts.size());
       dispatch_contact_events(step_contacts);  /// scripts hear contacts before their FixedUpdate
       check_joint_breaks(delta_time);
     }
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
-      comp.fixed_update(delta_time);
-    });
+    {
+      /// one zone for them all: a zone a call was eleven thousand zones a frame
+      PROFILE_SECTION("scene::fixed_update--behaviors");
+      if (!listeners.found) {
+        find_stage_listeners();
+      }
+      /// by its place and by its id: a behaviour may make an object or let one go, and one
+      ///  that is gone is not there to be told
+      auto* scripts = subsystem<scripting_environment>::get();
+      for (size_t i = 0; i < listeners.fixed_update.size(); ++i) {
+        scripts->call_behaviors(listeners.fixed_update[i], behavior_callback::FIXED_UPDATE);
+      }
+    }
 
     if (sol::protected_function on_fixed_update_fn = (*storage->sandbox)["OnSceneFixedUpdate"]; on_fixed_update_fn.valid()) {
       sol::protected_function_result result = on_fixed_update_fn(delta_time);
@@ -673,22 +685,41 @@ namespace other {
     PROFILE_SECTION("scene::sync_physics_transforms");
     storage->physics->interpolate_active_transforms(alpha);
 
+    const scene_object* top = &root_object();
+    const glm::mat4 top_world = get_world_transform(top->id);
+    const bool top_as_shown = top_world == shown_top;
+    shown_top = top_world;
+
     storage->registry.view<object_handle, physics_component, transform>().each(
-      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
+      [this, top, top_as_shown](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
         physics_body* body = phys_comp.body;
         if (body == nullptr || !body->active || !body->in_world || body->body_type != physics_body::DYNAMIC) {
           return;  /// statics don't move, kinematics are entity-driven, one out of the world is where its object is
         }
 
+        /// a body at rest whose object is still where this put it has nothing to be told.
+        ///  one something else has put elsewhere is put back, and one under an object that
+        ///  may have moved is worked out again, as every one was each frame before
+        const scene_object* parent = get_parent(handle.id);
+        const bool under_the_top = parent == nullptr || (parent == top && top_as_shown);
+        if (body->moving_at < 0 && under_the_top && phys_comp.shown &&
+            trans.local_position == phys_comp.shown_position && trans.local_rotation_quat == phys_comp.shown_rotation) {
+          return;
+        }
+
         /// the body pose is world space, the entity stores local TRS under its parent
         glm::mat4 local = body->interpolated_transform;
-        if (const scene_object* parent = get_parent(handle.id); parent != nullptr) {
+        if (parent != nullptr) {
           local = multiply_affine(inverse_affine(get_world_transform(parent->id)), local);
         }
 
         glm::vec3 unused_scale;  /// physics never writes scale
         decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
+        phys_comp.shown = true;
+        phys_comp.shown_position = trans.local_position;
+        phys_comp.shown_rotation = trans.local_rotation_quat;
       });
+    storage->physics->release_rested();
 
     /// what walks is shown between its last two steps, as a body is. one that was put
     ///  somewhere else since it was last shown is left there: its next step starts from it
@@ -896,30 +927,59 @@ namespace other {
   void scene::revalidate_physics() {
     PROFILE_SECTION("scene::revalidate_physics");
     fit_character_bodies();
-    storage->registry.view<object_handle, physics_component>().each(
-      [this](entt::entity entity, object_handle& handle, physics_component& phys_comp) {
+
+    const scene_object* top = &root_object();
+    /// under a top object that changes nothing, the world's matrix is the object's own
+    const bool top_changes_nothing = get_world_transform(top->id) == glm::mat4(1.f);
+    const bool replica = storage->network.role == replication_role::REPLICA;
+
+    storage->registry.view<object_handle, physics_component, transform>().each(
+      [this, top, top_changes_nothing, replica](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
         if (phys_comp.body == nullptr) {
           return;  /// physics-off profile
         }
 
         /// effective body diverged from the built body (restore, inspector, a script, replica-role
         ///  change). only another type makes the body again, and the fresh one starts shapeless
-        ///  and falls through to the shape check below; anything else the live body takes
-        const physics_body::settings wanted = effective_body_settings(handle.id, phys_comp);
-        if (wanted.body_type != phys_comp.body->applied_settings.body_type) {
+        ///  and falls through to the shape check below; anything else the live body takes.
+        ///  only a replica's body is built as other than its settings say: every other is
+        ///  compared as it stands, with no copy made of it each frame
+        if (replica) {
+          const physics_body::settings wanted = effective_body_settings(handle.id, phys_comp);
+          if (wanted.body_type != phys_comp.body->applied_settings.body_type) {
+            rebuild_physics_body(entity, phys_comp);
+          } else if (!(wanted == phys_comp.body->applied_settings)) {
+            storage->physics->apply_settings(phys_comp.body, wanted);
+          }
+        } else if (phys_comp.settings.body_type != phys_comp.body->applied_settings.body_type) {
           rebuild_physics_body(entity, phys_comp);
-        } else if (!(wanted == phys_comp.body->applied_settings)) {
-          storage->physics->apply_settings(phys_comp.body, wanted);
+        } else if (!(phys_comp.settings == phys_comp.body->applied_settings)) {
+          storage->physics->apply_settings(phys_comp.body, phys_comp.settings);
+        }
+
+        const bool never_built = phys_comp.shape == nullptr;
+        const bool desc_dirty = !never_built && !(phys_comp.settings.shape == phys_comp.shape->applied);
+        if (never_built || desc_dirty) {
+          phys_comp.scale_checked = false;
+          apply_component_shape(entity, phys_comp);
+          return;
+        }
+
+        /// an object right under the top is sized by its own scale: while that is what it
+        ///  was when its shape was last found right, the world's matrix is not taken apart
+        const scene_object* parent = get_parent(handle.id);
+        const bool under_the_top = parent == nullptr || (parent == top && top_changes_nothing);
+        if (under_the_top && phys_comp.scale_checked && trans.local_scale == phys_comp.checked_scale) {
+          return;
         }
 
         glm::vec3 position, scale;
         glm::quat rotation;
         decompose_mat4(get_world_transform(handle.id), position, rotation, scale);
-
-        const bool never_built = phys_comp.shape == nullptr;
-        const bool desc_dirty = !never_built && !(phys_comp.settings.shape == phys_comp.shape->applied);
-        const bool scale_dirty = !never_built && glm::length(scale - phys_comp.shape->applied_scale) > 0.0001f;
-        if (never_built || desc_dirty || scale_dirty) {
+        const bool scale_dirty = glm::length(scale - phys_comp.shape->applied_scale) > 0.0001f;
+        phys_comp.scale_checked = !scale_dirty;
+        phys_comp.checked_scale = trans.local_scale;
+        if (scale_dirty) {
           apply_component_shape(entity, phys_comp);
         }
       });
@@ -942,6 +1002,69 @@ namespace other {
         return;
       }
       storage->physics->move_kinematic(phys_comp.body, get_world_transform(handle.id), step);
+    });
+  }
+
+  void scene::hear_contacts() {
+    storage->physics->hear_every_contact(keeps_physics_notices);
+
+    /// every object has a script component, so this goes through every body: only when a
+    ///  behaviour was made or let go, or a body made, since it last did
+    const auto* scripts = subsystem<scripting_environment>::get();
+    if (scripts == nullptr) {
+      return;
+    }
+    const uint64_t behaviors = scripts->behaviors_changed_count();
+    const uint64_t bodies = storage->physics->bodies_made_count();
+    if (behaviors == heard_behaviors_at && bodies == heard_bodies_at) {
+      return;
+    }
+    heard_behaviors_at = behaviors;
+    heard_bodies_at = bodies;
+
+    PROFILE_SECTION("scene::hear_contacts");
+    storage->registry.view<script_component, physics_component>().each([this](entt::entity entity, script_component& script, physics_component& phys) {
+      if (phys.body != nullptr) {
+        storage->physics->hear_contacts_of(phys.body, script.hears_contacts());
+      }
+    });
+  }
+
+  void scene::find_stage_listeners() {
+    PROFILE_SECTION("scene::find_stage_listeners");
+    listeners.fixed_update.clear();
+    listeners.update.clear();
+    listeners.late_update.clear();
+    listeners.render.clear();
+
+    auto* scripts = subsystem<scripting_environment>::get();
+    if (scripts == nullptr) {
+      return;
+    }
+    /// one that has yet to be started is told so at whichever stage comes first
+    constexpr uint32_t kStart = behavior_callback_bit(behavior_callback::START);
+    constexpr uint32_t kFixedUpdate = kStart | behavior_callback_bit(behavior_callback::FIXED_UPDATE);
+    constexpr uint32_t kUpdate = kStart | behavior_callback_bit(behavior_callback::UPDATE);
+    constexpr uint32_t kLateUpdate = kStart | behavior_callback_bit(behavior_callback::LATE_UPDATE);
+    /// render reaches one that is not running, and starts nothing
+    constexpr uint32_t kRender = behavior_callback_bit(behavior_callback::RENDER);
+    storage->registry.view<script_component>().each([this, scripts](entt::entity entity, const script_component& comp) {
+      const uint32_t heard = comp.script_object_id >= 0 ? scripts->heard_now(comp.script_object_id) : 0;
+      if (heard == 0) {
+        return;
+      }
+      if ((heard & kFixedUpdate) != 0) {
+        listeners.fixed_update.push_back(comp.script_object_id);
+      }
+      if ((heard & kUpdate) != 0) {
+        listeners.update.push_back(comp.script_object_id);
+      }
+      if ((heard & kLateUpdate) != 0) {
+        listeners.late_update.push_back(comp.script_object_id);
+      }
+      if ((heard & kRender) != 0 && comp.object != nullptr) {
+        listeners.render.push_back({ .script_object_id = comp.script_object_id, .object_id = comp.object->id });
+      }
     });
   }
 
@@ -1204,6 +1327,11 @@ namespace other {
     told = delta_time;
     clock += delta_time;
 
+    /// who hears each stage, once for the frame and before any of them is told. one given
+    ///  a behaviour later in the frame hears from the next frame on
+    find_stage_listeners();
+    listeners.found = true;
+
     // check_synchronization_updates();
 
     if (playing && storage->physics != nullptr) {
@@ -1234,11 +1362,20 @@ namespace other {
       /// presentation sync: entity transforms show the buffered fixed-step poses blended up
       ///  to this frame's leftover time; physics state itself only advances in fixed_update
       sync_physics_transforms(static_cast<float>(fixed_accumulator / step));
+
+      /// a capture says what it was a capture of: without these a frame's cost has no scale
+      PROFILE_PLOT_VALUE("scene objects", get_num_objects());
+      PROFILE_PLOT_VALUE("bodies awake", storage->physics->awake_body_count());
+      PROFILE_PLOT_VALUE("fixed steps a frame", steps);
     }
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
-      comp.update(delta_time);
-    });
+    {
+      PROFILE_SECTION("scene::update--behaviors");
+      auto* scripts = subsystem<scripting_environment>::get();
+      for (size_t i = 0; i < listeners.update.size(); ++i) {
+        scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE);
+      }
+    }
 
     if ((*storage->sandbox)["OnSceneUpdate"].valid()) {
       sol::protected_function on_update_fn = (*storage->sandbox)["OnSceneUpdate"];
@@ -1273,9 +1410,13 @@ namespace other {
     PROFILE_SECTION("scene::late_update");
     const double delta_time = real_delta * time_scale_now();
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
-      comp.late_update(delta_time);
-    });
+    if (!listeners.found) {
+      find_stage_listeners();
+    }
+    auto* scripts = subsystem<scripting_environment>::get();
+    for (size_t i = 0; i < listeners.late_update.size(); ++i) {
+      scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE);
+    }
 
     if ((*storage->sandbox)["OnSceneLateUpdate"].valid()) {
       sol::protected_function on_late_update_fn = (*storage->sandbox)["OnSceneLateUpdate"];
@@ -1293,13 +1434,20 @@ namespace other {
     PROFILE_SECTION("scene::render_update");
     const double delta_time = playing ? real_delta * time_scale_now() : real_delta;
 
-    storage->registry.view<script_component>().each([delta_time](entt::entity entity, script_component& comp) {
+    if (!listeners.found) {
+      find_stage_listeners();
+    }
+    auto* scripts = subsystem<scripting_environment>::get();
+    for (size_t i = 0; i < listeners.render.size(); ++i) {
       /// this hook reaches a behaviour that is not running, and one switched off draws nothing
-      if (comp.object != nullptr && !comp.object->active_in_scene) {
-        return;
+      const scene_object* object = find_object(listeners.render[i].object_id);
+      if (object == nullptr || !object->active_in_scene) {
+        continue;
       }
-      comp.render_update(delta_time);
-    });
+      scripts->call_behaviors(listeners.render[i].script_object_id, behavior_callback::RENDER);
+    }
+    /// the frame's last stage: the next frame finds them again
+    listeners.found = false;
 
     if (sol::protected_function on_render_fn = (*storage->sandbox)["OnSceneRender"]; on_render_fn.valid()) {
       sol::protected_function_result result = on_render_fn(delta_time);
@@ -1347,19 +1495,19 @@ namespace other {
 
   scene_object* scene::get_parent(natural_t id) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent");
+    PROFILE_SECTION_VERBOSE("scene::get_parent");
     return storage->tree.get_parent(id);
   }
 
   const scene_object* scene::get_parent(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent_const");
+    PROFILE_SECTION_VERBOSE("scene::get_parent_const");
     return const_cast<scene*>(this)->get_parent(id);
   }
 
   scene_object* scene::get_parent(scene_object* object) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent");
+    PROFILE_SECTION_VERBOSE("scene::get_parent");
     if (object == nullptr) {
       return nullptr;
     }
@@ -1368,7 +1516,7 @@ namespace other {
 
   const scene_object* scene::get_parent(const scene_object* object) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_parent_const");
+    PROFILE_SECTION_VERBOSE("scene::get_parent_const");
     if (object == nullptr) {
       return nullptr;
     }
@@ -1675,14 +1823,14 @@ namespace other {
 
   bool scene::has_object(const std::string_view name) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::has_object_by_id");
+    PROFILE_SECTION_VERBOSE("scene::has_object_by_id");
     auto* node = storage->tree.find_object_by_name(name);
     return node != nullptr;
   }
 
   bool scene::has_object(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::has_object_by_id");
+    PROFILE_SECTION_VERBOSE("scene::has_object_by_id");
     /// asked with an id from anywhere, a script's included: one past the tree is not an object
     if (id >= scene_tree::kMaxNodes) {
       return false;
@@ -1721,7 +1869,7 @@ namespace other {
 
   const scene_object& scene::get_object(natural_t id) const {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("scene::get_object_const");
+    PROFILE_SECTION_VERBOSE("scene::get_object_const");
     const scene_tree::node* node = storage->tree.node_at(id);
     OTHER_ASSERT(node != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
     OTHER_ASSERT(node->object != nullptr, "Scene object with ID {} no longer exists.", id);
@@ -2070,6 +2218,9 @@ namespace other {
     {
       PROFILE_SECTION("scene::prepare_render_data--render_view");
       renderer_backend* backend = subsystem<renderer_backend>::get();
+      /// a scene with nothing to draw is asked with neither, as it always could be
+      const uint64_t asset_changes = asset_handler != nullptr ? asset_handler->tables_changed_count() : 0;
+      const uint64_t resource_changes = backend != nullptr ? backend->resources_changed_count() : 0;
       storage->registry.view<object_handle, render_component>().each([&](const object_handle& handle, render_component& render) {
         if (!render.visible) {
           return;
@@ -2084,73 +2235,90 @@ namespace other {
         if (render.model_asset_id == 0) {
           render.last_model_asset_id = 0;
           render.obj_model = {};
+          render.resolved = {};
           return;
         }
 
-        bool changed = render.last_model_asset_id != render.model_asset_id;
-        if (changed) {
-          if (!asset_handler->asset_exists(render.model_asset_id)) {
-            CORE_LOG_ERROR("Render component model asset ID {} does not exist for object ID {}.", render.model_asset_id, handle.id);
-            // avoids repeated failed lookups and objects don't disappear from scene
-            render.model_asset_id = render.last_model_asset_id;
+        /// what the ids came to is asked of the asset tables and the renderer only when one
+        ///  of those has changed or an id has: this is every drawn object, every frame
+        render_component::resolved_draw& kept = render.resolved;
+        const bool as_kept = kept.asset_changes == asset_changes && kept.resource_changes == resource_changes && kept.model_asset_id == render.model_asset_id &&
+          kept.material_asset_id == render.material_asset_id && render.obj_model.source != nullptr;
+        if (!as_kept) {
+          kept = {};
+
+          bool changed = render.last_model_asset_id != render.model_asset_id;
+          if (changed) {
+            if (!asset_handler->asset_exists(render.model_asset_id)) {
+              CORE_LOG_ERROR("Render component model asset ID {} does not exist for object ID {}.", render.model_asset_id, handle.id);
+              // avoids repeated failed lookups and objects don't disappear from scene
+              render.model_asset_id = render.last_model_asset_id;
+            }
           }
-        }
 
-        /// the same validation dance for the material override; a bad assignment reverts
-        ///  instead of killing the draw
-        if (render.last_material_asset_id != render.material_asset_id && render.material_asset_id != 0) {
-          if (!asset_handler->asset_exists(render.material_asset_id)) {
-            CORE_LOG_ERROR("Render component material asset ID {} does not exist for object ID {}.", render.material_asset_id, handle.id);
-            render.material_asset_id = render.last_material_asset_id;
+          /// the same validation dance for the material override; a bad assignment reverts
+          ///  instead of killing the draw
+          if (render.last_material_asset_id != render.material_asset_id && render.material_asset_id != 0) {
+            if (!asset_handler->asset_exists(render.material_asset_id)) {
+              CORE_LOG_ERROR("Render component material asset ID {} does not exist for object ID {}.", render.material_asset_id, handle.id);
+              render.material_asset_id = render.last_material_asset_id;
+            }
           }
-        }
-        render.last_material_asset_id = render.material_asset_id;
+          render.last_material_asset_id = render.material_asset_id;
 
-        /// either they are the same or we already validated the change
-        const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
-        if (!is_loaded) {
-          return;
-        }
+          /// either they are the same or we already validated the change
+          const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
+          if (!is_loaded) {
+            return;
+          }
 
-        natural_t hash = asset_handler->get_asset_hash(render.model_asset_id);
-        OTHER_ASSERT(hash != 0, "Asset hash is 0 for asset ID {}.", render.model_asset_id);
+          natural_t hash = asset_handler->get_asset_hash(render.model_asset_id);
+          OTHER_ASSERT(hash != 0, "Asset hash is 0 for asset ID {}.", render.model_asset_id);
 
-        ref<model_source> model_src = backend->get_model_source(hash);
-        if (model_src == nullptr) {
-          /// unloaded from the renderer (or mid-reload): drop the draw and forget the stale instance
-          render.obj_model = {};
-          return;
-        }
-        if (render.obj_model.source != model_src.raw_ptr()) {
-          /// first sight of this asset, or a hot reload swapped the source under the same hash
-          render.obj_model = model_src->produce_model();
-        }
+          ref<model_source> model_src = backend->get_model_source(hash);
+          if (model_src == nullptr) {
+            /// unloaded from the renderer (or mid-reload): drop the draw and forget the stale instance
+            render.obj_model = {};
+            return;
+          }
+          if (render.obj_model.source != model_src.raw_ptr()) {
+            /// first sight of this asset, or a hot reload swapped the source under the same hash
+            render.obj_model = model_src->produce_model();
+          }
 
-        /// effective material: component override if registered, else model's imported material per
-        ///  submesh, else nullptr = layout defaults; the key keeps batching stable through async load
-        const material* override_material = nullptr;
-        natural_t material_key = 0;
-        if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
-          material_key = asset_handler->get_asset_hash(render.material_asset_id);
-          override_material = backend->get_material(material_key);
+          /// the model's own shape, checked when it is taken and not once a frame
+          const std::span<const submesh> taken = render.obj_model.source->source_data().submeshes;
+          OTHER_ASSERT(!taken.empty(), "Model source has no submeshes");
+          OTHER_ASSERT(!render.obj_model.submesh_indices.empty(), "Model has no submeshes");
+          for (const uint32_t sm_idx : render.obj_model.submesh_indices) {
+            OTHER_ASSERT(sm_idx < taken.size(), "Submesh index out of bounds");
+            OTHER_ASSERT(render.obj_model.local_submesh_transforms.contains(sm_idx), "Local submesh transform not found for submesh index {}", sm_idx);
+          }
+
+          /// effective material: component override if registered, else model's imported material per
+          ///  submesh, else nullptr = layout defaults; the key keeps batching stable through async load
+          if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
+            kept.material_key = asset_handler->get_asset_hash(render.material_asset_id);
+            kept.override_material = backend->get_material(kept.material_key);
+          }
+          kept.asset_changes = asset_changes;
+          kept.resource_changes = resource_changes;
+          kept.model_asset_id = render.model_asset_id;
+          kept.material_asset_id = render.material_asset_id;
+          render.last_model_asset_id = render.model_asset_id;
         }
+        const material* override_material = kept.override_material;
+        const natural_t material_key = kept.material_key;
 
         model* draw_model = &render.obj_model;
         const std::span<const submesh> submeshes = draw_model->source->source_data().submeshes;
-        OTHER_ASSERT(!submeshes.empty(), "Model source has no submeshes");
-        const ostd::vector<material>& imported_materials = model_src->imported_materials();
+        const ostd::vector<material>& imported_materials = std::as_const(*draw_model->source).imported_materials();
 
         /// by reference: this is every drawn object, every frame, and a copy is an allocation
         const auto& sm_idxs = draw_model->submesh_indices;
-        OTHER_ASSERT(!sm_idxs.empty(), "Model has no submeshes");
         /// where the object is, once for all its submeshes
         const glm::mat4 world_transform = get_world_transform(handle.id);
         for (const auto& sm_idx : sm_idxs) {
-          OTHER_ASSERT(sm_idx < submeshes.size(), "Submesh index out of bounds");
-
-          auto transform_it = draw_model->local_submesh_transforms.find(sm_idx);
-          OTHER_ASSERT(transform_it != draw_model->local_submesh_transforms.end(), "Local submesh transform not found for submesh index {}", sm_idx);
-
           mesh_key key = {
             .model_source_handle = draw_model->source->get_mesh_handle(),
             .render_state = render_polygon_mode::POLYGON_MODE_FILL,
@@ -2225,8 +2393,6 @@ namespace other {
             bone_buff.use_bones = 1;
           }
         }
-
-        render.last_model_asset_id = render.model_asset_id;
       });
     }
 

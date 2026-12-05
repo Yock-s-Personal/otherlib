@@ -36,6 +36,12 @@ namespace other {
     environment().call_behaviors(script_object_id, callback, &contact);
   }
 
+  bool script_component::hears_contacts() const {
+    constexpr uint32_t kContactCallbacks = behavior_callback_bit(behavior_callback::COLLISION_ENTER) | behavior_callback_bit(behavior_callback::COLLISION_EXIT) |
+      behavior_callback_bit(behavior_callback::TRIGGER_ENTER) | behavior_callback_bit(behavior_callback::TRIGGER_EXIT);
+    return script_object_id >= 0 && environment().hears(script_object_id, kContactCallbacks);
+  }
+
   void script_component::dispatch_joint_break(float force) {
     if (script_object_id < 0) {
       return;

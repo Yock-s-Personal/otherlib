@@ -199,6 +199,34 @@ namespace other {
       return 0;
     }
 
+    /// whether it is held already is asked before the file is read or looked for on the
+    ///  disk: a scene asks for the same few files once an object
+    auto absolute_path = std::filesystem::absolute(file_path);
+    natural_t hash = FNV(absolute_path.string());
+    if (const auto hint = id_by_path_hash.find(hash); hint != id_by_path_hash.end()) {
+      if (const auto held = loaded_assets.find(hint->second); held != loaded_assets.end() && held->second.path_hash == hash) {
+        return held->second.id;
+      }
+      if (const auto loading = asset_pipelines.find(hint->second); loading != asset_pipelines.end() && loading->second.loading_asset.path_hash == hash) {
+        if (on_complete != nullptr) {
+          CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), hint->second);
+        }
+        return hint->second;
+      }
+    }
+    if (auto itr = std::ranges::find_if(loaded_assets, [hash](const auto& pair) { return pair.second.path_hash == hash; }); itr != loaded_assets.end()) {
+      id_by_path_hash[hash] = itr->second.id;
+      return itr->second.id;
+    }
+    /// a plan-dispatched load and a direct load (scene instantiation resolving the same
+    //  model) can race; a second pipeline for the same file would double-load the payload
+    if (auto itr = std::ranges::find_if(asset_pipelines, [hash](const auto& pair) { return pair.second.loading_asset.path_hash == hash; }); itr != asset_pipelines.end()) {
+      if (on_complete != nullptr) {
+        CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), itr->second.loading_asset.id);
+      }
+      return itr->second.loading_asset.id;
+    }
+
     if (asset_type == asset::ASSET_DECLARATION) {
       // have to read file and see what it is (.toml)
       asset_type = asset::get_type_from_declaration(file_path);
@@ -216,21 +244,8 @@ namespace other {
       return 0;
     }
 
-    auto absolute_path = std::filesystem::absolute(file_path);
-    natural_t hash = FNV(absolute_path.string());
-    if (auto itr = std::ranges::find_if(loaded_assets, [hash](const auto& pair) { return pair.second.path_hash == hash; }); itr != loaded_assets.end()) {
-      return itr->second.id;
-    }
-    /// a plan-dispatched load and a direct load (scene instantiation resolving the same
-    //  model) can race; a second pipeline for the same file would double-load the payload
-    if (auto itr = std::ranges::find_if(asset_pipelines, [hash](const auto& pair) { return pair.second.loading_asset.path_hash == hash; }); itr != asset_pipelines.end()) {
-      if (on_complete != nullptr) {
-        CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), itr->second.loading_asset.id);
-      }
-      return itr->second.loading_asset.id;
-    }
-
     natural_t asset_id = get_next_asset_id();
+    id_by_path_hash[hash] = asset_id;
     auto [it, success] = asset_pipelines.insert_or_assign(asset_id, pipeline_context{
                                                                       .pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_type),
                                                                       .loading_asset = asset{
@@ -250,6 +265,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(asset_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for asset ID: {}", asset_id);
     CORE_LOG_DEBUG("Beginning load for asset ID: {} (Type: {}, Path: {})", asset_id, asset_type, file_path.string());
 
@@ -301,6 +317,7 @@ namespace other {
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(model_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for model source asset ID: {}", model_id);
     CORE_LOG_DEBUG("Beginning add_model_source_asset for asset ID: {} (Name: {})", model_id, name);
 
@@ -341,6 +358,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert scene asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(scene_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for scene asset ID: {}", scene_id);
     CORE_LOG_DEBUG("Beginning add_scene_asset for asset ID: {} (Name: {})", scene_id, it->second.loading_asset.virtual_path.string());
 
@@ -371,6 +389,7 @@ namespace other {
     OTHER_ASSERT(it != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto [state_it, state_inserted] = asset_states.emplace(pl_id, asset_state_machine{});
+    ++table_changes;
     OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for rendering pipeline asset ID: {}", pl_id);
     CORE_LOG_DEBUG("Beginning add_rendering_pipeline_asset for asset ID: {} (Name: {})", pl_id, it->second.loading_asset.virtual_path.string());
 
@@ -412,6 +431,7 @@ namespace other {
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
 
     loaded_assets.erase(it);
+    ++table_changes;
     pl_itr->second.pipeline->start_unload(
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
@@ -551,6 +571,7 @@ namespace other {
       OTHER_ASSERT(it != loaded_assets.end(), "Asset not found in loaded assets map for asset ID: {}", asset_id);
       asset_to_reload = std::move(it->second);
       loaded_assets.erase(it);
+      ++table_changes;
     }
 
     auto [pl_itr, inserted] = asset_pipelines.emplace(asset_id, pipeline_context{
@@ -617,7 +638,7 @@ namespace other {
   }
 
   natural_t asset_handler::get_asset_hash(natural_t asset_id) const {
-    PROFILE_SECTION("asset_handler::get_asset_hash");
+    PROFILE_SECTION_VERBOSE("asset_handler::get_asset_hash");
     if (auto it = loaded_assets.find(asset_id); it != loaded_assets.end()) {
       return it->second.path_hash;
     }
@@ -729,6 +750,7 @@ namespace other {
     OTHER_ASSERT(pl_itr != asset_pipelines.end(), "Failed to insert asset into loading assets list");
 
     auto rit = loaded_assets.erase(it);
+    ++table_changes;
     pl_itr->second.pipeline->start_unload(
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
@@ -790,6 +812,7 @@ namespace other {
     OTHER_ASSERT(pending_itr != asset_pipelines.end(), "Loaded asset not found in loading assets");
 
     auto [itr, success] = loaded_assets.insert({ id, std::move(pending_itr->second.loading_asset) });
+    ++table_changes;
     OTHER_ASSERT(success, "Failed to insert loaded asset into loaded assets map");
     if (pending_itr->second.on_complete) {
       pending_itr->second.on_complete(&itr->second);
@@ -823,6 +846,7 @@ namespace other {
 
     state_itr->second.handle_event(asset_event::LOAD_FAILED);
     asset_states.erase(state_itr);
+    ++table_changes;
 
     // fully remove it since error occurred
     auto it = unloaded_assets.find(id);
@@ -856,6 +880,7 @@ namespace other {
 
         runtime_by_stable.erase(it.first->second.stable_id);
         asset_states.erase(state_itr);
+        ++table_changes;
       }
 
       pending_itr->second.pipeline = nullptr;
@@ -885,6 +910,7 @@ namespace other {
 
     state_itr->second.handle_event(asset_event::UNLOAD_FAILED);
     asset_states.erase(state_itr);
+    ++table_changes;
 
     // fully remove it since error occurred
     runtime_by_stable.erase(failed_asset.stable_id);

@@ -172,6 +172,9 @@ namespace other {
     inline bool asset_exists(natural_t asset_id) const {
       return asset_states.find(asset_id) != asset_states.end();
     }
+    /// goes up when an asset begins to exist, is loaded, is unloaded or is gone: what
+    ///  asset_exists, asset_loaded and get_asset_hash said before it moved they say now
+    uint64_t tables_changed_count() const { return table_changes; }
 
     inline bool all_assets_unloaded() const {
       return loaded_assets.empty() && asset_pipelines.empty();
@@ -259,6 +262,10 @@ namespace other {
     ostd::unordered_set<natural_t> needs_refresh;
     // stable_id -> id
     ostd::unordered_map<natural_t, natural_t> runtime_by_stable;
+    /// the asset last begun for a path's hash: where load_asset looks first. it is only
+    ///  believed when the asset it names still has that path, so nothing has to keep it right
+    ostd::unordered_map<natural_t, natural_t> id_by_path_hash;
+    uint64_t table_changes = 1;
 
     /// normally we might want to recreate, but if we are closing the editor
     // or doing

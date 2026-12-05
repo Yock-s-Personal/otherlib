@@ -671,6 +671,8 @@ namespace other {
         CORE_LOG_WARN("scene manifest '{}' failed to parse: {}", scene_path.string(), parsed.error);
         return {};
       }
+      /// the scene's own load only asks whether the file is a good one, which is now known
+      serialization::note_good_scene_file(scene_path, parsed.warnings);
 
       auto* fs = subsystem<file_system>::get();
       OTHER_ASSERT(fs != nullptr, "file_system subsystem is not available in parse_scene_manifest");
@@ -705,7 +707,12 @@ namespace other {
       }
       /// component payload refs are load paths, resolved against the working directory -
       //  the same convention codec_services::resolve_asset applies at instantiation
+      /// a scene names the same few files once an object, and a path is looked for once
+      ostd::unordered_set<std::string> asked;
       for (const serialization::component_asset_ref& ref : serialization::collect_scene_asset_refs(*parsed.document)) {
+        if (!asked.insert(ref.path).second) {
+          continue;
+        }
         const asset_path resolved = resolve_asset_path(ref.path, scene_path);
         if (resolved.found()) {
           declare(resolved.resolved, ref.type);

@@ -32,7 +32,7 @@ protected:
 	/// Override to add platform specific device extensions
 	virtual void					GetDeviceExtensions(Array<const char *> &outExtensions)							{ /* Add nothing */ }
 
-	/// Override  to enable specific features
+	/// Override to enable specific features. mPhysicalDevice is set to the selected device when this is called, so you can check if a feature is supported.
 	virtual void					GetEnabledFeatures(VkPhysicalDeviceFeatures2 &ioFeatures)						{ /* Add nothing */ }
 
 	/// Override to check for present support on a given device and queue family
@@ -44,12 +44,29 @@ protected:
 	VkInstance						mInstance = VK_NULL_HANDLE;
 #ifdef JPH_DEBUG
 	VkDebugUtilsMessengerEXT		mDebugMessenger = VK_NULL_HANDLE;
+	PFN_vkDestroyDebugUtilsMessengerEXT mVkDestroyDebugUtilsMessengerEXT = nullptr;
 #endif
 	uint32							mGraphicsQueueIndex = 0;
 	uint32							mPresentQueueIndex = 0;
 	VkQueue							mGraphicsQueue = VK_NULL_HANDLE;
 	VkQueue							mPresentQueue = VK_NULL_HANDLE;
 	VkSurfaceFormatKHR				mSelectedFormat;
+
+	PFN_vkGetInstanceProcAddr		mVkGetInstanceProcAddr = nullptr;
+	PFN_vkGetDeviceProcAddr			mVkGetDeviceProcAddr = nullptr;
+
+	// Pre instance functions
+	PFN_vkCreateInstance			mVkCreateInstance = nullptr;
+	PFN_vkEnumerateInstanceExtensionProperties mVkEnumerateInstanceExtensionProperties = nullptr;
+	PFN_vkEnumerateInstanceLayerProperties mVkEnumerateInstanceLayerProperties = nullptr;
+
+	// Post instance functions
+	PFN_vkCreateDevice				mVkCreateDevice = nullptr;
+	PFN_vkDestroyInstance			mVkDestroyInstance = nullptr;
+	PFN_vkEnumerateDeviceExtensionProperties mVkEnumerateDeviceExtensionProperties = nullptr;
+	PFN_vkEnumeratePhysicalDevices	mVkEnumeratePhysicalDevices = nullptr;
+	PFN_vkGetPhysicalDeviceProperties mVkGetPhysicalDeviceProperties = nullptr;
+	PFN_vkGetPhysicalDeviceQueueFamilyProperties mVkGetPhysicalDeviceQueueFamilyProperties = nullptr;
 };
 
 JPH_NAMESPACE_END

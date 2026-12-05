@@ -13,6 +13,8 @@
 
 namespace other {
 
+  struct material;
+
   struct render_component {
     bool visible = true;
 
@@ -28,6 +30,19 @@ namespace other {
     /// per-instance multiplier folded into the packed base_color at bind time - the
     ///  per-object-color use case without a material asset
     glm::vec4 tint = glm::vec4(1.f);
+
+    /// what the ids above came to when the picture's data last asked, and the two counts
+    ///  it asked under (asset_handler::tables_changed_count, the renderer's
+    ///  resources_changed_count): while neither has moved it does not ask again
+    struct resolved_draw {
+      uint64_t asset_changes = 0;
+      uint64_t resource_changes = 0;
+      natural_t model_asset_id = 0;
+      natural_t material_asset_id = 0;
+      natural_t material_key = 0;
+      const material* override_material = nullptr;
+    };
+    resolved_draw resolved;
   };
 
   struct render_component_lua_proxy {

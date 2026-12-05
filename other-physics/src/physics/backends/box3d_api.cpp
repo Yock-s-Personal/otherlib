@@ -98,6 +98,7 @@ namespace other {
     ostd::map<integer_t, uint64_t> joints;     ///< engine joint id -> b3StoreJointId bits
     integer_t next_joint_id = 0;
     ostd::vector<contact_event> pending;
+    bool every_contact_heard = false;
   };
 
   box3d_world& box3d_api::world_state(natural_t world_id) {
@@ -413,6 +414,18 @@ namespace other {
     return from_b3(b3World_GetGravity(world_state(world_id).world));
   }
 
+  size_t box3d_api::awake_body_count(natural_t world_id, const physics_world* world) const {
+    return static_cast<size_t>(b3World_GetAwakeBodyCount(world_state(world_id).world));
+  }
+
+  void box3d_api::set_body_heard(natural_t world_id, physics_world* world, physics_body* body, const bool heard) {
+    /// the body carries it, and the drain reads it there
+  }
+
+  void box3d_api::hear_every_contact(natural_t world_id, physics_world* world, const bool every) {
+    world_state(world_id).every_contact_heard = every;
+  }
+
   void box3d_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
                                 const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Box3D body teleport.");
@@ -636,19 +649,31 @@ namespace other {
       OTHER_ASSERT(body != nullptr, "Physics body {} in box3d world {} has no engine-side body.", engine_id, world_id);
 
       b3BodyId body_id = b3LoadBodyId(backend_bits);
+      if (!b3Body_IsAwake(body_id)) {
+        continue;
+      }
       glm::vec3 position = from_b3(b3Body_GetPosition(body_id));
       glm::quat rotation = from_b3(b3Body_GetRotation(body_id));
-
-      glm::mat4 transform = compose_mat4(position, rotation, glm::vec3(1.f));
-      body->previous_transform = body->current_transform;
-      body->current_transform = transform;
+      world->take_pose(body, compose_mat4(position, rotation, glm::vec3(1.f)));
     }
+  }
+
+  glm::mat4 box3d_api::body_pose(natural_t world_id, const physics_world* world, const physics_body* body) const {
+    OTHER_ASSERT(body != nullptr, "Physics body is null when its pose was asked for.");
+    const b3BodyId body_id = b3LoadBodyId(body->backend_id);
+    return compose_mat4(from_b3(b3Body_GetPosition(body_id)), from_b3(b3Body_GetRotation(body_id)), glm::vec3(1.f));
   }
 
   void box3d_api::drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during contact drain.");
     box3d_world& bw = world_state(world_id);
-    out.insert(out.end(), bw.pending.begin(), bw.pending.end());
+    for (const contact_event& ev : bw.pending) {
+      const physics_body* a = world->body_by_id(ev.body_a);
+      const physics_body* b = world->body_by_id(ev.body_b);
+      if (bw.every_contact_heard || (a != nullptr && a->contacts_heard) || (b != nullptr && b->contacts_heard)) {
+        out.push_back(ev);
+      }
+    }
     bw.pending.clear();
   }
 

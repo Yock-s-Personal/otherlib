@@ -3,11 +3,15 @@
  **/
 #include "asset/asset.hpp"
 
+#include <filesystem>
+#include <mutex>
+
 #include <toml++/toml.hpp>
 
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "data-structures/std_container.hpp"
 #include "file/path_helpers.hpp"
 
 namespace other {
@@ -42,6 +46,22 @@ namespace other {
 
     constinit asset::declaration_describer declaration_describer_fn = nullptr;
 
+    /// what a file of declarations was last found to declare, by its path and the time it
+    ///  was written. a scene names the same few files once an object, and reading one runs
+    ///  the whole toolchain on it. what could not be read is not kept, and is read again
+    struct described_file {
+      std::filesystem::file_time_type written = {};
+      opt<asset::type> type = std::nullopt;
+      opt<std::string> name = std::nullopt;
+    };
+
+    std::mutex described_lock;
+
+    ostd::unordered_map<std::string, described_file>& described_files() {
+      static ostd::unordered_map<std::string, described_file> files;
+      return files;
+    }
+
     /// what a declaration file that is not TOML declares; nothing, and why in the log, when
     ///  it cannot be said
     opt<asset::declared> describe(const filepath& file_path) {
@@ -60,6 +80,9 @@ namespace other {
 
   void asset::set_declaration_describer(const declaration_describer describer) {
     declaration_describer_fn = describer;
+    /// what was kept is what another reader said
+    std::lock_guard lock(described_lock);
+    described_files().clear();
   }
 
   asset::type asset::get_type_of_file(const filepath& file_path) {
@@ -67,96 +90,139 @@ namespace other {
     return by_ending == asset::ASSET_DECLARATION ? get_type_from_declaration(file_path) : by_ending;
   }
 
-  asset::type asset::get_type_from_declaration(const filepath& file_path) {
-    PROFILE_SECTION("asset::get_type_from_declaration");
-    if (file_path.extension() != ".toml") {
-      const opt<declared> found = describe(file_path);
-      if (!found.has_value()) {
+  namespace {
+
+    template <typename T, typename Read>
+    T described(const filepath& file_path, opt<T> described_file::* kept, const T& nothing, Read&& read) {
+      std::error_code failed;
+      const std::filesystem::file_time_type written = std::filesystem::last_write_time(file_path, failed);
+      if (failed) {
+        return read(file_path);  /// a file that is not there is the reader's to say
+      }
+
+      const std::string key = file_path.string();
+      {
+        std::lock_guard lock(described_lock);
+        described_file& entry = described_files()[key];
+        if (entry.written != written) {
+          entry = { .written = written };
+        }
+        if ((entry.*kept).has_value()) {
+          return *(entry.*kept);
+        }
+      }
+
+      T found = read(file_path);
+      if (found != nothing) {
+        std::lock_guard lock(described_lock);
+        described_file& entry = described_files()[key];
+        if (entry.written == written) {
+          entry.*kept = found;
+        }
+      }
+      return found;
+    }
+
+    asset::type read_type_from_declaration(const filepath& file_path) {
+      if (file_path.extension() != ".toml") {
+        const opt<asset::declared> found = describe(file_path);
+        if (!found.has_value()) {
+          return asset::type::EMPTY;
+        }
+        switch (FNV(found->kind)) {
+          case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
+          case FNV("material"): return asset::type::MATERIAL;
+          case FNV("input-map"): return asset::type::INPUT_MAP;
+          default:
+            CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
+            return asset::type::EMPTY;
+        }
+      }
+
+      toml::table t;
+      try {
+        t = toml::parse_file(file_path.string());
+      } catch (const toml::parse_error& e) {
+        CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
+        return asset::type::EMPTY;
+      } catch (const std::exception& e) {
+        CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
+        return asset::type::EMPTY;
+      } catch (...) {
+        CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
         return asset::type::EMPTY;
       }
-      switch (FNV(found->kind)) {
-        case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
+
+      auto type = t.at_path("asset-type");
+      if (!type) {
+        CORE_LOG_ERROR("Asset type not specified in TOML file: {}", file_path.string());
+        return asset::type::EMPTY;
+      }
+
+      if (!type.is_string()) {
+        CORE_LOG_ERROR("Asset type in TOML file is not a string: {}", file_path.string());
+        CORE_LOG_ERROR("type type: {}", type.type());
+        return asset::type::EMPTY;
+      }
+
+      std::string type_str = type.as_string()->get();
+      switch (FNV(type_str)) {
+        case FNV("rendering-pipeline"): return asset::type::RENDERING_PIPELINE;
+        case FNV("scene"): return asset::type::SCENE;
         case FNV("material"): return asset::type::MATERIAL;
-        case FNV("input-map"): return asset::type::INPUT_MAP;
         default:
-          CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
+          CORE_LOG_ERROR("asset type {} not supported through TOML file: {}", type_str, file_path.string());
           return asset::type::EMPTY;
       }
+
+      OTHER_ASSERT(false, "Unknown asset type specified in TOML file: {}", file_path.string());
     }
 
-    toml::table t;
-    try {
-      t = toml::parse_file(file_path.string());
-    } catch (const toml::parse_error& e) {
-      CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
-      return asset::type::EMPTY;
-    } catch (const std::exception& e) {
-      CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
-      return asset::type::EMPTY;
-    } catch (...) {
-      CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
-      return asset::type::EMPTY;
+    std::string read_name_from_declaration(const filepath& file_path) {
+      if (file_path.extension() != ".toml") {
+        const opt<asset::declared> found = describe(file_path);
+        return found.has_value() ? found->name : std::string{};
+      }
+
+      toml::table t;
+      try {
+        t = toml::parse_file(file_path.string());
+      } catch (const toml::parse_error& e) {
+        CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
+        return "";
+      } catch (const std::exception& e) {
+        CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
+        return "";
+      } catch (...) {
+        CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
+        return "";
+      }
+
+      auto n = t.at_path("name");
+      if (!n) {
+        CORE_LOG_ERROR("Asset name not specified in TOML file: {}", file_path.string());
+        return "";
+      }
+
+      if (!n.is_string()) {
+        CORE_LOG_ERROR("Asset name in TOML file is not a string: {}", file_path.string());
+        CORE_LOG_ERROR("name type: {}", n.type());
+        return "";
+      }
+
+      return n.as_string()->get();
     }
 
-    auto type = t.at_path("asset-type");
-    if (!type) {
-      CORE_LOG_ERROR("Asset type not specified in TOML file: {}", file_path.string());
-      return asset::type::EMPTY;
-    }
+  }  // namespace
 
-    if (!type.is_string()) {
-      CORE_LOG_ERROR("Asset type in TOML file is not a string: {}", file_path.string());
-      CORE_LOG_ERROR("type type: {}", type.type());
-      return asset::type::EMPTY;
-    }
-
-    std::string type_str = type.as_string()->get();
-    switch (FNV(type_str)) {
-      case FNV("rendering-pipeline"): return asset::type::RENDERING_PIPELINE;
-      case FNV("scene"): return asset::type::SCENE;
-      case FNV("material"): return asset::type::MATERIAL;
-      default:
-        CORE_LOG_ERROR("asset type {} not supported through TOML file: {}", type_str, file_path.string());
-        return asset::type::EMPTY;
-    }
-
-    OTHER_ASSERT(false, "Unknown asset type specified in TOML file: {}", file_path.string());
+  asset::type asset::get_type_from_declaration(const filepath& file_path) {
+    PROFILE_SECTION("asset::get_type_from_declaration");
+    return described(file_path, &described_file::type, asset::type::EMPTY, &read_type_from_declaration);
   }
 
   std::string asset::get_name_from_declaration(const filepath& file_path) {
     PROFILE_SECTION("asset::get_name_from_declaration");
-    if (file_path.extension() != ".toml") {
-      const opt<declared> found = describe(file_path);
-      return found.has_value() ? found->name : std::string{};
-    }
-
-    toml::table t;
-    try {
-      t = toml::parse_file(file_path.string());
-    } catch (const toml::parse_error& e) {
-      CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
-      return "";
-    } catch (const std::exception& e) {
-      CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
-      return "";
-    } catch (...) {
-      CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
-      return "";
-    }
-
-    auto n = t.at_path("name");
-    if (!n) {
-      CORE_LOG_ERROR("Asset name not specified in TOML file: {}", file_path.string());
-      return "";
-    }
-
-    if (!n.is_string()) {
-      CORE_LOG_ERROR("Asset name in TOML file is not a string: {}", file_path.string());
-      CORE_LOG_ERROR("name type: {}", n.type());
-      return "";
-    }
-
-    return n.as_string()->get();
+    return described(file_path, &described_file::name, std::string{}, &read_name_from_declaration);
   }
 
   ostd::vector<std::string> asset::get_supported_extensions(asset::type asset_type) {

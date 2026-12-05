@@ -38,6 +38,35 @@ namespace other {
     static double fixed_step() {
       return subsystem<physics_environment>::get()->get_fixed_step();
     }
+
+    /// a crate over a floor, played until the crate has stopped and a frame has shown it there
+    struct rested_crate {
+      scene_object* object = nullptr;
+      physics_component* crate = nullptr;
+      physics_component* floor = nullptr;
+      bool was_moving = false;
+      bool came_to_rest = false;
+    };
+
+    static rested_crate rest_a_crate(scene& s) {
+      scene_object& ground = s.create_object("floor", glm::vec3(0.f, 0.f, 0.f));
+      physics_body::settings slab;
+      slab.body_type = physics_body::STATIC;
+      slab.shape.half_extents = { 20.f, 0.5f, 20.f };
+      rested_crate made;
+      made.floor = &s.add_component<physics_component>(&ground, slab);
+      made.object = &s.create_object("crate", glm::vec3(0.f, 2.f, 0.f));
+      made.crate = &add_body(s, *made.object, physics_body::DYNAMIC);
+
+      s.play();
+      const auto& moving = s.get_storage().physics->moving_bodies();
+      for (int i = 0; i < 900 && !made.came_to_rest; ++i) {
+        tick(s, fixed_step());
+        made.was_moving |= !moving.empty();
+        made.came_to_rest = made.was_moving && moving.empty();
+      }
+      return made;
+    }
   };
 
   TEST_F(physics_simulation_tests, body_spawns_at_entity_pose) {
@@ -292,6 +321,80 @@ namespace other {
     EXPECT_NEAR(pc->body->get_current_position().y, 10.f, 1e-4f);
     /// NB the restored body is default-settings until doc-02's settings serialization +
     ///  revalidation land, so "falls again identically" is asserted there, not here
+  }
+
+  TEST_F(physics_simulation_tests, a_body_that_comes_to_rest_is_gone_through_no_more) {
+    scene s("ComesToRest");
+    const rested_crate made = rest_a_crate(s);
+    ASSERT_TRUE(made.was_moving);
+    ASSERT_TRUE(made.came_to_rest);
+
+    /// neither is among the moving: the floor never was
+    EXPECT_EQ(made.crate->body->moving_at, -1);
+    EXPECT_EQ(made.floor->body->moving_at, -1);
+
+    /// and the object was left where its body stopped, on the floor
+    const glm::vec3 stopped = made.crate->body->get_current_position();
+    EXPECT_NEAR(stopped.y, 1.f, 0.05f);
+    const transform& shown = s.get_transform(made.object);
+    EXPECT_NEAR(shown.local_position.x, stopped.x, 1e-4f);
+    EXPECT_NEAR(shown.local_position.y, stopped.y, 1e-4f);
+    EXPECT_NEAR(shown.local_position.z, stopped.z, 1e-4f);
+
+    /// frames go by and it stays so
+    tick(s, fixed_step(), 30);
+    EXPECT_TRUE(s.get_storage().physics->moving_bodies().empty());
+    EXPECT_NEAR(s.get_transform(made.object).local_position.y, stopped.y, 1e-4f);
+    s.stop();
+  }
+
+  TEST_F(physics_simulation_tests, a_resting_body_s_object_is_put_back_where_its_body_is) {
+    scene s("PutBack");
+    const rested_crate made = rest_a_crate(s);
+    ASSERT_TRUE(made.came_to_rest);
+    const glm::vec3 stopped = made.crate->body->get_current_position();
+
+    /// something writes the object's place and not the body's: a dynamic body's object is
+    ///  where its body is, at rest as much as in flight
+    s.get_transform(made.object).local_position = { 7.f, 9.f, -4.f };
+    tick(s, fixed_step());
+    const transform& shown = s.get_transform(made.object);
+    EXPECT_NEAR(shown.local_position.x, stopped.x, 1e-4f);
+    EXPECT_NEAR(shown.local_position.y, stopped.y, 1e-4f);
+    EXPECT_NEAR(shown.local_position.z, stopped.z, 1e-4f);
+    s.stop();
+  }
+
+  TEST_F(physics_simulation_tests, a_body_woken_from_rest_is_followed_again) {
+    scene s("WokenAgain");
+    const rested_crate made = rest_a_crate(s);
+    ASSERT_TRUE(made.came_to_rest);
+    const float rest_y = s.get_transform(made.object).local_position.y;
+
+    s.get_storage().physics->add_impulse(made.crate->body, { 0.f, 6.f, 0.f });
+    tick(s, fixed_step(), 10);
+    EXPECT_GE(made.crate->body->moving_at, 0);
+    const float flown_y = s.get_transform(made.object).local_position.y;
+    EXPECT_GT(flown_y, rest_y + 0.2f);
+    /// a whole step a frame shows the pose before the last one
+    EXPECT_NEAR(flown_y, made.crate->body->previous_transform[3].y, 1e-4f);
+    s.stop();
+  }
+
+  TEST_F(physics_simulation_tests, a_resting_body_teleported_is_shown_where_it_was_put) {
+    scene s("TeleportedAtRest");
+    const rested_crate made = rest_a_crate(s);
+    ASSERT_TRUE(made.came_to_rest);
+
+    /// the body is moved and not woken, and nothing tells the object: the next frame does
+    glm::mat4 there(1.f);
+    there[3] = glm::vec4(3.f, 1.f, 3.f, 1.f);
+    s.get_storage().physics->teleport_body(made.crate->body, there);
+    tick(s, fixed_step());
+    const transform& shown = s.get_transform(made.object);
+    EXPECT_NEAR(shown.local_position.x, 3.f, 1e-3f);
+    EXPECT_NEAR(shown.local_position.z, 3.f, 1e-3f);
+    s.stop();
   }
 
   TEST_F(physics_simulation_tests, physics_off_scene_is_legal) {

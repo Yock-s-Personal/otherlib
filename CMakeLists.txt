@@ -134,6 +134,9 @@ if(BUILD_PLATFORM STREQUAL "WINDOWS")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -D_SILENCE_ALL_CXX17_DEPRECATION_WARNINGS")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /MP")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /Zc:preprocessor")
+  ## the debug family inlines what is marked inline (glm, the std and entt accessors) and optimises
+  ##  nothing else; the debugger does not step into those
+  add_compile_options("$<$<OR:$<CONFIG:Debug>,$<CONFIG:ProfileD>>:/Ob1>")
   add_compile_definitions("_CRT_SECURE_NO_WARNINGS")
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<OR:$<CONFIG:Debug>,$<CONFIG:ProfileD>>:Debug>DLL")
 else()

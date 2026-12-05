@@ -628,6 +628,100 @@ worker_count = {}
     std::filesystem::remove_all(audio_dir, ec);
   }
 
+  TEST_F(asset_tests, a_failed_load_is_remembered_until_the_file_is_loaded_again) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_and_expect_no_resource_creation(events);
+
+    auto* env = subsystem<audio_environment>::get();
+    ASSERT_NE(env, nullptr);
+    audio_config audio_cfg{};
+    audio_cfg.force_pump_mode = true;
+    ASSERT_TRUE(env->initialize(audio_cfg));
+    struct env_guard {
+      ~env_guard() { subsystem<audio_environment>::shutdown(); }
+    } ___env_guard;
+
+    const filepath audio_dir = std::filesystem::temp_directory_path() / "other-failed-load-tests";
+    std::filesystem::remove_all(audio_dir);
+    std::filesystem::create_directories(audio_dir);
+    ASSERT_NE(subsystem<file_system>::get()->mount_directory("failedloads", audio_dir), nullptr);
+    const filepath wav = audio_dir / "tone.wav";
+    const auto break_file = [](const filepath& file) {
+      std::ofstream broken(file, std::ios::binary | std::ios::trunc);
+      broken << "this is no sound";
+    };
+    break_file(wav);
+
+    /// a file the handler was never asked for has nothing to load again
+    EXPECT_FALSE(handler->load_failed(wav));
+    EXPECT_FALSE(handler->load_again(wav));
+    EXPECT_TRUE(handler->get_failed_loads().empty());
+
+    uint64_t changes = handler->tables_changed_count();
+    ASSERT_NE(handler->load_asset(wav), 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->load_failed(wav); });
+    ASSERT_EQ(handler->get_failed_loads().size(), 1u);
+    EXPECT_EQ(handler->get_failed_loads()[0].kind, asset::AUDIO);
+    EXPECT_TRUE(std::filesystem::equivalent(handler->get_failed_loads()[0].path, wav));
+    /// it is no asset of the handler's, which is why it has to be remembered
+    EXPECT_EQ(handler->get_asset_id_from_path(wav), 0);
+    EXPECT_GT(handler->tables_changed_count(), changes);
+
+    /// still broken: it is asked for anew, is not a failure while it is on its way, and
+    ///  is remembered once
+    ASSERT_TRUE(handler->load_again(wav));
+    EXPECT_FALSE(handler->load_failed(wav));
+    pump_until(io_context, jobs, *handler, [&] { return handler->load_failed(wav); });
+    EXPECT_EQ(handler->get_failed_loads().size(), 1u);
+
+    /// mended on the disk and loaded again: it is an asset, and no failure
+    ASSERT_TRUE(write_test_wav(wav, 0.25f, 8000, 1));
+    ASSERT_TRUE(handler->load_again(wav));
+    const natural_t asset_id = handler->get_asset_id_from_path(wav);
+    ASSERT_NE(asset_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(asset_id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(asset_id), asset_state::LOADED);
+    EXPECT_FALSE(handler->load_failed(wav));
+    EXPECT_TRUE(handler->get_failed_loads().empty());
+    const natural_t clip_hash = handler->get_asset_hash(asset_id);
+    ASSERT_NE(env->get_clip(clip_hash), nullptr);
+    EXPECT_EQ(env->get_clip(clip_hash)->frames, 2000u);
+
+    /// one that is loaded is loaded again as a change of its file loads it
+    ASSERT_TRUE(write_test_wav(wav, 0.5f, 8000, 1));
+    ASSERT_TRUE(handler->load_again(wav));
+    pump_until(io_context, jobs, *handler, [&] {
+      const audio_clip* clip = env->get_clip(clip_hash);
+      return handler->get_asset_state(asset_id) == asset_state::LOADED && clip != nullptr && clip->frames == 4000u;
+    });
+    EXPECT_TRUE(handler->get_failed_loads().empty());
+
+    /// what failed is forgotten with the project it failed in
+    const filepath other_wav = audio_dir / "gone.wav";
+    break_file(other_wav);
+    ASSERT_NE(handler->load_asset(other_wav), 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->load_failed(other_wav); });
+    changes = handler->tables_changed_count();
+    handler->forget_failed_loads();
+    EXPECT_FALSE(handler->load_failed(other_wav));
+    EXPECT_TRUE(handler->get_failed_loads().empty());
+    EXPECT_GT(handler->tables_changed_count(), changes);
+    EXPECT_FALSE(handler->load_again(other_wav));
+
+    handler->unload_asset(asset_id);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(asset_id) != asset_state::UNLOADING; });
+    handler = nullptr;
+    std::error_code ec;
+    std::filesystem::remove_all(audio_dir, ec);
+  }
+
   TEST_F(asset_tests, unload_requested_while_loading_defers_and_drains) {
     dtor ___destructor_guard;
 

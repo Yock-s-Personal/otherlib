@@ -128,6 +128,8 @@ namespace Other.Editor
     private Asset? details;
     private string details_written = "";
     private string details_state = "";
+    /// how far the engine was with it when that was written
+    private AssetLoadState details_load_state = AssetLoadState.NotAnAsset;
     private string details_referrers = "";
     /// what names it is still being read by the database
     private bool details_referrers_wait;
@@ -1096,6 +1098,11 @@ namespace Other.Editor
     ///  what refers to it is read from the project's scenes and materials
     private void ReadDetails()
     {
+      /// a load that ends or fails while the thing stays selected is shown as it does
+      if (!details_stale && details != null && !details.IsFolder && Assets.LoadStateOf(details) != details_load_state)
+      {
+        details_stale = true;
+      }
       if (!details_stale)
       {
         return;
@@ -1123,7 +1130,8 @@ namespace Other.Editor
       details_summary = details.IsFolder ? "Folder" : $"{KindName(details.Kind)}, {SizeText(details.Size)}";
 
       details_written = details.Written;
-      details_state = details.IsFolder ? "" : Assets.LoadStateOf(details) switch
+      details_load_state = details.IsFolder ? AssetLoadState.NotAnAsset : Assets.LoadStateOf(details);
+      details_state = details.IsFolder ? "" : details_load_state switch
       {
         AssetLoadState.NotAnAsset => "The engine has not been asked for it.",
         AssetLoadState.Loaded => "Loaded.",

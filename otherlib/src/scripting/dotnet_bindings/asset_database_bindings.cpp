@@ -186,8 +186,14 @@ namespace other {
         return -1;
       }
       asset_system* system = assets();
-      const natural_t loaded = system->get_asset_id_from_path(all->file_of(*entry));
-      return loaded != 0 ? static_cast<int32_t>(system->get_asset_state(loaded)) : -1;
+      const filepath file = all->file_of(*entry);
+      const natural_t loaded = system->get_asset_id_from_path(file);
+      if (loaded != 0) {
+        return static_cast<int32_t>(system->get_asset_state(loaded));
+      }
+      /// one whose last load failed is no asset of the engine's now, and is not one it
+      ///  was never asked for either
+      return system->get_asset_manager()->load_failed(file) ? static_cast<int32_t>(asset_state::ERROR_STATE) : -1;
     }
 
     const char* native_assets_make_folder(int32_t root, const char* parent, const char* name) {

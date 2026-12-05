@@ -131,6 +131,24 @@ namespace other {
 
     void reload_asset(natural_t asset_id);
 
+    /// a file whose last load failed. kept until the file is asked for again, or until
+    ///  the failures are forgotten with the project they were in
+    struct failed_load {
+      filepath path;
+      asset::type kind = asset::type::EMPTY;
+      /// what the loader said, where it said anything
+      std::string reason;
+      natural_t path_hash = 0;
+    };
+    inline std::span<const failed_load> get_failed_loads() const { return failed_loads; }
+    bool load_failed(const filepath& path) const;
+    void forget_failed_loads();
+    /// loads a file's asset again, as a change of the file on disk does: one that is
+    ///  loaded is reloaded, one whose last load failed is asked for anew. false for a file
+    ///  that is neither, for one on its way in or out, and for a scene that failed, which
+    ///  its project tries again
+    bool load_again(const filepath& path);
+
     /// -- a script's hold: what a script loads is kept for as long as it holds it
 
     /// the file's asset, held once more, its load begun if nothing has begun it. 0 with
@@ -266,6 +284,7 @@ namespace other {
     ///  believed when the asset it names still has that path, so nothing has to keep it right
     ostd::unordered_map<natural_t, natural_t> id_by_path_hash;
     uint64_t table_changes = 1;
+    ostd::vector<failed_load> failed_loads;
 
     /// normally we might want to recreate, but if we are closing the editor
     // or doing

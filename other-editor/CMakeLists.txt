@@ -9,6 +9,7 @@ target_sources(other_editor_services
     src/services/editor_services.cpp
     src/services/editor_bindings.cpp
     src/services/editor_project_bindings.cpp
+    src/services/editor_recovery_bindings.cpp
     src/services/editor_view_bindings.cpp
     src/services/editor_handles_bindings.cpp
     src/services/outside_commands.cpp

@@ -305,6 +305,13 @@ namespace other {
       bind<native_project_get_script_failure_details>(host, "EditorProjectGetScriptFailureDetails", refused);
       bind<native_project_script_failure_can_retry>(host, "EditorProjectScriptFailureCanRetry", refused);
       bind<native_project_request_script_rebuild>(host, "EditorProjectRequestScriptRebuild", refused);
+      /// LoadRecovery.
+      bind<native_editor_recovery_read>(host, "EditorRecoveryRead", refused);
+      bind<native_editor_recovery_count>(host, "EditorRecoveryCount", refused);
+      bind<native_editor_recovery_text>(host, "EditorRecoveryText", refused);
+      bind<native_editor_recovery_kind>(host, "EditorRecoveryKind", refused);
+      bind<native_editor_recovery_retry_scene>(host, "EditorRecoveryRetryScene", refused);
+      bind<native_editor_recovery_load_again>(host, "EditorRecoveryLoadAgain", refused);
       return refused;
     }
 

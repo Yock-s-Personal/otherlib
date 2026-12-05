@@ -95,6 +95,52 @@ public static class AudioProbe
     }
   }
 
+  /// its graph. 0 the number "pace" set to the value, 1 the flag "armed" set by whether the
+  ///  value is 0, 2 the trigger "jump" raised, 3 sent to the state "run" over the value's
+  ///  seconds, 4 a number it has not set, 5 sent to a state it has not, 6 the graph taken
+  ///  from it by its path, 7 given back by its path, 8 given from one a script holds
+  public static int Graph(int what, float value)
+  {
+    AnimationComponent walker = Walker;
+    switch (what)
+    {
+      case 0: return walker.SetNumber("pace", value) ? 1 : 0;
+      case 1: return walker.SetFlag("armed", value != 0f) ? 1 : 0;
+      case 2: return walker.Trigger("jump") ? 1 : 0;
+      case 3: return walker.GoTo("run", value) ? 1 : 0;
+      case 4: return walker.SetNumber("nothing", value) ? 1 : 0;
+      case 5: return walker.GoTo("nowhere", value) ? 1 : 0;
+      case 6: walker.Graph = ""; return walker.Graph == "" ? 1 : 0;
+      case 7: walker.Graph = "heldassets://walker.oass"; return walker.Graph.EndsWith("walker.oass") ? 1 : 0;
+      case 8:
+        using (AssetHold held = AssetHold.Load("heldassets://walker.oass", AssetKind.AnimationGraph))
+        {
+          walker.GraphAsset = held;
+          return held != null && walker.Graph.EndsWith("walker.oass") ? 1 : 0;
+        }
+      default: return 0;
+    }
+  }
+
+  /// its graph. 0 the number "pace", 1 the flag "armed", 2 the trigger "jump", 3 how far
+  ///  through its state, 4 in a transition, 5 in the state "idle", 6 in the state "run",
+  ///  7 in no state
+  public static float GraphSays(int what)
+  {
+    AnimationComponent walker = Walker;
+    return what switch
+    {
+      0 => walker.Number("pace"),
+      1 => walker.Flag("armed") ? 1f : 0f,
+      2 => walker.Flag("jump") ? 1f : 0f,
+      3 => walker.StateProgress,
+      4 => walker.InTransition ? 1f : 0f,
+      5 => walker.State == "idle" ? 1f : 0f,
+      6 => walker.State == "run" ? 1f : 0f,
+      _ => walker.State == "" ? 1f : 0f,
+    };
+  }
+
   /// 0 its clip's length, 1 its place, 2 playing
   public static float Animation(int what)
   {

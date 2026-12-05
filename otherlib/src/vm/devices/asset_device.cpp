@@ -137,6 +137,7 @@ namespace other {
       { "ANIMATION", static_cast<uint64_t>(asset::ANIMATION) },
       { "FONT",      static_cast<uint64_t>(asset::FONT) },
       { "PREFAB",    static_cast<uint64_t>(asset::PREFAB) },
+      { "ANIMATION_GRAPH", static_cast<uint64_t>(asset::ANIMATION_GRAPH) },
     };
     constexpr enum_value_descriptor kStates[] = {
       { "LOADING",           static_cast<uint64_t>(asset_state::LOADING) },

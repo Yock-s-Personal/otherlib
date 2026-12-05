@@ -7,6 +7,7 @@
  * animation played from its start, stopped and measured. on the audio's own clock for tests
  **/
 #include <charconv>
+#include <fstream>
 #include <functional>
 
 #include <glm/glm.hpp>
@@ -17,6 +18,7 @@
 #include "scene/asset_hold_tests.hpp"
 
 #include "driver/systems/audio_system.hpp"
+#include "render/pipeline_declarations.hpp"
 #include "scripting/script_assets.hpp"
 #include "scripting/script_audio.hpp"
 
@@ -405,6 +407,121 @@ namespace other {
       EXPECT_TRUE(animation.playing) << name_of(who);
       /// a clip its model has not is no length
       EXPECT_NEAR(number(who, [&] { return csharp<float>("AudioProbe", "Animation", 0); }, "n:Length(walker)", "animation.length(walker)"), 0.0, 1e-4) << name_of(who);
+    }
+  }
+
+  TEST_F(script_audio_tests, a_graph_is_set_read_and_sent_to_a_state_by_each) {
+    register_declaration_readers();
+    const filepath file = rig->folder / "walker.oass";
+    std::ofstream{ file, std::ios::binary | std::ios::trunc }
+      << "animation-graph walker {\n  entry = idle\n  parameter pace number 1.0\n  parameter armed flag\n  parameter jump trigger\n"
+         "  state idle { clip = \"Idle\" }\n  state run { clip = \"Run\" }\n}\n";
+    const natural_t graph = rig->handler->hold_asset(file, asset::ANIMATION_GRAPH);
+    ASSERT_NE(graph, 0u);
+    ASSERT_TRUE(rig->loaded(graph));
+
+    /// the walker has no model, so its states are moved on here as its tick would: by a
+    ///  clip a second long that fits no joint
+    animation_clip second;
+    second.name = "Idle";
+    second.duration = 1.f;
+    const skeleton none;
+    pose made;
+    ostd::vector<graph_notice> told;
+    const graph_player::clip_finder find = [&second](const graph_clip&) -> const animation_clip* {
+      return &second;
+    };
+
+    for (const by who : kEach) {
+      sound_scene at{ env, walk };
+      animation_component& animation = at.animation();
+      graph_player& player = animation.player;
+      animation.graph_asset_id = graph;
+
+      const auto in_state = [&](const std::string_view name) -> bool {
+        if (who == by::CSHARP) {
+          return csharp<float>("AudioProbe", "GraphSays", name == "idle" ? 5 : name == "run" ? 6 :
+                                                                                               7) != 0.f;
+        }
+        const std::vector<std::string> said_state = who == by::LUA ? lua_says("T:Text(n:State(walker))\n") : program_says("tell text animation.state(walker)\n");
+        return said_state.size() == 1 && said_state[0] == name;
+      };
+      const auto refused = [&](const std::function<int32_t()>& in_csharp, const std::string_view in_lua, const std::string_view in_program) -> bool {
+        if (who == by::CSHARP) {
+          return in_csharp() == 0;
+        }
+        if (who == by::LUA) {
+          return lua_says(std::format("local done, why = {}\nT:Flag(why ~= nil)\n", in_lua)) == std::vector<std::string>{ "true" };
+        }
+        const opt<program_end> end = run_program(std::format("{}{}", kProgramNames, in_program));
+        return end.has_value() && end->flag == static_cast<uint64_t>(VM_BAD_ARGUMENT);
+      };
+      const auto pace = [&]() -> double {
+        return number(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 0); }, "n:Number(walker, 'pace')", "animation.number(walker, \"pace\")");
+      };
+      const auto between = [&]() -> ::testing::AssertionResult {
+        return flag(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 4); }, "n:InTransition(walker)", "animation.in_transition(walker)");
+      };
+
+      /// asked before the object's first tick, its player is begun at the entry state
+      EXPECT_FALSE(player.runs(animation.graph)) << name_of(who);
+      EXPECT_TRUE(in_state("idle")) << name_of(who);
+      ASSERT_NE(animation.graph, nullptr) << name_of(who);
+      ASSERT_TRUE(player.runs(animation.graph)) << name_of(who);
+      EXPECT_NEAR(pace(), 1.0, 1e-6) << name_of(who);
+
+      ASSERT_TRUE(done(who, [&] { return csharp<int32_t>("AudioProbe", "Graph", 0, 2.5f); }, "n:SetNumber(walker, 'pace', 2.5)", "animation set_number walker \"pace\" 2.5\n")) << name_of(who);
+      EXPECT_FLOAT_EQ(player.value("pace").value_or(0.f), 2.5f) << name_of(who);
+      EXPECT_NEAR(pace(), 2.5, 1e-6) << name_of(who);
+
+      EXPECT_FALSE(flag(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 1); }, "n:Flag(walker, 'armed')", "animation.flag(walker, \"armed\")")) << name_of(who);
+      ASSERT_TRUE(done(who, [&] { return csharp<int32_t>("AudioProbe", "Graph", 1, 1.f); }, "n:SetFlag(walker, 'armed', true)", "animation set_flag walker \"armed\" true\n")) << name_of(who);
+      EXPECT_TRUE(flag(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 1); }, "n:Flag(walker, 'armed')", "animation.flag(walker, \"armed\")")) << name_of(who);
+
+      ASSERT_TRUE(done(who, [&] { return csharp<int32_t>("AudioProbe", "Graph", 2, 0.f); }, "n:Trigger(walker, 'jump')", "animation trigger walker \"jump\"\n")) << name_of(who);
+      EXPECT_FLOAT_EQ(player.value("jump").value_or(0.f), 1.f) << name_of(who);
+      EXPECT_TRUE(flag(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 2); }, "n:Flag(walker, 'jump')", "animation.flag(walker, \"jump\")")) << name_of(who);
+
+      /// a parameter and a state the graph has not are refused, and nothing is changed
+      EXPECT_TRUE(refused([&] { return csharp<int32_t>("AudioProbe", "Graph", 4, 1.f); }, "n:SetNumber(walker, 'nothing', 1)", "animation set_number walker \"nothing\" 1.0\n")) << name_of(who);
+      EXPECT_TRUE(refused([&] { return csharp<int32_t>("AudioProbe", "Graph", 5, 0.f); }, "n:GoTo(walker, 'nowhere', 0)", "animation go_to walker \"nowhere\" 0.0\n")) << name_of(who);
+      EXPECT_FALSE(between()) << name_of(who);
+
+      /// sent to a state over half a second: between the two until then, and in it after
+      ASSERT_TRUE(done(who, [&] { return csharp<int32_t>("AudioProbe", "Graph", 3, 0.5f); }, "n:GoTo(walker, 'run', 0.5)", "animation go_to walker \"run\" 0.5\n")) << name_of(who);
+      player.advance(0.25f, none, find, made, told);
+      EXPECT_TRUE(between()) << name_of(who);
+      EXPECT_TRUE(in_state("idle")) << name_of(who);
+      player.advance(0.5f, none, find, made, told);
+      EXPECT_FALSE(between()) << name_of(who);
+      EXPECT_TRUE(in_state("run")) << name_of(who);
+      EXPECT_GT(player.phase(), 0.f) << name_of(who);
+      EXPECT_NEAR(number(who, [&] { return csharp<float>("AudioProbe", "GraphSays", 3); }, "n:StateProgress(walker)", "animation.state_progress(walker)"), static_cast<double>(player.phase()), 1e-5) << name_of(who);
+
+      /// the graph itself, taken from the object and given back
+      animation.graph_asset_id = 0;
+      EXPECT_TRUE(in_state("")) << name_of(who);
+      switch (who) {
+        case by::CSHARP:
+          EXPECT_EQ(csharp<int32_t>("AudioProbe", "Graph", 7, 0.f), 1);
+          EXPECT_EQ(animation.graph_asset_id, graph);
+          EXPECT_EQ(csharp<int32_t>("AudioProbe", "Graph", 6, 0.f), 1);
+          EXPECT_EQ(animation.graph_asset_id, 0u);
+          EXPECT_EQ(csharp<int32_t>("AudioProbe", "Graph", 8, 0.f), 1);
+          break;
+        case by::LUA:
+          EXPECT_EQ(lua_error(std::format("{}__other_native.__components.object(walker.native_id):Get('animation_component').graph_asset_id = "
+                                          "Other:Assets():Load('heldassets://walker.oass', Other.Enums.AssetKind.ANIMATION_GRAPH)\n",
+                                          kLuaNames)),
+                    "");
+          break;
+        case by::PROGRAM:
+          ASSERT_TRUE(run_program(std::format("{}walker.animation.graph_asset_id = asset.load(\"heldassets://walker.oass\", AssetKind.ANIMATION_GRAPH)\n", kProgramNames)).has_value()) << said;
+          break;
+        default: break;
+      }
+      EXPECT_EQ(animation.graph_asset_id, graph) << name_of(who);
+      EXPECT_TRUE(in_state("idle")) << name_of(who);
     }
   }
 

@@ -314,6 +314,7 @@ namespace other {
     }
     pause();
     reset_time();
+    early_animation_states.clear();
 
     storage->registry.view<script_component>().each([](entt::entity entity, script_component& comp) {
       comp.scene_stop();
@@ -1316,14 +1317,16 @@ namespace other {
 
     /// the graph the component names, as the renderer holds it once it is loaded. false
     ///  while the object waits for one: it is not played as a clip meanwhile
-    bool find_animation_graph(animation_component& anim, scope<asset_handler>& asset_handler) {
+    bool find_animation_graph(animation_component& anim, const asset_handler& assets) {
       /// as a clip: a bad assignment reverts
       if (anim.last_graph_asset_id != anim.graph_asset_id) {
-        if (anim.graph_asset_id != 0 && !asset_handler->asset_exists(anim.graph_asset_id)) {
+        if (anim.graph_asset_id != 0 && !assets.asset_exists(anim.graph_asset_id)) {
           CORE_LOG_ERROR("Animation component graph asset ID {} does not exist.", anim.graph_asset_id);
           anim.graph_asset_id = anim.last_graph_asset_id;
-        } else if (anim.graph_asset_id == 0) {
+        } else {
+          /// another graph, or none: the one given next is begun at its entry state
           anim.graph = nullptr;
+          anim.player.end();
         }
       }
       anim.last_graph_asset_id = anim.graph_asset_id;
@@ -1334,7 +1337,7 @@ namespace other {
       /// the renderer is asked, not whether the asset is loaded: a graph being read again
       ///  is not, and the renderer holds what it was until then, so the object plays on
       const renderer_backend* backend = subsystem<renderer_backend>::get();
-      anim.graph = backend != nullptr ? backend->get_animation_graph(asset_handler->get_asset_hash(anim.graph_asset_id)) : nullptr;
+      anim.graph = backend != nullptr ? backend->get_animation_graph(assets.get_asset_hash(anim.graph_asset_id)) : nullptr;
       return anim.graph != nullptr;
     }
 
@@ -1442,6 +1445,8 @@ namespace other {
     ///  animation state ran this frame before sampling
     ended_animations.clear();
     changed_animation_states.clear();
+    /// a player a script began before this tick has entered its first state already
+    changed_animation_states.swap(early_animation_states);
     /// what one object's graph did in its tick, before it is told by the object's id
     ostd::vector<graph_notice> graph_notices;
     storage->registry.view<object_handle, animation_component, render_component>().each(
@@ -1450,7 +1455,7 @@ namespace other {
         if (handle.object != nullptr && !handle.object->active_in_scene) {
           return;
         }
-        if (!find_animation_graph(anim, asset_handler)) {
+        if (!find_animation_graph(anim, *asset_handler)) {
           return;
         }
         if (anim.graph != nullptr) {
@@ -1470,6 +1475,25 @@ namespace other {
           ended_animations.push_back({ .object = handle.id, .clip = anim.clip->name });
         }
       });
+  }
+
+  graph_player* scene::running_graph(const natural_t object, asset_handler& assets) {
+    ASSERT_MAIN_THREAD();
+    animation_component* anim = playing && has_object(object) ? try_get_component<animation_component>(object) : nullptr;
+    if (anim == nullptr || !find_animation_graph(*anim, assets) || anim->graph == nullptr) {
+      return nullptr;
+    }
+    if (!anim->player.runs(anim->graph)) {
+      /// what its tick would do first; the state it enters is told with the next update's
+      ostd::vector<graph_notice> told;
+      if (!anim->player.begin(*anim->graph, told)) {
+        return nullptr;
+      }
+      for (const graph_notice& notice : told) {
+        early_animation_states.push_back({ .object = object, .state = anim->graph->states[notice.state].name, .entered = notice.what == graph_notice::ENTERED });
+      }
+    }
+    return &anim->player;
   }
 
   void scene::late_update(double real_delta) {

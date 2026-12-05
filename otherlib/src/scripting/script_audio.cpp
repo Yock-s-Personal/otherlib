@@ -241,5 +241,31 @@ namespace other {
       return clip != nullptr ? clip->duration : 0.f;
     }
 
+    graph_player* graph_of(const natural_t object) {
+      scene* active = abi::oe_scene_or_none();
+      asset_handler* assets = script_assets::handler();
+      return active != nullptr && assets != nullptr ? active->running_graph(object, *assets) : nullptr;
+    }
+
+    std::string_view state(const natural_t object) {
+      const graph_player* player = graph_of(object);
+      return player != nullptr && player->state() >= 0 ? std::string_view{ player->graph()->states[player->state()].name } : std::string_view{};
+    }
+
+    bool set_parameter(const natural_t object, const std::string_view parameter, const float value) {
+      graph_player* player = graph_of(object);
+      return player != nullptr && player->set(parameter, value);
+    }
+
+    opt<float> parameter(const natural_t object, const std::string_view parameter) {
+      const graph_player* player = graph_of(object);
+      return player != nullptr ? player->value(parameter) : std::nullopt;
+    }
+
+    bool go_to(const natural_t object, const std::string_view state, const float seconds) {
+      graph_player* player = graph_of(object);
+      return player != nullptr && player->go_to(state, seconds);
+    }
+
   }  // namespace script_animation
 }  // namespace other

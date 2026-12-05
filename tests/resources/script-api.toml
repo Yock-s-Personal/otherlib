@@ -45,17 +45,28 @@ lua-project = "the project's file as Lua reads it; C# has only what [device.proj
 csharp = ["AnimationComponent"]
 
 [device.animation.rows]
+flag = "AnimationComponent.Flag"
+go_to = "AnimationComponent.GoTo"
+in_transition = "AnimationComponent.InTransition"
 length = "AnimationComponent.Length"
+number = "AnimationComponent.Number"
 play = "AnimationComponent.Play"
 playing = "AnimationComponent.Playing"
+set_flag = "AnimationComponent.SetFlag"
+set_number = "AnimationComponent.SetNumber"
 set_time = "AnimationComponent.Time"
+state = "AnimationComponent.State"
+state_progress = "AnimationComponent.StateProgress"
 stop = "AnimationComponent.Stop"
 time = "AnimationComponent.Time"
+trigger = "AnimationComponent.Trigger"
 
 [device.animation.csharp-only]
 AnimationComponent.Clip = "@component-field"
 AnimationComponent.ClipAsset = "@component-field"
 AnimationComponent.EmbeddedClip = "@no-row"
+AnimationComponent.Graph = "@component-field"
+AnimationComponent.GraphAsset = "@component-field"
 AnimationComponent.Looping = "@component-field"
 AnimationComponent.Speed = "@component-field"
 

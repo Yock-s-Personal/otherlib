@@ -42,7 +42,8 @@ namespace other {
   static_assert(is_command_device<audio_device>, "audio_device must be a command_device");
 
   /// an object's animation (scripting/script_audio.hpp): a clip played from its start,
-  ///  stopped where it is, and how long it is. the rest is its component's fields
+  ///  stopped where it is, and how long it is, and what is asked of its graph: its
+  ///  parameters, its state, and a state gone to. the rest is its component's fields
   class animation_device : public command_device {
    public:
     enum function : uint8_t {
@@ -52,6 +53,15 @@ namespace other {
       TIME,
       SET_TIME,
       LENGTH,
+      SET_NUMBER,
+      NUMBER,
+      SET_FLAG,
+      FLAG,
+      TRIGGER,
+      STATE,
+      STATE_PROGRESS,
+      IN_TRANSITION,
+      GO_TO,
       NUM_FUNCTIONS
     };
     ~animation_device() override = default;

@@ -60,7 +60,8 @@ namespace other {
         case asset::AUDIO:
         case asset::ANIMATION:
         case asset::FONT:
-        case asset::PREFAB: return true;
+        case asset::PREFAB:
+        case asset::ANIMATION_GRAPH: return true;
         default: return false;
       }
     }

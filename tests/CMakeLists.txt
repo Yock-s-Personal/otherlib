@@ -112,9 +112,11 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/model_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/texture_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pipeline_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_declarations_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_graph_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/input/input_map_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/text_tests.cpp
 
@@ -176,6 +178,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/scene_graph_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/animation_graph_editor_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/asset_picture_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/prefab_edits_tests.cpp
 

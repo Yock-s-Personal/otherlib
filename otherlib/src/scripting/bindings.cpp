@@ -715,7 +715,15 @@ namespace other {
       .bind<bindings::native_audio_play_one_shot_asset>("AudioPlayOneShotAsset")
       .bind<bindings::native_audio_bus_ignores_time_scale>("AudioBusIgnoresTimeScale")
       .bind<bindings::native_audio_set_bus_ignores_time_scale>("AudioSetBusIgnoresTimeScale")
-      .bind<bindings::native_animation_length>("AnimationLength");
+      .bind<bindings::native_animation_length>("AnimationLength")
+      .bind<bindings::native_animation_graph_set>("AnimationGraphSet")
+      .bind<bindings::native_animation_graph_value>("AnimationGraphValue")
+      .bind<bindings::native_animation_graph_go_to>("AnimationGraphGoTo")
+      .bind<bindings::native_animation_graph_state>("AnimationGraphState")
+      .bind<bindings::native_animation_graph_progress>("AnimationGraphProgress")
+      .bind<bindings::native_animation_graph_in_transition>("AnimationGraphInTransition")
+      .bind<bindings::native_animation_graph_get_path>("GetAnimationGraphPath")
+      .bind<bindings::native_animation_graph_set_path>("SetAnimationGraphPath");
 
     bindings::binding_context{ dn_host }
       /// The camera, the window and the game's end

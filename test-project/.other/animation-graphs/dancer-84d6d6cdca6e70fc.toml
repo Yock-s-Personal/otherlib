@@ -1,0 +1,9 @@
+# the editor's own: where each node of this graph is drawn. no game reads it
+
+[[node]]
+name = "<any>"
+position = [ 40.0, 40.0 ]
+
+[[node]]
+name = "idle"
+position = [ 168.0, 40.0 ]

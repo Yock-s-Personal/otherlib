@@ -27,6 +27,19 @@ namespace other {
 
     float native_animation_length(natural_t object_id);
 
+    /// an animation's graph (scripting/script_audio.hpp). false, and nothing changed,
+    ///  with no graph running or no parameter or state of that name
+    nbool32 native_animation_graph_set(natural_t object_id, const char* parameter, float value);
+    nbool32 native_animation_graph_value(natural_t object_id, const char* parameter, float* out);
+    nbool32 native_animation_graph_go_to(natural_t object_id, const char* state, float seconds);
+    /// the state it is in, how far through it from 0 to 1, and whether it is between two
+    const char* native_animation_graph_state(natural_t object_id);
+    float native_animation_graph_progress(natural_t object_id);
+    nbool32 native_animation_graph_in_transition(natural_t object_id);
+    /// the graph's path, and "" for none. setting "" takes the graph from the object
+    const char* native_animation_graph_get_path(natural_t object_id);
+    void native_animation_graph_set_path(natural_t object_id, const char* path);
+
   }  // namespace bindings
 }  // namespace other
 

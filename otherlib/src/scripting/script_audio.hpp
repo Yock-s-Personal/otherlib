@@ -71,6 +71,8 @@ namespace other {
 
   }  // namespace script_audio
 
+  class graph_player;
+
   namespace script_animation {
 
     animation_component* animation_of(natural_t object);
@@ -82,6 +84,19 @@ namespace other {
     bool stop(natural_t object);
     /// how long its clip is, in seconds. 0 while the clip is not known
     float length(natural_t object);
+
+    /// the object's player on its graph, begun if it was not. null for an object with no
+    ///  graph, one whose graph is not loaded, and a scene that does not play
+    graph_player* graph_of(natural_t object);
+    /// the name of the state its graph is in. empty with no graph running
+    std::string_view state(natural_t object);
+    /// a parameter of its graph set, and a trigger raised by a value that is not 0. false
+    ///  with no graph running or no parameter of that name
+    bool set_parameter(natural_t object, std::string_view parameter, float value);
+    opt<float> parameter(natural_t object, std::string_view parameter);
+    /// to a state by its name over some seconds, whatever its transitions say. false with
+    ///  no graph running or no state of that name
+    bool go_to(natural_t object, std::string_view state, float seconds);
 
   }  // namespace script_animation
 

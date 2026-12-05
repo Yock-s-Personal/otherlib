@@ -29,6 +29,7 @@
 
 #include "driver/driver_mounts.hpp"
 #include "driver/systems/scene_system.hpp"
+#include "render/pipeline_declarations.hpp"
 #include "scripting/scene_for_bindings.hpp"
 #include "scripting/script_audio.hpp"
 
@@ -1286,6 +1287,285 @@ worker_count = {}
 
     s.stop();
     handler = nullptr;
+  }
+
+  /// an object with a graph is posed by the state it is in, fades into the next at a
+  ///  trigger, and its states and its end are told as events: the box that bends
+  TEST_F(animation_draw_tests, a_graph_poses_its_object_and_its_states_are_told) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const filepath rig_path = "tests/resources/models/bone-test-2-1.glb";
+    const natural_t rig_id = handler->load_asset(rig_path);
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    std::vector<std::string> told;
+    for (const std::string_view name : { kAnimationStateEnteredEvent, kAnimationStateLeftEvent, kAnimationFinishedEvent }) {
+      events.register_event(name);
+      events.add_listener(name, [&told, name](const value& data) {
+        const named_values& values = data;
+        const named_value* object = values.find("object");
+        const named_value* state = values.find("state");
+        ASSERT_NE(object, nullptr);
+        ASSERT_NE(state, nullptr);
+        EXPECT_EQ(object->kind, value_type::ENTITY);
+        told.push_back(std::format("{} {}", name, state->text));
+      });
+    }
+
+    scene s("Graph Scene");
+    scene_object& box = s.create_object("Box");
+    const natural_t id = box.id;
+    {
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      s.add_component<render_component>(&box, std::move(render));
+      s.add_component<animation_component>(&box, animation_component{});
+    }
+    s.prepare_render_data(handler);
+    s.play();
+
+    render_component* render = s.try_get_component<render_component>(id);
+    animation_component* anim = s.try_get_component<animation_component>(id);
+    ASSERT_NE(render, nullptr);
+    ASSERT_NE(anim, nullptr);
+    ASSERT_NE(render->obj_model.source, nullptr);
+    const auto& model = render->obj_model.source->source_data();
+    ASSERT_GE(model.clips.size(), 2u);
+    const animation_clip& first = model.clips[0];
+    const animation_clip& second = model.clips[1];
+    ASSERT_GT(first.duration, 0.f);
+    ASSERT_GT(second.duration, 0.f);
+
+    animation_graph graph;
+    graph.name = "box";
+    graph.parameters.push_back({ .name = "go", .kind = graph_parameter::TRIGGER });
+    graph.states.push_back({ .name = "first", .clip = { .name = first.name } });
+    /// a second long whatever the clip's own length is, and it does not loop
+    graph.states.push_back({ .name = "second", .speed = second.duration, .looping = false, .clip = { .name = second.name } });
+    graph_transition go;
+    go.from = "first";
+    go.to = "second";
+    go.length = 0.2f;
+    go.conditions.push_back({ .parameter = "go", .how = graph_condition::TRIGGERED });
+    graph.transitions.push_back(go);
+    graph.entry = "first";
+    ASSERT_TRUE(graph.link().empty());
+    anim->graph = &graph;
+
+    const auto frame_of = [&s, &handler, &events](double seconds) -> void {
+      s.update(seconds, handler);
+      raise_animation_state_changes(events, s);
+      raise_animation_ends(events, s);
+    };
+    const auto palette_of = [&model](const animation_clip& clip, float time) -> ostd::vector<glm::mat4> {
+      pose made;
+      made.reset_to_bind(model.skel);
+      clip_binding binding;
+      binding.build(clip, model.skel);
+      sample_clip(clip, binding, time, made);
+      ostd::vector<glm::mat4> palette(model.skel.joints.size());
+      build_palette(model.skel, made, palette);
+      return palette;
+    };
+    const auto expect_palette = [&render](const ostd::vector<glm::mat4>& expected) -> void {
+      ASSERT_EQ(render->obj_model.bone_matrices.size(), expected.size());
+      for (size_t i = 0; i < expected.size(); ++i) {
+        for (glm::length_t c = 0; c < 4; ++c) {
+          for (glm::length_t r = 0; r < 4; ++r) {
+            EXPECT_NEAR(render->obj_model.bone_matrices[i][c][r], expected[i][c][r], 1e-4f) << "joint " << i << " column " << c << " row " << r;
+          }
+        }
+      }
+    };
+
+    /// it begins in the entry state, in that state's clip's pose
+    frame_of(0.01);
+    ASSERT_EQ(told.size(), 1u);
+    EXPECT_EQ(told[0], "animation.state-entered first");
+    EXPECT_GT(anim->player.phase(), 0.f);
+    expect_palette(palette_of(first, anim->player.phase() * first.duration));
+
+    /// the trigger begins the fade, and nothing is told until it is over
+    ASSERT_TRUE(anim->player.set("go", 1.f));
+    frame_of(0.1);
+    frame_of(0.1);
+    EXPECT_EQ(told.size(), 1u);
+    EXPECT_TRUE(anim->player.in_transition());
+    EXPECT_NEAR(anim->player.faded(), 0.5f, 1e-3f);
+
+    frame_of(0.15);
+    ASSERT_EQ(told.size(), 3u);
+    EXPECT_EQ(told[1], "animation.state-left first");
+    EXPECT_EQ(told[2], "animation.state-entered second");
+    EXPECT_FALSE(anim->player.in_transition());
+
+    /// the second state comes to its end, is told once, and stays in the clip's last pose
+    frame_of(1.0);
+    ASSERT_EQ(told.size(), 4u);
+    EXPECT_EQ(told[3], "animation.finished second");
+    expect_palette(palette_of(second, second.duration));
+    frame_of(0.5);
+    EXPECT_EQ(told.size(), 4u);
+
+    s.stop();
+    handler = nullptr;
+  }
+
+  /// a graph in a file is an asset: the component names it, the object runs it once it is
+  ///  loaded, and when the file is written again the object is begun again on what the
+  ///  file says now, with the values of the parameters that kept their names
+  TEST_F(animation_draw_tests, a_graph_in_a_file_drives_its_object_and_is_taken_up_again_when_written) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+    register_declaration_readers();
+
+    const filepath rig_path = "tests/resources/models/bone-test-2-1.glb";
+    const natural_t rig_id = handler->load_asset(rig_path);
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    scene s("Graph File Scene");
+    scene_object& box = s.create_object("Box");
+    const natural_t id = box.id;
+    {
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      s.add_component<render_component>(&box, std::move(render));
+      s.add_component<animation_component>(&box, animation_component{});
+    }
+    s.prepare_render_data(handler);
+    s.play();
+
+    render_component* render = s.try_get_component<render_component>(id);
+    animation_component* anim = s.try_get_component<animation_component>(id);
+    ASSERT_NE(render, nullptr);
+    ASSERT_NE(anim, nullptr);
+    ASSERT_NE(render->obj_model.source, nullptr);
+    const auto& model = render->obj_model.source->source_data();
+    ASSERT_GE(model.clips.size(), 2u);
+    const animation_clip& first = model.clips[0];
+    const animation_clip& second = model.clips[1];
+
+    const filepath folder = std::filesystem::temp_directory_path() / "other-graph-asset-tests";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    auto* fs = subsystem<file_system>::get();
+    ASSERT_NE(fs->mount_directory("graphassets", folder), nullptr);
+    const filepath file = folder / "box.oass";
+    const auto write_graph = [&](const std::string_view entry, const std::string_view parameter) -> void {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << std::format("animation-graph box {{\n  entry = {}\n  parameter pace number 1.0\n  parameter {}\n  state first {{ clip = \"{}\" }}\n  state second {{ clip = \"{}\" }}\n}}\n", entry,
+                         parameter, first.name, second.name);
+    };
+    write_graph("first", "go trigger");
+    EXPECT_EQ(asset::get_type_of_file(file), asset::ANIMATION_GRAPH);
+
+    const natural_t graph_id = handler->load_asset(file);
+    ASSERT_NE(graph_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(graph_id) != asset_state::LOADING; });
+    ASSERT_TRUE(handler->asset_loaded(graph_id));
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+    ASSERT_NE(backend, nullptr);
+    const animation_graph* held = backend->get_animation_graph(handler->get_asset_hash(graph_id));
+    ASSERT_NE(held, nullptr);
+    EXPECT_EQ(held->name, "box");
+    EXPECT_NE(held->serial, 0u);
+
+    const auto palette_of = [&model](const animation_clip& clip, float time) -> ostd::vector<glm::mat4> {
+      pose made;
+      made.reset_to_bind(model.skel);
+      clip_binding binding;
+      binding.build(clip, model.skel);
+      sample_clip(clip, binding, time, made);
+      ostd::vector<glm::mat4> palette(model.skel.joints.size());
+      build_palette(model.skel, made, palette);
+      return palette;
+    };
+    const auto expect_palette = [&render](const ostd::vector<glm::mat4>& expected) -> void {
+      ASSERT_EQ(render->obj_model.bone_matrices.size(), expected.size());
+      for (size_t i = 0; i < expected.size(); ++i) {
+        for (glm::length_t c = 0; c < 4; ++c) {
+          for (glm::length_t r = 0; r < 4; ++r) {
+            EXPECT_NEAR(render->obj_model.bone_matrices[i][c][r], expected[i][c][r], 1e-4f) << "joint " << i << " column " << c << " row " << r;
+          }
+        }
+      }
+    };
+
+    /// named by the component, the graph is the one the renderer holds, and it poses the object
+    anim->graph_asset_id = graph_id;
+    s.update(0.01, handler);
+    ASSERT_EQ(anim->graph, held);
+    ASSERT_TRUE(anim->player.runs(held));
+    ASSERT_EQ(s.animation_state_changes().size(), 1u);
+    EXPECT_EQ(s.animation_state_changes()[0].state, "first");
+    expect_palette(palette_of(first, anim->player.phase() * first.duration));
+    ASSERT_TRUE(anim->player.set("pace", 3.f));
+
+    /// written again and loaded again, it is the same graph in the same place with other contents
+    write_graph("second", "lean number 0.5");
+    std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds(5));
+    const uint64_t serial_before = held->serial;
+    handler->reload_asset(graph_id);
+
+    /// while it is read again the object plays on by what the renderer still holds
+    ASSERT_FALSE(handler->asset_loaded(graph_id));
+    s.update(0.01, handler);
+    EXPECT_EQ(anim->graph, held);
+    EXPECT_TRUE(anim->player.runs(held));
+    EXPECT_TRUE(s.animation_state_changes().empty());
+
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(graph_id) && held->serial != serial_before; });
+    ASSERT_EQ(backend->get_animation_graph(handler->get_asset_hash(graph_id)), held);
+    EXPECT_EQ(held->entry, "second");
+    EXPECT_FALSE(anim->player.runs(held));
+
+    /// the object is begun again at the entry state the file has now, its pace kept
+    s.update(0.01, handler);
+    ASSERT_TRUE(anim->player.runs(held));
+    ASSERT_EQ(s.animation_state_changes().size(), 1u);
+    EXPECT_EQ(s.animation_state_changes()[0].state, "second");
+    EXPECT_TRUE(s.animation_state_changes()[0].entered);
+    ASSERT_TRUE(anim->player.value("pace").has_value());
+    EXPECT_FLOAT_EQ(*anim->player.value("pace"), 3.f);
+    ASSERT_TRUE(anim->player.value("lean").has_value());
+    EXPECT_FLOAT_EQ(*anim->player.value("lean"), 0.5f);
+    EXPECT_FALSE(anim->player.value("go").has_value());
+    expect_palette(palette_of(second, anim->player.phase() * second.duration));
+
+    /// taken from the renderer, the object waits where it stands; with no graph named it
+    ///  is played as a clip again
+    backend->remove_animation_graph(handler->get_asset_hash(graph_id));
+    EXPECT_EQ(backend->get_animation_graph(handler->get_asset_hash(graph_id)), nullptr);
+    s.update(0.01, handler);
+    EXPECT_EQ(anim->graph, nullptr);
+    EXPECT_TRUE(s.animation_state_changes().empty());
+    EXPECT_FALSE(anim->player.set("pace", 1.f));
+    anim->graph_asset_id = 0;
+    s.update(0.01, handler);
+    EXPECT_EQ(anim->graph, nullptr);
+
+    s.stop();
+    handler = nullptr;
+    fs->unmount("graphassets");
+    std::error_code ec;
+    std::filesystem::remove_all(folder, ec);
   }
 
 }  // namespace other

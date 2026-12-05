@@ -23,6 +23,13 @@ namespace other {
   constexpr inline std::string_view kAnimationFinishedEvent = "animation.finished";
   /// tells the clips that came to their end in the scene's last update
   void raise_animation_ends(event_system& events, const scene& active);
+  /// raised when an object's animation graph comes to a state, and when it goes from
+  ///  one: the object and the state's name. a state a transition enters is entered when
+  ///  the transition is over
+  constexpr inline std::string_view kAnimationStateEnteredEvent = "animation.state-entered";
+  constexpr inline std::string_view kAnimationStateLeftEvent = "animation.state-left";
+  /// tells the states the scene's graphs left and entered in its last update
+  void raise_animation_state_changes(event_system& events, const scene& active);
 
   class OTHER_CLASS scene_system : public core_system<scene_system> {
    public:

@@ -152,6 +152,7 @@ target_sources(otherlib
     src/vm/command_files/callable_blocks.cpp
     src/render/pipeline_declarations.cpp
     src/render/material_declarations.cpp
+    src/render/animation_graph_declarations.cpp
     src/vm/devices/core_command_device.cpp
     src/vm/devices/event_device.cpp
     src/vm/devices/asset_device.cpp

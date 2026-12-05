@@ -209,3 +209,64 @@ struct input-map {
   float     trigger-dead-zone = null
   context[] contexts
 }
+
+# animation graphs: the states an object's animation can be in, and what moves it from
+# one to another. a state and a parameter are named by one word
+enum parameter-kind { number, whole, flag, trigger }
+enum comparison     { greater, less, equal, not-equal, triggered }
+
+# a value a script sets, and the graph's conditions and blends read. a trigger is a flag
+# that the transition that used it puts down again. starts: what it is when a play
+# begins; a flag or a trigger is up when it is not 0
+struct parameter(type, starts) {
+  parameter-kind type   = number
+  float          starts = 0.0
+}
+
+# one of the clips a state blends, named as a state names its clip, and the value of the
+# state's parameter at which the pose is this clip's alone
+struct blend-clip {
+  float at
+  text  clip = ""
+  asset file = null
+}
+
+# its motion is one clip, or with blend-by its blend-clips mixed along that parameter,
+# which is a number. clip: the name of a clip inside the object's own model. file: a clip
+# in a file of its own, by where it is from this one
+struct state {
+  text         clip     = ""
+  asset        file     = null
+  float        speed    = 1.0
+  bool         looping  = true
+  parameter    blend-by = null
+  blend-clip[] clips
+}
+
+# what a transition waits for: a parameter held against a value. a trigger is asked for
+# with 'is = triggered', and nothing else is
+struct condition {
+  parameter  parameter
+  comparison is    = greater
+  float      value = 0.0
+}
+
+# from a state, or from any state with none, to a state, when all its conditions hold.
+# they are tried in the order written, a state's own before those from any state.
+# exit-time: the part of its length, 0 to 1, the state has to have played first.
+# length: seconds the pose of the state left is faded into the pose of the state entered
+struct transition {
+  state       from      = null
+  state       to
+  float       exit-time = 0.0
+  float       length    = 0.0
+  condition[] conditions
+}
+
+struct animation-graph {
+  # the state an object begins in
+  state        entry
+  parameter[]  parameters
+  state[]      states
+  transition[] transitions
+}

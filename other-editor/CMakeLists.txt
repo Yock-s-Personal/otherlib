@@ -25,6 +25,8 @@ target_sources(other_editor_services
     src/services/editor_asset_bindings.cpp
     src/services/material_editor_service.cpp
     src/services/editor_material_bindings.cpp
+    src/services/animation_graph_editor_service.cpp
+    src/services/editor_animation_graph_bindings.cpp
     src/services/prefab_edits.cpp
     src/services/editor_prefab_bindings.cpp
     src/services/asset_picture.cpp
@@ -44,6 +46,7 @@ add_static_driver(other_editor
 
   src/editor_context.cpp
   src/material_preview.cpp
+  src/animation_graph_preview.cpp
   src/asset_picture_drawer.cpp
   src/editor_driver.cpp
 )

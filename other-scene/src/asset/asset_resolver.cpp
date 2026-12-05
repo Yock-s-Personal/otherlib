@@ -16,6 +16,7 @@
 
 #include "dotnet/csproj_helpers.hpp"
 #include "gpu_resource/material.hpp"
+#include "model/animation_graph.hpp"
 
 namespace other {
   namespace detail {
@@ -190,6 +191,7 @@ namespace other {
     ostd::vector<dependency_declaration> parse_model_manifest(const filepath& manifest_path);
     ostd::vector<dependency_declaration> parse_scene_manifest(const filepath& manifest_path);
     ostd::vector<dependency_declaration> parse_material_manifest(const filepath& manifest_path);
+    ostd::vector<dependency_declaration> parse_animation_graph_manifest(const filepath& manifest_path);
     ostd::vector<dependency_declaration> empty_parser(const filepath& manifest_path);
 
     opt<manifest_domain> build_csproj_manifest_domain(const filepath& manifest_path);
@@ -199,22 +201,23 @@ namespace other {
   }  // namespace detail
 
   std::array<manifest_parser_fn, kNumAssetTypes> asset_resolver_tables::parsers = {
-    &detail::empty_parser,             // texture
-    &detail::parse_model_manifest,     // model-source
-    &detail::empty_parser,             // animation
-    &detail::parse_csproj_manifest,    // script-project
-    &detail::empty_parser,             // script-source
-    &detail::empty_parser,             // script-file
-    &detail::empty_parser,             // script
-    &detail::empty_parser,             // audio
-    &detail::parse_scene_manifest,     // scene
-    &detail::empty_parser,             // input-map
-    &detail::empty_parser,             // rendering-pipeline
-    &detail::empty_parser,             // asset-declaration
-    &detail::parse_material_manifest,  // material
-    &detail::empty_parser,             // font
-    &detail::parse_scene_manifest,     // prefab: a scene's document, and reaches what one reaches
-    &detail::empty_parser              // empty
+    &detail::empty_parser,                    // texture
+    &detail::parse_model_manifest,            // model-source
+    &detail::empty_parser,                    // animation
+    &detail::parse_csproj_manifest,           // script-project
+    &detail::empty_parser,                    // script-source
+    &detail::empty_parser,                    // script-file
+    &detail::empty_parser,                    // script
+    &detail::empty_parser,                    // audio
+    &detail::parse_scene_manifest,            // scene
+    &detail::empty_parser,                    // input-map
+    &detail::empty_parser,                    // rendering-pipeline
+    &detail::empty_parser,                    // asset-declaration
+    &detail::parse_material_manifest,         // material
+    &detail::empty_parser,                    // font
+    &detail::parse_scene_manifest,            // prefab: a scene's document, and reaches what one reaches
+    &detail::parse_animation_graph_manifest,  // animation-graph
+    &detail::empty_parser                     // empty
   };
 
   std::array<manifest_builder_fn, kNumAssetTypes> asset_resolver_tables::builders = {
@@ -233,6 +236,7 @@ namespace other {
     nullptr,                                // material
     nullptr,                                // font
     nullptr,                                // prefab
+    nullptr,                                // animation-graph
     nullptr                                 // empty
   };
 
@@ -252,6 +256,7 @@ namespace other {
     nullptr,                                // material
     nullptr,                                // font
     nullptr,                                // prefab
+    nullptr,                                // animation-graph
     nullptr                                 // empty
   };
 
@@ -289,7 +294,14 @@ namespace other {
     ostd::vector<uint32_t> worklist;
     for (const filepath& root : roots) {
       const filepath abs = std::filesystem::absolute(root);
-      const uint32_t slot = detail::intern(snap, slots, virtualize(abs), asset::get_type_from_extension(abs.extension().string()));
+      asset::type type = asset::get_type_from_extension(abs.extension().string());
+      /// a declaration file is what it declares, as where a scene names one: a material or
+      ///  a graph given as a root reaches the files it names
+      if (type == asset::ASSET_DECLARATION && abs.extension() != ".toml") {
+        const asset::type declared = asset::get_type_from_declaration(abs);
+        type = declared != asset::EMPTY ? declared : type;
+      }
+      const uint32_t slot = detail::intern(snap, slots, virtualize(abs), type);
       root_ids.push_back(snap.nodes[slot].stable_id);
       worklist.push_back(slot);
     }
@@ -759,6 +771,46 @@ namespace other {
         std::string virtual_path = virtualize(abs);
         if (!std::ranges::contains(out, virtual_path, &dependency_declaration::virtual_path)) {
           out.push_back({ std::move(virtual_path), type, false });
+        }
+      }
+      return out;
+    }
+
+    ostd::vector<dependency_declaration> parse_animation_graph_manifest(const filepath& graph_path) {
+      PROFILE_SECTION("parse_animation_graph_manifest");
+      /// a graph that cannot be read is said by its own load: no edges from it here
+      const animation_graph_parse_result parsed = read_animation_graph_file(graph_path);
+      if (!parsed.success()) {
+        CORE_LOG_WARN("animation graph manifest '{}' failed to parse: {}", graph_path.string(), parsed.error);
+        return {};
+      }
+
+      auto* fs = subsystem<file_system>::get();
+      OTHER_ASSERT(fs != nullptr, "file_system subsystem is not available in parse_animation_graph_manifest");
+
+      ostd::vector<dependency_declaration> out;
+      const auto declare = [&](const graph_clip& clip) -> void {
+        if (clip.path.empty()) {
+          return;
+        }
+        const filepath abs = resolve_relative(std::filesystem::absolute(graph_path), clip.path);
+        if (!std::filesystem::exists(abs)) {
+          CORE_LOG_WARN("animation graph '{}' references missing clip '{}'; edge skipped", graph_path.string(), abs.string());
+          return;
+        }
+        if (!fs->deep_search_for_mount(abs).is_valid()) {
+          CORE_LOG_WARN("animation graph '{}' references '{}' outside every mount; edge skipped", graph_path.string(), abs.string());
+          return;
+        }
+        std::string virtual_path = virtualize(abs);
+        if (!std::ranges::contains(out, virtual_path, &dependency_declaration::virtual_path)) {
+          out.push_back({ std::move(virtual_path), asset::ANIMATION, false });
+        }
+      };
+      for (const graph_state& state : parsed.graph->states) {
+        declare(state.clip);
+        for (const graph_blend_clip& blended : state.blend) {
+          declare(blended.clip);
         }
       }
       return out;

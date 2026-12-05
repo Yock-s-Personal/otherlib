@@ -24,6 +24,7 @@
 
 #include "asset/asset.hpp"
 #include "asset/asset_handler.hpp"
+#include "asset/pipelines/animation_graph_pipeline.hpp"
 #include "asset/pipelines/animation_pipeline.hpp"
 #include "asset/pipelines/asset_declaration_pipeline.hpp"
 #include "asset/pipelines/audio_pipeline.hpp"
@@ -61,6 +62,7 @@ namespace other {
     task load_asset_declaration(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_material(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task load_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
+    task load_animation_graph(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task empty_loader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
 
     task unload_texture(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
@@ -77,6 +79,7 @@ namespace other {
     task unload_asset_declaration(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task unload_material(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task unload_font(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
+    task unload_animation_graph(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
     task empty_unloader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline);
 
   }  // namespace detail
@@ -97,6 +100,7 @@ namespace other {
     detail::load_material,
     detail::load_font,
     detail::load_prefab,
+    detail::load_animation_graph,
     detail::empty_loader,
   };
 
@@ -116,6 +120,7 @@ namespace other {
     detail::unload_material,
     detail::unload_font,
     detail::unload_stub_asset,
+    detail::unload_animation_graph,
     detail::empty_unloader,
   };
 
@@ -140,6 +145,7 @@ namespace other {
       case asset::MATERIAL: return make_scope<material_pipeline>(events, handler);
       case asset::FONT: return make_scope<font_pipeline>(events, handler);
       case asset::PREFAB: return make_scope<stub_pipeline>(events, handler);
+      case asset::ANIMATION_GRAPH: return make_scope<animation_graph_pipeline>(events, handler);
       default:
         OTHER_ASSERT(false, "No asset pipeline for asset type {}", type);
     }
@@ -966,6 +972,96 @@ namespace other {
       }
     }
 
+    /// a clip a graph names in a file of its own, begun loading, as the hash the renderer
+    ///  will have it by. 0, and why in the log, for one that cannot be
+    static natural_t graph_clip_asset(asset_handler* handler, const asset* graph_asset, const std::string_view rel) {
+      filepath abs = resolve_relative(graph_asset->absolute_path, rel);
+      if (!std::filesystem::exists(abs)) {
+        CORE_LOG_WARN("animation graph '{}': the clip '{}' does not exist; a state that plays it stays in its bind pose", graph_asset->load_path.string(), abs.string());
+        return 0;
+      }
+      if (subsystem<file_system>::get()->deep_search_for_mount(abs).is_valid()) {
+        abs = absolute_of(virtualize(abs));  /// canonical form, byte-identical with resolver dispatch
+      }
+      const natural_t clip_id = handler->load_asset(abs);
+      if (clip_id == 0) {
+        CORE_LOG_WARN("animation graph '{}': the clip '{}' could not begin loading; a state that plays it stays in its bind pose", graph_asset->load_path.string(), abs.string());
+        return 0;
+      }
+      return handler->get_asset_hash(clip_id);
+    }
+
+    task load_animation_graph(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
+      verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
+
+      const filepath source_path = asset_ptr->absolute_path;
+      if (!std::filesystem::exists(source_path)) {
+        call_pipeline_fn<animation_graph_pipeline>(pipeline, on_failure, std::format("Animation graph file does not exist: {}", source_path.string()));
+        co_return;
+      }
+      CORE_LOG_DEBUG("Loading animation graph from file: {}", source_path.string());
+
+      animation_graph_parse_result parsed;
+      ref<job> parse_job = handler->get_job_system().submit(
+        {
+          .name = std::format("Parse Animation Graph Asset {}", asset_ptr->id),
+          .priority = job::priority::LOW,
+          /// the file is compiled as it is read, keep it off the main thread
+          .thread_affinity = job::affinity::WORKER_THREAD,
+        },
+        [&parsed, source_path]() {
+          PROFILE_SECTION("load_animation_graph--parse");
+          /// local to this coroutine; the register job depends on this one, so no concurrent access
+          parsed = read_animation_graph_file(source_path);
+        });
+
+      ref<job> register_job = handler->get_job_system().submit(
+        {
+          .name = std::format("Register Animation Graph Asset {}", asset_ptr->id),
+          .priority = job::priority::LOW,
+          /// the registry and the clips' loads are main-thread-owned state
+          .thread_affinity = job::affinity::MAIN_THREAD,
+        },
+        [handler, asset_ptr, p = &parsed]() {
+          OTHER_ASSERT(asset_ptr != nullptr, "Asset pointer is null in register animation graph job");
+          if (!p->success()) {
+            throw std::runtime_error(p->error);
+          }
+          for (const std::string& warning : p->warnings) {
+            CORE_LOG_WARN("{}", warning);
+          }
+
+          animation_graph graph = std::move(*p->graph);
+          for (graph_state& state : graph.states) {
+            if (!state.clip.path.empty()) {
+              state.clip.asset = graph_clip_asset(handler, asset_ptr, state.clip.path);
+            }
+            for (graph_blend_clip& blended : state.blend) {
+              if (!blended.clip.path.empty()) {
+                blended.clip.asset = graph_clip_asset(handler, asset_ptr, blended.clip.path);
+              }
+            }
+          }
+
+          /// one that stayed registered through a reload is given its new contents where it is
+          subsystem<renderer_backend>::get()->set_animation_graph(asset_ptr->path_hash, std::move(graph));
+          CORE_LOG_DEBUG("Animation graph loaded and registered: {} with hash {}", asset_ptr->load_path.string(), asset_ptr->path_hash);
+        },
+        std::array{ parse_job->id });
+
+      do {
+        co_await task::yield();
+      } while (!register_job->done());
+
+      if (register_job->get_status() == job::status::COMPLETED) {
+        call_pipeline_fn<animation_graph_pipeline>(pipeline, on_success);
+      } else if (!parsed.error.empty()) {
+        call_pipeline_fn<animation_graph_pipeline>(pipeline, on_failure, parsed.error);
+      } else {
+        call_pipeline_fn<animation_graph_pipeline>(pipeline, on_failure, std::format("Failed to load animation graph asset: {}", source_path.string()));
+      }
+    }
+
     task empty_loader(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
       OTHER_ASSERT(false, "No loader implemented for asset type {} in empty_loader", asset_ptr->asset_type);
@@ -1167,6 +1263,22 @@ namespace other {
         renderer->remove_material(asset_ptr->path_hash);
       }
       call_pipeline_fn<material_pipeline>(pipeline, on_success);
+      co_return;
+    }
+
+    task unload_animation_graph(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
+      verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
+      CORE_LOG_DEBUG("Unloading animation graph (ID: {})", asset_ptr->id);
+
+      auto* renderer = subsystem<renderer_backend>::get();
+      OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in unload_animation_graph");
+
+      /// unloaded only to be loaded again, it stays as it is until its new contents are
+      ///  read: the objects that run it would otherwise stand still for some frames
+      if (handler->get_asset_state(asset_ptr->id) != asset_state::REFRESHING_UNLOAD) {
+        renderer->remove_animation_graph(asset_ptr->path_hash);
+      }
+      call_pipeline_fn<animation_graph_pipeline>(pipeline, on_success);
       co_return;
     }
 

@@ -7,8 +7,13 @@
 
 #include "core/logger.hpp"
 
+#include "object/animation_component.hpp"
+
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 #include "scripting/script_audio.hpp"
+
+#include "asset/asset.hpp"
 
 namespace other {
   namespace bindings {
@@ -64,6 +69,68 @@ namespace other {
     float native_animation_length(const natural_t object_id) {
       ASSERT_MAIN_THREAD();
       return script_animation::length(object_id);
+    }
+
+    nbool32 native_animation_graph_set(const natural_t object_id, const char* parameter, const float value) {
+      ASSERT_MAIN_THREAD();
+      return parameter != nullptr && script_animation::set_parameter(object_id, parameter, value) ? 1 : 0;
+    }
+
+    nbool32 native_animation_graph_value(const natural_t object_id, const char* parameter, float* out) {
+      ASSERT_MAIN_THREAD();
+      const opt<float> value = parameter != nullptr ? script_animation::parameter(object_id, parameter) : std::nullopt;
+      if (out != nullptr) {
+        *out = value.value_or(0.f);
+      }
+      return value.has_value() ? 1 : 0;
+    }
+
+    nbool32 native_animation_graph_go_to(const natural_t object_id, const char* state, const float seconds) {
+      ASSERT_MAIN_THREAD();
+      return state != nullptr && script_animation::go_to(object_id, state, seconds) ? 1 : 0;
+    }
+
+    const char* native_animation_graph_state(const natural_t object_id) {
+      ASSERT_MAIN_THREAD();
+      return returned_string(std::string{ script_animation::state(object_id) });
+    }
+
+    float native_animation_graph_progress(const natural_t object_id) {
+      ASSERT_MAIN_THREAD();
+      const graph_player* player = script_animation::graph_of(object_id);
+      return player != nullptr ? player->phase() : 0.f;
+    }
+
+    nbool32 native_animation_graph_in_transition(const natural_t object_id) {
+      ASSERT_MAIN_THREAD();
+      const graph_player* player = script_animation::graph_of(object_id);
+      return player != nullptr && player->in_transition() ? 1 : 0;
+    }
+
+    const char* native_animation_graph_get_path(const natural_t object_id) {
+      ASSERT_MAIN_THREAD();
+      const animation_component* animation = script_animation::animation_of(object_id);
+      return returned_string(animation != nullptr ? script_assets::path(animation->graph_asset_id) : std::string{});
+    }
+
+    void native_animation_graph_set_path(const natural_t object_id, const char* path) {
+      ASSERT_MAIN_THREAD();
+      animation_component* animation = script_animation::animation_of(object_id);
+      if (animation == nullptr) {
+        CORE_LOG_ERROR("Object with ID {} does not have an animation component, cannot set its graph.", object_id);
+        return;
+      }
+      const std::string_view asked = path != nullptr ? std::string_view{ path } : std::string_view{};
+      if (asked.empty()) {
+        animation->graph_asset_id = 0;
+        return;
+      }
+      const natural_t graph_id = script_assets::of_path(asked, asset::ANIMATION_GRAPH);
+      if (graph_id == 0) {
+        CORE_LOG_ERROR("Animation graph '{}' could not begin loading for object ID {}.", asked, object_id);
+        return;
+      }
+      animation->graph_asset_id = graph_id;
     }
 
   }  // namespace bindings

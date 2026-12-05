@@ -328,6 +328,89 @@ namespace other {
     void native_editor_graph_place_set(const char* name, float x, float y);
     void native_editor_graph_places_end(const char* step, nbool32 recorded);
 
+    /// the animation graph the editor is changing: a copy of what its file holds, which
+    ///  is the editor's own until it is saved. each that answers text answers empty when
+    ///  it was done, and otherwise why it was not
+    const char* native_editor_animation_graph_open(const char* file);
+    void native_editor_animation_graph_close();
+    /// bit 0 one is open, 1 the copy is not what the file holds, 2 the file was written
+    ///  by something else while the copy has changes, 3 and 4 a step can be undone, redone
+    uint32_t native_editor_animation_graph_state(uint64_t* out_revision);
+    const char* native_editor_animation_graph_file();
+    const char* native_editor_animation_graph_name();
+    /// what is wrong with the copy, a line each. one with any is not saved
+    const char* native_editor_animation_graph_problems();
+    const char* native_editor_animation_graph_save();
+    nbool32 native_editor_animation_graph_check_disk();
+    const char* native_editor_animation_graph_reload();
+    void native_editor_animation_graph_keep_copy();
+    const char* native_editor_animation_graph_create(const char* file);
+    void native_editor_animation_graph_undo();
+    void native_editor_animation_graph_redo();
+    const char* native_editor_animation_graph_undo_name();
+    void native_editor_animation_graph_step_begin(const char* name);
+    void native_editor_animation_graph_step_end();
+    /// the copy's parts, each by its place in its list. a name comes back, and the rest
+    ///  through the pointers. a state's flags: bit 0 it loops, 1 it is the entry. a
+    ///  state's text: 0 its clip's name, 1 its clip's path, 2 the parameter it blends by
+    int32_t native_editor_animation_graph_parameter_count();
+    const char* native_editor_animation_graph_parameter_at(int32_t index, int32_t* out_kind, float* out_starts_at);
+    int32_t native_editor_animation_graph_state_count();
+    const char* native_editor_animation_graph_state_at(int32_t index, float* out_speed, uint32_t* out_flags, int32_t* out_blend_clips);
+    const char* native_editor_animation_graph_state_text(int32_t index, int32_t what);
+    const char* native_editor_animation_graph_blend_clip_at(int32_t state, int32_t index, float* out_at, nbool32 path);
+    int32_t native_editor_animation_graph_transition_count();
+    /// the state it leaves, empty for any, or with to the state it enters
+    const char* native_editor_animation_graph_transition_at(int32_t index, float* out_exit_time, float* out_length, int32_t* out_conditions, nbool32 to);
+    const char* native_editor_animation_graph_condition_at(int32_t transition, int32_t index, int32_t* out_how, float* out_value);
+    const char* native_editor_animation_graph_add_parameter(const char* name, int32_t kind);
+    const char* native_editor_animation_graph_remove_parameter(int32_t index);
+    const char* native_editor_animation_graph_rename_parameter(int32_t index, const char* name);
+    const char* native_editor_animation_graph_set_parameter(int32_t index, int32_t kind, float starts_at);
+    /// placed, its node goes at x and y
+    const char* native_editor_animation_graph_add_state(const char* name, float x, float y, nbool32 placed);
+    const char* native_editor_animation_graph_remove_state(int32_t index);
+    const char* native_editor_animation_graph_rename_state(int32_t index, const char* name);
+    const char* native_editor_animation_graph_set_state(int32_t index, float speed, nbool32 looping);
+    /// blend_clip -1 is the state's own clip. with a path the clip is that file's
+    const char* native_editor_animation_graph_set_clip(int32_t state, int32_t blend_clip, const char* name, const char* path);
+    const char* native_editor_animation_graph_set_blend_by(int32_t state, const char* parameter);
+    const char* native_editor_animation_graph_add_blend_clip(int32_t state);
+    const char* native_editor_animation_graph_remove_blend_clip(int32_t state, int32_t index);
+    const char* native_editor_animation_graph_set_blend_at(int32_t state, int32_t index, float blend_at);
+    const char* native_editor_animation_graph_set_entry(int32_t state);
+    /// from empty: from any state
+    const char* native_editor_animation_graph_add_transition(const char* from, const char* to);
+    const char* native_editor_animation_graph_remove_transition(int32_t index);
+    const char* native_editor_animation_graph_remove_link(const char* from, const char* to);
+    const char* native_editor_animation_graph_move_transition(int32_t index, int32_t by);
+    const char* native_editor_animation_graph_set_transition(int32_t index, float exit_time, float length);
+    const char* native_editor_animation_graph_add_condition(int32_t transition);
+    const char* native_editor_animation_graph_remove_condition(int32_t transition, int32_t index);
+    const char* native_editor_animation_graph_set_condition(int32_t transition, int32_t index, const char* parameter, int32_t how, float value);
+    /// where a state's node is drawn, as the scene graph's places are
+    nbool32 native_editor_animation_graph_place(const char* node, float* out_position);
+    void native_editor_animation_graph_places_begin();
+    void native_editor_animation_graph_place_set(const char* node, float x, float y);
+    void native_editor_animation_graph_places_end(const char* step, nbool32 recorded);
+    /// while a game plays and a selected object runs the graph that is open: how far its
+    ///  state and its transition are. the text is 0 its state, 1 the state it is entering,
+    ///  2 the object's name. a parameter is the object's, and set, it is set on the object
+    nbool32 native_editor_animation_graph_live(float* out_phase, float* out_faded);
+    const char* native_editor_animation_graph_live_text(int32_t which);
+    nbool32 native_editor_animation_graph_live_value(const char* parameter, float* out_value);
+    nbool32 native_editor_animation_graph_live_set(const char* parameter, float value);
+    /// the picture of the graph on a model, asked for in each frame it is shown in. the
+    ///  flags: 1 it is not turned off, 2 the copy plays on its own, 4 the picture is of an
+    ///  object of the game. a command is 0 play, 1 hold, 2 begin again. the text is 0 what
+    ///  is shown or why nothing is, 1 the model that was picked
+    natural_t native_editor_animation_graph_preview(int32_t* out_width, int32_t* out_height, uint32_t* out_flags);
+    void native_editor_animation_graph_preview_turn(float right, float up);
+    uint64_t native_editor_animation_graph_preview_draws();
+    void native_editor_animation_graph_preview_command(int32_t command);
+    const char* native_editor_animation_graph_preview_text(int32_t which);
+    void native_editor_animation_graph_preview_set_model(const char* model);
+
     /// Prefabs: what an object is to a prefab. the answer is the prefab's path, and
     ///  after it a line for each thing that differs: the object, the component, the field
     ///  and whether the component was added, with a tab between. flags: bits 0 and 1 the

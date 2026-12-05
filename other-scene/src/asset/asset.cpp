@@ -133,6 +133,7 @@ namespace other {
           case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
           case FNV("material"): return asset::type::MATERIAL;
           case FNV("input-map"): return asset::type::INPUT_MAP;
+          case FNV("animation-graph"): return asset::type::ANIMATION_GRAPH;
           default:
             CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
             return asset::type::EMPTY;
@@ -248,6 +249,7 @@ namespace other {
       case asset::MATERIAL: return "a material";
       case asset::FONT: return "a font";
       case asset::PREFAB: return "a prefab";
+      case asset::ANIMATION_GRAPH: return "an animation graph";
       case asset::SCENE: return "a scene";
       case asset::INPUT_MAP: return "an input map";
       case asset::RENDERING_PIPELINE: return "a rendering pipeline";
@@ -265,6 +267,7 @@ namespace other {
       case asset::MODEL_SOURCE:
         return "models";
       case asset::ANIMATION:
+      case asset::ANIMATION_GRAPH:
         return "animations";
 
       case asset::SCRIPT_PROJECT:

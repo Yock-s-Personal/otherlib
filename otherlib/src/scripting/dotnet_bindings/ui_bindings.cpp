@@ -154,7 +154,9 @@ namespace other {
 
     nbool32 native_ui_input_float(const char* label, float* value, float step, float step_fast, int32_t decimal_precision) {
       std::string format = std::format("%.{}f", decimal_precision);
-      return ImGui::InputFloat(label, value, step, step_fast, format.c_str());
+      const bool changed = ImGui::InputFloat(label, value, step, step_fast, format.c_str());
+      note_item(label);
+      return changed;
     }
 
     nbool32 native_ui_input_float2(const char* label, float* values) {
@@ -234,7 +236,12 @@ namespace other {
     }
 
     nbool32 native_ui_begin_combo(const char* label, const char* preview_value, int32_t flags) {
-      return ImGui::BeginCombo(label, preview_value, static_cast<ImGuiComboFlags>(flags));
+      const bool open = ImGui::BeginCombo(label, preview_value, static_cast<ImGuiComboFlags>(flags));
+      /// open, the last item is no longer the field
+      if (!open) {
+        note_item(label);
+      }
+      return open;
     }
 
     void native_ui_end_combo() {

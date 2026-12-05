@@ -147,6 +147,7 @@ namespace other {
     /// the material editor's copy: what a pipeline has materials say, the textures a
     ///  copy names, the copy drawn on the ball, and a saved one handed to the engine
     context.preview.enabled = get_config_value<bool>("editor.material-preview", true);
+    context.graph_preview.enabled = get_config_value<bool>("editor.animation-graph-preview", true);
     context.materials.layout = [this]() -> const material_layout* {
       const render_pipeline* draws = get_renderer().get_pipeline("default-instancing");
       return draws != nullptr && draws->get_definition().materials.has_value() ? &*draws->get_definition().materials : nullptr;
@@ -404,6 +405,7 @@ namespace other {
         }
       }
       preview.pipeline_loaded(*this);
+      graph_preview.pipeline_loaded(*this);
       picture_drawer.pipeline_loaded(*this);
     }
   }
@@ -414,6 +416,7 @@ namespace other {
     const auto& definition = pipeline->get_definition();
     if (definition.name == "default-instancing") {
       preview.pipeline_unloaded(*this);
+      graph_preview.pipeline_unloaded(*this);
       picture_drawer.pipeline_unloaded(*this);
       get_renderer().remove_pipeline("editor-debug-rendering");
       context.remove_viewport(viewport_id);
@@ -426,7 +429,9 @@ namespace other {
     ///  one more drawing in a frame at most: the ball first, and a picture for the
     ///  browser only in a frame the ball left alone
     const bool ball_drawn = preview.draw(*this, context.preview);
-    picture_drawer.frame(*this, context, ball_drawn);
+    /// the graph's model is drawn every frame while it moves: its window's own cost
+    const bool graph_drawn = graph_preview.draw(*this, context);
+    picture_drawer.frame(*this, context, ball_drawn || graph_drawn);
     if (data == nullptr) {
       return;
     }
@@ -536,6 +541,7 @@ namespace other {
     context.pictures.clear();
     picture_drawer.stop(*this);
     context.materials.close();
+    graph_preview.stop(*this);
     preview.stop(*this);
     if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {
       backend->remove_material(material_preview::material_handle());

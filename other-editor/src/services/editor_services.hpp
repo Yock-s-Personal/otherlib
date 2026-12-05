@@ -67,6 +67,27 @@ namespace other {
     glm::ivec2 size = { 0, 0 };
   };
 
+  /// the picture of the animation graph being edited, on a model, as its window asks for
+  ///  it and the driver draws it: every frame while what it shows moves
+  struct graph_preview_state {
+    bool enabled = true;
+    /// the camera was turned or a value was set by hand: drawn again though it is held
+    bool stale = true;
+    /// frames counted by the driver, and the one a window last asked for the picture in
+    uint64_t frame = 0;
+    uint64_t asked = 0;
+    uint64_t draws = 0;
+    /// where the camera is round the model, in degrees
+    float yaw = 35.f;
+    float pitch = 12.f;
+    natural_t texture = 0;
+    glm::ivec2 size = { 0, 0 };
+    /// the picture is of an object of the game that plays, and not the preview's own play
+    bool followed = false;
+    /// a line for the window: what is shown, or why nothing is
+    std::string says = "";
+  };
+
   class driver;
 
   struct editor_services {
@@ -198,6 +219,7 @@ namespace other {
 
     /// the animation graph that is being edited: the editor's own copy of it
     animation_graph_editor_service animation_graphs;
+    graph_preview_state graph_preview;
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;

@@ -46,6 +46,7 @@ add_static_driver(other_editor
 
   src/editor_context.cpp
   src/material_preview.cpp
+  src/animation_graph_preview.cpp
   src/asset_picture_drawer.cpp
   src/editor_driver.cpp
 )

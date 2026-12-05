@@ -151,6 +151,10 @@ namespace other {
     disk_changed = false;
     forget_steps();
     read_places();
+    read_preview();
+    preview.end();
+    played_made = false;
+    previewing = false;
     ++changes;
     return {};
   }
@@ -167,6 +171,13 @@ namespace other {
     written_places = {};
     disk_changed = false;
     forget_steps();
+    shown_model.clear();
+    preview.end();
+    played = {};
+    played_from = {};
+    played_made = false;
+    playable = false;
+    previewing = false;
     ++changes;
   }
 
@@ -742,6 +753,95 @@ namespace other {
       }
     }
     return std::nullopt;
+  }
+
+  bool animation_graph_editor_service::is_file(const filepath& other) const {
+    return opened && same_file(other, path);
+  }
+
+  filepath animation_graph_editor_service::preview_file() const {
+    filepath file = places_file();
+    return file.empty() ? file : file.replace_extension(".preview.toml");
+  }
+
+  void animation_graph_editor_service::read_preview() {
+    shown_model.clear();
+    const filepath file = preview_file();
+    const opt<std::string> text = file.empty() ? std::nullopt : text_of(file);
+    if (!text.has_value()) {
+      return;
+    }
+    /// one line: model = "<the path>"
+    const size_t key = text->find("model");
+    const size_t first = key != std::string::npos ? text->find('"', key) : std::string::npos;
+    const size_t last = first != std::string::npos ? text->find('"', first + 1) : std::string::npos;
+    if (last != std::string::npos) {
+      shown_model = text->substr(first + 1, last - first - 1);
+    }
+  }
+
+  void animation_graph_editor_service::set_preview_model(const std::string_view model) {
+    if (!opened || shown_model == model) {
+      return;
+    }
+    shown_model = model;
+    ++changes;
+    const filepath file = preview_file();
+    if (file.empty()) {
+      return;
+    }
+    std::error_code ec;
+    if (shown_model.empty()) {
+      std::filesystem::remove(file, ec);
+      return;
+    }
+    std::filesystem::create_directories(file.parent_path(), ec);
+    if (!write_text(file, std::format("model = \"{}\"\n", shown_model))) {
+      CORE_LOG_WARN("[EDITOR] The animation graph's preview model cannot be written to '{}'. It is kept until the graph is closed.", file.generic_string());
+    }
+  }
+
+  void animation_graph_editor_service::follow_copy() {
+    if (played_made && same_animation_graph(played_from, working)) {
+      return;
+    }
+    played_made = true;
+    played_from = working;
+    animation_graph next = working;
+    playable = next.link().empty();
+    if (!playable) {
+      return;
+    }
+    /// as the renderer gives a graph other contents where it is: a player on the contents
+    ///  before is begun again, and keeps the values of the names that stayed
+    next.replaced = played.serial;
+    next.replaced_parameters.clear();
+    for (const graph_parameter& parameter : played.parameters) {
+      next.replaced_parameters.push_back(parameter.name);
+    }
+    next.serial = ++played_serial;
+    played = std::move(next);
+  }
+
+  bool animation_graph_editor_service::preview_advance(const float delta_time, const skeleton& skel, const graph_player::clip_finder& find, pose& out) {
+    if (!opened) {
+      return false;
+    }
+    follow_copy();
+    if (!playable) {
+      return false;
+    }
+    /// what it enters and leaves is told to nobody: it is no object of a game
+    ostd::vector<graph_notice> told;
+    if (!preview.runs(&played) && !preview.begin(played, told)) {
+      return false;
+    }
+    preview.advance(previewing ? delta_time : 0.f, skel, find, out, told);
+    return true;
+  }
+
+  graph_player* animation_graph_editor_service::preview_player() {
+    return opened && playable && preview.runs(&played) ? &preview : nullptr;
   }
 
 }  // namespace other

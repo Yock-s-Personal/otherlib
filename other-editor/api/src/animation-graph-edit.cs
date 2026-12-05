@@ -60,10 +60,13 @@ namespace Other.Editor
     public List<AnimationClipName> Blend { get; } = new();
   }
 
-  /// what an object of the game that plays is doing in the graph that is open
+  /// what an object of the game that plays is doing in the graph that is open, or what
+  ///  the graph played on its own in the preview is doing
   public sealed class AnimationGraphLive
   {
+    /// empty for the preview's own play, which is no object's
     public string Object { get; internal set; } = "";
+    public bool IsPreview => Object.Length == 0;
     public string State { get; internal set; } = "";
     /// the state a transition under way enters, or empty
     public string Entering { get; internal set; } = "";
@@ -210,6 +213,18 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<byte*, float*, NativeBool32> NativeLiveValue;
     [NativeFunction("EditorAnimationGraphLiveSet")]
     internal static delegate* unmanaged[Cdecl]<byte*, float, NativeBool32> NativeLiveSet;
+    [NativeFunction("EditorAnimationGraphPreview")]
+    internal static delegate* unmanaged[Cdecl]<int*, int*, uint*, ulong> NativePreview;
+    [NativeFunction("EditorAnimationGraphPreviewTurn")]
+    internal static delegate* unmanaged[Cdecl]<float, float, void> NativePreviewTurn;
+    [NativeFunction("EditorAnimationGraphPreviewDraws")]
+    internal static delegate* unmanaged[Cdecl]<ulong> NativePreviewDraws;
+    [NativeFunction("EditorAnimationGraphPreviewCommand")]
+    internal static delegate* unmanaged[Cdecl]<int, void> NativePreviewCommand;
+    [NativeFunction("EditorAnimationGraphPreviewText")]
+    internal static delegate* unmanaged[Cdecl]<int, byte*> NativePreviewText;
+    [NativeFunction("EditorAnimationGraphPreviewSetModel")]
+    internal static delegate* unmanaged[Cdecl]<byte*, void> NativePreviewSetModel;
 
     /// what the node every state can be left from is called where places are kept and a
     ///  transition is asked for. no state can be called it
@@ -568,7 +583,8 @@ namespace Other.Editor
     }
 
     /// while a game plays, or is held, and a selected object runs the graph that is open:
-    ///  where that object is in it. null otherwise
+    ///  where that object is in it. otherwise where the preview's own play is, once it has
+    ///  begun. null when there is neither
     public static AnimationGraphLive? Live
     {
       get
@@ -605,6 +621,68 @@ namespace Other.Editor
     {
       using var parameter_utf8 = new Utf8Arg(parameter, stackalloc byte[Utf8Arg.StackSize]);
       return NativeLiveSet(parameter_utf8.Pointer, value);
+    }
+  }
+
+  /// the picture of the copy on a model. while a game plays and a selected object runs the
+  ///  graph it is that object as the game has it; otherwise it is the copy played on its
+  ///  own, on the model that was picked. it is drawn only while a window asks for it
+  public static unsafe class AnimationGraphPreview
+  {
+    private const uint kEnabled = 1u << 0;
+    private const uint kPlaying = 1u << 1;
+    private const uint kFollowed = 1u << 2;
+
+    private static uint flags;
+
+    /// asked for in every frame the picture is shown in. the picture is as wide as the
+    ///  editor's window is: the model is in the middle of it, and the square about the
+    ///  middle is what is shown
+    public static UITexture Picture(out Vec2 uv_min, out Vec2 uv_max)
+    {
+      int width = 0;
+      int height = 0;
+      uint now = 0;
+      ulong texture = AnimationGraphEdit.NativePreview(&width, &height, &now);
+      flags = now;
+      float half = width > 0 && height > 0 && width > height ? 0.5f * height / width : 0.5f;
+      /// the engine's own textures have their first row at the bottom
+      uv_min = new Vec2(0.5f - half, 1f);
+      uv_max = new Vec2(0.5f + half, 0f);
+      return UITexture.FromId(texture, width, height);
+    }
+
+    /// as the last Picture said
+    public static bool Enabled => (flags & kEnabled) != 0;
+    /// the copy plays on its own, and is not held
+    public static bool Playing => (flags & kPlaying) != 0;
+    /// the picture is of an object of the game that plays
+    public static bool Followed => (flags & kFollowed) != 0;
+
+    /// turns the camera round the model, in degrees
+    public static void Turn(float right, float up) => AnimationGraphEdit.NativePreviewTurn(right, up);
+
+    /// how many times the picture was drawn since the editor started
+    public static ulong Draws => AnimationGraphEdit.NativePreviewDraws();
+
+    public static void Play() => AnimationGraphEdit.NativePreviewCommand(0);
+    public static void Pause() => AnimationGraphEdit.NativePreviewCommand(1);
+    /// at the entry state again, with the parameters at what the graph says
+    public static void Restart() => AnimationGraphEdit.NativePreviewCommand(2);
+
+    /// what is shown, or why nothing is. empty when there is nothing to say
+    public static string Says => Utf8Arg.Read(AnimationGraphEdit.NativePreviewText(0));
+
+    /// the model the copy is played on, as the path a scene saves an asset by. it is kept
+    ///  for the graph with the editor's working data, and is no part of the graph
+    public static string Model
+    {
+      get => Utf8Arg.Read(AnimationGraphEdit.NativePreviewText(1));
+      set
+      {
+        using var model_utf8 = new Utf8Arg(value, stackalloc byte[Utf8Arg.StackSize]);
+        AnimationGraphEdit.NativePreviewSetModel(model_utf8.Pointer);
+      }
     }
   }
 }

@@ -26,6 +26,9 @@ namespace Other.Editor
     private static readonly Vec4 kLive = new(1f, 0.62f, 0.15f, 1f);
     private static readonly Vec4 kLiveHeader = new(0.80f, 0.42f, 0.05f, 1f);
     private static readonly Vec4 kPlainHeader = new(0.20f, 0.20f, 0.23f, 1f);
+    /// the side of the preview's picture, and the degrees a dragged pixel turns it by
+    private const float kPreviewSide = 200f;
+    private const float kTurn = 0.6f;
     private static readonly AssetKind[] kClips = { AssetKind.Animation };
     private static readonly string[] kKindNames = { "number", "whole number", "flag", "trigger" };
     private static readonly string[] kCompareNames = { "over", "under", "is", "is not" };
@@ -54,8 +57,11 @@ namespace Other.Editor
     private string new_parameter = "";
     private AnimationParameterKind new_parameter_kind = AnimationParameterKind.Number;
 
-    /// while a game plays and a selected object runs this graph: where it is in it
+    /// while a game plays and a selected object runs this graph: where it is in it.
+    ///  otherwise where the preview's own play is
     private AnimationGraphLive? live;
+    private bool turning;
+    private Vec2 turned_from;
 
     private string message = "";
     private float message_left;
@@ -206,8 +212,10 @@ namespace Other.Editor
       }
       else if (live != null)
       {
-        UIWidgets.TextColored(kLive, live.InTransition ? $"Live: '{live.Object}' goes from '{live.State}' to '{live.Entering}', {(int)(live.Faded * 100f)}%. The parameters' 'now' are its own."
-                                                       : $"Live: '{live.Object}' is in '{live.State}', {(int)(live.Phase * 100f)}% through. The parameters' 'now' are its own.");
+        string who = live.IsPreview ? "Preview: it" : $"Live: '{live.Object}'";
+        string whose = live.IsPreview ? "the preview's" : "its own";
+        UIWidgets.TextColored(kLive, live.InTransition ? $"{who} goes from '{live.State}' to '{live.Entering}', {(int)(live.Faded * 100f)}%. The parameters' 'now' are {whose}."
+                                                       : $"{who} is in '{live.State}', {(int)(live.Phase * 100f)}% through. The parameters' 'now' are {whose}.");
       }
       else
       {
@@ -680,8 +688,77 @@ namespace Other.Editor
       return null;
     }
 
+    /// the copy on a model, turned by dragging on it: an object of the game while one is
+    ///  followed, and otherwise the copy played on its own by the buttons under it
+    private void DrawPreview()
+    {
+      UIWidgets.SeparatorText("Preview");
+      UITexture picture = AnimationGraphPreview.Picture(out Vec2 uv_min, out Vec2 uv_max);
+      if (!AnimationGraphPreview.Enabled)
+      {
+        UIWidgets.TextWrapped("The preview is turned off (`animation-graph-preview` in the editor's config).");
+        return;
+      }
+
+      float side = MathF.Min(kPreviewSide, UIWidgets.GetContentRegionAvail().X);
+      Vec2 at = UIWidgets.CursorPos;
+      /// over the picture and not the picture itself, so that a drag turns the model and
+      ///  does not move the window
+      UIWidgets.InvisibleButton("###animation-graph-preview", side, side);
+      bool held = UIWidgets.IsItemActive();
+      Vec2 pointer = UIWidgets.MousePos;
+      if (held && turning)
+      {
+        AnimationGraphPreview.Turn((turned_from.X - pointer.X) * kTurn, (pointer.Y - turned_from.Y) * kTurn);
+      }
+      turning = held;
+      turned_from = pointer;
+      UIWidgets.CursorPos = at;
+      if (picture.IsValid)
+      {
+        Textures.Image(picture, new Vec2(side, side), uv_min, uv_max);
+      }
+      else
+      {
+        UIWidgets.Dummy(side, side);
+      }
+
+      /// an object of the game is the game's to play
+      UIWidgets.BeginDisabled(AnimationGraphPreview.Followed);
+      if (AnimationGraphPreview.Playing)
+      {
+        if (UIWidgets.Button("Pause###animation-graph-preview-pause"))
+        {
+          AnimationGraphPreview.Pause();
+        }
+      }
+      else if (UIWidgets.Button("Play###animation-graph-preview-play"))
+      {
+        AnimationGraphPreview.Play();
+      }
+      UIWidgets.SameLine();
+      if (UIWidgets.Button("Restart###animation-graph-preview-restart"))
+      {
+        AnimationGraphPreview.Restart();
+      }
+      UIWidgets.EndDisabled();
+
+      string model = AnimationGraphPreview.Model;
+      if (Widgets.PropertyAsset("Shown on", ref model, AssetKind.Model))
+      {
+        AnimationGraphPreview.Model = model;
+      }
+      string says = AnimationGraphPreview.Says;
+      if (says.Length > 0)
+      {
+        UIWidgets.TextWrapped(says);
+      }
+      UIWidgets.Spacing();
+    }
+
     private void DrawPanel()
     {
+      DrawPreview();
       List<ulong> nodes = canvas.SelectedNodes();
       if (nodes.Count == 1 && nodes[0] == NodeOf(AnimationGraphEdit.AnyState))
       {

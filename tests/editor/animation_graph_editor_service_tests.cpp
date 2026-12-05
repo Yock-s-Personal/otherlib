@@ -372,6 +372,112 @@ namespace other {
     EXPECT_TRUE(alone.places_file().empty());
   }
 
+  TEST_F(animation_graph_editor_service_tests, the_copy_is_played_on_its_own_and_begun_again_when_it_changes) {
+    ASSERT_EQ(service.open(write_file("walker.oass", kWalker)), "");
+
+    /// no model is moved here: the states are moved on by a clip a second long that fits
+    ///  no joint
+    animation_clip second;
+    second.name = "Idle";
+    second.duration = 1.f;
+    const skeleton none;
+    pose made;
+    const graph_player::clip_finder find = [&second](const graph_clip&) -> const animation_clip* {
+      return &second;
+    };
+    const auto state = [this]() -> std::string {
+      const graph_player* player = service.preview_player();
+      return player != nullptr && player->state() >= 0 ? player->graph()->states[player->state()].name : std::string{};
+    };
+
+    /// held until it is played: at its entry state, and no time passes
+    EXPECT_EQ(service.preview_player(), nullptr);
+    EXPECT_FALSE(service.preview_playing());
+    ASSERT_TRUE(service.preview_advance(0.25f, none, find, made));
+    ASSERT_NE(service.preview_player(), nullptr);
+    EXPECT_EQ(state(), "idle");
+    EXPECT_FLOAT_EQ(service.preview_player()->phase(), 0.f);
+    service.preview_play();
+    ASSERT_TRUE(service.preview_advance(0.25f, none, find, made));
+    EXPECT_GT(service.preview_player()->phase(), 0.f);
+
+    /// a value set by hand takes it where the graph says, and the copy is as it was
+    EXPECT_TRUE(service.preview_player()->set("pace", 1.f));
+    ASSERT_TRUE(service.preview_advance(0.25f, none, find, made));
+    ASSERT_TRUE(service.preview_advance(0.25f, none, find, made));
+    EXPECT_EQ(state(), "move");
+    EXPECT_FALSE(service.dirty());
+    EXPECT_FLOAT_EQ(graph().parameters[0].starts_at, 0.f);
+
+    /// the copy changed, saved or not: it is the changed copy that is played, and the
+    ///  values of the names that stayed are kept
+    ASSERT_EQ(service.add_state("extra"), "");
+    ASSERT_TRUE(service.preview_advance(0.f, none, find, made));
+    ASSERT_NE(service.preview_player(), nullptr);
+    EXPECT_EQ(service.preview_player()->graph()->states.size(), 3u);
+    EXPECT_EQ(service.preview_player()->value("pace"), opt<float>{ 1.f });
+
+    /// begun again by hand: at the entry state, with what the graph says
+    service.preview_restart();
+    EXPECT_EQ(service.preview_player(), nullptr);
+    ASSERT_TRUE(service.preview_advance(0.f, none, find, made));
+    EXPECT_EQ(state(), "idle");
+    EXPECT_EQ(service.preview_player()->value("pace"), opt<float>{ 0.f });
+
+    /// a copy with something wrong is not played, and is again once it is mended
+    ASSERT_EQ(service.set_parameter(0, graph_parameter::FLAG, 0.f), "");
+    ASSERT_FALSE(service.problems().empty());
+    EXPECT_FALSE(service.preview_advance(0.25f, none, find, made));
+    EXPECT_EQ(service.preview_player(), nullptr);
+    ASSERT_EQ(service.set_parameter(0, graph_parameter::NUMBER, 0.f), "");
+    EXPECT_TRUE(service.preview_advance(0.25f, none, find, made));
+    EXPECT_NE(service.preview_player(), nullptr);
+
+    service.preview_pause();
+    EXPECT_FALSE(service.preview_playing());
+    service.close();
+    EXPECT_EQ(service.preview_player(), nullptr);
+    EXPECT_FALSE(service.preview_advance(0.25f, none, find, made));
+  }
+
+  TEST_F(animation_graph_editor_service_tests, the_model_the_preview_shows_is_kept_for_the_graph_and_is_no_part_of_it) {
+    service.data_folder = [this]() -> filepath {
+      return sandbox / ".other";
+    };
+    const filepath file = write_file("walker.oass", kWalker);
+    ASSERT_EQ(service.open(file), "");
+    EXPECT_TRUE(service.preview_model().empty());
+
+    const uint64_t before = service.revision();
+    service.set_preview_model("project://assets/models/walker.glb");
+    EXPECT_EQ(service.preview_model(), "project://assets/models/walker.glb");
+    EXPECT_GT(service.revision(), before);
+    EXPECT_FALSE(service.dirty());
+    EXPECT_FALSE(service.can_undo());
+    ASSERT_TRUE(std::filesystem::exists(service.preview_file()));
+    EXPECT_NE(service.preview_file(), service.places_file());
+
+    /// another editor of the same graph finds it, and another graph has none
+    animation_graph_editor_service again;
+    again.data_folder = service.data_folder;
+    ASSERT_EQ(again.open(file), "");
+    EXPECT_EQ(again.preview_model(), "project://assets/models/walker.glb");
+    ASSERT_EQ(again.open(write_file("another.oass", kWalker)), "");
+    EXPECT_TRUE(again.preview_model().empty());
+
+    /// none again: its file goes
+    service.set_preview_model("");
+    EXPECT_TRUE(service.preview_model().empty());
+    EXPECT_FALSE(std::filesystem::exists(service.preview_file()));
+
+    /// with no folder to keep it in it is kept while the graph is open
+    animation_graph_editor_service alone;
+    ASSERT_EQ(alone.open(file), "");
+    alone.set_preview_model("project://assets/models/walker.glb");
+    EXPECT_EQ(alone.preview_model(), "project://assets/models/walker.glb");
+    EXPECT_TRUE(alone.preview_file().empty());
+  }
+
   /// a scene that plays wants the profile a game has
   class animation_graph_live_tests : public animation_graph_editor_service_tests {
    protected:

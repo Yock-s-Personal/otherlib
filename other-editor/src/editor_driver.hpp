@@ -8,6 +8,7 @@
 
 #include "driver/driver.hpp"
 
+#include "animation_graph_preview.hpp"
 #include "asset_picture_drawer.hpp"
 #include "editor_context.hpp"
 #include "material_preview.hpp"
@@ -48,6 +49,7 @@ namespace other {
    private:
     editor_context context;
     material_preview preview;
+    animation_graph_preview graph_preview;
     asset_picture_drawer picture_drawer;
     natural_t viewport_id = 0;
     /// OtherEditor.dll is loaded and every function of the editor's is bound to it

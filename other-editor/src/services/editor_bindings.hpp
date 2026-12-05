@@ -400,6 +400,16 @@ namespace other {
     const char* native_editor_animation_graph_live_text(int32_t which);
     nbool32 native_editor_animation_graph_live_value(const char* parameter, float* out_value);
     nbool32 native_editor_animation_graph_live_set(const char* parameter, float value);
+    /// the picture of the graph on a model, asked for in each frame it is shown in. the
+    ///  flags: 1 it is not turned off, 2 the copy plays on its own, 4 the picture is of an
+    ///  object of the game. a command is 0 play, 1 hold, 2 begin again. the text is 0 what
+    ///  is shown or why nothing is, 1 the model that was picked
+    natural_t native_editor_animation_graph_preview(int32_t* out_width, int32_t* out_height, uint32_t* out_flags);
+    void native_editor_animation_graph_preview_turn(float right, float up);
+    uint64_t native_editor_animation_graph_preview_draws();
+    void native_editor_animation_graph_preview_command(int32_t command);
+    const char* native_editor_animation_graph_preview_text(int32_t which);
+    void native_editor_animation_graph_preview_set_model(const char* model);
 
     /// Prefabs: what an object is to a prefab. the answer is the prefab's path, and
     ///  after it a line for each thing that differs: the object, the component, the field

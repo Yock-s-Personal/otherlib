@@ -128,6 +128,28 @@ namespace other {
     /// the first of the objects whose graph is the file that is open, in a scene that
     ///  plays or is held. file_of says which file an asset is
     opt<live_graph> live(scene* played, std::span<const natural_t> objects, const std::function<opt<filepath>(natural_t)>& file_of) const;
+    /// whether a file is the one that is open, under whatever spelling
+    bool is_file(const filepath& other) const;
+
+    /// the model the window's preview shows the graph on, as the path a scene saves an
+    ///  asset by. it is kept beside the graph's places and is no part of the graph. empty
+    ///  when none was picked
+    const std::string& preview_model() const { return shown_model; }
+    void set_preview_model(std::string_view model);
+    filepath preview_file() const;
+
+    /// the copy played on its own, saved or not: held until it is played
+    bool preview_playing() const { return previewing; }
+    void preview_play() { previewing = opened; }
+    void preview_pause() { previewing = false; }
+    /// at the entry state again, with the parameters at what the graph says
+    void preview_restart() { preview.end(); }
+    /// moves the preview on by the time when it plays, and by none when it is held, and
+    ///  gives its pose. a copy that changed is begun again, with the values of the
+    ///  parameters that kept their names. false while the copy has anything wrong
+    bool preview_advance(float delta_time, const skeleton& skel, const graph_player::clip_finder& find, pose& out);
+    /// the preview's player once it has begun, or null
+    graph_player* preview_player();
 
     static int64_t file_written_at(const filepath& file);
 
@@ -144,6 +166,9 @@ namespace other {
     std::string change(std::string_view step_name, const std::function<std::string()>& make);
     void read_places();
     void write_places();
+    void read_preview();
+    /// makes played the copy as it stands, when it is not
+    void follow_copy();
 
     bool opened = false;
     filepath path;
@@ -156,6 +181,16 @@ namespace other {
     graph_layout places;
     graph_layout written_places;
     opt<graph_layout> places_before = std::nullopt;
+
+    std::string shown_model;
+    /// the copy the preview's player is on, linked, and the copy that was made from
+    animation_graph played;
+    animation_graph played_from;
+    bool played_made = false;
+    bool playable = false;
+    uint64_t played_serial = 0;
+    graph_player preview;
+    bool previewing = false;
 
     ostd::vector<step> undone;
     ostd::vector<step> redone;

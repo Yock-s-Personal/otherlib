@@ -43,16 +43,28 @@ namespace other {
         return index >= 0 && static_cast<size_t>(index) < list.size() ? &list[index] : nullptr;
       }
 
-      /// the selected object that runs the open graph in the game that plays, if one does
+      /// the selected object that runs the open graph in the game that plays, if one
+      ///  does; and otherwise the copy played on its own in the preview, which is no object
       opt<animation_graph_editor_service::live_graph> live_now() {
         editor_services* editor = get_editor_services();
         const asset_handler* assets = script_assets::handler();
-        if (editor == nullptr || assets == nullptr) {
+        if (editor == nullptr) {
           return std::nullopt;
         }
-        return editor->animation_graphs.live(editor->current_selection.scene_ptr, editor->current_selection.objects, [assets](const natural_t asset) -> opt<filepath> {
-          return assets->get_local_asset_path(asset);
-        });
+        if (assets != nullptr) {
+          const opt<animation_graph_editor_service::live_graph> followed =
+            editor->animation_graphs.live(editor->current_selection.scene_ptr, editor->current_selection.objects, [assets](const natural_t asset) -> opt<filepath> {
+              return assets->get_local_asset_path(asset);
+            });
+          if (followed.has_value()) {
+            return followed;
+          }
+        }
+        graph_player* own = editor->animation_graphs.preview_player();
+        if (own == nullptr) {
+          return std::nullopt;
+        }
+        return animation_graph_editor_service::live_graph{ .object = 0, .player = own };
       }
 
       /// what a change answers: nothing when it was made, and otherwise why it was not
@@ -384,7 +396,7 @@ namespace other {
       switch (which) {
         case 0: return returned_string(state_name(player.state()));
         case 1: return returned_string(state_name(player.entering()));
-        case 2: return returned_string(std::string_view{ get_editor_services()->current_selection.scene_ptr->get_object(live->object).name });
+        case 2: return returned_string(live->object != 0 ? std::string_view{ get_editor_services()->current_selection.scene_ptr->get_object(live->object).name } : std::string_view{});
         default: return returned_string(std::string_view{});
       }
     }
@@ -398,7 +410,70 @@ namespace other {
 
     nbool32 native_editor_animation_graph_live_set(const char* parameter, float value) {
       const opt<animation_graph_editor_service::live_graph> live = live_now();
-      return live.has_value() && live->player->set(text_or_empty(parameter), value);
+      if (!live.has_value() || !live->player->set(text_or_empty(parameter), value)) {
+        return false;
+      }
+      /// a preview that is held shows it at once
+      get_editor_services()->graph_preview.stale = true;
+      return true;
+    }
+
+    natural_t native_editor_animation_graph_preview(int32_t* out_width, int32_t* out_height, uint32_t* out_flags) {
+      editor_services* editor = get_editor_services();
+      if (editor == nullptr) {
+        *out_flags = 0;
+        *out_width = 0;
+        *out_height = 0;
+        return 0;
+      }
+      graph_preview_state& preview = editor->graph_preview;
+      preview.asked = preview.frame;
+      *out_flags = (preview.enabled ? 1u : 0u) | (editor->animation_graphs.preview_playing() ? 2u : 0u) | (preview.followed ? 4u : 0u);
+      *out_width = preview.size.x;
+      *out_height = preview.size.y;
+      return preview.enabled ? preview.texture : 0;
+    }
+
+    void native_editor_animation_graph_preview_turn(float right, float up) {
+      if (editor_services* editor = get_editor_services(); editor != nullptr) {
+        editor->graph_preview.yaw += right;
+        editor->graph_preview.pitch = glm::clamp(editor->graph_preview.pitch + up, -85.f, 85.f);
+        editor->graph_preview.stale = true;
+      }
+    }
+
+    uint64_t native_editor_animation_graph_preview_draws() {
+      const editor_services* editor = get_editor_services();
+      return editor != nullptr ? editor->graph_preview.draws : 0;
+    }
+
+    void native_editor_animation_graph_preview_command(int32_t command) {
+      editor_services* editor = get_editor_services();
+      if (editor == nullptr) {
+        return;
+      }
+      switch (command) {
+        case 0: editor->animation_graphs.preview_play(); break;
+        case 1: editor->animation_graphs.preview_pause(); break;
+        case 2: editor->animation_graphs.preview_restart(); break;
+        default: break;
+      }
+      editor->graph_preview.stale = true;
+    }
+
+    const char* native_editor_animation_graph_preview_text(int32_t which) {
+      const editor_services* editor = get_editor_services();
+      if (editor == nullptr) {
+        return returned_string(std::string_view{});
+      }
+      return returned_string(which == 0 ? std::string_view{ editor->graph_preview.says } : std::string_view{ editor->animation_graphs.preview_model() });
+    }
+
+    void native_editor_animation_graph_preview_set_model(const char* model) {
+      if (editor_services* editor = get_editor_services(); editor != nullptr) {
+        editor->animation_graphs.set_preview_model(text_or_empty(model));
+        editor->graph_preview.stale = true;
+      }
     }
 
   }  // namespace bindings

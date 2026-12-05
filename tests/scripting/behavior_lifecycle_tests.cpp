@@ -161,6 +161,16 @@ namespace other {
     EXPECT_EQ(probe("UpdateOnlyUpdates"), 2);
   }
 
+  TEST_F(behavior_lifecycle_tests, hears_says_whether_an_object_has_a_callback) {
+    const uint32_t collision = behavior_callback_bit(behavior_callback::COLLISION_ENTER);
+    env->attach_dotnet_behavior(parent_id, "UpdateOnlyBehavior");
+    EXPECT_TRUE(env->hears(parent_id, behavior_callback_bit(behavior_callback::UPDATE)));
+    EXPECT_FALSE(env->hears(parent_id, collision));
+
+    env->attach_dotnet_behavior(parent_id, "RecordingBehavior");
+    EXPECT_TRUE(env->hears(parent_id, collision));
+  }
+
   TEST_F(behavior_lifecycle_tests, what_physics_reports_arrives_with_its_data) {
     env->attach_dotnet_behavior(parent_id, "RecordingBehavior");
     const behavior_contact contact = { .other_object_id = 42, .point = { 1.f, 2.f, 3.f }, .normal = { 0.f, 0.f, -1.f } };

@@ -559,6 +559,8 @@ namespace other {
     void apply_component_shape(entt::entity entity, physics_component& phys_comp);
 
     void dispatch_contact_events(const ostd::vector<contact_event>& events);
+    /// tells the physics whose contacts anyone wants, before a step gathers them
+    void hear_contacts();
     void dispatch_physics_event_to(natural_t object_id, behavior_callback callback, natural_t other_id,
                                    const glm::vec3& point, const glm::vec3& normal);
 
@@ -575,6 +577,9 @@ namespace other {
 
     double fixed_accumulator = 0.0;
     uint64_t fixed_steps = 0;
+    /// the behaviours and the bodies as they were when the bodies were last told who hears
+    uint64_t heard_behaviors_at = ~0ull;
+    uint64_t heard_bodies_at = ~0ull;
 
     bool playing = false;
 

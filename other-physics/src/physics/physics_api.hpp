@@ -115,8 +115,11 @@ namespace other {
   struct physics_world_config {
     glm::vec3 gravity = { 0.f, -9.81f, 0.f };
     uint32_t max_bodies = 65536;
-    uint32_t max_body_pairs = 65536;
-    uint32_t max_contact_constraints = 10240;
+    /// room for a pile of as many bodies as a world holds (kDefaultPoolObjects): a body
+    ///  deep in one is near eight others and touches four. a step that runs out solves
+    ///  no more contacts, and what they held apart goes through each other
+    uint32_t max_body_pairs = 131072;
+    uint32_t max_contact_constraints = 65536;
   };
 
   class physics_api {
@@ -175,6 +178,11 @@ namespace other {
 
     /// the bodies the next step will move: what is asleep costs a step next to nothing
     virtual size_t awake_body_count(natural_t world_id, const physics_world* world) const = 0;
+
+    /// a contact is gathered when one of its bodies is heard, or while every one is: a
+    ///  pile of thousands that nobody listens to queues nothing. between steps only
+    virtual void set_body_heard(natural_t world_id, physics_world* world, physics_body* body, bool heard) = 0;
+    virtual void hear_every_contact(natural_t world_id, physics_world* world, bool every) = 0;
 
     /// sweep a kinematic body toward the target pose over one fixed step, with contact response
     virtual void move_kinematic(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform, double step) = 0;

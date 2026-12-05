@@ -98,6 +98,7 @@ namespace other {
     ostd::map<integer_t, uint64_t> joints;     ///< engine joint id -> b3StoreJointId bits
     integer_t next_joint_id = 0;
     ostd::vector<contact_event> pending;
+    bool every_contact_heard = false;
   };
 
   box3d_world& box3d_api::world_state(natural_t world_id) {
@@ -417,6 +418,14 @@ namespace other {
     return static_cast<size_t>(b3World_GetAwakeBodyCount(world_state(world_id).world));
   }
 
+  void box3d_api::set_body_heard(natural_t world_id, physics_world* world, physics_body* body, const bool heard) {
+    /// the body carries it, and the drain reads it there
+  }
+
+  void box3d_api::hear_every_contact(natural_t world_id, physics_world* world, const bool every) {
+    world_state(world_id).every_contact_heard = every;
+  }
+
   void box3d_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
                                 const teleport_options& how) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during Box3D body teleport.");
@@ -652,7 +661,13 @@ namespace other {
   void box3d_api::drain_contacts(natural_t world_id, physics_world* world, ostd::vector<contact_event>& out) {
     OTHER_ASSERT(world != nullptr, "Physics world is null during contact drain.");
     box3d_world& bw = world_state(world_id);
-    out.insert(out.end(), bw.pending.begin(), bw.pending.end());
+    for (const contact_event& ev : bw.pending) {
+      const physics_body* a = world->body_by_id(ev.body_a);
+      const physics_body* b = world->body_by_id(ev.body_b);
+      if (bw.every_contact_heard || (a != nullptr && a->contacts_heard) || (b != nullptr && b->contacts_heard)) {
+        out.push_back(ev);
+      }
+    }
     bw.pending.clear();
   }
 

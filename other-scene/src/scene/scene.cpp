@@ -639,6 +639,7 @@ namespace other {
     if (storage->physics != nullptr) {
       walk_characters(delta_time);                    /// what walks goes its step, and its entity with it
       push_kinematic_targets(delta_time);             /// entity transform -> kinematic sweep target
+      hear_contacts();
       storage->physics->step_simulation(delta_time);  /// exactly one fixed step
       step_contacts.clear();
       storage->physics->drain_contacts(step_contacts);
@@ -947,6 +948,31 @@ namespace other {
         return;
       }
       storage->physics->move_kinematic(phys_comp.body, get_world_transform(handle.id), step);
+    });
+  }
+
+  void scene::hear_contacts() {
+    storage->physics->hear_every_contact(keeps_physics_notices);
+
+    /// every object has a script component, so this goes through every body: only when a
+    ///  behaviour was made or let go, or a body made, since it last did
+    const auto* scripts = subsystem<scripting_environment>::get();
+    if (scripts == nullptr) {
+      return;
+    }
+    const uint64_t behaviors = scripts->behaviors_changed_count();
+    const uint64_t bodies = storage->physics->bodies_made_count();
+    if (behaviors == heard_behaviors_at && bodies == heard_bodies_at) {
+      return;
+    }
+    heard_behaviors_at = behaviors;
+    heard_bodies_at = bodies;
+
+    PROFILE_SECTION("scene::hear_contacts");
+    storage->registry.view<script_component, physics_component>().each([this](entt::entity entity, script_component& script, physics_component& phys) {
+      if (phys.body != nullptr) {
+        storage->physics->hear_contacts_of(phys.body, script.hears_contacts());
+      }
     });
   }
 

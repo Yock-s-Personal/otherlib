@@ -3,6 +3,11 @@
  **/
 #include "physics/backends/jolt_api.hpp"
 
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <mutex>
+
 #define GLM_ENABLE_EXPERIMENTAL
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
@@ -36,6 +41,7 @@
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Constraints/ContactConstraintManager.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Renderer/DebugRenderer.h>
@@ -137,41 +143,115 @@ namespace other {
     const jolt_layer_table& table;
   };
 
-  /// queues contact transitions from jolt's worker threads for the main-thread drain. kBegin/
-  ///  kTriggerBegin carry engine body ids; kEnd only has backend BodyIDs, resolved by the drain
+  /// what a jolt body is to the engine, at the index of its BodyID. jolt's workers read it
+  ///  in a step (a contact that ends names its bodies by id alone), and it is written on
+  ///  the main thread between steps only
+  struct jolt_body_table {
+    struct entry {
+      integer_t engine_id = -1;
+      uint32_t bits = JPH::BodyID::cInvalidBodyID;
+      bool heard = false;
+    };
+
+    ostd::vector<entry> entries;
+    /// every contact is gathered, whoever its bodies are: something listens to them all
+    bool every = false;
+
+    /// nothing for a body that is gone, or whose index another body has since
+    entry* find(const JPH::BodyID id) {
+      const uint32_t index = id.GetIndex();
+      if (index >= entries.size() || entries[index].bits != id.GetIndexAndSequenceNumber()) {
+        return nullptr;
+      }
+      return &entries[index];
+    }
+
+    const entry* find(const JPH::BodyID id) const {
+      const uint32_t index = id.GetIndex();
+      if (index >= entries.size() || entries[index].bits != id.GetIndexAndSequenceNumber()) {
+        return nullptr;
+      }
+      return &entries[index];
+    }
+  };
+
+  /// queues contact transitions from jolt's worker threads for the main-thread drain, with
+  ///  the engine's body ids. a contact neither of whose bodies is heard is not queued, and
+  ///  one with a body that is gone is dropped by contract
   class contact_listener final : public JPH::ContactListener {
    public:
+    explicit contact_listener(const jolt_body_table& table)
+        : table(table) {}
+
     void OnContactAdded(const JPH::Body& body_a, const JPH::Body& body_b, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override {
+      const jolt_body_table::entry* a = table.find(body_a.GetID());
+      const jolt_body_table::entry* b = table.find(body_b.GetID());
+      if (!gathered(a, b)) {
+        return;
+      }
       contact_event ev;
       ev.type = (body_a.IsSensor() || body_b.IsSensor()) ? contact_event::kTriggerBegin : contact_event::kBegin;
-      ev.body_a = static_cast<integer_t>(body_a.GetUserData());
-      ev.body_b = static_cast<integer_t>(body_b.GetUserData());
+      ev.body_a = a->engine_id;
+      ev.body_b = b->engine_id;
       JPH::RVec3 p = manifold.GetWorldSpaceContactPointOn1(0);
       ev.point = { static_cast<float>(p.GetX()), static_cast<float>(p.GetY()), static_cast<float>(p.GetZ()) };
       ev.normal = { manifold.mWorldSpaceNormal.GetX(), manifold.mWorldSpaceNormal.GetY(), manifold.mWorldSpaceNormal.GetZ() };
-      std::lock_guard lock(mutex);
-      events.push_back(ev);
+      queue& mine = queue_of_this_thread();
+      std::lock_guard lock(mine.mutex);
+      mine.added.push_back(ev);
     }
 
     void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
+      const jolt_body_table::entry* a = table.find(pair.GetBody1ID());
+      const jolt_body_table::entry* b = table.find(pair.GetBody2ID());
+      if (!gathered(a, b)) {
+        return;
+      }
       contact_event ev;
       ev.type = contact_event::kEnd;
-      ev.body_a = static_cast<integer_t>(pair.GetBody1ID().GetIndexAndSequenceNumber());
-      ev.body_b = static_cast<integer_t>(pair.GetBody2ID().GetIndexAndSequenceNumber());
-      std::lock_guard lock(mutex);
-      events.push_back(ev);
+      ev.body_a = a->engine_id;
+      ev.body_b = b->engine_id;
+      queue& mine = queue_of_this_thread();
+      std::lock_guard lock(mine.mutex);
+      mine.removed.push_back(ev);
     }
 
+    /// the meetings before the partings, as jolt tells them in a step
     void drain_into(ostd::vector<contact_event>& out) {
-      std::lock_guard lock(mutex);
-      out.insert(out.end(), events.begin(), events.end());
-      events.clear();
+      for (queue& from : queues) {
+        std::lock_guard lock(from.mutex);
+        out.insert(out.end(), from.added.begin(), from.added.end());
+        from.added.clear();
+      }
+      for (queue& from : queues) {
+        std::lock_guard lock(from.mutex);
+        out.insert(out.end(), from.removed.begin(), from.removed.end());
+        from.removed.clear();
+      }
     }
 
    private:
-    std::mutex mutex;
-    /// appended from jolt's worker threads, under the mutex
-    ostd::vector<contact_event> events;
+    /// more than jolt has workers: a thread has a queue to itself, and its lock is never waited on
+    static constexpr size_t kQueues = 32;
+
+    struct alignas(64) queue {
+      std::mutex mutex;
+      ostd::vector<contact_event> added;
+      ostd::vector<contact_event> removed;
+    };
+
+    bool gathered(const jolt_body_table::entry* a, const jolt_body_table::entry* b) const {
+      return a != nullptr && b != nullptr && (table.every || a->heard || b->heard);
+    }
+
+    queue& queue_of_this_thread() {
+      static std::atomic<size_t> threads_seen = 0;
+      thread_local const size_t mine = threads_seen.fetch_add(1, std::memory_order_relaxed) % kQueues;
+      return queues[mine];
+    }
+
+    const jolt_body_table& table;
+    std::array<queue, kQueues> queues;
   };
 
   /// what walks for a body: jolt's character that is no body, and what it was made as
@@ -181,6 +261,23 @@ namespace other {
   };
 
   /// per-world backend state; owns the jolt system, its listener, and this world's body/shape/joint maps
+  /// two bodies that fell asleep touching, and the jolt bodies they were then
+  struct held_pair {
+    integer_t a = -1;
+    integer_t b = -1;
+    uint32_t bits_a = 0;
+    uint32_t bits_b = 0;
+  };
+
+  /// a meeting in a step's events, by its pair with the lower id first
+  struct begun_contact {
+    integer_t low = -1;
+    integer_t high = -1;
+    size_t at = 0;
+
+    auto operator<=>(const begun_contact&) const = default;
+  };
+
   struct jolt_world {
     JPH::PhysicsSystem* system = nullptr;
     contact_listener* listener = nullptr;
@@ -189,8 +286,14 @@ namespace other {
     ostd::map<integer_t, jolt_walker> walkers;     ///< physics_body::id -> what walks for it, made when it first walks
     ostd::map<integer_t, JPH::Ref<JPH::TwoBodyConstraint>> joints;
     integer_t next_joint_id = 0;
+    jolt_body_table table;
     /// pairs whose contact jolt took away because they fell asleep touching (drain_contacts)
-    ostd::vector<std::pair<integer_t, integer_t>> asleep_touching;
+    ostd::vector<held_pair> asleep_touching;
+    /// the drain's own: a step's meetings by their pair, and which of them were dropped
+    ostd::vector<begun_contact> begun;
+    ostd::vector<uint8_t> dropped;
+    /// the limits a step has said it ran out of, each said once (JPH::EPhysicsUpdateError bits)
+    uint32_t limits_told = 0;
   };
 
   namespace {
@@ -311,7 +414,8 @@ namespace other {
 
     jolt_world* jw = new jolt_world();
     jw->system = physics_system;
-    jw->listener = new contact_listener();
+    jw->table.entries.resize(config.max_bodies);
+    jw->listener = new contact_listener(jw->table);
     physics_system->SetContactListener(jw->listener);
 
     jolt_worlds.emplace(id, jw);
@@ -343,6 +447,7 @@ namespace other {
       }
       jw->bodies.clear();
     }
+    jw->table.entries.clear();
 
     delete jw->listener;
     delete jw->system;
@@ -414,6 +519,8 @@ namespace other {
     body->backend_id = body_id.GetIndexAndSequenceNumber();
     auto [bitr, success2] = jw.bodies.emplace(body->id, body_id.GetIndexAndSequenceNumber());
     OTHER_ASSERT(success2 && bitr != jw.bodies.end(), "Failed to store Jolt body info during physics body registration.");
+    OTHER_ASSERT(body_id.GetIndex() < jw.table.entries.size(), "Jolt made body {} past the {} it was asked to hold.", body_id.GetIndex(), jw.table.entries.size());
+    jw.table.entries[body_id.GetIndex()] = { .engine_id = body->id, .bits = body_id.GetIndexAndSequenceNumber(), .heard = body->contacts_heard };
   }
 
   void jolt_api::unregister_physics_body(natural_t world_id, physics_world* world, physics_body* body) {
@@ -443,6 +550,9 @@ namespace other {
       body_interface.RemoveBody(jolt_id);
     }
     body_interface.DestroyBody(jolt_id);
+    if (jolt_body_table::entry* known = jw.table.find(jolt_id); known != nullptr) {
+      *known = {};
+    }
 
     auto bitr = jw.bodies.find(body->id);
     if (bitr != jw.bodies.end()) {
@@ -545,6 +655,19 @@ namespace other {
 
   size_t jolt_api::awake_body_count(natural_t world_id, const physics_world* world) const {
     return world_state(world_id).system->GetNumActiveBodies(JPH::EBodyType::RigidBody);
+  }
+
+  void jolt_api::set_body_heard(natural_t world_id, physics_world* world, physics_body* body, const bool heard) {
+    OTHER_ASSERT(body != nullptr, "Physics body is null when its contacts were asked for.");
+    jolt_world& jw = world_state(world_id);
+    /// one jolt has no body for yet is given what the body carries when it is made
+    if (jolt_body_table::entry* known = jw.table.find(JPH::BodyID(static_cast<uint32_t>(body->backend_id))); known != nullptr && known->engine_id == body->id) {
+      known->heard = heard;
+    }
+  }
+
+  void jolt_api::hear_every_contact(natural_t world_id, physics_world* world, const bool every) {
+    world_state(world_id).table.every = every;
   }
 
   void jolt_api::teleport_body(natural_t world_id, physics_world* world, physics_body* body, const glm::mat4& world_transform,
@@ -700,7 +823,22 @@ namespace other {
     PROFILE_SECTION("jolt_api::step_simulation");
 
     const JPH::uint cCollisionSteps = 1;
-    world_state(world_id).system->Update(delta_time, cCollisionSteps, temp_allocator, job_system);
+    jolt_world& jw = world_state(world_id);
+    const JPH::EPhysicsUpdateError ran_out = jw.system->Update(delta_time, cCollisionSteps, temp_allocator, job_system);
+
+    /// a step that runs out of room leaves contacts unsolved, and what they held apart
+    ///  goes through each other: said once a limit, since it is every step from then on
+    const uint32_t fresh = static_cast<uint32_t>(ran_out) & ~jw.limits_told;
+    jw.limits_told |= static_cast<uint32_t>(ran_out);
+    if ((fresh & static_cast<uint32_t>(JPH::EPhysicsUpdateError::ContactConstraintsFull)) != 0) {
+      CORE_LOG_ERROR("Physics world {} has more contacts than it can solve: bodies will pass through each other. Raise physics.max-contact-constraints.", world_id);
+    }
+    if ((fresh & static_cast<uint32_t>(JPH::EPhysicsUpdateError::BodyPairCacheFull)) != 0) {
+      CORE_LOG_ERROR("Physics world {} has more pairs of bodies near each other than it can hold: bodies will pass through each other. Raise physics.max-body-pairs.", world_id);
+    }
+    if ((fresh & static_cast<uint32_t>(JPH::EPhysicsUpdateError::ManifoldCacheFull)) != 0) {
+      CORE_LOG_ERROR("Physics world {} has more contact points than it can hold: bodies will pass through each other. Raise physics.max-contact-constraints.", world_id);
+    }
   }
 
   void jolt_api::update_active_transforms(natural_t world_id, physics_world* world, double delta_time) {
@@ -738,56 +876,70 @@ namespace other {
 
     scratch_events.clear();
     jw.listener->drain_into(scratch_events);
+    if (scratch_events.empty() && jw.asleep_touching.empty()) {
+      return;
+    }
+
+    /// nothing else has the bodies between steps, so none of them is locked to be asked
+    const JPH::BodyInterface& bodies = jw.system->GetBodyInterfaceNoLock();
+    const auto resting = [&bodies](const uint32_t bits) -> bool {
+      const JPH::BodyID id{ bits };
+      return bodies.IsAdded(id) && !bodies.IsActive(id);
+    };
+
+    /// the step's meetings sorted by their pair, made when the first held pair wakes: a
+    ///  pile that wakes at once looks each of its pairs up, and does not go through them all
+    bool sorted = false;
+    const auto given_back = [&](const integer_t a, const integer_t b) -> bool {
+      if (!sorted) {
+        sorted = true;
+        jw.begun.clear();
+        jw.dropped.assign(scratch_events.size(), 0);
+        for (size_t i = 0; i < scratch_events.size(); ++i) {
+          const contact_event& ev = scratch_events[i];
+          if (ev.type != contact_event::kEnd) {
+            jw.begun.push_back({ .low = std::min(ev.body_a, ev.body_b), .high = std::max(ev.body_a, ev.body_b), .at = i });
+          }
+        }
+        std::ranges::sort(jw.begun);
+      }
+      const begun_contact first = { .low = std::min(a, b), .high = std::max(a, b), .at = 0 };
+      for (auto found = std::ranges::lower_bound(jw.begun, first); found != jw.begun.end() && found->low == first.low && found->high == first.high; ++found) {
+        if (jw.dropped[found->at] == 0) {
+          jw.dropped[found->at] = 1;
+          return true;
+        }
+      }
+      return false;
+    };
 
     /// jolt takes a contact away when its bodies fall asleep and gives it back when they
     ///  wake, and neither is a parting or a meeting. a pair that slept touching is held:
     ///  when one of them wakes, the contact given back is dropped, and if none is given
     ///  back they have parted and that is told now
-    const JPH::BodyInterface& bodies = jw.system->GetBodyInterface();
-    const auto resting = [&jw, &bodies](const integer_t engine_id) -> bool {
-      const auto found = jw.bodies.find(engine_id);
-      if (found == jw.bodies.end()) {
+    std::erase_if(jw.asleep_touching, [&](const held_pair& held) -> bool {
+      if (resting(held.bits_a) && resting(held.bits_b)) {
         return false;
       }
-      const JPH::BodyID id{ found->second };
-      return bodies.IsAdded(id) && !bodies.IsActive(id);
-    };
-    const auto same_pair = [](const std::pair<integer_t, integer_t>& held, const contact_event& ev) -> bool {
-      return (held.first == ev.body_a && held.second == ev.body_b) || (held.first == ev.body_b && held.second == ev.body_a);
-    };
-    std::erase_if(jw.asleep_touching, [&](const std::pair<integer_t, integer_t>& held) -> bool {
-      if (resting(held.first) && resting(held.second)) {
-        return false;
-      }
-      const auto given_back = std::ranges::find_if(scratch_events, [&](const contact_event& ev) -> bool {
-        return ev.type != contact_event::kEnd && same_pair(held, ev);
-      });
-      if (given_back != scratch_events.end()) {
-        scratch_events.erase(given_back);
-      } else if (jw.bodies.contains(held.first) && jw.bodies.contains(held.second)) {
-        out.push_back({ .type = contact_event::kEnd, .body_a = held.first, .body_b = held.second });
+      if (!given_back(held.a, held.b) && jw.bodies.contains(held.a) && jw.bodies.contains(held.b)) {
+        out.push_back({ .type = contact_event::kEnd, .body_a = held.a, .body_b = held.b });
       }
       return true;
     });
 
-    for (contact_event& ev : scratch_events) {
+    for (size_t i = 0; i < scratch_events.size(); ++i) {
+      if (sorted && jw.dropped[i] != 0) {
+        continue;
+      }
+      const contact_event& ev = scratch_events[i];
       if (ev.type == contact_event::kEnd) {
-        /// end events carry backend BodyID bits; resolve them against this world's body map
-        auto resolve = [&jw](integer_t backend_bits) -> integer_t {
-          for (const auto& [engine_id, bits] : jw.bodies) {
-            if (bits == static_cast<uint32_t>(backend_bits)) {
-              return engine_id;
-            }
-          }
-          return -1;
-        };
-        ev.body_a = resolve(ev.body_a);
-        ev.body_b = resolve(ev.body_b);
-        if (ev.body_a < 0 || ev.body_b < 0) {
+        const auto a = jw.bodies.find(ev.body_a);
+        const auto b = jw.bodies.find(ev.body_b);
+        if (a == jw.bodies.end() || b == jw.bodies.end()) {
           continue;  /// a side died the same step - dropped by contract
         }
-        if (resting(ev.body_a) && resting(ev.body_b)) {
-          jw.asleep_touching.emplace_back(ev.body_a, ev.body_b);
+        if (resting(a->second) && resting(b->second)) {
+          jw.asleep_touching.push_back({ .a = ev.body_a, .b = ev.body_b, .bits_a = a->second, .bits_b = b->second });
           continue;
         }
       }
@@ -1219,7 +1371,14 @@ namespace other {
 
     JPH::RegisterTypes();
 
-    temp_allocator = new JPH::TempAllocatorImpl(10 * 1024 * 1024);
+    /// a step takes room for every contact it may solve, whatever it then solves: the block
+    ///  holds that and the rest of what a step takes. a world made with larger limits than
+    ///  the configuration's goes to the heap past it, which is slower and does not end the process
+    constexpr uint32_t kStepScratchBytes = 16 * 1024 * 1024;
+    const uint32_t most_contacts = configuration.get_value<uint32_t>("physics.max-contact-constraints", physics_world_config{}.max_contact_constraints);
+    const uint32_t contact_bytes = most_contacts * (JPH::ContactConstraintManager::cMaxConstraintSize + static_cast<uint32_t>(sizeof(uint32_t)));
+    temp_allocator = new JPH::TempAllocatorImplWithMallocFallback(kStepScratchBytes + contact_bytes);
+    CORE_LOG_DEBUG("jolt: {} MB set aside for a step ({} contacts of {} bytes)", (kStepScratchBytes + contact_bytes) / (1024 * 1024), most_contacts, JPH::ContactConstraintManager::cMaxConstraintSize);
 
     /// dedicated jolt worker pool; capped by default because the engine's asio job pool
     ///  already claims most cores (physics.worker-threads overrides, 0 = default)

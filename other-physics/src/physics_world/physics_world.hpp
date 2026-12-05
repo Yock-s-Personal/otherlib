@@ -78,6 +78,13 @@ namespace other {
 
     /// pull the last step's contact transitions; sensor end events are re-flagged here
     void drain_contacts(ostd::vector<contact_event>& out);
+    /// whose contacts those are: the ones with a heard body, or all of them while every
+    ///  one is heard. one that begins to be heard while it touches is told of the parting
+    ///  and not of the meeting it was not there for
+    void hear_contacts_of(physics_body* body, bool heard);
+    void hear_every_contact(bool every);
+    /// how many bodies it has made since it was: a new one is heard by nobody yet
+    uint64_t bodies_made_count() const { return bodies_made; }
 
     /// the queries (physics_api has what each gives). a line of no length or direction
     ///  meets nothing
@@ -119,6 +126,8 @@ namespace other {
 
     std::string name = "Physics-World";
     natural_t world_id = 0;
+    bool every_contact_heard = false;
+    uint64_t bodies_made = 0;
 
    private:
     scope<class physics_api>& physics_api();

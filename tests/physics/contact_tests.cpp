@@ -9,6 +9,7 @@
 
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/script_component.hpp"
 #include "scene/scene.hpp"
 
 #include "other_test.hpp"
@@ -73,6 +74,7 @@ namespace other {
     physics_component& crate = add_body(s, obj, physics_body::DYNAMIC);
     physics_component* floor_pc = s.get_component<physics_component>(&floor);
 
+    s.keep_physics_notices(true);  /// every contact is heard
     s.play();
     contact_probe probe;
     for (int i = 0; i < 240 && !probe.begin_seen; ++i) {
@@ -91,6 +93,78 @@ namespace other {
     s.stop();
   }
 
+  TEST_F(physics_contact_tests, a_contact_nobody_hears_is_not_gathered) {
+    scene s("ContactUnheard");
+    add_floor(s);
+    scene_object& obj = s.create_object("crate", glm::vec3(0.f, 3.f, 0.f));
+    physics_component& crate = add_body(s, obj, physics_body::DYNAMIC);
+
+    s.play();
+    size_t gathered = 0;
+    for (int i = 0; i < 240; ++i) {
+      tick(s);
+      gathered += s.last_contact_events().size();
+    }
+    EXPECT_EQ(gathered, 0u);
+    /// and the floor holds it up all the same: what is not told is still solved
+    EXPECT_NEAR(crate.body->get_current_position().y, 1.f, 0.1f);
+    s.stop();
+  }
+
+  TEST_F(physics_contact_tests, a_body_whose_behavior_hears_contacts_is_heard) {
+    scene s("ContactHeardByBehavior");
+    scene_object& floor = add_floor(s);
+    scene_object& loud_obj = s.create_object("loud", glm::vec3(0.f, 3.f, 0.f));
+    scene_object& quiet_obj = s.create_object("quiet", glm::vec3(5.f, 3.f, 0.f));
+    physics_component& loud = add_body(s, loud_obj, physics_body::DYNAMIC);
+    physics_component& quiet = add_body(s, quiet_obj, physics_body::DYNAMIC);
+    physics_component* floor_pc = s.get_component<physics_component>(&floor);
+    /// one with a collision callback, and one with none
+    s.get_component<script_component>(&loud_obj)->add_behavior("RecordingBehavior");
+    s.get_component<script_component>(&quiet_obj)->add_behavior("UpdateOnlyBehavior");
+
+    s.play();
+    contact_probe heard;
+    contact_probe unheard;
+    for (int i = 0; i < 240; ++i) {
+      tick(s);
+      heard.scan(s.last_contact_events(), loud.body->id, floor_pc->body->id);
+      unheard.scan(s.last_contact_events(), quiet.body->id, floor_pc->body->id);
+    }
+    EXPECT_TRUE(loud.body->contacts_heard);
+    EXPECT_FALSE(quiet.body->contacts_heard);
+    EXPECT_TRUE(heard.begin_seen);
+    EXPECT_FALSE(unheard.begin_seen);
+    s.stop();
+  }
+
+  TEST_F(physics_contact_tests, one_heard_while_touching_is_told_of_the_parting_only) {
+    scene s("ContactHeardLate");
+    scene_object& floor = add_floor(s);
+    scene_object& obj = s.create_object("crate", glm::vec3(0.f, 3.f, 0.f));
+    physics_component& crate = add_body(s, obj, physics_body::DYNAMIC);
+    physics_component* floor_pc = s.get_component<physics_component>(&floor);
+
+    s.play();
+    /// it lands with nobody listening, and is listened to before it can fall asleep
+    for (int i = 0; i < 240 && crate.body->get_current_position().y > 1.05f; ++i) {
+      tick(s);
+    }
+    ASSERT_LE(crate.body->get_current_position().y, 1.05f);
+    tick(s, 10);  /// down and touching, and too soon to sleep
+    s.get_component<script_component>(&obj)->add_behavior("RecordingBehavior");
+
+    s.get_storage().physics->add_impulse(crate.body, { 0.f, 10.f, 0.f });
+    contact_probe probe;
+    for (int i = 0; i < 120 && !probe.end_seen; ++i) {
+      tick(s);
+      probe.scan(s.last_contact_events(), crate.body->id, floor_pc->body->id);
+    }
+    EXPECT_TRUE(probe.end_seen);
+    EXPECT_FALSE(probe.begin_seen) << "the meeting was before it was heard";
+    s.stop();
+  }
+
   TEST_F(physics_contact_tests, trigger_fires_without_response) {
     scene s("TriggerPass");
     physics_shape_desc gate_shape;
@@ -101,6 +175,7 @@ namespace other {
     scene_object& obj = s.create_object("crate", glm::vec3(0.f, 5.f, 0.f));
     physics_component& crate = add_body(s, obj, physics_body::DYNAMIC);
 
+    s.keep_physics_notices(true);  /// every contact is heard
     s.play();
     contact_probe probe;
     for (int i = 0; i < 300; ++i) {

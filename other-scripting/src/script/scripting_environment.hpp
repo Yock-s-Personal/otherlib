@@ -72,6 +72,12 @@ namespace other {
     ///  and what physics reports to running ones, render to enabled ones. a behaviour is told
     ///  to start before the first thing it hears after it began running
     void call_behaviors(integer_t id, behavior_callback callback, const void* data = nullptr);
+    /// whether a behaviour of the object has one of these callbacks (behavior_callback_bit),
+    ///  running or not: what is costly to gather is not gathered for an object that has none
+    bool hears(integer_t id, uint32_t callbacks);
+    /// goes up when a behaviour is made, taken off or let go anywhere: who asked what
+    ///  the objects hear asks again only when it has
+    uint64_t behaviors_changed_count() const { return behaviors_changed; }
     /// each behaviour of the object that is running is asked, at once, and how many took
     ///  it comes back
     size_t send_message(integer_t id, const behavior_message& message);
@@ -258,6 +264,7 @@ namespace other {
 
     behavior_object_resolver object_resolver = nullptr;
     bool runtime_expected[static_cast<size_t>(behavior_language::NUM_LANGUAGES)] = {};
+    uint64_t behaviors_changed = 0;
     /// the plain names both languages have that were said once
     ostd::set<std::string> names_said;
     /// by the name a behaviour's type is attached under

@@ -210,6 +210,23 @@ namespace other {
     return physics_api()->awake_body_count(world_id, this);
   }
 
+  void physics_world::hear_contacts_of(physics_body* body, const bool heard) {
+    OTHER_ASSERT(body != nullptr, "A body that is not there cannot be heard.");
+    if (body->contacts_heard == heard) {
+      return;
+    }
+    body->contacts_heard = heard;
+    physics_api()->set_body_heard(world_id, this, body, heard);
+  }
+
+  void physics_world::hear_every_contact(const bool every) {
+    if (every_contact_heard == every) {
+      return;
+    }
+    every_contact_heard = every;
+    physics_api()->hear_every_contact(world_id, this, every);
+  }
+
   integer_t physics_world::create_fixed_joint(physics_body* body_a, physics_body* body_b) {
     OTHER_ASSERT(body_a != nullptr && body_b != nullptr, "Cannot weld a null physics body.");
     return physics_api()->create_fixed_joint(world_id, this, body_a, body_b);
@@ -312,6 +329,7 @@ namespace other {
       return nullptr;
     }
     auto [body, idx] = physics_bodies->emplace();
+    ++bodies_made;
 
     live_body& live_obj = live_objects[idx];
     OTHER_ASSERT(live_obj.object == nullptr, "Physics body at index {} is already allocated.", idx);

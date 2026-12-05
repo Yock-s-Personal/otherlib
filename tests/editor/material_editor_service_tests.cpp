@@ -19,21 +19,8 @@
 namespace other {
   namespace {
 
-    constexpr std::string_view kGoldToml = R"(# a comment, which a file written by the editor does not keep
-asset-type = "material"
-name = "gold"
-
-[params]
-base_color = [1.0, 0.766, 0.336, 1.0]
-roughness = 0.3
-metalness = 1.0
-sheen = 0.25
-
-[textures]
-base_color = "../textures/wall.png"
-)";
-
-    constexpr std::string_view kGoldDeclared = R"(material gold {
+    constexpr std::string_view kGoldDeclared = R"(# a comment, which a file written by the editor does not keep
+material gold {
   base_color = [1.0, 0.766, 0.336, 1.0]
   roughness = 0.3
   metalness = 1.0
@@ -130,52 +117,50 @@ base_color = "../textures/wall.png"
     int64_t clock = 1;
   };
 
-  TEST_F(material_editor_service_tests, a_material_is_written_back_in_either_form_and_read_as_what_was_written) {
-    for (const std::string_view name : { "gold.omat", "gold.oass" }) {
-      SCOPED_TRACE(name);
-      const filepath source = write_file(name, name.ends_with(".omat") ? kGoldToml : kGoldDeclared);
-      const material_parse_result read = read_material_file(source);
-      ASSERT_TRUE(read.success()) << read.error;
+  TEST_F(material_editor_service_tests, a_material_is_written_back_and_read_as_what_was_written) {
+    const filepath source = write_file("gold.oass", kGoldDeclared);
+    const material_parse_result read = read_material_file(source);
+    ASSERT_TRUE(read.success()) << read.error;
 
-      /// a whole number, a truth and a pair, which neither file above has
-      material mat = *read.mat;
-      mat.params[FNV("layers")] = material_value::from(int32_t{ 3 });
-      mat.param_names[FNV("layers")] = "layers";
-      mat.params[FNV("two_sided")] = material_value::from(true);
-      mat.param_names[FNV("two_sided")] = "two_sided";
-      mat.params[FNV("tiling")] = material_value::from(glm::vec2{ 2.f, 4.f });
-      mat.param_names[FNV("tiling")] = "tiling";
-      /// a float that happens to be whole stays a float: written without a point it
-      ///  would come back a whole number, which is another kind and is not drawn
-      mat.params[FNV("metalness")] = material_value::from(1.f);
+    /// a whole number, a truth and a pair, which the file above has none of
+    material mat = *read.mat;
+    mat.params[FNV("layers")] = material_value::from(int32_t{ 3 });
+    mat.param_names[FNV("layers")] = "layers";
+    mat.params[FNV("two_sided")] = material_value::from(true);
+    mat.param_names[FNV("two_sided")] = "two_sided";
+    mat.params[FNV("tiling")] = material_value::from(glm::vec2{ 2.f, 4.f });
+    mat.param_names[FNV("tiling")] = "tiling";
+    /// a float that happens to be whole stays a float: written without a point it
+    ///  would come back a whole number, which is another kind and is not drawn
+    mat.params[FNV("metalness")] = material_value::from(1.f);
 
-      const filepath written = sandbox / std::format("written-{}", name);
-      const std::vector<std::string> order = { "base_color", "emissive_color", "roughness", "metalness" };
-      ASSERT_EQ(write_material_file(written, mat, order), "");
-      const material_parse_result again = read_material_file(written);
-      ASSERT_TRUE(again.success()) << again.error << "\n"
-                                   << text_of(written);
-      EXPECT_TRUE(again.warnings.empty()) << (again.warnings.empty() ? "" : again.warnings.front()) << "\n"
-                                          << text_of(written);
-      EXPECT_TRUE(same_material_values(mat, *again.mat)) << text_of(written);
-      EXPECT_EQ(again.mat->name, "gold");
-      EXPECT_EQ(again.mat->params.at(FNV("metalness")).value_kind, material_value::kind::F32);
-      EXPECT_EQ(again.mat->params.at(FNV("layers")).value_kind, material_value::kind::I32);
-      EXPECT_EQ(again.mat->params.at(FNV("two_sided")).value_kind, material_value::kind::B32);
-      EXPECT_EQ(again.mat->texture_paths.at(FNV("base_color")), "../textures/wall.png");
+    const filepath written = sandbox / "written-gold.oass";
+    const std::vector<std::string> order = { "base_color", "emissive_color", "roughness", "metalness" };
+    ASSERT_EQ(write_material_file(written, mat, order), "");
+    const material_parse_result again = read_material_file(written);
+    ASSERT_TRUE(again.success()) << again.error << "\n"
+                                 << text_of(written);
+    EXPECT_TRUE(again.warnings.empty()) << (again.warnings.empty() ? "" : again.warnings.front()) << "\n"
+                                        << text_of(written);
+    EXPECT_TRUE(same_material_values(mat, *again.mat)) << text_of(written);
+    EXPECT_EQ(again.mat->name, "gold");
+    EXPECT_EQ(again.mat->params.at(FNV("metalness")).value_kind, material_value::kind::F32);
+    EXPECT_EQ(again.mat->params.at(FNV("layers")).value_kind, material_value::kind::I32);
+    EXPECT_EQ(again.mat->params.at(FNV("two_sided")).value_kind, material_value::kind::B32);
+    EXPECT_EQ(again.mat->texture_paths.at(FNV("base_color")), "../textures/wall.png");
 
-      /// the layout's parameters come first, in its order, in what is written
-      const std::string text = text_of(written);
-      EXPECT_LT(text.find("base_color"), text.find("roughness"));
-      EXPECT_LT(text.find("roughness"), text.find("metalness"));
-      EXPECT_LT(text.find("metalness"), text.find("layers"));
-    }
+    /// the layout's parameters come first, in its order, in what is written
+    const std::string text = text_of(written);
+    EXPECT_LT(text.find("base_color"), text.find("roughness"));
+    EXPECT_LT(text.find("roughness"), text.find("metalness"));
+    EXPECT_LT(text.find("metalness"), text.find("layers"));
 
-    /// the two forms of one material are the same material
-    const material_parse_result toml = read_material_file(sandbox / "written-gold.omat");
-    const material_parse_result declared = read_material_file(sandbox / "written-gold.oass");
-    ASSERT_TRUE(toml.success() && declared.success());
-    EXPECT_TRUE(same_material_values(*toml.mat, *declared.mat));
+    /// a material is written as a declaration whatever its file is called, and a file
+    ///  with the ending a TOML material had is not read back
+    const filepath old_name = sandbox / "written-gold.omat";
+    ASSERT_EQ(write_material_file(old_name, mat, order), "");
+    EXPECT_EQ(text_of(old_name), text);
+    EXPECT_FALSE(read_material_file(old_name).success());
   }
 
   TEST_F(material_editor_service_tests, materials_are_the_same_by_their_values_and_textures_alone) {
@@ -201,7 +186,7 @@ base_color = "../textures/wall.png"
   }
 
   TEST_F(material_editor_service_tests, opening_takes_a_copy_and_lists_the_layouts_parameters_first) {
-    const filepath file = write_file("gold.omat", kGoldToml);
+    const filepath file = write_file("gold.oass", kGoldDeclared);
     ASSERT_EQ(service.open(file), "");
     EXPECT_TRUE(service.is_open());
     EXPECT_FALSE(service.dirty());
@@ -232,12 +217,16 @@ base_color = "../textures/wall.png"
     EXPECT_EQ(slots[1].name, "normal");
     EXPECT_EQ(slots[1].path, "");
 
-    EXPECT_NE(service.open(sandbox / "not-there.omat"), "");
+    EXPECT_NE(service.open(sandbox / "not-there.oass"), "");
+    EXPECT_EQ(service.file(), file);
+    /// a material written as TOML is not opened, and what it should be is said
+    const std::string refused = service.open(write_file("old.omat", "asset-type = \"material\"\nname = \"old\"\n\n[params]\nroughness = 0.3\n"));
+    EXPECT_TRUE(refused.contains("write it as a file of declarations (.oass)")) << refused;
     EXPECT_EQ(service.file(), file);
   }
 
   TEST_F(material_editor_service_tests, a_change_is_the_copys_alone_until_it_is_saved) {
-    const filepath file = write_file("gold.omat", kGoldToml);
+    const filepath file = write_file("gold.oass", kGoldDeclared);
     ASSERT_EQ(service.open(file), "");
     const std::string before = text_of(file);
 
@@ -269,8 +258,9 @@ base_color = "../textures/wall.png"
     EXPECT_FLOAT_EQ(number_of(*saved.mat, "sheen"), 0.25f);
     EXPECT_FALSE(saved.mat->params.contains(FNV("emissive_color")));
     EXPECT_EQ(saved.mat->texture_paths.at(FNV("base_color")), "../textures/wall.png");
-    /// written in the form its file has
-    EXPECT_NE(text_of(file).find("[params]"), std::string::npos);
+    /// written as a declaration, without the comment it had
+    EXPECT_NE(text_of(file).find("material gold {"), std::string::npos);
+    EXPECT_EQ(text_of(file).find("# a comment"), std::string::npos);
   }
 
   TEST_F(material_editor_service_tests, a_declared_material_is_saved_as_a_declaration) {
@@ -289,7 +279,7 @@ base_color = "../textures/wall.png"
   }
 
   TEST_F(material_editor_service_tests, the_copy_has_an_undo_of_its_own_and_a_drag_is_one_step) {
-    ASSERT_EQ(service.open(write_file("gold.omat", kGoldToml)), "");
+    ASSERT_EQ(service.open(write_file("gold.oass", kGoldDeclared)), "");
     EXPECT_FALSE(service.can_undo());
 
     ASSERT_EQ(service.set_value("roughness", material_value::from(0.5f)), "");
@@ -328,7 +318,7 @@ base_color = "../textures/wall.png"
   }
 
   TEST_F(material_editor_service_tests, a_value_is_unsaid_and_a_texture_given_and_taken_away) {
-    const filepath file = write_file("gold.omat", kGoldToml);
+    const filepath file = write_file("gold.oass", kGoldDeclared);
     ASSERT_EQ(service.open(file), "");
 
     ASSERT_EQ(service.unset_value("roughness"), "");
@@ -358,7 +348,7 @@ base_color = "../textures/wall.png"
   }
 
   TEST_F(material_editor_service_tests, a_file_written_by_something_else_is_followed_or_said) {
-    const filepath file = write_file("gold.omat", kGoldToml);
+    const filepath file = write_file("gold.oass", kGoldDeclared);
     ASSERT_EQ(service.open(file), "");
 
     /// nothing changed on the disk: nothing is read
@@ -366,9 +356,9 @@ base_color = "../textures/wall.png"
     EXPECT_EQ(shown, 1);
 
     /// with no changes of the editor's own, the copy follows the file
-    std::string outside{ kGoldToml };
+    std::string outside{ kGoldDeclared };
     outside.replace(outside.find("roughness = 0.3"), 15, "roughness = 0.9");
-    write_file("gold.omat", outside);
+    write_file("gold.oass", outside);
     EXPECT_FALSE(service.check_disk());
     EXPECT_FLOAT_EQ(number_of(service.copy(), "roughness"), 0.9f);
     EXPECT_FALSE(service.dirty());
@@ -377,7 +367,7 @@ base_color = "../textures/wall.png"
     /// with some, it is said, and the copy is kept
     ASSERT_EQ(service.set_value("metalness", material_value::from(0.4f)), "");
     outside.replace(outside.find("roughness = 0.9"), 15, "roughness = 0.6");
-    write_file("gold.omat", outside);
+    write_file("gold.oass", outside);
     EXPECT_TRUE(service.check_disk());
     EXPECT_TRUE(service.changed_on_disk());
     EXPECT_FLOAT_EQ(number_of(service.copy(), "roughness"), 0.9f);
@@ -394,7 +384,7 @@ base_color = "../textures/wall.png"
 
     /// or read again: the copy's changes go
     ASSERT_EQ(service.set_value("metalness", material_value::from(0.1f)), "");
-    write_file("gold.omat", outside);
+    write_file("gold.oass", outside);
     EXPECT_TRUE(service.check_disk());
     ASSERT_EQ(service.reload(), "");
     EXPECT_FALSE(service.changed_on_disk());
@@ -419,6 +409,9 @@ base_color = "../textures/wall.png"
     EXPECT_NE(service.create(sandbox / "2 paints.oass"), "");
     EXPECT_NE(service.create(sandbox / ".oass"), "");
     EXPECT_FALSE(std::filesystem::exists(sandbox / "2 paints.oass"));
+    /// and a material is a file of declarations: no other ending is made
+    EXPECT_NE(service.create(sandbox / "paint.omat"), "");
+    EXPECT_FALSE(std::filesystem::exists(sandbox / "paint.omat"));
 
     /// and it opens as any material does
     ASSERT_EQ(service.open(file), "");
@@ -431,7 +424,7 @@ base_color = "../textures/wall.png"
     EXPECT_NE(service.save(), "");
     EXPECT_TRUE(service.rows().empty());
 
-    ASSERT_EQ(service.open(write_file("gold.omat", kGoldToml)), "");
+    ASSERT_EQ(service.open(write_file("gold.oass", kGoldDeclared)), "");
     ASSERT_EQ(service.set_value("roughness", material_value::from(0.5f)), "");
     service.close();
     EXPECT_FALSE(service.is_open());

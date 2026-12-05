@@ -14,7 +14,7 @@ core-log-file = "logs/network-harness.log"
 
 [rendering]
 pipelines = [
-  "resources/editor-assets/default-pipeline.toml"
+  "resources/editor-assets/default-pipeline.oass"
 ]
 ui-layout-ini = "logs/network-harness-ui-layout.ini"
 imgui-font = "resources/fonts/BlexMonoNerdFont-Regular.ttf"

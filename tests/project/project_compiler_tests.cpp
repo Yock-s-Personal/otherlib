@@ -27,6 +27,7 @@
 #include "project/compile_session.hpp"
 #include "project/pipeline_collector.hpp"
 #include "project/project_compiler.hpp"
+#include "render/pipeline_declarations.hpp"
 #include "vm/builtin_command_devices.hpp"
 #include "vm/command_bus.hpp"
 #include "vm/command_files/ocmd_toolchain.hpp"
@@ -54,9 +55,6 @@ namespace other {
 
     constexpr std::string_view kScene = "[scene]\nschema-version = 1\nname = \"main\"\n";
 
-    /// the engine's pipeline as it was written before it was a declaration
-    constexpr std::string_view kTomlPipeline = "engine://resources/editor-assets/default-pipeline.toml";
-
     /// a scene that uses a model, a material and a sound of the project
     constexpr std::string_view kSceneWithContent =
       "[scene]\n"
@@ -68,7 +66,7 @@ namespace other {
       "name = \"Crate\"\n"
       "[objects.components.render]\n"
       "model_asset_id = \"game/assets/models/crate.obj\"\n"
-      "material_asset_id = \"game/assets/materials/crate.omat\"\n"
+      "material_asset_id = \"game/assets/materials/crate.oass\"\n"
       "[objects.components.audio-source]\n"
       "clip_asset_id = \"game/assets/audio/thud.wav\"\n";
 
@@ -105,14 +103,10 @@ namespace other {
     constexpr std::string_view kCrateModel = "mtllib crate.mtl\nusemtl skin\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n";
     constexpr std::string_view kCrateModelMaterial = "newmtl skin\nKd 1 1 1\nmap_Kd crate-skin.png\n";
     constexpr std::string_view kCrateMaterial =
-      "asset-type = \"material\"\n"
-      "name = \"crate\"\n"
-      "\n"
-      "[params]\n"
-      "roughness = 0.5\n"
-      "\n"
-      "[textures]\n"
-      "base_color = \"../textures/paint.png\"\n";
+      "material crate {\n"
+      "  roughness = 0.5\n"
+      "  map base_color \"../textures/paint.png\"\n"
+      "}\n";
 
   }  // namespace
 
@@ -130,6 +124,8 @@ namespace other {
       ///  change events; a driver sets that up, and so does the command-line runtime
       events = std::make_unique<event_system>(io);
       subsystem<file_system>::get()->initialize_file_events(*events);
+      /// a material is a file of declarations, which whatever starts a compile can read
+      register_declaration_readers();
 
       write("game/game.toml", kProject);
       write("game/project.lua", "-- project settings\n");
@@ -182,15 +178,13 @@ namespace other {
       return buffer.str();
     }
 
-    /// the engine's default pipeline under another name, as the collector's tests make one:
-    ///  a declaration when the path is a .oass, the TOML one otherwise
+    /// the engine's default pipeline under another name, as the collector's tests make one
     void write_pipeline(const filepath& path, const std::string_view name) {
-      const bool declared = path.extension() == ".oass";
-      std::string text = read(resolve_asset_path(declared ? kDefaultProjectPipeline : kTomlPipeline).resolved);
-      const std::string_view old_name = declared ? "pipeline default-instancing" : "name = \"default-instancing\"";
+      std::string text = read(resolve_asset_path(kDefaultProjectPipeline).resolved);
+      const std::string_view old_name = "pipeline default-instancing";
       const size_t at = text.find(old_name);
       ASSERT_NE(at, std::string::npos);
-      text.replace(at, old_name.size(), declared ? std::format("pipeline {}", name) : std::format("name = \"{}\"", name));
+      text.replace(at, old_name.size(), std::format("pipeline {}", name));
       write(path, text);
     }
 
@@ -240,15 +234,16 @@ namespace other {
       write("game/assets/models/crate.obj", kCrateModel);
       write("game/assets/models/crate.mtl", kCrateModelMaterial);
       write("game/assets/models/crate-skin.png", "the texture the model names");
-      write("game/assets/materials/crate.omat", kCrateMaterial);
+      write("game/assets/materials/crate.oass", kCrateMaterial);
       write("game/assets/textures/paint.png", "the texture the material names");
       write("game/assets/audio/thud.wav", "a sound the scene plays");
       /// of the same kinds, and nothing uses them
       write("game/assets/models/statue.fbx", "a model no scene has");
       write("game/assets/textures/poster.png", "a texture nothing names");
       write("game/assets/audio/voice/line-1.wav", "a sound a script plays by path");
-      write("game/assets/materials/old.omat", kCrateMaterial);
       write("game/assets/scenes/cut.oscn", kScene);
+      /// a material nothing uses: a file of declarations, which is always copied
+      write("game/assets/materials/old.oass", kCrateMaterial);
       /// of kinds a scene never names
       write("game/assets/data/levels.json", "{}");
       write("game/notes/todo.txt", "ship it");
@@ -638,8 +633,8 @@ namespace other {
   }
 
   TEST_F(project_compiler_tests, a_projects_own_pipeline_is_listed_from_its_folder_and_the_main_one_has_to_be_known) {
-    write_pipeline("game/assets/pipelines/mine.toml", "mine");
-    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kTomlPipeline);
+    write_pipeline("game/assets/pipelines/mine.oass", "mine");
+    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.oass\", \"{}\" ]\n", kProject, kDefaultProjectPipeline);
     write("game/game.toml", two);
 
     compile_report report = compile(settings());
@@ -652,15 +647,22 @@ namespace other {
     ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
     const std::string config = read(report.package_root / "Sandbox Game.toml");
     EXPECT_TRUE(config.contains("main-pipeline = \"mine\""));
-    EXPECT_TRUE(config.contains("pipelines = [ \"game/assets/pipelines/mine.toml\", \"engine://resources/editor-assets/default-pipeline.toml\" ]"));
+    EXPECT_TRUE(config.contains("pipelines = [ \"game/assets/pipelines/mine.oass\", \"engine://resources/editor-assets/default-pipeline.oass\" ]"));
     /// the project's pipeline travels with the project, and the engine shaders it uses with the engine
-    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/pipelines/mine.toml"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/pipelines/mine.oass"));
     EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/basic-shading.frag"));
 
     write("game/game.toml", std::format("{}main-pipeline = \"missing\"\n", two));
     report = compile(settings());
     EXPECT_FALSE(report.success);
     EXPECT_TRUE(any_holds(report.errors, "the main pipeline 'missing' is not one of the project's pipelines"));
+
+    /// a pipeline written as TOML is not one any more, and the compile says what it should be
+    write("game/assets/pipelines/old.toml", "asset-type = \"rendering-pipeline\"\nname = \"old\"\nversion = 1\n");
+    write("game/game.toml", std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/old.toml\" ]\n", kProject));
+    report = compile(settings());
+    EXPECT_FALSE(report.success);
+    EXPECT_TRUE(any_holds(report.errors, "write it as a file of declarations (.oass)"));
   }
 
   TEST_F(project_compiler_tests, a_runtime_that_has_not_been_built_stops_the_compile_before_it_starts) {
@@ -736,8 +738,8 @@ namespace other {
     EXPECT_TRUE(preview.problems.empty());
 
     /// several pipelines and no word on which one reaches the window
-    write_pipeline("game/assets/pipelines/mine.toml", "mine");
-    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"{}\" ]\n", kProject, kTomlPipeline);
+    write_pipeline("game/assets/pipelines/mine.oass", "mine");
+    const std::string two = std::format("{}\n[rendering]\npipelines = [ \"assets/pipelines/mine.oass\", \"{}\" ]\n", kProject, kDefaultProjectPipeline);
     write("game/game.toml", two);
     preview = preview_project_compile(bus, project_folder);
     EXPECT_EQ(preview.pipelines, (ostd::vector<std::string>{ "mine", "default-instancing" }));
@@ -861,7 +863,7 @@ namespace other {
     const filepath game = report.package_root / "game";
 
     /// what the scene names, what its material names, and what its model names
-    for (const std::string_view used : { "assets/models/crate.obj", "assets/materials/crate.omat", "assets/audio/thud.wav", "assets/textures/paint.png", "assets/models/crate-skin.png" }) {
+    for (const std::string_view used : { "assets/models/crate.obj", "assets/materials/crate.oass", "assets/audio/thud.wav", "assets/textures/paint.png", "assets/models/crate-skin.png" }) {
       EXPECT_TRUE(std::filesystem::is_regular_file(game / used)) << used;
     }
     /// files of kinds no scene names are copied whoever uses them: a script may read them
@@ -873,11 +875,13 @@ namespace other {
     std::ranges::sort(left_out);
     EXPECT_EQ(left_out, (ostd::vector<std::string>{
                           "assets/audio/voice/line-1.wav",
-                          "assets/materials/old.omat",
                           "assets/models/statue.fbx",
                           "assets/scenes/cut.oscn",
                           "assets/textures/poster.png",
                         }));
+    /// a file of declarations is not of a kind only a scene names, so the material nothing
+    ///  uses goes too; the texture it alone would name is still left out when nothing reaches it
+    EXPECT_TRUE(std::filesystem::is_regular_file(game / "assets/materials/old.oass"));
     uint64_t bytes = 0;
     for (const std::string& name : left_out) {
       EXPECT_FALSE(std::filesystem::exists(game / name)) << name;
@@ -898,7 +902,7 @@ namespace other {
     write("game/assets/prefabs/crate.oprefab",
           "[scene]\nschema-version = 4\nname = \"Crate\"\n\n"
           "[[objects]]\nid = 1\nname = \"Crate\"\n"
-          "[objects.components.render]\nmodel_asset_id = \"game/assets/models/crate.obj\"\nmaterial_asset_id = \"game/assets/materials/crate.omat\"\n\n"
+          "[objects.components.render]\nmodel_asset_id = \"game/assets/models/crate.obj\"\nmaterial_asset_id = \"game/assets/materials/crate.oass\"\n\n"
           "[[objects]]\nid = 2\nparent = 1\nname = \"Lid\"\n"
           "[objects.components.audio-source]\nclip_asset_id = \"game/assets/audio/thud.wav\"\n");
     write("game/assets/prefabs/voice.oprefab",
@@ -935,7 +939,7 @@ namespace other {
 
     /// what the instances reach through the prefab comes along, and so does every
     ///  prefab with what it reaches: a script may lay any of them down
-    for (const std::string_view used : { "assets/models/crate.obj", "assets/materials/crate.omat", "assets/audio/thud.wav", "assets/prefabs/crate.oprefab", "assets/prefabs/voice.oprefab",
+    for (const std::string_view used : { "assets/models/crate.obj", "assets/materials/crate.oass", "assets/audio/thud.wav", "assets/prefabs/crate.oprefab", "assets/prefabs/voice.oprefab",
                                          "assets/audio/voice/line-1.wav" }) {
       EXPECT_TRUE(std::filesystem::is_regular_file(game / used)) << used;
     }
@@ -968,7 +972,7 @@ namespace other {
     EXPECT_FALSE(std::filesystem::exists(game / "assets/textures/paint.png"));
     ostd::vector<std::string> left_out = report.left_out;
     std::ranges::sort(left_out);
-    EXPECT_EQ(left_out, (ostd::vector<std::string>{ "assets/materials/old.omat", "assets/models/statue.fbx", "assets/scenes/cut.oscn" }));
+    EXPECT_EQ(left_out, (ostd::vector<std::string>{ "assets/models/statue.fbx", "assets/scenes/cut.oscn" }));
     /// excluding something the package uses is allowed, and said
     EXPECT_TRUE(any_holds(report.warnings, "'assets/textures/paint.png' is left out by [package] exclude, and something in the package uses it"));
     EXPECT_EQ(own_warnings(report).size(), 1);
@@ -987,7 +991,7 @@ namespace other {
           "name = \"Crate\"\n"
           "[objects.components.render]\n"
           "model_asset_id = \"cwd://game/assets/models/crate.obj\"\n"
-          "material_asset_id = \"cwd://game/assets/materials/crate.omat\"\n"
+          "material_asset_id = \"cwd://game/assets/materials/crate.oass\"\n"
           "[objects.components.audio-source]\n"
           "clip_asset_id = \"game/assets/audio/thud.wav\"\n"
           "\n"
@@ -1010,13 +1014,13 @@ namespace other {
     ///  the working directory is as it was; one that leads nowhere is left, and said
     EXPECT_EQ(ids, (ostd::vector<std::string>{
                      "game://assets/models/crate.obj",
-                     "game://assets/materials/crate.omat",
+                     "game://assets/materials/crate.oass",
                      "game/assets/audio/thud.wav",
                      "cwd://nowhere/gone.fbx",
                    }));
     EXPECT_TRUE(any_holds(report.warnings, "scene 'Main' names 'cwd://nowhere/gone.fbx' through the working directory"));
     /// and what they lead to is in the package, with what the model and the material name
-    for (const std::string_view used : { "assets/models/crate.obj", "assets/models/crate-skin.png", "assets/materials/crate.omat", "assets/textures/paint.png", "assets/audio/thud.wav" }) {
+    for (const std::string_view used : { "assets/models/crate.obj", "assets/models/crate-skin.png", "assets/materials/crate.oass", "assets/textures/paint.png", "assets/audio/thud.wav" }) {
       EXPECT_TRUE(std::filesystem::is_regular_file(game / used)) << used;
     }
     /// the project's own scene is not rewritten
@@ -1031,7 +1035,7 @@ namespace other {
     EXPECT_TRUE(report.left_out.empty());
     EXPECT_EQ(report.left_out_bytes, 0);
     const filepath game = report.package_root / "game";
-    for (const std::string_view kept : { "assets/models/statue.fbx", "assets/textures/poster.png", "assets/materials/old.omat", "assets/scenes/cut.oscn", "assets/scenes/second.oscn" }) {
+    for (const std::string_view kept : { "assets/models/statue.fbx", "assets/textures/poster.png", "assets/materials/old.oass", "assets/scenes/cut.oscn", "assets/scenes/second.oscn" }) {
       EXPECT_TRUE(std::filesystem::is_regular_file(game / kept)) << kept;
     }
   }
@@ -1064,7 +1068,7 @@ namespace other {
     /// the same files, and the same size, as the compile's report has afterwards
     const compile_report report = compile(settings());
     ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
-    EXPECT_EQ(preview.left_out.size(), 5);
+    EXPECT_EQ(preview.left_out.size(), 4);
     EXPECT_EQ(preview.left_out, report.left_out);
     EXPECT_EQ(preview.left_out_bytes, report.left_out_bytes);
 
@@ -1072,7 +1076,7 @@ namespace other {
     std::filesystem::remove_all(output);
     write("game/game.toml", std::format("{}\n[package]\nkeep = [ \"assets/audio/**\" ]\n", kProject));
     preview = preview_project_compile(bus, project_folder);
-    EXPECT_EQ(preview.left_out.size(), 4);
+    EXPECT_EQ(preview.left_out.size(), 3);
     EXPECT_FALSE(std::ranges::contains(preview.left_out, std::string{ "assets/audio/voice/line-1.wav" }));
     EXPECT_TRUE(nothing_was_written());
     EXPECT_FALSE(std::filesystem::exists(project_folder / "boot.obin"));
@@ -1253,7 +1257,7 @@ namespace other {
     EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/smaa-area-tex.bin"));
     EXPECT_TRUE(std::filesystem::is_regular_file(report.package_root / "engine/resources/ocmd/kinds.oass"));
 
-    /// a declaration that cannot be read stops the compile as a TOML one does
+    /// a declaration that cannot be read stops the compile
     write("game/assets/pipelines/mine.oass", "pipeline mine {");
     EXPECT_FALSE(compile(settings()).success);
   }

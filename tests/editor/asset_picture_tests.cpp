@@ -16,6 +16,8 @@
 
 #include "model/model_importer.hpp"
 
+#include "render/pipeline_declarations.hpp"
+
 #include "other_test.hpp"
 #include "services/asset_picture.hpp"
 #include "services/off_frame_cache.hpp"
@@ -33,6 +35,8 @@ namespace other {
    protected:
     void SetUp() override {
       other_test::SetUp();
+      /// a material is a file of declarations
+      register_declaration_readers();
       const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
       sandbox = std::filesystem::temp_directory_path() / "other-asset-picture-tests" / info->name();
       std::filesystem::remove_all(sandbox);
@@ -86,15 +90,12 @@ namespace other {
 
   TEST_F(asset_picture_tests, a_material_is_read_with_its_textures_made_small) {
     write_bitmap("textures/wall.bmp", 600, 300);
-    const filepath file = write_file("materials/wall.omat", R"(name = "wall"
-
-[params]
-base_color = [0.5, 0.25, 0.125, 1.0]
-roughness = 0.4
-
-[textures]
-base_color = "../textures/wall.bmp"
-normal = "../textures/not-there.png"
+    const filepath file = write_file("materials/wall.oass", R"(material wall {
+  base_color = [0.5, 0.25, 0.125, 1.0]
+  roughness = 0.4
+  map base_color "../textures/wall.bmp"
+  map normal "../textures/not-there.png"
+}
 )");
 
     const prepared_picture made = asset_pictures::prepare(file);
@@ -115,8 +116,10 @@ normal = "../textures/not-there.png"
   }
 
   TEST_F(asset_picture_tests, a_file_that_is_no_material_has_no_picture) {
-    EXPECT_FALSE(asset_pictures::prepare(write_file("materials/broken.omat", "this is [not toml")).valid());
-    EXPECT_FALSE(asset_pictures::prepare(sandbox / "materials" / "not-there.omat").valid());
+    EXPECT_FALSE(asset_pictures::prepare(write_file("materials/broken.oass", "material broken {")).valid());
+    EXPECT_FALSE(asset_pictures::prepare(sandbox / "materials" / "not-there.oass").valid());
+    /// nor has a material written as TOML, which is no longer read
+    EXPECT_FALSE(asset_pictures::prepare(write_file("materials/old.omat", "name = \"old\"\n\n[params]\nroughness = 0.4\n")).valid());
     EXPECT_FALSE(asset_pictures::prepare(write_file("materials/notes.fbx", "a model by its ending and nothing else")).valid());
   }
 
@@ -196,7 +199,7 @@ normal = "../textures/not-there.png"
     };
 
     /// three are asked for, and made away from the frame; with no room none is finished
-    const std::vector<std::string> files = { "a.omat", "bb.omat", "ccc.omat" };
+    const std::vector<std::string> files = { "a.oass", "bb.oass", "ccc.oass" };
     const auto ask = [&]() {
       for (const std::string& file : files) {
         static_cast<void>(cache.get(file, 1));
@@ -210,7 +213,7 @@ normal = "../textures/not-there.png"
     }
     ASSERT_EQ(cache.waiting_to_finish(), files.size());
     EXPECT_EQ(finished, 0);
-    EXPECT_EQ(cache.get("a.omat", 1).made, picture_state::WAITING);
+    EXPECT_EQ(cache.get("a.oass", 1).made, picture_state::WAITING);
 
     /// with room, one a frame, in the order they were made
     room = true;
@@ -232,7 +235,7 @@ normal = "../textures/not-there.png"
     EXPECT_EQ(finished, 3);
     EXPECT_EQ(cache.waiting_to_finish(), 0u);
 
-    const cached_picture first = cache.get("a.omat", 1);
+    const cached_picture first = cache.get("a.oass", 1);
     EXPECT_EQ(first.made, picture_state::READY);
     EXPECT_EQ(first.texture, 106u);
     EXPECT_EQ(first.width, 128);

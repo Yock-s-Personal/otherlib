@@ -1,5 +1,4 @@
-# the default pipeline. what the engine reads from this is what it reads from
-# default-pipeline.toml beside it, which a test holds it to field for field.
+# the default pipeline.
 # a pipeline is declared in the engine's own kinds (resources/ocmd/kinds.oass), which are
 # in every build that needs them without a 'use'
 

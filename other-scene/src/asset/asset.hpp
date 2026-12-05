@@ -95,8 +95,8 @@ namespace other {
       std::string name;
     };
     using declaration_describer = opt<declared> (*)(const filepath& file_path);
-    /// a declaration file that is not TOML is a file of the command language, which is above
-    ///  the asset handler. whatever starts the engine says how one is read
+    /// a file of declarations is a file of the command language, which is above the asset
+    ///  handler. whatever starts the engine says how one is read
     static void set_declaration_describer(declaration_describer describer);
 
     static asset::type get_type_from_extension(const std::string_view extension);
@@ -167,7 +167,7 @@ namespace other {
     asset_name{ "empty", "Empty" },
   };
 
-  constexpr inline size_t kNumAssetExtensions = 31;
+  constexpr inline size_t kNumAssetExtensions = 29;
   constexpr inline std::array<std::string_view, kNumAssetExtensions> kFileExtensions = {
     ".jpg",  // TEXTURE
     ".png",  // TEXTURE
@@ -205,8 +205,6 @@ namespace other {
 
     ".orpl",  // RENDERING_PIPELINE
 
-    ".omat",  // MATERIAL (toml parameter set)
-
     ".ttf",    // FONT
     ".otf",    // FONT
     ".ofont",  // FONT (baked: the texture of its glyphs and their table)
@@ -214,7 +212,6 @@ namespace other {
     ".oprefab",   // PREFAB (a scene's text, of one object and what is under it)
     ".oprefabb",  // PREFAB (the same as a scene's bytes)
 
-    ".toml",
     /// a file of declarations of the command language; what it is, is what it declares
     ".oass"
   };
@@ -252,8 +249,6 @@ namespace other {
 
       { asset::RENDERING_PIPELINE, ".orpl" },
 
-      { asset::MATERIAL, ".omat" },
-
       { asset::FONT, ".ttf" },
       { asset::FONT, ".otf" },
       { asset::FONT, ".ofont" },
@@ -261,7 +256,6 @@ namespace other {
       { asset::PREFAB, ".oprefab" },
       { asset::PREFAB, ".oprefabb" },
 
-      { asset::ASSET_DECLARATION, ".toml" },
       { asset::ASSET_DECLARATION, ".oass" },
     }
   };

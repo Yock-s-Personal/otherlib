@@ -842,43 +842,9 @@ namespace other {
 
     task load_asset_declaration(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
-      OTHER_ASSERT(std::filesystem::exists(asset_ptr->load_path), "Asset declaration does not exist! {}", asset_ptr->load_path.string());
-
-      toml::table table;
-      try {
-        std::string contents;
-        {
-          std::stringstream ss;
-          std::ifstream file(asset_ptr->load_path);
-          if (!file.is_open()) {
-            call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_failure, std::format("Asset declarataion loading error: {} could not be found", asset_ptr->load_path.string()));
-            co_return;
-          }
-
-          ss << file.rdbuf();
-          contents = ss.str();
-        }
-        table = toml::parse(contents);
-      } catch (const std::exception& e) {
-        call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_failure, std::format("Asset declarataion loading error: {}", e.what()));
-        co_return;
-      }
-
-      if (!table.contains("asset-type")) {
-        call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_failure, "Asset declaration is missing asset type!");
-        co_return;
-      }
-
-      auto& type_node = table.at("asset-type");
-      if (!type_node.is_string()) {
-        call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_failure, std::format("Asset type must be of stype [string]. it is of type: {}", type_node.type()));
-        co_return;
-      }
-
-      std::string type = type_node.as_string()->get();
-      CORE_LOG_DEBUG("Loading Asset Declaration of type: {}", type);
-
-      call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_success);
+      /// a file of declarations is loaded as what it declares, which the handler finds out
+      ///  before it makes a pipeline: nothing is loaded as a declaration itself
+      call_pipeline_fn<asset_declaration_pipeline>(pipeline, on_failure, std::format("'{}' is a file of declarations and declares nothing the engine loads", asset_ptr->load_path.string()));
       co_return;
     }
 
@@ -897,7 +863,7 @@ namespace other {
         {
           .name = std::format("Parse Material Asset {}", asset_ptr->id),
           .priority = job::priority::LOW,
-          /// pure cpu toml parse, keep it off the main thread
+          /// the file is read and built off the main thread
           .thread_affinity = job::affinity::WORKER_THREAD,
         },
         [&parsed, source_path]() {
@@ -926,7 +892,7 @@ namespace other {
           OTHER_ASSERT(fs != nullptr, "File system subsystem is not available in register material job");
 
           material mat = std::move(*p->mat);
-          /// slot paths are relative to the .omat; the texture hash is decided by the asset handler at
+          /// slot paths are relative to the material's file; the texture hash is decided by the asset handler at
           //  load time - never predict it, load (idempotent) and read it back; this is the lazy kick-off for legacy/standalone materials
           for (const auto& [slot, rel] : mat.texture_paths) {
             if (rel.empty()) {

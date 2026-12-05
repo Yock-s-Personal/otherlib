@@ -9,7 +9,6 @@
 
 #include "renderer/pipeline_definition.hpp"
 #include "renderer/renderer.hpp"
-#include "renderer/util/pipeline_asset_validation.hpp"
 
 #include "ui/render-pipeline-ui/render_pipeline_widgets.hpp"
 #include "ui/ui_window.hpp"

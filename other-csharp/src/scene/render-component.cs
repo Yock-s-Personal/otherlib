@@ -118,7 +118,7 @@ namespace Other
     ///  null when the object has none, or it has not finished loading
     public Material? SharedMaterial => Other.Material.OfObject(ObjectId);
 
-    /// materials are assets: the property is the .omat path ("" = the model's own imported
+    /// materials are assets: the property is the material file's path ("" = the model's own imported
     /// materials). parameter poking is a material-asset edit, not a component edit.
     public string Material {
       get

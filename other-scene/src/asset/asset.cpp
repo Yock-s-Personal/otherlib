@@ -6,8 +6,6 @@
 #include <filesystem>
 #include <mutex>
 
-#include <toml++/toml.hpp>
-
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
@@ -62,11 +60,11 @@ namespace other {
       return files;
     }
 
-    /// what a declaration file that is not TOML declares; nothing, and why in the log, when
-    ///  it cannot be said
+    /// what a file of declarations declares; nothing, and why in the log, when it cannot
+    ///  be said
     opt<asset::declared> describe(const filepath& file_path) {
       if (declaration_describer_fn == nullptr) {
-        CORE_LOG_ERROR("'{}' is not a TOML file, and nothing that reads a file of declarations has been started", file_path.string());
+        CORE_LOG_ERROR("'{}' is a file of declarations, and nothing that reads one has been started", file_path.string());
         return std::nullopt;
       }
       opt<asset::declared> found = declaration_describer_fn(file_path);
@@ -124,94 +122,24 @@ namespace other {
     }
 
     asset::type read_type_from_declaration(const filepath& file_path) {
-      if (file_path.extension() != ".toml") {
-        const opt<asset::declared> found = describe(file_path);
-        if (!found.has_value()) {
-          return asset::type::EMPTY;
-        }
-        switch (FNV(found->kind)) {
-          case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
-          case FNV("material"): return asset::type::MATERIAL;
-          case FNV("input-map"): return asset::type::INPUT_MAP;
-          case FNV("animation-graph"): return asset::type::ANIMATION_GRAPH;
-          default:
-            CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
-            return asset::type::EMPTY;
-        }
-      }
-
-      toml::table t;
-      try {
-        t = toml::parse_file(file_path.string());
-      } catch (const toml::parse_error& e) {
-        CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
-        return asset::type::EMPTY;
-      } catch (const std::exception& e) {
-        CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
-        return asset::type::EMPTY;
-      } catch (...) {
-        CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
+      const opt<asset::declared> found = describe(file_path);
+      if (!found.has_value()) {
         return asset::type::EMPTY;
       }
-
-      auto type = t.at_path("asset-type");
-      if (!type) {
-        CORE_LOG_ERROR("Asset type not specified in TOML file: {}", file_path.string());
-        return asset::type::EMPTY;
-      }
-
-      if (!type.is_string()) {
-        CORE_LOG_ERROR("Asset type in TOML file is not a string: {}", file_path.string());
-        CORE_LOG_ERROR("type type: {}", type.type());
-        return asset::type::EMPTY;
-      }
-
-      std::string type_str = type.as_string()->get();
-      switch (FNV(type_str)) {
-        case FNV("rendering-pipeline"): return asset::type::RENDERING_PIPELINE;
-        case FNV("scene"): return asset::type::SCENE;
+      switch (FNV(found->kind)) {
+        case FNV("pipeline"): return asset::type::RENDERING_PIPELINE;
         case FNV("material"): return asset::type::MATERIAL;
+        case FNV("input-map"): return asset::type::INPUT_MAP;
+        case FNV("animation-graph"): return asset::type::ANIMATION_GRAPH;
         default:
-          CORE_LOG_ERROR("asset type {} not supported through TOML file: {}", type_str, file_path.string());
+          CORE_LOG_ERROR("'{}' declares a {}, which the engine does not load from a file of declarations yet", file_path.string(), found->kind);
           return asset::type::EMPTY;
       }
-
-      OTHER_ASSERT(false, "Unknown asset type specified in TOML file: {}", file_path.string());
     }
 
     std::string read_name_from_declaration(const filepath& file_path) {
-      if (file_path.extension() != ".toml") {
-        const opt<asset::declared> found = describe(file_path);
-        return found.has_value() ? found->name : std::string{};
-      }
-
-      toml::table t;
-      try {
-        t = toml::parse_file(file_path.string());
-      } catch (const toml::parse_error& e) {
-        CORE_LOG_ERROR("TOML parse error in file: {}: {}", file_path.string(), e.what());
-        return "";
-      } catch (const std::exception& e) {
-        CORE_LOG_ERROR("Exception occurred while parsing TOML file: {}: {}", file_path.string(), e.what());
-        return "";
-      } catch (...) {
-        CORE_LOG_ERROR("Unknown exception occurred while parsing TOML file: {}", file_path.string());
-        return "";
-      }
-
-      auto n = t.at_path("name");
-      if (!n) {
-        CORE_LOG_ERROR("Asset name not specified in TOML file: {}", file_path.string());
-        return "";
-      }
-
-      if (!n.is_string()) {
-        CORE_LOG_ERROR("Asset name in TOML file is not a string: {}", file_path.string());
-        CORE_LOG_ERROR("name type: {}", n.type());
-        return "";
-      }
-
-      return n.as_string()->get();
+      const opt<asset::declared> found = describe(file_path);
+      return found.has_value() ? found->name : std::string{};
     }
 
   }  // namespace

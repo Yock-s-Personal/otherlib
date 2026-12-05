@@ -71,7 +71,7 @@ Configs: `Debug` (default), `Release`, and `ProfileD`/`Profile` (Tracy profiler 
 | `oecli run [editor\|server\|scratch]` | launch a source-tree driver (default: editor) |
 | `oecli scene <compile\|decompile\|info>` | convert and inspect scene documents (`.oscn`/`.oscnb`) |
 | `oecli model` / `oecli anim` | inspect models, extract/inspect animation clips (`.oanim`) |
-| `oecli material` | inspect material files (`.omat`) |
+| `oecli material` | inspect material files (`.oass`) |
 | `oecli build [--tests] [-c <config>]` | build the environment from source |
 | `oecli test [-f <filter>] [--soak\|--network\|--fuzz\|--stress]` | run the unit suites / harness scenarios |
 | `oecli install` / `oecli package` | install the SDK / package the installer + zip |

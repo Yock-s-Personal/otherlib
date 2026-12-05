@@ -18,7 +18,7 @@ project-file = "test-project/test-project.toml"
 
 [rendering]
 pipelines = [
-  "resources/editor-assets/default-pipeline.toml"
+  "resources/editor-assets/default-pipeline.oass"
 ]
 ## keep imgui state out of the tracked resources/ layouts
 ui-layout-ini = "logs/soak-ui-layout.ini"

@@ -74,32 +74,49 @@ namespace other {
     filepath sandbox;
   };
 
-  TEST_F(material_declarations_tests, each_of_test_projects_four_is_the_same_material_from_either_file) {
-    const pipeline_definition pipeline = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.toml");
+  TEST_F(material_declarations_tests, each_of_test_projects_four_is_packed_by_the_default_pipeline) {
+    const pipeline_definition pipeline = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
     ASSERT_TRUE(pipeline.materials.has_value());
 
-    for (const std::string_view name : { "gold", "glass", "donut", "floor" }) {
-      SCOPED_TRACE(name);
-      const filepath folder = "test-project/assets/materials";
-      const material_parse_result from_toml = read_material_file(folder / std::format("{}.omat", name));
-      const material_parse_result from_declaration = read_material_file(folder / std::format("{}.oass", name));
-      ASSERT_TRUE(from_toml.success()) << from_toml.error;
-      ASSERT_TRUE(from_declaration.success()) << from_declaration.error;
-      EXPECT_TRUE(from_declaration.warnings.empty());
-      EXPECT_EQ(from_declaration.mat->name, name);
-      EXPECT_EQ(lines_of(*from_declaration.mat), lines_of(*from_toml.mat));
+    /// what each says: its colour, how rough it is, and whether it has a picture
+    struct said {
+      std::string_view name;
+      glm::vec4 base_color;
+      float roughness;
+      size_t params;
+      size_t textures;
+    };
+    const said four[] = {
+      { "gold", { 1.f, 0.766f, 0.336f, 1.f }, 0.3f, 3, 0 },
+      { "glass", { 0.55f, 0.78f, 0.86f, 0.5f }, 0.1f, 3, 0 },
+      { "donut", { 0.01f, 0.01f, 0.22f, 1.f }, 0.45f, 3, 0 },
+      { "floor", { 0.2f, 0.2f, 0.2f, 1.f }, 0.7f, 2, 1 },
+    };
+    for (const said& expected : four) {
+      SCOPED_TRACE(expected.name);
+      const material_parse_result read = read_material_file(filepath{ "test-project/assets/materials" } / std::format("{}.oass", expected.name));
+      ASSERT_TRUE(read.success()) << read.error;
+      EXPECT_TRUE(read.warnings.empty());
+      EXPECT_EQ(read.mat->name, expected.name);
+      EXPECT_EQ(read.mat->params.size(), expected.params);
+      EXPECT_EQ(read.mat->texture_paths.size(), expected.textures);
+      ASSERT_TRUE(read.mat->params.contains(FNV("base_color")));
+      EXPECT_EQ(read.mat->params.at(FNV("base_color")).data, expected.base_color);
+      ASSERT_TRUE(read.mat->params.contains(FNV("roughness")));
+      EXPECT_FLOAT_EQ(read.mat->params.at(FNV("roughness")).data.x, expected.roughness);
 
-      /// and so the bytes the shader is given for it are the same bytes
-      ostd::vector<uint8_t> as_toml(pipeline.materials->element_size);
-      ostd::vector<uint8_t> as_declared(pipeline.materials->element_size);
+      /// and the layout takes every value it has: the bytes the shader is given are its own
+      ostd::vector<uint8_t> packed(pipeline.materials->element_size);
       size_t complaints = 0;
       const auto count = [&complaints](std::string_view, std::string_view) -> void {
         ++complaints;
       };
-      pipeline.materials->pack(&*from_toml.mat, as_toml, count);
-      pipeline.materials->pack(&*from_declaration.mat, as_declared, count);
-      EXPECT_EQ(as_declared, as_toml);
+      pipeline.materials->pack(&*read.mat, packed, count);
       EXPECT_EQ(complaints, 0);
+      ASSERT_TRUE(pipeline.materials->base_color_offset.has_value());
+      glm::vec4 base_color{ 0.f };
+      std::memcpy(&base_color, packed.data() + *pipeline.materials->base_color_offset, sizeof(base_color));
+      EXPECT_EQ(base_color, expected.base_color);
     }
   }
 
@@ -118,7 +135,7 @@ namespace other {
     EXPECT_TRUE(bare.params.empty());
   }
 
-  TEST_F(material_declarations_tests, a_value_is_taken_as_the_toml_reader_takes_one) {
+  TEST_F(material_declarations_tests, a_value_is_the_kind_it_is_written_as) {
     const material mat = declared("hull.oass", R"(material hull-plating {
   base_color = [0.82, 0.85, 0.9, 1]
   emissive_color = [0.1, 0.2, 0.3]
@@ -137,8 +154,7 @@ namespace other {
     EXPECT_FLOAT_EQ(mat.params.at(FNV("base_color")).data.x, 0.82f);
     EXPECT_FLOAT_EQ(mat.params.at(FNV("base_color")).data.w, 1.f);
     EXPECT_EQ(mat.params.at(FNV("emissive_color")).value_kind, material_value::kind::VEC3);
-    /// the struct says roughness is a float, so a whole number given for it is one: in a
-    ///  .omat 'roughness = 1' is an int, which the layout then refuses
+    /// the struct says roughness is a float, so a whole number given for it is one
     EXPECT_EQ(mat.params.at(FNV("roughness")).value_kind, material_value::kind::F32);
     EXPECT_FLOAT_EQ(mat.params.at(FNV("roughness")).data.x, 1.f);
     /// a parameter the struct has no field for is as it is written
@@ -172,13 +188,11 @@ namespace other {
     EXPECT_TRUE(partial.warnings[1].contains("words"));
   }
 
-  TEST_F(material_declarations_tests, the_engine_reads_a_material_from_whichever_file_it_is) {
-    const filepath toml = write_file("gold.omat", "name = \"gold\"\n\n[params]\nroughness = 0.3\n");
+  TEST_F(material_declarations_tests, the_engine_reads_a_material_from_a_file_of_declarations) {
     const filepath declaration = write_file("gold.oass", "material gold { roughness = 0.3 }\n");
-    const material_parse_result from_toml = read_material_file(toml);
     const material_parse_result from_declaration = read_material_file(declaration);
-    ASSERT_TRUE(from_toml.success() && from_declaration.success());
-    EXPECT_EQ(lines_of(*from_declaration.mat), lines_of(*from_toml.mat));
+    ASSERT_TRUE(from_declaration.success()) << from_declaration.error;
+    EXPECT_EQ(lines_of(*from_declaration.mat), lines_of(declared("same.oass", "material gold { roughness = 0.3 }\n")));
 
     /// and the asset handler is told it is a material
     EXPECT_EQ(asset::get_type_from_declaration(declaration), asset::MATERIAL);
@@ -189,9 +203,23 @@ namespace other {
     const material_parse_result unread = read_material_file(declaration);
     EXPECT_FALSE(unread.success());
     EXPECT_FALSE(unread.error.empty());
-    EXPECT_TRUE(read_material_file(toml).success());
     register_declaration_readers();
     EXPECT_TRUE(read_material_file(declaration).success());
+  }
+
+  TEST_F(material_declarations_tests, a_material_written_as_toml_is_refused_and_told_what_to_be) {
+    /// what a material once was, under each of the names it had, and a declaration under one
+    const std::string_view old = "asset-type = \"material\"\nname = \"gold\"\n\n[params]\nroughness = 0.3\n";
+    for (const filepath& file : { write_file("gold.omat", old), write_file("gold.toml", old), write_file("declared.omat", "material gold { roughness = 0.3 }\n") }) {
+      SCOPED_TRACE(file.filename().string());
+      const material_parse_result refused = read_material_file(file);
+      EXPECT_FALSE(refused.success());
+      EXPECT_TRUE(refused.error.contains(".oass")) << refused.error;
+      EXPECT_TRUE(refused.error.contains(file.filename().string())) << refused.error;
+    }
+    /// and neither ending is an asset's any more
+    EXPECT_EQ(asset::get_type_of_file(sandbox / "gold.omat"), asset::EMPTY);
+    EXPECT_EQ(asset::get_type_of_file(sandbox / "gold.toml"), asset::EMPTY);
   }
 
   TEST_F(material_declarations_tests, a_file_of_declarations_is_read_once_until_it_is_written_again) {
@@ -226,7 +254,7 @@ namespace other {
   TEST_F(material_declarations_tests, a_footprint_that_is_no_material_is_no_material) {
     const footprint_node pipeline = { .kind = asset_hash("pipeline"), .name = "default" };
     EXPECT_FALSE(material_from_footprint(pipeline, "p.oass").success());
-    /// a material with no name is called after its file, as a .omat with none is
+    /// a material with no name is called after its file
     const footprint_node nameless = { .kind = asset_hash("material") };
     const material_parse_result named = material_from_footprint(nameless, "assets/chalk.oass");
     ASSERT_TRUE(named.success());

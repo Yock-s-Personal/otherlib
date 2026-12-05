@@ -303,7 +303,7 @@ name = "B"
       "name = \"Crate\"\n"
       "[objects.components.render]\n"
       "model_asset_id = \"cwd://resources/models/crate.fbx\"\n"
-      "material_asset_id = \"game/assets/materials/crate.omat\"\n"
+      "material_asset_id = \"game/assets/materials/crate.oass\"\n"
       "visible = false\n"
       "tint = [ 0.25, 0.5, 0.75, 1.0 ]\n"
       "[objects.components.audio-source]\n"
@@ -334,7 +334,7 @@ name = "B"
       return path.starts_with(kOld) ? std::format("engine://{}", path.substr(kOld.size())) : path;
     });
     EXPECT_EQ(changed, 2u);
-    EXPECT_EQ(paths_of(doc), (ostd::vector<std::string>{ "engine://resources/models/crate.fbx", "game/assets/materials/crate.omat", "engine://resources/audio/thud.wav" }));
+    EXPECT_EQ(paths_of(doc), (ostd::vector<std::string>{ "engine://resources/models/crate.fbx", "game/assets/materials/crate.oass", "engine://resources/audio/thud.wav" }));
 
     /// the fields beside them are as they were, through binary and back
     scene_parse_result reread = parse_scene_binary(write_scene_binary(doc));

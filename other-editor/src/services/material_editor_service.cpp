@@ -367,6 +367,9 @@ namespace other {
     if (!named) {
       return "A material's name begins with a letter and has letters, digits, '-' and '_' in it.";
     }
+    if (file.extension() != ".oass") {
+      return "A material is a file of declarations: its file's name ends in '.oass'.";
+    }
     std::error_code ec;
     if (std::filesystem::exists(file, ec)) {
       return std::format("There is a '{}' there already.", file.filename().string());

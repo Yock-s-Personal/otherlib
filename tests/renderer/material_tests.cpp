@@ -1,8 +1,8 @@
 /**
  * \file tests/renderer/material_tests.cpp
  *
- * contract: .omat parsing is pure cpu + error-result based (never asserts); material_layout
- *  computes std430 offsets/element size, and packing folds defaults, values, warnings, tints
+ * contract: material_layout computes std430 offsets/element size, and packing folds
+ *  defaults, values, warnings, tints. reading a material is in material_declarations_tests
  **/
 #include <filesystem>
 #include <fstream>
@@ -12,6 +12,8 @@
 #include "gpu_resource/material.hpp"
 #include "renderer/material_layout.hpp"
 #include "renderer/pipeline_definition.hpp"
+
+#include "render/pipeline_declarations.hpp"
 
 #include "other_test.hpp"
 
@@ -34,14 +36,7 @@ namespace other {
       std::filesystem::remove_all(temp_dir, ec);
     }
 
-    filepath write_file(const std::string_view name, const std::string_view contents) const {
-      const filepath path = temp_dir / name;
-      std::ofstream out(path);
-      out << contents;
-      return path;
-    }
-
-    /// the standard layout as default-pipeline.toml declares it
+    /// the standard layout as the default pipeline declares it
     static material_layout standard_layout() {
       material_layout layout;
       layout.params = {
@@ -64,70 +59,6 @@ namespace other {
       return v;
     }
   };
-
-  TEST_F(material_tests, parse_omat_round_trip) {
-    const filepath path = write_file("hull-plating.omat",
-                                     "asset-type = \"material\"\n"
-                                     "name = \"hull-plating\"\n"
-                                     "\n"
-                                     "[params]\n"
-                                     "base_color = [0.82, 0.85, 0.9, 1.0]\n"
-                                     "roughness = 0.35\n"
-                                     "sector = 3\n"
-                                     "glow = true\n"
-                                     "offset = [0.5, 0.25]\n"
-                                     "\n"
-                                     "[textures]\n"
-                                     "base_color = \"../textures/hull_albedo.png\"\n"
-                                     "normal = \"../textures/hull_n.png\"\n");
-
-    const material_parse_result result = parse_material_toml(path);
-    ASSERT_TRUE(result.success()) << result.error;
-    EXPECT_TRUE(result.warnings.empty());
-
-    const material& mat = *result.mat;
-    EXPECT_EQ(mat.name, "hull-plating");
-    ASSERT_EQ(mat.params.size(), 5u);
-
-    const material_value& base_color = mat.params.at(FNV("base_color"));
-    EXPECT_EQ(base_color.value_kind, material_value::kind::VEC4);
-    EXPECT_FLOAT_EQ(base_color.data.x, 0.82f);
-    EXPECT_FLOAT_EQ(base_color.data.w, 1.f);
-
-    EXPECT_EQ(mat.params.at(FNV("roughness")).value_kind, material_value::kind::F32);
-    EXPECT_FLOAT_EQ(mat.params.at(FNV("roughness")).data.x, 0.35f);
-    EXPECT_EQ(mat.params.at(FNV("sector")).value_kind, material_value::kind::I32);
-    EXPECT_EQ(mat.params.at(FNV("glow")).value_kind, material_value::kind::B32);
-    EXPECT_EQ(mat.params.at(FNV("offset")).value_kind, material_value::kind::VEC2);
-
-    ASSERT_EQ(mat.texture_paths.size(), 2u);
-    EXPECT_EQ(mat.texture_paths.at(FNV("base_color")), "../textures/hull_albedo.png");
-    EXPECT_EQ(mat.texture_paths.at(FNV("normal")), "../textures/hull_n.png");
-    /// slot hashes resolve at asset load, not parse - the parser is engine-free
-    EXPECT_TRUE(mat.texture_hashes.empty());
-  }
-
-  TEST_F(material_tests, parse_malformed_errors_not_aborts) {
-    const filepath path = write_file("broken.omat", "this is = { not [ valid toml");
-    const material_parse_result broken = parse_material_toml(path);
-    EXPECT_FALSE(broken.success());
-    EXPECT_FALSE(broken.error.empty());
-
-    const material_parse_result missing = parse_material_toml(temp_dir / "does-not-exist.omat");
-    EXPECT_FALSE(missing.success());
-    EXPECT_FALSE(missing.error.empty());
-
-    /// unsupported value shapes are per-param warnings, not load failures
-    const filepath odd = write_file("odd.omat",
-                                    "[params]\n"
-                                    "good = 1.0\n"
-                                    "bad = \"a string is not a param value\"\n");
-    const material_parse_result partial = parse_material_toml(odd);
-    ASSERT_TRUE(partial.success()) << partial.error;
-    EXPECT_EQ(partial.mat->params.size(), 1u);
-    ASSERT_EQ(partial.warnings.size(), 1u);
-    EXPECT_NE(partial.warnings[0].find("bad"), std::string::npos);
-  }
 
   TEST_F(material_tests, layout_std430_offsets) {
     const material_layout layout = standard_layout();
@@ -213,9 +144,10 @@ namespace other {
   }
 
   TEST_F(material_tests, default_pipeline_layout_derivation) {
-    /// the shipped pipeline TOML is the ABI anchor: its layout must derive the element size the
+    /// the shipped pipeline is the ABI anchor: its layout must derive the element size the
     ///  GLSL block was written against (48 std430) and size the per-draw binding from it
-    const pipeline_definition def = read_pipeline_definition_from_file(filepath{ "resources/editor-assets/default-pipeline.toml" });
+    register_declaration_readers();
+    const pipeline_definition def = read_pipeline_definition_from_file(filepath{ "resources/editor-assets/default-pipeline.oass" });
     ASSERT_TRUE(def.materials.has_value());
     EXPECT_EQ(def.materials->element_size, 48u);
     EXPECT_EQ(def.materials->instance_capacity, 100u);

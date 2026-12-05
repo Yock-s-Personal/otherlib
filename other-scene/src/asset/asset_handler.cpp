@@ -199,6 +199,34 @@ namespace other {
       return 0;
     }
 
+    /// whether it is held already is asked before the file is read or looked for on the
+    ///  disk: a scene asks for the same few files once an object
+    auto absolute_path = std::filesystem::absolute(file_path);
+    natural_t hash = FNV(absolute_path.string());
+    if (const auto hint = id_by_path_hash.find(hash); hint != id_by_path_hash.end()) {
+      if (const auto held = loaded_assets.find(hint->second); held != loaded_assets.end() && held->second.path_hash == hash) {
+        return held->second.id;
+      }
+      if (const auto loading = asset_pipelines.find(hint->second); loading != asset_pipelines.end() && loading->second.loading_asset.path_hash == hash) {
+        if (on_complete != nullptr) {
+          CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), hint->second);
+        }
+        return hint->second;
+      }
+    }
+    if (auto itr = std::ranges::find_if(loaded_assets, [hash](const auto& pair) { return pair.second.path_hash == hash; }); itr != loaded_assets.end()) {
+      id_by_path_hash[hash] = itr->second.id;
+      return itr->second.id;
+    }
+    /// a plan-dispatched load and a direct load (scene instantiation resolving the same
+    //  model) can race; a second pipeline for the same file would double-load the payload
+    if (auto itr = std::ranges::find_if(asset_pipelines, [hash](const auto& pair) { return pair.second.loading_asset.path_hash == hash; }); itr != asset_pipelines.end()) {
+      if (on_complete != nullptr) {
+        CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), itr->second.loading_asset.id);
+      }
+      return itr->second.loading_asset.id;
+    }
+
     if (asset_type == asset::ASSET_DECLARATION) {
       // have to read file and see what it is (.toml)
       asset_type = asset::get_type_from_declaration(file_path);
@@ -216,21 +244,8 @@ namespace other {
       return 0;
     }
 
-    auto absolute_path = std::filesystem::absolute(file_path);
-    natural_t hash = FNV(absolute_path.string());
-    if (auto itr = std::ranges::find_if(loaded_assets, [hash](const auto& pair) { return pair.second.path_hash == hash; }); itr != loaded_assets.end()) {
-      return itr->second.id;
-    }
-    /// a plan-dispatched load and a direct load (scene instantiation resolving the same
-    //  model) can race; a second pipeline for the same file would double-load the payload
-    if (auto itr = std::ranges::find_if(asset_pipelines, [hash](const auto& pair) { return pair.second.loading_asset.path_hash == hash; }); itr != asset_pipelines.end()) {
-      if (on_complete != nullptr) {
-        CORE_LOG_WARN("Asset '{}' is already loading (ID: {}); completion callback dropped", file_path.string(), itr->second.loading_asset.id);
-      }
-      return itr->second.loading_asset.id;
-    }
-
     natural_t asset_id = get_next_asset_id();
+    id_by_path_hash[hash] = asset_id;
     auto [it, success] = asset_pipelines.insert_or_assign(asset_id, pipeline_context{
                                                                       .pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_type),
                                                                       .loading_asset = asset{

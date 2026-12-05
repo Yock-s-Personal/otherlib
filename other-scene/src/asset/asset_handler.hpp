@@ -259,6 +259,9 @@ namespace other {
     ostd::unordered_set<natural_t> needs_refresh;
     // stable_id -> id
     ostd::unordered_map<natural_t, natural_t> runtime_by_stable;
+    /// the asset last begun for a path's hash: where load_asset looks first. it is only
+    ///  believed when the asset it names still has that path, so nothing has to keep it right
+    ostd::unordered_map<natural_t, natural_t> id_by_path_hash;
 
     /// normally we might want to recreate, but if we are closing the editor
     // or doing

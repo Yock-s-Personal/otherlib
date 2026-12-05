@@ -61,6 +61,12 @@ namespace other {
     scene_parse_result load_scene_document(const filepath& path);
     bool save_scene_document(const scene_document& doc, const filepath& path);
 
+    /// a scene file that was read whole and found good is noted, with what the reading
+    ///  warned of. who only needs to know a file is a good scene asks before reading it
+    ///  again: nothing when it was not noted or has been written since
+    void note_good_scene_file(const filepath& path, const ostd::vector<std::string>& warnings);
+    opt<ostd::vector<std::string>> good_scene_file(const filepath& path);
+
     /// every asset reference the document's component payloads carry, as stored (hook script is
     /// separate: scene_document::script); engine-free - this is what manifest parsing rides
     ostd::vector<component_asset_ref> collect_scene_asset_refs(const scene_document& doc);

@@ -3,10 +3,13 @@
  **/
 #include "serialization/scene_serializer.hpp"
 
+#include <filesystem>
 #include <fstream>
+#include <mutex>
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "file/path_helpers.hpp"
 #include "serialization/prefab_link.hpp"
 #include "serialization/scene_field_codec.hpp"
 
@@ -630,6 +633,47 @@ namespace other {
         return parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
       }
       return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
+    }
+
+    namespace {
+
+      struct good_file {
+        std::filesystem::file_time_type written = {};
+        ostd::vector<std::string> warnings = {};
+      };
+
+      /// a scene's pipeline can read off the main thread
+      std::mutex good_files_lock;
+
+      ostd::unordered_map<std::string, good_file>& good_files() {
+        static ostd::unordered_map<std::string, good_file> files;
+        return files;
+      }
+
+    }  // namespace
+
+    void note_good_scene_file(const filepath& path, const ostd::vector<std::string>& warnings) {
+      std::error_code failed;
+      const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, failed);
+      if (failed) {
+        return;
+      }
+      std::lock_guard lock(good_files_lock);
+      good_files().insert_or_assign(normalize_lexical(std::filesystem::absolute(path)), good_file{ .written = written, .warnings = warnings });
+    }
+
+    opt<ostd::vector<std::string>> good_scene_file(const filepath& path) {
+      std::error_code failed;
+      const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, failed);
+      if (failed) {
+        return std::nullopt;
+      }
+      std::lock_guard lock(good_files_lock);
+      const auto noted = good_files().find(normalize_lexical(std::filesystem::absolute(path)));
+      if (noted == good_files().end() || noted->second.written != written) {
+        return std::nullopt;
+      }
+      return noted->second.warnings;
     }
 
     bool save_scene_document(const scene_document& doc, const filepath& path) {

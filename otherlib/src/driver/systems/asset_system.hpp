@@ -95,6 +95,12 @@ namespace other {
     double watch_accumulator = 0.0;
     settled_changes changed_files;
 
+    /// what a scene's paths and ids were found to be this frame, forgotten at the next
+    ///  tick: a scene made or saved asks for the same few assets once an object, all in
+    ///  one frame, and nothing kept longer can go stale
+    ostd::unordered_map<std::string, natural_t> resolved_this_frame;
+    ostd::unordered_map<natural_t, std::string> saved_paths_this_frame;
+
     /// how often what a script let go is asked for again while a component has it
     static constexpr double kSweepInterval = 0.5;
     double sweep_accumulator = 0.0;

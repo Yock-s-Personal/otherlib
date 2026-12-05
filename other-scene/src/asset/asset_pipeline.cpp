@@ -760,12 +760,18 @@ namespace other {
           co_return;
         }
 
-        serialization::scene_parse_result parsed = serialization::load_scene_document(asset_ptr->absolute_path);
-        if (!parsed.success()) {
-          call_pipeline_fn<scene_pipeline>(pipeline, on_failure, std::format("failed to parse scene document '{}': {}", asset_ptr->load_path.string(), parsed.error));
-          co_return;
+        /// the resolver read the file whole to find what it names, a moment ago as a rule:
+        ///  one it found good and that has not been written since is not read again
+        opt<ostd::vector<std::string>> warnings = serialization::good_scene_file(asset_ptr->absolute_path);
+        if (!warnings.has_value()) {
+          serialization::scene_parse_result parsed = serialization::load_scene_document(asset_ptr->absolute_path);
+          if (!parsed.success()) {
+            call_pipeline_fn<scene_pipeline>(pipeline, on_failure, std::format("failed to parse scene document '{}': {}", asset_ptr->load_path.string(), parsed.error));
+            co_return;
+          }
+          warnings = std::move(parsed.warnings);
         }
-        for (const std::string& warning : parsed.warnings) {
+        for (const std::string& warning : *warnings) {
           CORE_LOG_WARN("scene document '{}': {}", asset_ptr->load_path.string(), warning);
         }
 

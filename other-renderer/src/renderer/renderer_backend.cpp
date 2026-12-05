@@ -408,6 +408,38 @@ namespace other {
     }
   }
 
+  void renderer_backend::set_animation_graph(natural_t handle, animation_graph graph) {
+    OTHER_ASSERT(graph.linked, "Animation graph '{}' with handle {} was not linked before it was registered.", graph.name, handle);
+
+    animation_graph& held = animation_graphs[handle];
+    graph.replaced = held.serial;
+    graph.replaced_parameters.clear();
+    for (const graph_parameter& parameter : held.parameters) {
+      graph.replaced_parameters.push_back(parameter.name);
+    }
+    graph.serial = ++animation_graph_serial;
+    held = std::move(graph);
+    CORE_LOG_DEBUG("Registered animation graph '{}' with handle: {}", held.name, handle);
+  }
+
+  const animation_graph* renderer_backend::get_animation_graph(natural_t handle) const {
+    const auto it = animation_graphs.find(handle);
+    return it != animation_graphs.end() && it->second.linked ? &it->second : nullptr;
+  }
+
+  void renderer_backend::remove_animation_graph(natural_t handle) {
+    const auto it = animation_graphs.find(handle);
+    if (it == animation_graphs.end() || !it->second.linked) {
+      CORE_LOG_ERROR("Animation graph with handle {} not found.", handle);
+      return;
+    }
+    /// emptied where it is: a player that is on it finds it is on nothing
+    animation_graph gone;
+    gone.serial = ++animation_graph_serial;
+    it->second = std::move(gone);
+    CORE_LOG_DEBUG("Removed animation graph with handle: {}", handle);
+  }
+
   resource_handle renderer_backend::get_fallback_texture(fallback_texture kind) {
     OTHER_ASSERT(rendering_api_instance != nullptr, "Rendering API must be loaded before fallback textures are requested.");
 

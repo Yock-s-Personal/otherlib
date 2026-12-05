@@ -125,6 +125,7 @@ namespace other {
     register_asset_events(asset::MATERIAL);
     register_asset_events(asset::FONT);
     register_asset_events(asset::PREFAB);
+    register_asset_events(asset::ANIMATION_GRAPH);
   }
 
   void asset_system::tick(driver_kernel* kernel, double dt) {

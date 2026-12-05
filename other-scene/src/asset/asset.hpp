@@ -66,6 +66,9 @@ namespace other {
       /// one object and what is under it, to be laid down in a scene any number of times
       PREFAB,
 
+      /// the states an object's animation can be in, and what moves it between them
+      ANIMATION_GRAPH,
+
       EMPTY,
       NUM_ASSET_TYPES,
     };
@@ -158,6 +161,8 @@ namespace other {
     asset_name{ "font", "Font" },
 
     asset_name{ "prefab", "Prefab" },
+
+    asset_name{ "animation-graph", "Animation Graph" },
 
     asset_name{ "empty", "Empty" },
   };

@@ -24,6 +24,8 @@ namespace Other
     Font,
     /// one object and what is under it, to be laid down in a scene any number of times
     Prefab,
+    /// the states an object's animation can be in, and what moves it between them
+    AnimationGraph,
     /// a folder, or a file of no kind the engine knows
     Other,
   }

@@ -39,8 +39,14 @@ namespace other {
     clip_binding binding;
     pose working_pose;
 
-    /// with a graph, the graph drives the object and the clip's fields above are not
-    ///  used. runtime state as the clip's is: a play begins it at the graph's entry state
+    /// an animation graph's file. with one, the graph drives the object and the clip's
+    ///  fields above are not used
+    natural_t last_graph_asset_id = 0;
+    natural_t graph_asset_id = 0;
+
+    /// runtime state as the clip's is: the graph the asset is once it is loaded, found
+    ///  again each tick, and the object's place in it. a play begins it at the graph's
+    ///  entry state. with no asset named, a graph given here in code is the one that is run
     const animation_graph* graph = nullptr;
     graph_player player;
   };
@@ -55,6 +61,9 @@ namespace other {
 
 OTHER_REFLECT(
   other::animation_component,
+  field(graph_asset_id, other::attr::serializable("Graph"),
+        other::attr::asset_identifier_field(other::asset::ANIMATION_GRAPH),
+        other::attr::tooltip("An animation graph. With one, its states play the clips and the fields below are not used.")),
   field(animation_asset_id, other::attr::serializable("Clip"),
         other::attr::asset_identifier_field(other::asset::ANIMATION),
         other::attr::tooltip("A clip in a file of its own. With none, Embedded Clip names one inside the model's file.")),

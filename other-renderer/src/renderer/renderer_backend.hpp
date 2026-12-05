@@ -12,6 +12,7 @@
 
 #include "gpu_resource/imgui_fwd.hpp"
 #include "gpu_resource/material.hpp"
+#include "model/animation_graph.hpp"
 #include "model/model.hpp"
 #include "model/model_source.hpp"
 #include "renderer/rendering_api.hpp"
@@ -95,6 +96,14 @@ namespace other {
     const animation_clip* get_animation(natural_t handle) const;
     void remove_animation(natural_t handle);
 
+    /// animation graphs keyed by asset path hash. one that was registered stays where it
+    ///  is for as long as the backend does, whatever becomes of its contents: each object
+    ///  that runs it points at it. registering one again gives it the new contents there
+    void set_animation_graph(natural_t handle, animation_graph graph);
+    /// nullptr for one that is not registered, or was removed
+    const animation_graph* get_animation_graph(natural_t handle) const;
+    void remove_animation_graph(natural_t handle);
+
     enum class fallback_texture : uint8_t { WHITE,
                                             FLAT_NORMAL };
     /// 1x1 stand-ins for material texture slots with no loaded texture (samples white * params,
@@ -114,6 +123,8 @@ namespace other {
     ostd::map<natural_t, material> material_assets;
     ostd::map<natural_t, uint32_t> material_revisions;  //< high-water marks, survive remove_material
     ostd::map<natural_t, animation_clip> animation_assets;
+    ostd::map<natural_t, animation_graph> animation_graphs;
+    uint64_t animation_graph_serial = 0;
     uint64_t resource_changes = 1;
 
     resource_handle fallback_white = {};

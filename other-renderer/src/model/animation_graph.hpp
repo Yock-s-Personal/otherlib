@@ -35,6 +35,9 @@ namespace other {
     /// the path hash of an .oanim asset. with 0, name is a clip inside the object's own model
     natural_t asset = 0;
     std::string name;
+    /// an .oanim as the graph's file names it, by where it is from that file. what loads
+    ///  the graph makes asset of it
+    std::string path;
   };
 
   struct graph_blend_clip {
@@ -106,6 +109,14 @@ namespace other {
     int32_t entry_index = -1;
     bool linked = false;
 
+    /// given by what holds the graph each time it takes other contents where it is: a
+    ///  player begun on the contents before is on none of these
+    uint64_t serial = 0;
+    /// the serial of the contents these took the place of, and their parameters' names:
+    ///  a player begun on those keeps its values by name
+    uint64_t replaced = 0;
+    ostd::vector<std::string> replaced_parameters;
+
     int32_t find_state(std::string_view state_name) const;
     int32_t find_parameter(std::string_view parameter_name) const;
 
@@ -113,6 +124,28 @@ namespace other {
     ///  what is wrong with it comes back, a line each: a graph with any is not played
     ostd::vector<std::string> link();
   };
+
+  /// the same parameters, states, transitions and entry: what a file holds of a graph
+  bool same_animation_graph(const animation_graph& a, const animation_graph& b);
+
+  /// files are data: a graph that cannot be read, or names what it has not, is an error
+  ///  result that says what is wrong, never an assert
+  struct animation_graph_parse_result {
+    opt<animation_graph> graph;
+    std::string error;
+    ostd::vector<std::string> warnings;
+
+    bool success() const { return graph.has_value(); }
+  };
+
+  /// a graph from its file, which is a file of declarations, read by what
+  ///  set_animation_graph_reader was given, and linked. safe on any thread
+  animation_graph_parse_result read_animation_graph_file(const filepath& path);
+
+  /// a file of declarations is a file of the command language, which is above the
+  ///  renderer. whatever starts the engine says how one is read
+  using animation_graph_reader = animation_graph_parse_result (*)(const filepath& path);
+  void set_animation_graph_reader(animation_graph_reader reader);
 
   /// what a player did in a tick that is told outside it
   struct graph_notice {
@@ -135,10 +168,12 @@ namespace other {
     using clip_finder = std::function<const animation_clip*(const graph_clip&)>;
 
     /// at the entry state, with the parameters at what the graph says. false, and nothing
-    ///  is played, for a graph that is not linked
+    ///  is played, for a graph that is not linked. begun again where its graph was given
+    ///  other contents, it keeps the values of the parameters that kept their names
     bool begin(const animation_graph& graph, ostd::vector<graph_notice>& told);
     void end();
-    bool runs(const animation_graph* graph) const { return graph != nullptr && of == graph; }
+    /// false too once the graph was given other contents: it is begun again then
+    bool runs(const animation_graph* graph) const { return graph != nullptr && of == graph && began == graph->serial; }
 
     /// the frame's time passes, a transition is taken or gone on with, and the pose is
     ///  written. a transition under way is not broken by another
@@ -199,7 +234,12 @@ namespace other {
     void arrive(ostd::vector<graph_notice>& told);
     void sample(const slot& playing, const skeleton& skel, const clip_finder& find, pose& out);
 
+    /// on the graph as it stands. what holds a graph keeps it where it is, so of is read
+    bool on_it() const { return of != nullptr && began == of->serial; }
+
     const animation_graph* of = nullptr;
+    /// the graph's serial when this began on it
+    uint64_t began = 0;
     /// index-aligned with the graph's parameters
     ostd::vector<float> values;
     slot now;

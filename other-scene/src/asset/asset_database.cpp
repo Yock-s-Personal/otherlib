@@ -87,6 +87,9 @@ namespace other {
           if (word == "input-map") {
             return asset::INPUT_MAP;
           }
+          if (word == "animation-graph") {
+            return asset::ANIMATION_GRAPH;
+          }
         }
         for (const char c : line) {
           depth += c == '{' ? 1 : c == '}' ? -1 :
@@ -94,6 +97,11 @@ namespace other {
         }
       }
       return asset::EMPTY;
+    }
+
+    /// the kinds whose files name other files
+    bool names_files(const asset::type kind) {
+      return kind == asset::SCENE || kind == asset::MATERIAL || kind == asset::PREFAB || kind == asset::ANIMATION_GRAPH;
     }
 
     /// what a file is, by its ending, and for a file of declarations by what it declares
@@ -529,7 +537,7 @@ namespace other {
       const ostd::vector<asset_entry>& of_root = by_root[reference_root];
       for (; reference_index < of_root.size(); ++reference_index) {
         const asset_entry& candidate = of_root[reference_index];
-        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL && candidate.kind != asset::PREFAB)) {
+        if (candidate.folder || !names_files(candidate.kind)) {
           continue;
         }
         const auto read = references.find(candidate.id);
@@ -571,7 +579,7 @@ namespace other {
     ostd::vector<const asset_entry*> referrers;
     for (const ostd::vector<asset_entry>& of_root : by_root) {
       for (const asset_entry& candidate : of_root) {
-        if (candidate.folder || (candidate.kind != asset::SCENE && candidate.kind != asset::MATERIAL && candidate.kind != asset::PREFAB) || candidate.id == entry.id) {
+        if (candidate.folder || !names_files(candidate.kind) || candidate.id == entry.id) {
           continue;
         }
         const ostd::vector<natural_t>& named = references_of(candidate);

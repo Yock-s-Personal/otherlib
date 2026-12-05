@@ -9,6 +9,7 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "render/animation_graph_declarations.hpp"
 #include "render/material_declarations.hpp"
 #include "vm/command_bus.hpp"
 #include "vm/command_files/ocmd_toolchain.hpp"
@@ -604,6 +605,7 @@ namespace other {
   void register_declaration_readers() {
     set_pipeline_declarations_reader(&read_for_renderer);
     set_material_declarations_reader(&read_material_declarations);
+    set_animation_graph_reader(&read_animation_graph_declarations);
     asset::set_declaration_describer(&describe_declarations);
   }
 

@@ -368,4 +368,57 @@ namespace other {
     expect_near(its->made.positions[0], { 3.f, 2.f, 1.f });
   }
 
+  TEST_F(animation_graph_tests, a_player_whose_graph_took_other_contents_is_begun_again_with_its_values) {
+    animation_graph graph = make_graph();
+    ASSERT_TRUE(graph.link().empty());
+    graph.serial = 1;
+
+    ostd::vector<graph_notice> told;
+    ASSERT_TRUE(its->player.begin(graph, told));
+    ASSERT_TRUE(its->player.runs(&graph));
+    ASSERT_TRUE(its->player.set("speed", 3.f));
+    ASSERT_TRUE(its->player.set("armed", 1.f));
+    ASSERT_TRUE(its->player.go_to("walk", 0.f));
+    tick(graph, 0.1f);
+    ASSERT_EQ(its->player.state(), 1);
+
+    /// other contents where it is, as what holds a graph gives them: a parameter gone, a
+    ///  new one, and one kept under its name
+    animation_graph next;
+    next.name = "test";
+    next.parameters.push_back({ .name = "lean", .kind = graph_parameter::NUMBER, .starts_at = 0.5f });
+    next.parameters.push_back({ .name = "speed", .kind = graph_parameter::NUMBER });
+    next.states.push_back(state_of("run", "run"));
+    next.entry = "run";
+    ASSERT_TRUE(next.link().empty());
+    next.replaced = graph.serial;
+    for (const graph_parameter& parameter : graph.parameters) {
+      next.replaced_parameters.push_back(parameter.name);
+    }
+    next.serial = 2;
+    graph = std::move(next);
+
+    /// it is on none of this: it is asked nothing, and is not run as it stands
+    EXPECT_FALSE(its->player.runs(&graph));
+    EXPECT_FALSE(its->player.set("speed", 9.f));
+    EXPECT_FALSE(its->player.value("speed").has_value());
+    EXPECT_FALSE(its->player.go_to("run", 0.f));
+
+    told.clear();
+    ASSERT_TRUE(its->player.begin(graph, told));
+    EXPECT_EQ(named(graph, told), (ostd::vector<std::string>{ "entered:run" }));
+    EXPECT_TRUE(its->player.runs(&graph));
+    ASSERT_TRUE(its->player.value("speed").has_value());
+    EXPECT_FLOAT_EQ(*its->player.value("speed"), 3.f);
+    ASSERT_TRUE(its->player.value("lean").has_value());
+    EXPECT_FLOAT_EQ(*its->player.value("lean"), 0.5f);
+    EXPECT_FALSE(its->player.value("armed").has_value());
+
+    /// ended and begun from nothing, it has what the graph says
+    its->player.end();
+    told.clear();
+    ASSERT_TRUE(its->player.begin(graph, told));
+    EXPECT_FLOAT_EQ(*its->player.value("speed"), 0.f);
+  }
+
 }  // namespace other

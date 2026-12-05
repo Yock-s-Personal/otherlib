@@ -1314,6 +1314,30 @@ namespace other {
       return ended;
     }
 
+    /// the graph the component names, as the renderer holds it once it is loaded. false
+    ///  while the object waits for one: it is not played as a clip meanwhile
+    bool find_animation_graph(animation_component& anim, scope<asset_handler>& asset_handler) {
+      /// as a clip: a bad assignment reverts
+      if (anim.last_graph_asset_id != anim.graph_asset_id) {
+        if (anim.graph_asset_id != 0 && !asset_handler->asset_exists(anim.graph_asset_id)) {
+          CORE_LOG_ERROR("Animation component graph asset ID {} does not exist.", anim.graph_asset_id);
+          anim.graph_asset_id = anim.last_graph_asset_id;
+        } else if (anim.graph_asset_id == 0) {
+          anim.graph = nullptr;
+        }
+      }
+      anim.last_graph_asset_id = anim.graph_asset_id;
+      if (anim.graph_asset_id == 0) {
+        return true;
+      }
+
+      /// the renderer is asked, not whether the asset is loaded: a graph being read again
+      ///  is not, and the renderer holds what it was until then, so the object plays on
+      const renderer_backend* backend = subsystem<renderer_backend>::get();
+      anim.graph = backend != nullptr ? backend->get_animation_graph(asset_handler->get_asset_hash(anim.graph_asset_id)) : nullptr;
+      return anim.graph != nullptr;
+    }
+
     /// the component's graph in the place of its clip: its player is begun when the
     ///  graph or the play is new, moved on by the frame's time, and its pose made the model's
     void tick_animation_graph(animation_component& anim, render_component& render, double delta_time, ostd::vector<graph_notice>& told) {
@@ -1424,6 +1448,9 @@ namespace other {
       [this, delta_time, &asset_handler, &graph_notices](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
         /// one that is switched off stands where it was
         if (handle.object != nullptr && !handle.object->active_in_scene) {
+          return;
+        }
+        if (!find_animation_graph(anim, asset_handler)) {
           return;
         }
         if (anim.graph != nullptr) {

@@ -11,6 +11,48 @@
 #include "core/profiler.hpp"
 
 namespace other {
+  namespace {
+
+    constinit animation_graph_reader graph_reader = nullptr;
+
+    bool same_clip(const graph_clip& a, const graph_clip& b) {
+      return a.name == b.name && a.path == b.path;
+    }
+
+  }  // namespace
+
+  void set_animation_graph_reader(const animation_graph_reader reader) {
+    graph_reader = reader;
+  }
+
+  animation_graph_parse_result read_animation_graph_file(const filepath& path) {
+    if (graph_reader == nullptr) {
+      return { .error = std::format("'{}' is a file of declarations, and nothing that reads one has been started", path.string()) };
+    }
+    return graph_reader(path);
+  }
+
+  bool same_animation_graph(const animation_graph& a, const animation_graph& b) {
+    const auto same_parameter = [](const graph_parameter& one, const graph_parameter& other) -> bool {
+      return one.name == other.name && one.kind == other.kind && one.starts_at == other.starts_at;
+    };
+    const auto same_blend = [](const graph_blend_clip& one, const graph_blend_clip& other) -> bool {
+      return one.at == other.at && same_clip(one.clip, other.clip);
+    };
+    const auto same_state = [&same_blend](const graph_state& one, const graph_state& other) -> bool {
+      return one.name == other.name && one.speed == other.speed && one.looping == other.looping && same_clip(one.clip, other.clip) && one.blend_by == other.blend_by &&
+        std::ranges::equal(one.blend, other.blend, same_blend);
+    };
+    const auto same_condition = [](const graph_condition& one, const graph_condition& other) -> bool {
+      return one.parameter == other.parameter && one.how == other.how && one.value == other.value;
+    };
+    const auto same_transition = [&same_condition](const graph_transition& one, const graph_transition& other) -> bool {
+      return one.from == other.from && one.to == other.to && one.exit_time == other.exit_time && one.length == other.length &&
+        std::ranges::equal(one.conditions, other.conditions, same_condition);
+    };
+    return a.name == b.name && a.entry == b.entry && std::ranges::equal(a.parameters, b.parameters, same_parameter) && std::ranges::equal(a.states, b.states, same_state) &&
+      std::ranges::equal(a.transitions, b.transitions, same_transition);
+  }
 
   int32_t animation_graph::find_state(const std::string_view state_name) const {
     for (size_t i = 0; i < states.size(); ++i) {
@@ -102,15 +144,22 @@ namespace other {
   }
 
   bool graph_player::begin(const animation_graph& graph, ostd::vector<graph_notice>& told) {
+    /// on the contents these took the place of: its values are those parameters'
+    const bool carries = of == &graph && graph.replaced != graph.serial && began == graph.replaced && values.size() == graph.replaced_parameters.size();
+    const ostd::vector<float> carried = carries ? std::move(values) : ostd::vector<float>{};
     end();
     if (!graph.linked || graph.entry_index < 0) {
       return false;
     }
 
     of = &graph;
+    began = graph.serial;
     values.resize(graph.parameters.size());
     for (size_t i = 0; i < graph.parameters.size(); ++i) {
       values[i] = graph.parameters[i].starts_at;
+    }
+    for (size_t i = 0; i < carried.size(); ++i) {
+      set(graph.replaced_parameters[i], carried[i]);
     }
     bound.resize(graph.states.size());
     for (size_t i = 0; i < graph.states.size(); ++i) {
@@ -125,6 +174,7 @@ namespace other {
 
   void graph_player::end() {
     of = nullptr;
+    began = 0;
     values.clear();
     bound.clear();
     said.clear();
@@ -137,7 +187,7 @@ namespace other {
   }
 
   bool graph_player::set(const std::string_view parameter, const float value) {
-    const int32_t index = of != nullptr ? of->find_parameter(parameter) : -1;
+    const int32_t index = on_it() ? of->find_parameter(parameter) : -1;
     if (index < 0) {
       return false;
     }
@@ -152,7 +202,7 @@ namespace other {
   }
 
   opt<float> graph_player::value(const std::string_view parameter) const {
-    const int32_t index = of != nullptr ? of->find_parameter(parameter) : -1;
+    const int32_t index = on_it() ? of->find_parameter(parameter) : -1;
     if (index < 0) {
       return std::nullopt;
     }
@@ -160,7 +210,7 @@ namespace other {
   }
 
   bool graph_player::go_to(const std::string_view state, const float seconds) {
-    const int32_t index = of != nullptr ? of->find_state(state) : -1;
+    const int32_t index = on_it() ? of->find_state(state) : -1;
     if (index < 0) {
       return false;
     }

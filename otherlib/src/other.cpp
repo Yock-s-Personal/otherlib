@@ -52,8 +52,8 @@ namespace other {
       }
 
       CORE_LOG_INFO("Other Environment version {}", OTHER_ENVIRONMENT_VERSION_STRING);
-      CORE_LOG_DEBUG("Environment Config File: {}", cmd.config_file);
-      CORE_LOG_DEBUG("Working Directory: {}", std::filesystem::current_path().string());
+      CORE_LOG_INFO("Environment Config File: {}", cmd.config_file);
+      CORE_LOG_INFO("Working Directory: {}", std::filesystem::current_path().string());
     }
 
     exit_code res = FAILURE;

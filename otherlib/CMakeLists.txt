@@ -86,6 +86,7 @@ target_sources(otherlib
     src/scripting/dotnet_bindings/game_view_bindings.cpp
     src/scripting/dotnet_bindings/storage_bindings.cpp
     src/scripting/dotnet_bindings/material_bindings.cpp
+    src/scripting/dotnet_bindings/texture_bindings.cpp
     src/scripting/dotnet_bindings/driver_bindings.cpp
     src/scripting/dotnet_bindings/scene_bindings.cpp
     src/scripting/dotnet_bindings/scene_object_bindings.cpp

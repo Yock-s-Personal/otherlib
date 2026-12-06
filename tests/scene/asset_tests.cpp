@@ -14,6 +14,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include "core/fnv.hpp"
 #include "core/named_values.hpp"
 #include "file/filesystem.hpp"
 #include "serialization/animation_serializer.hpp"
@@ -706,6 +707,47 @@ worker_count = {}
     pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
     EXPECT_EQ(renderer->get_texture(hash).id, 0u);
     EXPECT_EQ(texture_calls().destroyed, 3);
+
+    handler = nullptr;
+  }
+
+  /// a script sets a value of the material it made in the call after it made it
+  TEST_F(asset_tests, material_made_by_a_script_is_the_renderers_at_once) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_and_expect_no_resource_creation(events);
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+
+    material glow;
+    glow.params[FNV("roughness")] = material_value::from(0.5f);
+    const natural_t id = handler->add_material_asset("glow", glow);
+    ASSERT_NE(id, 0);
+    /// its hash is of its path, known before its load has run: so is the path
+    const natural_t hash = handler->get_asset_hash(id);
+    EXPECT_EQ(hash, FNV("assets://materials/glow.material"));
+    EXPECT_EQ(handler->memory_asset_path(asset::type::MATERIAL, "glow"), "assets://materials/glow.material");
+    ASSERT_NE(renderer->get_material(hash), nullptr);
+    EXPECT_EQ(renderer->get_material(hash)->name, "glow");
+
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    ASSERT_NE(renderer->get_material(hash), nullptr);
+
+    /// made again it is the same asset, with the values given
+    glow.params[FNV("roughness")] = material_value::from(0.25f);
+    EXPECT_EQ(handler->add_material_asset("glow", glow), id);
+    EXPECT_NEAR(renderer->get_material(hash)->params.at(FNV("roughness")).data.x, 0.25f, 1e-6f);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    handler->unload_asset(id);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::UNLOADED; });
+    EXPECT_EQ(renderer->get_material(hash), nullptr);
 
     handler = nullptr;
   }

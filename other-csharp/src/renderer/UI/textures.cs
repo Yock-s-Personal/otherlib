@@ -87,6 +87,12 @@ namespace Other.UI
       }
     }
 
+    /// a texture a script made. not valid until it has been applied and the engine has it
+    public static UITexture From(Texture texture)
+    {
+      return texture != null && texture.AssetId != 0 ? FromAsset(texture.AssetId) : default;
+    }
+
     /// an item of that size showing the texture the right way up. a texture that is not
     ///  valid leaves the item's space empty
     public static void Image(UITexture texture, Vec2 size)

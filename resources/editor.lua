@@ -1,5 +1,3 @@
-print("Hello from editor-rc.lua!")
-
 Other:Driver():AddMainMenuBarMenu(
   "File",
   {

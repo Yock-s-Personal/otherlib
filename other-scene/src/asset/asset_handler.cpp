@@ -14,6 +14,7 @@
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
 
+#include "gpu_resource/material.hpp"
 #include "gpu_resource/texture_importer.hpp"
 #include "renderer/pipeline_definition.hpp"
 #include "renderer/renderer_backend.hpp"
@@ -24,6 +25,19 @@
 #include "asset/pipelines/texture_pipeline.hpp"
 
 namespace other {
+  namespace {
+
+    /// what the path of an asset made in memory ends in: no file has one of these
+    constexpr std::string_view memory_asset_ending(asset::type kind) {
+      switch (kind) {
+        case asset::type::MODEL_SOURCE: return ".modelsource";
+        case asset::type::TEXTURE: return ".texture";
+        case asset::type::MATERIAL: return ".material";
+        default: return "";
+      }
+    }
+
+  }  // namespace
 
   void asset_handler::begin_unload() {
     PROFILE_SECTION("asset_handler::begin_unload");
@@ -320,7 +334,7 @@ namespace other {
       begin_replacements();
       return held;
     }
-    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, ".modelsource", asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
   }
 
   natural_t asset_handler::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
@@ -341,7 +355,29 @@ namespace other {
       replacements.insert_or_assign(held, asset_pipeline::get_texture_pipeline(&events, this, size, pixels, settings));
       return held;
     }
-    return add_memory_asset(asset::type::TEXTURE, stable, name, ".texture", asset_pipeline::get_texture_pipeline(&events, this, size, pixels, settings));
+    return add_memory_asset(asset::type::TEXTURE, stable, name, asset_pipeline::get_texture_pipeline(&events, this, size, pixels, settings));
+  }
+
+  natural_t asset_handler::add_material_asset(const std::string& name, material mat) {
+    PROFILE_SECTION("asset_handler::add_material_asset");
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+    if (name.empty() || renderer == nullptr) {
+      CORE_LOG_ERROR("Material '{}' is not made: {}.", name, name.empty() ? "it has no name" : "there is no renderer to hold it");
+      return 0;
+    }
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MATERIAL), name));
+
+    /// only values, and nothing to wait for: the renderer has it before the asset is loaded
+    mat.name = name;
+    renderer->update_material(FNV(memory_asset_path(asset::type::MATERIAL, name)), std::move(mat));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::MATERIAL, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::MATERIAL));
+  }
+
+  std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {
+    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, memory_asset_ending(kind));
   }
 
   bool asset_handler::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
@@ -363,9 +399,11 @@ namespace other {
     return subsystem<renderer_backend>::get()->update_texture(loaded->second.path_hash, rect, pixels);
   }
 
-  natural_t asset_handler::add_memory_asset(asset::type kind, natural_t stable, const std::string& name, const std::string_view ending, scope<asset_pipeline> pipeline) {
+  natural_t asset_handler::add_memory_asset(asset::type kind, natural_t stable, const std::string& name, scope<asset_pipeline> pipeline) {
     PROFILE_SECTION("asset_handler::add_memory_asset");
     const natural_t id = get_next_asset_id();
+    /// its hash is of its path, and is known before its load has run: a material names a texture by it
+    const std::string path = memory_asset_path(kind, name);
 
     auto [it, inserted] = asset_pipelines.emplace(id, pipeline_context{
                                                         .pipeline = std::move(pipeline),
@@ -373,9 +411,9 @@ namespace other {
                                                           .asset_type = kind,
                                                           .id = id,
                                                           .stable_id = stable,
-                                                          .path_hash = 0,
+                                                          .path_hash = FNV(path),
                                                           .load_path = filepath{},
-                                                          .virtual_path = std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, ending),
+                                                          .virtual_path = path,
                                                           .absolute_path = filepath{},
                                                         },
                                                       });

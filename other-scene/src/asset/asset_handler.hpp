@@ -31,6 +31,7 @@ namespace other {
   }  // namespace detail
 
   struct pipeline_definition;
+  struct material;
 
   class scene;
 
@@ -132,6 +133,11 @@ namespace other {
     /// writes a rectangle (x, y, width, height) of a loaded texture a script made. false while
     ///  it is not loaded: the whole of it is given to add_texture_asset then
     bool update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels);
+    /// a material a script made. it is the renderer's at once, so a value of it can be set in
+    ///  the call after; made again under its name it is the same asset with the values given
+    natural_t add_material_asset(const std::string& name, material mat);
+    /// the path an asset made in memory under that name is held by, made or not
+    std::string memory_asset_path(asset::type kind, const std::string_view name) const;
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);
     natural_t add_rendering_pipeline_asset(const std::string_view name, const pipeline_definition& definition);
     void unload_asset(natural_t asset_id);
@@ -333,7 +339,7 @@ namespace other {
     void refresh_asset(natural_t asset_id, scope<asset_pipeline> pipeline);
     void begin_replacements();
     /// begins the load of an asset with no file, held under its stable id and the path made of its name
-    natural_t add_memory_asset(asset::type kind, natural_t stable, const std::string& name, const std::string_view ending, scope<asset_pipeline> pipeline);
+    natural_t add_memory_asset(asset::type kind, natural_t stable, const std::string& name, scope<asset_pipeline> pipeline);
     ostd::unordered_map<natural_t, asset>::iterator begin_unload(natural_t asset_id);
 
     asset* find_asset_by_path(const filepath& file_path) const;

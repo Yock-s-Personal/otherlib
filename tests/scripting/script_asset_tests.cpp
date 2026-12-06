@@ -6,9 +6,15 @@
  * of a path, a component's asset put from a hold, and a material's value set from each
  * language and read from the others
  **/
+#include <deque>
+
 #include <glm/glm.hpp>
 
+#include "core/fnv.hpp"
 #include "serialization/component_codec.hpp"
+
+#include "gpu_resource/material.hpp"
+#include "gpu_resource/texture.hpp"
 
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
@@ -333,6 +339,125 @@ namespace other {
     ASSERT_TRUE(rig->loaded(walk));
     EXPECT_EQ(lua_says("T:Flag((m:SetNumber(a:Id('heldassets://walk.oanim'), 'roughness', 1.0)))\n"), (told{ "false" }));
     EXPECT_EQ(program_says("material set_number walk \"roughness\" 1.0\ntell flag material.has(walk, \"roughness\")\n"), (told{ "false" }));
+  }
+
+  namespace {
+
+    /// what the rig's renderer was asked of textures
+    struct texture_asks {
+      int created = 0;
+      int destroyed = 0;
+      std::vector<glm::ivec4> written;
+    };
+
+    texture_asks& asked_of_textures() {
+      static texture_asks asks;
+      return asks;
+    }
+
+    /// the rig's renderer makes nothing; a texture a script makes is one it is asked for
+    void let_the_renderer_make_textures() {
+      asked_of_textures() = {};
+
+      using ::testing::_;
+      mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+      EXPECT_CALL(*api, create_texture_resource(_, _))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> texture* {
+          static std::deque<texture> textures;  /// stable addresses; callers hold the pointer
+          ++asked_of_textures().created;
+          return &textures.emplace_back(handle);
+        }));
+      EXPECT_CALL(*api, destroy_texture_resource(_))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle&) -> void { ++asked_of_textures().destroyed; }));
+      EXPECT_CALL(*api, set_texture_filter(_, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*api, set_texture_wrap_mode(_, _, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*api, upload_texture(_, _, _, _, _, _, _, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*api, update_texture(_, _, _, _, _, _, _))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle&, texture::tex_type, texture::format, const glm::ivec4& rect, bool, const void*, size_t) -> void {
+          asked_of_textures().written.push_back(rect);
+        }));
+    }
+
+  }  // namespace
+
+  TEST_F(script_asset_tests, a_texture_is_made_and_a_copy_of_a_material_carries_it) {
+    walker_scene scene;
+    let_the_renderer_make_textures();
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(hull));
+    scene.material() = hull;
+    const natural_t hull_hash = rig->handler->get_asset_hash(hull);
+
+    /// made and applied: an asset with no file, under the path the script is told
+    ASSERT_EQ(csharp<int32_t>("TextureApiProbe", "Make", int32_t{ 4 }, int32_t{ 4 }), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "PathIs"), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ByteCount"), 64);
+    const asset* checker = rig->handler->get_asset_by_virtual_path("assets://textures/probe-checker.texture");
+    ASSERT_NE(checker, nullptr);
+    const natural_t checker_id = checker->id;
+    ASSERT_TRUE(rig->loaded(checker_id));
+    const natural_t checker_hash = rig->handler->get_asset_hash(checker_id);
+    EXPECT_NE(renderer->get_texture(checker_hash).id, 0u);
+    EXPECT_EQ(asked_of_textures().created, 1);
+
+    /// a rectangle of it is written where it is, and its pixels are the script's to read
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ApplyBand", int32_t{ 1 }, int32_t{ 0 }, int32_t{ 2 }, int32_t{ 4 }), 1);
+    ASSERT_EQ(asked_of_textures().written.size(), 1u);
+    EXPECT_EQ(asked_of_textures().written.back(), glm::ivec4(1, 0, 2, 4));
+    EXPECT_NEAR(csharp<float>("TextureApiProbe", "Red", int32_t{ 1 }, int32_t{ 0 }), 1.f, 1e-6f);
+    EXPECT_NEAR(csharp<float>("TextureApiProbe", "Red", int32_t{ 3 }, int32_t{ 0 }), 0.f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "OutsideIsRefused"), 1);
+
+    /// a copy of the walker's material carries it, and the walker is drawn with the copy
+    ASSERT_EQ(csharp<int32_t>("TextureApiProbe", "CopyAndTexture"), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "OwnPathIs"), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "SlotIsTheTexture"), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "WalkerHasOwn"), 1);
+    const asset* own = rig->handler->get_asset_by_virtual_path("assets://materials/probe-own.material");
+    ASSERT_NE(own, nullptr);
+    const natural_t own_id = own->id;
+    EXPECT_EQ(scene.material(), own_id);
+    ASSERT_TRUE(rig->loaded(own_id));
+    const natural_t own_hash = rig->handler->get_asset_hash(own_id);
+    ASSERT_NE(renderer->get_material(own_hash), nullptr);
+    ASSERT_NE(renderer->get_material(hull_hash), nullptr);
+    ASSERT_TRUE(renderer->get_material(own_hash)->texture_hashes.contains(FNV("albedo")));
+    EXPECT_EQ(renderer->get_material(own_hash)->texture_hashes.at(FNV("albedo")), checker_hash);
+    /// the material every other object has is as it was
+    EXPECT_TRUE(renderer->get_material(hull_hash)->texture_hashes.empty());
+
+    /// what the copy is told, the one it was copied from is not
+    EXPECT_NEAR(csharp<float>("TextureApiProbe", "OwnRoughness"), 0.35f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "SetOwnRoughness", 0.9f), 1);
+    EXPECT_NEAR(csharp<float>("TextureApiProbe", "OwnRoughness"), 0.9f, 1e-6f);
+    EXPECT_NEAR(renderer->get_material(hull_hash)->params.at(FNV("roughness")).data.x, 0.35f, 1e-6f);
+
+    /// a path that leads to no texture is refused and the slot is as it was; cleared, it has nothing
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "SetSlotToNothing"), 0);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "SlotIsTheTexture"), 1);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ClearSlot"), 1);
+    EXPECT_FALSE(renderer->get_material(own_hash)->texture_hashes.contains(FNV("albedo")));
+
+    /// another size is another texture, under the hash the first had
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "Resize", int32_t{ 8 }, int32_t{ 2 }), 1);
+    EXPECT_EQ(asked_of_textures().created, 2);
+    EXPECT_EQ(asked_of_textures().destroyed, 1);
+    EXPECT_NE(renderer->get_texture(checker_hash).id, 0u);
+
+    /// a material made of nothing says what it is told in the call after
+    EXPECT_NEAR(csharp<float>("TextureApiProbe", "MadeNew", 0.6f), 0.6f, 1e-6f);
+
+    /// both let go
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "Release"), 1);
+    EXPECT_TRUE(rig->unloaded(checker_id));
+    EXPECT_EQ(renderer->get_texture(checker_hash).id, 0u);
+    EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ReleaseOwn"), 1);
+    EXPECT_TRUE(rig->unloaded(own_id));
+    EXPECT_EQ(renderer->get_material(own_hash), nullptr);
   }
 
 }  // namespace other

@@ -99,6 +99,8 @@ namespace other {
     void begin_asset_unload(natural_t asset_id);
 
     natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
+    natural_t add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings);
+    bool update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels);
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);
     natural_t add_rendering_pipeline_asset(const std::string_view name, const pipeline_definition& definition);
     natural_t get_asset_hash(natural_t asset_id) const;

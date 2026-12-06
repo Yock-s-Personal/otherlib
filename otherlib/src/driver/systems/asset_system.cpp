@@ -332,6 +332,16 @@ namespace other {
     return asset_mgr->add_model_source_asset(name, vertices, indices);
   }
 
+  natural_t asset_system::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
+    OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
+    return asset_mgr->add_texture_asset(name, size, pixels, settings);
+  }
+
+  bool asset_system::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
+    OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
+    return asset_mgr->update_texture_asset(asset_id, rect, pixels);
+  }
+
   natural_t asset_system::add_scene_asset(scene* scene_ptr, opt<filepath> scene_path) {
     OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
     return asset_mgr->add_scene_asset(scene_ptr, scene_path);

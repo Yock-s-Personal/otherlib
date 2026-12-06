@@ -849,6 +849,31 @@ namespace other {
     }
   }
 
+  void opengl_api::update_texture(const resource_handle& handle, texture::tex_type type, texture::format format, const glm::ivec4& rect, bool generate_mipmaps, const void* data, size_t data_size) {
+    PROFILE_SECTION("opengl_api::update_texture");
+    PROFILE_GPU_SECTION("opengl_api::update_texture");
+    OTHER_ASSERT(data != nullptr && data_size > 0, "No pixels were given to write into texture ID {}", handle.id);
+    auto gpu_itr = gpu_resources.find(handle.id);
+    if (gpu_itr == gpu_resources.end() || texture_resources.find(handle.id) == texture_resources.end()) {
+      CORE_LOG_ERROR("Texture resource with ID {} not found. Can't update texture", handle.id);
+      return;
+    }
+
+    if (type != texture::tex_type::TEXTURE_2D) {
+      CORE_LOG_ERROR("Only a 2D texture has its pixels written where they are. Can't update texture ID {}", handle.id);
+      return;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, gpu_itr->second);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, rect.x, rect.y, rect.z, rect.w, get_gl_texture_channel_format(format), get_gl_texture_format_type(format), data);
+    if (generate_mipmaps) {
+      glGenerateMipmap(GL_TEXTURE_2D);
+    }
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    CHECKGL();
+  }
+
   void opengl_api::bind_image(const resource_handle& handle, uint32_t index, uint32_t level, bool layered, int32_t layer, texture::format frmt, access_flags flags) {
     PROFILE_SECTION("opengl_api::bind_image");
     auto itr = gpu_resources.find(handle.id);

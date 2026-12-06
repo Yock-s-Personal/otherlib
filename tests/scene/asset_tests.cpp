@@ -20,6 +20,7 @@
 
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/renderer_resource.hpp"
+#include "gpu_resource/texture_importer.hpp"
 #include "renderer/renderer.hpp"
 #include "renderer/renderer_backend.hpp"
 
@@ -481,6 +482,230 @@ worker_count = {}
     pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(asset_id) != asset_state::UNLOADING; });
     EXPECT_EQ(handler->get_asset_state(asset_id), asset_state::UNLOADED);
     EXPECT_EQ(subsystem<renderer_backend>::get()->get_texture(handler->get_asset_hash(asset_id)).id, 0u);
+
+    handler = nullptr;
+  }
+
+  namespace {
+
+    /// what the mock was asked of the textures a script made
+    struct made_texture_calls {
+      int created = 0;
+      int destroyed = 0;
+      std::vector<glm::ivec4> written;
+    };
+
+    made_texture_calls& texture_calls() {
+      static made_texture_calls calls;
+      return calls;
+    }
+
+    void set_up_mock_rendering_api_for_made_textures(event_system& events) {
+      texture_calls() = {};
+
+      using ::testing::_;
+      scope<mock_rendering_api> mock_api = make_scope<mock_rendering_api>();
+      EXPECT_CALL(*mock_api, on_initialize(_)).Times(1);
+      EXPECT_CALL(*mock_api, shutdown_ui_context()).Times(1);
+      EXPECT_CALL(*mock_api, on_shutdown(_)).Times(1);
+
+      EXPECT_CALL(*mock_api, create_texture_resource(_, _))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> texture* {
+          static std::deque<texture> textures;  /// stable addresses; callers hold the pointer
+          ++texture_calls().created;
+          return &textures.emplace_back(handle);
+        }));
+      EXPECT_CALL(*mock_api, destroy_texture_resource(_))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle&) -> void { ++texture_calls().destroyed; }));
+      EXPECT_CALL(*mock_api, set_texture_filter(_, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*mock_api, set_texture_wrap_mode(_, _, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*mock_api, upload_texture(_, _, _, _, _, _, _, _, _)).Times(testing::AnyNumber());
+      EXPECT_CALL(*mock_api, update_texture(_, _, _, _, _, _, _))
+        .Times(testing::AnyNumber())
+        .WillRepeatedly(testing::Invoke([](const resource_handle&, texture::tex_type, texture::format, const glm::ivec4& rect, bool, const void*, size_t) -> void {
+          texture_calls().written.push_back(rect);
+        }));
+
+      subsystem<renderer_backend>::get()->force_set_backend(std::move(mock_api));
+      initialize_test_filesystem(events);
+    }
+
+    std::vector<uint8_t> pixels_of(int32_t width, int32_t height, uint8_t value) {
+      return std::vector<uint8_t>(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, value);
+    }
+
+  }  // namespace
+
+  TEST_F(asset_tests, texture_made_by_a_script_is_held_and_let_go) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_made_textures(events);
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+
+    const std::vector<uint8_t> pixels = pixels_of(2, 2, 255);
+    const natural_t id = handler->add_texture_asset("checker", { 2, 2 }, pixels, {});
+    ASSERT_NE(id, 0);
+    /// not loaded yet: a rectangle of it has nowhere to go
+    EXPECT_FALSE(handler->update_texture_asset(id, { 0, 0, 2, 2 }, pixels));
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+
+    const natural_t hash = handler->get_asset_hash(id);
+    ASSERT_NE(hash, 0);
+    EXPECT_NE(renderer->get_texture(hash).id, 0u);
+
+    /// it has no file, and a path by which a material or a UI image can name it
+    const asset* held = handler->get_asset_by_virtual_path("assets://textures/checker.texture");
+    ASSERT_NE(held, nullptr);
+    EXPECT_EQ(held->id, id);
+    EXPECT_TRUE(held->load_path.empty());
+
+    /// bytes that are not the size's: nothing is made of them
+    EXPECT_EQ(handler->add_texture_asset("short", { 2, 2 }, std::span<const uint8_t>{ pixels }.first(8), {}), 0);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    handler->unload_asset(id);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::UNLOADED; });
+    EXPECT_EQ(renderer->get_texture(hash).id, 0u);
+    EXPECT_EQ(texture_calls().created, 1);
+    EXPECT_EQ(texture_calls().destroyed, 1);
+
+    handler = nullptr;
+  }
+
+  /// made again in the frame it was made: the first is not loaded yet
+  TEST_F(asset_tests, texture_made_again_while_the_first_still_loads_is_the_one_kept) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_made_textures(events);
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+
+    const natural_t id = handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 1), {});
+    ASSERT_NE(id, 0);
+    EXPECT_EQ(handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 2), {}), id);
+    EXPECT_EQ(handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 3), {}), id);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::LOADED && !texture_calls().written.empty(); });
+    /// the newest was written over the first where it is: the one between them never reached the renderer
+    EXPECT_EQ(texture_calls().created, 1);
+    ASSERT_EQ(texture_calls().written.size(), 1u);
+    EXPECT_EQ(texture_calls().written.front(), glm::ivec4(0, 0, 2, 2));
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    handler->begin_unload();
+    pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
+    EXPECT_EQ(texture_calls().destroyed, 1);
+
+    handler = nullptr;
+  }
+
+  /// a texture changed each frame: nothing drawn with it may be without it for a frame
+  TEST_F(asset_tests, texture_made_again_once_loaded_is_changed_where_it_is) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_made_textures(events);
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+
+    const natural_t id = handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 1), {});
+    ASSERT_NE(id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    const natural_t hash = handler->get_asset_hash(id);
+    const auto first = renderer->get_texture(hash).id;
+    ASSERT_NE(first, 0u);
+
+    EXPECT_EQ(handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 2), {}), id);
+    EXPECT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    EXPECT_EQ(renderer->get_texture(hash).id, first);
+    ASSERT_EQ(texture_calls().written.size(), 1u);
+    EXPECT_EQ(texture_calls().written.back(), glm::ivec4(0, 0, 2, 2));
+
+    /// a rectangle of it
+    const std::vector<uint8_t> band = pixels_of(1, 2, 3);
+    EXPECT_TRUE(handler->update_texture_asset(id, { 1, 0, 1, 2 }, band));
+    ASSERT_EQ(texture_calls().written.size(), 2u);
+    EXPECT_EQ(texture_calls().written.back(), glm::ivec4(1, 0, 1, 2));
+
+    /// one that is not inside it, and bytes that are not the rectangle's
+    EXPECT_FALSE(handler->update_texture_asset(id, { 1, 0, 2, 2 }, pixels_of(2, 2, 3)));
+    EXPECT_FALSE(handler->update_texture_asset(id, { 0, 0, 2, 2 }, band));
+    EXPECT_EQ(texture_calls().written.size(), 2u);
+
+    /// sampled another way, it is still the texture it was
+    EXPECT_EQ(handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 4), { .min_filter = texture::filter::NEAREST, .mag_filter = texture::filter::NEAREST }), id);
+    EXPECT_EQ(renderer->get_texture(hash).id, first);
+    EXPECT_EQ(texture_calls().created, 1);
+    EXPECT_EQ(texture_calls().destroyed, 0);
+
+    handler->begin_unload();
+    pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
+    EXPECT_EQ(texture_calls().destroyed, 1);
+
+    handler = nullptr;
+  }
+
+  /// a texture's storage is made once, so another size is another texture under the same hash
+  TEST_F(asset_tests, texture_made_again_with_a_new_size_takes_the_place_of_the_first) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_made_textures(events);
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+
+    const natural_t id = handler->add_texture_asset("checker", { 2, 2 }, pixels_of(2, 2, 1), {});
+    ASSERT_NE(id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    const natural_t hash = handler->get_asset_hash(id);
+    const auto first = renderer->get_texture(hash).id;
+    ASSERT_NE(first, 0u);
+
+    EXPECT_EQ(handler->add_texture_asset("checker", { 4, 4 }, pixels_of(4, 4, 2), {}), id);
+    EXPECT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    const auto second = renderer->get_texture(hash).id;
+    EXPECT_NE(second, 0u);
+    EXPECT_NE(second, first);
+    EXPECT_EQ(texture_calls().created, 2);
+    EXPECT_EQ(texture_calls().destroyed, 1);
+    EXPECT_TRUE(texture_calls().written.empty());
+
+    /// with no mipmaps it is other storage too
+    EXPECT_EQ(handler->add_texture_asset("checker", { 4, 4 }, pixels_of(4, 4, 3), { .mipmaps = false }), id);
+    EXPECT_NE(renderer->get_texture(hash).id, second);
+    EXPECT_EQ(texture_calls().created, 3);
+    EXPECT_EQ(texture_calls().destroyed, 2);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    handler->begin_unload();
+    pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
+    EXPECT_EQ(renderer->get_texture(hash).id, 0u);
+    EXPECT_EQ(texture_calls().destroyed, 3);
 
     handler = nullptr;
   }

@@ -159,6 +159,17 @@ namespace other {
     return pl;
   }
 
+  scope<asset_pipeline> asset_pipeline::get_texture_pipeline(event_system* events, asset_handler* handler, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
+    PROFILE_SECTION("asset_pipeline::get_texture_pipeline");
+    scope<texture_pipeline> pl = make_scope<texture_pipeline>(events, handler);
+    pl->data.width = size.x;
+    pl->data.height = size.y;
+    pl->data.source_channels = 4;
+    pl->data.pixels.assign(pixels.begin(), pixels.end());
+    pl->settings = settings;
+    return pl;
+  }
+
   scope<asset_pipeline> asset_pipeline::get_scene_pipeline(event_system* events, asset_handler* handler, scene* scene_ptr) {
     return make_scope<scene_pipeline>(events, handler, scene_ptr);
   }
@@ -328,24 +339,40 @@ namespace other {
     task load_texture(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
-      const filepath source_path = asset_ptr->absolute_path;
-      if (!std::filesystem::exists(source_path)) {
-        call_pipeline_fn<texture_pipeline>(pipeline, on_failure, std::format("Texture file does not exist: {}", source_path.string()));
-        co_return;
-      }
-      CORE_LOG_DEBUG("Loading texture from file: {}", source_path.string());
-
+      /// made in memory: there is no file, and its pixels came with the pipeline
+      const bool made = asset_ptr->load_path.empty();
+      const filepath source_path = made ? asset_ptr->virtual_path : asset_ptr->absolute_path;
       texture_importer::texture_data data;
-      ref<job> decode_job = handler->get_job_system().submit(
-        {
-          .name = std::format("Decode Texture Asset {}", asset_ptr->id),
-          .priority = job::priority::LOW,
-          .thread_affinity = job::affinity::WORKER_THREAD,
-        },
-        [&data, source_path]() {
-          /// local to this coroutine; the upload job depends on this one, so no concurrent access
-          data = texture_importer::load_texture_data(source_path);
-        });
+      texture_importer::texture_settings settings;
+      ostd::vector<natural_t> dependencies = {};
+      if (made) {
+        texture_pipeline* made_by = reinterpret_cast<texture_pipeline*>(pipeline);
+        if (!made_by->data.valid()) {
+          call_pipeline_fn<texture_pipeline>(pipeline, on_failure, std::format("Texture '{}' was made by a script: there is no file to load it from again", source_path.string()));
+          co_return;
+        }
+        asset_ptr->path_hash = FNV(asset_ptr->virtual_path.string());
+        data = std::move(made_by->data);
+        settings = made_by->settings;
+      } else {
+        if (!std::filesystem::exists(source_path)) {
+          call_pipeline_fn<texture_pipeline>(pipeline, on_failure, std::format("Texture file does not exist: {}", source_path.string()));
+          co_return;
+        }
+        CORE_LOG_DEBUG("Loading texture from file: {}", source_path.string());
+
+        ref<job> decode_job = handler->get_job_system().submit(
+          {
+            .name = std::format("Decode Texture Asset {}", asset_ptr->id),
+            .priority = job::priority::LOW,
+            .thread_affinity = job::affinity::WORKER_THREAD,
+          },
+          [&data, source_path]() {
+            /// local to this coroutine; the upload job depends on this one, so no concurrent access
+            data = texture_importer::load_texture_data(source_path);
+          });
+        dependencies.push_back(decode_job->id);
+      }
 
       ref<job> upload_job = handler->get_job_system().submit(
         {
@@ -354,22 +381,22 @@ namespace other {
           /// gpu upload must happen on the thread owning the gl context
           .thread_affinity = job::affinity::MAIN_THREAD,
         },
-        [asset_ptr, d = &data]() {
+        [asset_ptr, d = &data, s = &settings, source_path]() {
           OTHER_ASSERT(asset_ptr != nullptr, "Asset pointer is null in upload texture job");
           if (!d->valid()) {
-            throw std::runtime_error(std::format("Failed to decode texture asset: {}", asset_ptr->load_path.string()));
+            throw std::runtime_error(std::format("Failed to decode texture asset: {}", source_path.string()));
           }
 
-          const std::string name = asset_ptr->load_path.filename().stem().string();
-          resource_handle handle = texture_importer::upload_texture_data(name, *d);
+          const std::string name = source_path.filename().stem().string();
+          resource_handle handle = texture_importer::upload_texture_data(name, *d, *s);
           if (handle.id == 0) {
-            throw std::runtime_error(std::format("Failed to upload texture asset: {}", asset_ptr->load_path.string()));
+            throw std::runtime_error(std::format("Failed to upload texture asset: {}", source_path.string()));
           }
 
           subsystem<renderer_backend>::get()->add_texture(asset_ptr->path_hash, handle);
-          CORE_LOG_DEBUG("Texture loaded and registered: {} with hash {}", asset_ptr->load_path.string(), asset_ptr->path_hash);
+          CORE_LOG_DEBUG("Texture loaded and registered: {} with hash {}", source_path.string(), asset_ptr->path_hash);
         },
-        std::array{ decode_job->id });
+        dependencies);
 
       do {
         co_await task::yield();

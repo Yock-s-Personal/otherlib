@@ -268,4 +268,52 @@ public static class EditorProbe
     SceneObject.Find("Second").Destroy();
     return SceneView.Top.Count == 1 && SceneView.All.Count == 2 ? 1 : 10;
   }
+
+  private static int PlaceOf(IReadOnlyList<AssetCreator> all, AssetCreator one)
+  {
+    for (int i = 0; i < all.Count; i++)
+    {
+      if (ReferenceEquals(all[i], one)) { return i; }
+    }
+    return -1;
+  }
+
+  /// what the Asset Browser can make: registered, listed in order, one of a name, asked to
+  ///  make, and gone when disposed
+  public static int AssetCreatorsAreListedAskedAndGone()
+  {
+    int before = AssetCreators.All.Count;
+    string wrote = "";
+    AssetCreator late = AssetCreators.Register("Probe/Late", ".late", file => { wrote = file; return ""; }, 50);
+    AssetCreator early = AssetCreators.Register("Probe/Early", ".early", file => "refused", -50);
+    AssetCreator beside = AssetCreators.Register("Beside", "", file => "", 50);
+    IReadOnlyList<AssetCreator> all = AssetCreators.All;
+    if (all.Count != before + 3) { return 2; }
+    /// by order, and those of one order as they were registered
+    if (PlaceOf(all, early) < 0 || PlaceOf(all, early) > PlaceOf(all, late) || PlaceOf(all, late) > PlaceOf(all, beside)) { return 3; }
+    if (late.Menu != "Probe/Late" || late.Label != "Late" || late.Ending != ".late" || late.Order != 50 || beside.Label != "Beside" || !late.Registered) { return 4; }
+
+    /// it is given the whole file, and what it says is why not
+    if (late.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.late") { return 5; }
+    if (!wrote.Replace('\\', '/').EndsWith("somewhere/thing.late")) { return 6; }
+    if (early.Make("C:/somewhere", "thing", out made) != "refused" || !early.Draw()) { return 7; }
+
+    /// one that throws is a refusal, and the editor goes on
+    AssetCreator thrower = AssetCreators.Register("Probe/Throws", "", file => throw new InvalidOperationException("the probe's own"));
+    if (thrower.Make("C:/somewhere", "thing", out made).Length == 0) { return 8; }
+
+    /// a second of a name is the one of that name while it is there
+    AssetCreator second = AssetCreators.Register("Probe/Late", ".later", file => "", 50);
+    all = AssetCreators.All;
+    if (all.Count != before + 4 || PlaceOf(all, late) >= 0 || PlaceOf(all, second) < 0) { return 9; }
+    second.Dispose();
+    all = AssetCreators.All;
+    if (second.Registered || all.Count != before + 4 || PlaceOf(all, late) < 0) { return 10; }
+
+    late.Dispose();
+    early.Dispose();
+    beside.Dispose();
+    thrower.Dispose();
+    return AssetCreators.All.Count == before && !late.Registered ? 1 : 11;
+  }
 }

@@ -18,6 +18,7 @@ target_sources(OtherEditorCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-browser-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-browser-dialogs.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-openers.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/engine-asset-creators.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/material-editor-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/animation-graph-window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/object-editor-window.cs

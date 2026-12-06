@@ -57,6 +57,8 @@ namespace other {
 
     if (config.get_value<bool>("rendering.fullscreen", false)) {
       flags |= SDL_WINDOW_FULLSCREEN;
+    } else if (config.get_value<bool>("rendering.windowed-fullscreen", false)) {
+      flags |= SDL_WINDOW_MAXIMIZED;
     }
 
     {

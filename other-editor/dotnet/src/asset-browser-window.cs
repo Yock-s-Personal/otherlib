@@ -140,6 +140,7 @@ namespace Other.Editor
     protected override void OnInitialize()
     {
       AssetOpeners.Register();
+      EngineAssetCreators.Register();
     }
 
     protected override void OnShutdown()
@@ -147,6 +148,7 @@ namespace Other.Editor
       Keep();
       state?.Save();
       AssetOpeners.Remove();
+      EngineAssetCreators.Remove();
     }
 
     protected override void OnRenderBody()
@@ -500,6 +502,23 @@ namespace Other.Editor
         UIWidgets.TextDisabled("(read-only)");
       }
 
+      /// what a right click on the folder also has under New, for whoever does not right click
+      UIWidgets.BeginDisabled(!at.Writable);
+      if (UIWidgets.Button("+###asset-new"))
+      {
+        UIWidgets.OpenPopup("asset-new-popup");
+      }
+      UIWidgets.EndDisabled();
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip("Make something new in this folder");
+      }
+      if (UIWidgets.BeginPopup("asset-new-popup"))
+      {
+        DrawNewItems();
+        UIWidgets.EndPopup();
+      }
+      UIWidgets.SameLine();
       UIWidgets.SetNextItemWidth(200f);
       if (UIWidgets.InputTextWithHint("###asset-search", "search here and below", ref search, 128))
       {

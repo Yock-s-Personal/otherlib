@@ -384,6 +384,11 @@ namespace other {
     EXPECT_EQ(probe("ComponentTypes"), 1);
   }
 
+  TEST_F(editor_services_tests, what_the_browser_can_make_is_listed_in_order_asked_and_gone_when_disposed) {
+    edited_scene edited;
+    EXPECT_EQ(probe("AssetCreatorsAreListedAskedAndGone"), 1);
+  }
+
   TEST_F(editor_services_tests, playback_and_saving_are_asked_of_the_driver) {
     edited_scene edited;
     scene& s = edited.s;

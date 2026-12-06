@@ -296,6 +296,9 @@ namespace other {
     /// unload requests that arrived while the asset was still loading; drained by
     /// update_pipelines once the load settles
     ostd::queue<natural_t> pending_unloads;
+    /// a mesh made again under the name of one that is held, by the held one's id. it takes
+    ///  that asset's place once the asset is loaded; made a third time, only the newest waits
+    ostd::unordered_map<natural_t, scope<asset_pipeline>> replacements;
 
     std::string default_mount = "assets";
 
@@ -320,6 +323,9 @@ namespace other {
     }
 
     void begin_load(ostd::map<natural_t, pipeline_context>::iterator pipeline_it, ostd::unordered_map<natural_t, asset_state_machine>::iterator state_it);
+    /// unloads a loaded asset and loads it again with the pipeline given, or with a new one of its kind
+    void refresh_asset(natural_t asset_id, scope<asset_pipeline> pipeline);
+    void begin_replacements();
     ostd::unordered_map<natural_t, asset>::iterator begin_unload(natural_t asset_id);
 
     asset* find_asset_by_path(const filepath& file_path) const;

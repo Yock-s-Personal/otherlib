@@ -360,7 +360,98 @@ worker_count = {}
       ASSERT_TRUE(done()) << "Timed out pumping asset pipelines";
     }
 
+    /// a mesh as a script makes one: so many triangles side by side
+    struct made_mesh {
+      std::vector<vertex> vertices;
+      std::vector<index> indices;
+    };
+
+    made_mesh make_triangles(uint32_t count) {
+      made_mesh made;
+      for (uint32_t i = 0; i < count; ++i) {
+        const float left = static_cast<float>(i);
+        for (const glm::vec3& corner : { glm::vec3{ left, 0.f, 0.f }, glm::vec3{ left + 1.f, 0.f, 0.f }, glm::vec3{ left, 1.f, 0.f } }) {
+          made.vertices.emplace_back().position = corner;
+        }
+        made.indices.push_back({ .v0 = i * 3, .v1 = i * 3 + 1, .v2 = i * 3 + 2 });
+      }
+      return made;
+    }
+
+    size_t vertices_held(natural_t hash) {
+      const ref<model_source> source = subsystem<renderer_backend>::get()->get_model_source(hash);
+      return source != nullptr ? source->source_data().vertices.size() : 0;
+    }
+
   }  // namespace
+
+  /// a script makes its mesh in OnStart, so each play of a scene makes it again under the
+  ///  same name. the second was a second asset with the first's path: the editor died
+  TEST_F(asset_tests, mesh_made_again_under_its_name_takes_the_place_of_the_first) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 2);
+
+    const made_mesh first = make_triangles(1);
+    const natural_t id = handler->add_model_source_asset("planet", first.vertices, first.indices);
+    ASSERT_NE(id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    const natural_t hash = handler->get_asset_hash(id);
+    ASSERT_NE(hash, 0);
+    EXPECT_EQ(vertices_held(hash), 3u);
+
+    const made_mesh second = make_triangles(2);
+    EXPECT_EQ(handler->add_model_source_asset("planet", second.vertices, second.indices), id);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::LOADED && vertices_held(hash) == 6u; });
+    EXPECT_EQ(handler->get_asset_hash(id), hash);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    handler->begin_unload();
+    pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
+    EXPECT_EQ(vertices_held(hash), 0u);
+
+    handler = nullptr;
+  }
+
+  /// two objects with one script make the same name in one frame: the first is not loaded yet
+  TEST_F(asset_tests, mesh_made_again_while_the_first_still_loads_is_the_one_kept) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    /// the first and the last: the one between them is never given to the renderer
+    set_up_mock_rendering_api_for_model_uploads(events, 2);
+
+    const made_mesh first = make_triangles(1);
+    const made_mesh second = make_triangles(2);
+    const made_mesh third = make_triangles(3);
+    const natural_t id = handler->add_model_source_asset("planet", first.vertices, first.indices);
+    ASSERT_NE(id, 0);
+    EXPECT_EQ(handler->add_model_source_asset("planet", second.vertices, second.indices), id);
+    EXPECT_EQ(handler->add_model_source_asset("planet", third.vertices, third.indices), id);
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::LOADED && vertices_held(handler->get_asset_hash(id)) == 9u; });
+    EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+    const natural_t hash = handler->get_asset_hash(id);
+
+    handler->begin_unload();
+    pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
+    EXPECT_EQ(vertices_held(hash), 0u);
+
+    handler = nullptr;
+  }
 
   TEST_F(asset_tests, texture_async_load_and_unload) {
     dtor ___destructor_guard;

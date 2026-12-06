@@ -2354,8 +2354,12 @@ namespace other {
         /// what the ids came to is asked of the asset tables and the renderer only when one
         ///  of those has changed or an id has: this is every drawn object, every frame
         render_component::resolved_draw& kept = render.resolved;
-        const bool as_kept = kept.asset_changes == asset_changes && kept.resource_changes == resource_changes && kept.model_asset_id == render.model_asset_id &&
-          kept.material_asset_id == render.material_asset_id && render.obj_model.source != nullptr;
+        const bool as_kept =
+          kept.asset_changes == asset_changes &&
+          kept.resource_changes == resource_changes &&
+          kept.model_asset_id == render.model_asset_id &&
+          kept.material_asset_id == render.material_asset_id &&
+          render.obj_model.source != nullptr;
         if (!as_kept) {
           kept = {};
 
@@ -2381,6 +2385,8 @@ namespace other {
           /// either they are the same or we already validated the change
           const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
           if (!is_loaded) {
+            /// loading, or being loaded again: a source it had is gone from the renderer
+            render.obj_model = {};
             return;
           }
 

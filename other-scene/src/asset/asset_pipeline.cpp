@@ -581,7 +581,8 @@ namespace other {
 
       bool load_model = true;
       filepath source_path = {};
-      if (asset_ptr->path_hash == 0) {
+      /// made in memory: there is no file, the first time or when it is made again
+      if (asset_ptr->load_path.empty()) {
         load_model = false;
         source_path = asset_ptr->virtual_path;
       } else {

@@ -122,6 +122,9 @@ namespace other {
         }
       }
     }
+
+    /// after the unloads: what is being taken down is not loaded again first
+    begin_replacements();
   }
 
   void asset_handler::resolve_roots(std::span<const filepath> roots) {
@@ -305,6 +308,15 @@ namespace other {
   natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
     PROFILE_SECTION("asset_handler::add_model_source_asset");
     CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {})", name, vertices.size(), indices.size());
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name));
+
+    /// a mesh's name is its asset, and a script makes its mesh again each time its scene is
+    ///  played. a second asset would have the first one's path, which the renderer keeps it by
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+      begin_replacements();
+      return held;
+    }
     natural_t model_id = get_next_asset_id();
 
     auto [it, inserted] = asset_pipelines.emplace(model_id, pipeline_context{
@@ -312,7 +324,7 @@ namespace other {
                                                               .loading_asset = {
                                                                 .asset_type = asset::type::MODEL_SOURCE,
                                                                 .id = model_id,
-                                                                .stable_id = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name)),
+                                                                .stable_id = stable,
                                                                 .path_hash = 0,
                                                                 .load_path = filepath{},
                                                                 .virtual_path = std::format("{}{}{}/{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name + ".modelsource"),
@@ -565,7 +577,11 @@ namespace other {
       CORE_LOG_WARN("Asset ID {} is not currently loaded. Cannot reload asset that is not loaded.", asset_id);
       return;
     }
+    refresh_asset(asset_id, nullptr);
+  }
 
+  void asset_handler::refresh_asset(natural_t asset_id, scope<asset_pipeline> pipeline) {
+    PROFILE_SECTION("asset_handler::refresh_asset");
     auto state_it = asset_states.find(asset_id);
     if (state_it == asset_states.end()) {
       CORE_LOG_ERROR("Asset state machine not found for asset ID: {}", asset_id);
@@ -582,8 +598,11 @@ namespace other {
       ++table_changes;
     }
 
+    if (pipeline == nullptr) {
+      pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_to_reload.asset_type);
+    }
     auto [pl_itr, inserted] = asset_pipelines.emplace(asset_id, pipeline_context{
-                                                                  .pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_to_reload.asset_type),
+                                                                  .pipeline = std::move(pipeline),
                                                                   .loading_asset = std::move(asset_to_reload),
                                                                 });
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
@@ -594,6 +613,33 @@ namespace other {
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
       std::bind_front(&asset_handler::notify_asset_unload_failed, this));
+  }
+
+  void asset_handler::begin_replacements() {
+    if (replacements.empty()) {
+      return;
+    }
+    PROFILE_SECTION("asset_handler::begin_replacements");
+    for (auto it = replacements.begin(); it != replacements.end();) {
+      const natural_t id = it->first;
+      if (asset_loaded(id)) {
+        scope<asset_pipeline> pipeline = std::move(it->second);
+        it = replacements.erase(it);
+        refresh_asset(id, std::move(pipeline));
+        continue;
+      }
+
+      /// the one held is still on its way to loaded
+      if (asset_loading(id) && get_asset_state(id) != asset_state::UNLOADING) {
+        ++it;
+        continue;
+      }
+
+      if (!remove_after_unload) {
+        CORE_LOG_ERROR("The mesh made again for asset ID {} is not kept: the asset it was to take the place of did not load, or was unloaded.", id);
+      }
+      it = replacements.erase(it);
+    }
   }
 
   bool asset_handler::load_failed(const filepath& path) const {

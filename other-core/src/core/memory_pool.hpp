@@ -57,9 +57,14 @@ namespace other {
         num_live = other.num_live;
         is_full = other.is_full;
         object_flags = std::move(other.object_flags);
+        freed_slots = other.freed_slots;
+        freed_first = other.freed_first;
+        freed_count = other.freed_count;
 
         other.num_objects = 0;
         other.num_live = 0;
+        other.freed_first = 0;
+        other.freed_count = 0;
         other.is_full = false;
         other.object_flags = {};
         other.pool = {};
@@ -147,28 +152,30 @@ namespace other {
     storage_type pool;
 
     /// high-water allocation cursor; slots below it are handed out first, freed slots
-    ///  are only reused once it reaches Max (never decremented; scan object_flags for free ones)
+    ///  are only reused once it reaches Max (never decremented; freed_slots has the free ones)
     size_t num_objects = 0;
 
     /// number of currently-allocated objects; drives is_full/size()
     size_t num_live = 0;
 
-    /// next slot for a new object: the cursor while it lasts, then the first free slot
+    /// the slots that were freed, as a ring: the one freed longest ago is the first out,
+    ///  so a slot is used again as late as it can be, and found in one step. a slot is in
+    ///  it once at most, so it never holds more than Max
+    std::array<uint32_t, Max> freed_slots;
+    size_t freed_first = 0;
+    size_t freed_count = 0;
+
+    /// next slot for a new object: the cursor while it lasts, then the slot freed longest ago
     size_t acquire_slot() {
       if (num_objects < max_objects()) {
         return num_objects++;
       }
 
-      /// \todo: defragment memory to see if there are any free slots and move all objects to the front,
-      /// for now we will just find the first free slot
-      for (size_t i = 0; i < max_objects(); ++i) {
-        if (object_flags[i].is_free) {
-          return i;
-        }
-      }
-
-      OTHER_ASSERT(false, "Memory pool is full, cannot allocate more objects.");
-      return max_objects();
+      OTHER_ASSERT(freed_count > 0, "Memory pool is full, cannot allocate more objects.");
+      const size_t idx = freed_slots[freed_first];
+      freed_first = (freed_first + 1) % Max;
+      --freed_count;
+      return idx;
     }
 
     struct obj_flags {
@@ -222,6 +229,9 @@ namespace other {
       is_full = false;
 
       object_flags[idx].is_free = true;
+      OTHER_ASSERT(freed_count < Max, "More slots were freed than the pool has.");
+      freed_slots[(freed_first + freed_count) % Max] = static_cast<uint32_t>(idx);
+      ++freed_count;
     }
 
     T* get_array() { return std::launder(reinterpret_cast<T*>(get_memory_raw())); }
@@ -260,6 +270,8 @@ namespace other {
         }
         num_objects = 0;
         num_live = 0;
+        freed_first = 0;
+        freed_count = 0;
         is_full = false;
       }
     }
@@ -279,6 +291,8 @@ namespace other {
         std::ranges::fill(object_flags, obj_flags{ true });
         num_objects = 0;
         num_live = 0;
+        freed_first = 0;
+        freed_count = 0;
         is_full = false;
       }
     }

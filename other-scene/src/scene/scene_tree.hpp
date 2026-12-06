@@ -61,6 +61,10 @@ namespace other {
     void destroy_all_objects();
 
     scene_object& root_object();
+    /// false only while the scene's root is being made
+    bool has_root() const {
+      return root != nullptr;
+    }
     scene_object& create_object(const std::string& name, const glm::vec3& world_position, scene_object* parent_object = nullptr);
 
     scene_object& add_object(scene_object* object, const transform& transformation, scene_object* parent_object = nullptr);

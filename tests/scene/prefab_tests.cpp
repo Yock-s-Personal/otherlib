@@ -459,6 +459,33 @@ namespace other {
     EXPECT_EQ(parsed.document->objects[0].name, "Alone");
     EXPECT_TRUE(parsed.document->objects[0].prefab.empty());
 
+    /// as are bytes written before an object said the id it keeps in its file
+    ostd::vector<uint8_t> third = { 'O', 'S', 'C', 'N' };
+    field_codec::write_raw<uint16_t>(3, third);
+    field_codec::write_raw<uint16_t>(0, third);
+    field_codec::write_raw<uint32_t>(4, third);
+    field_codec::write_sized_string("Third", third);
+    field_codec::write_sized_string("", third);
+    field_codec::write_raw(glm::vec4{ 0.f, 0.f, 0.f, 1.f }, third);
+    field_codec::write_raw<uint32_t>(1, third);
+    field_codec::write_raw<natural_t>(7, third);
+    field_codec::write_raw<natural_t>(0, third);
+    field_codec::write_sized_string("Alone", third);
+    field_codec::write_raw<uint8_t>(1, third);
+    field_codec::write_sized_string("", third);
+    field_codec::write_raw<natural_t>(0, third);
+    field_codec::write_raw<uint16_t>(0, third);
+    field_codec::write_raw<uint16_t>(0, third);
+    const scene_parse_result of_third = parse_scene_binary(third);
+    ASSERT_TRUE(of_third.success()) << of_third.error;
+    ASSERT_EQ(of_third.document->objects.size(), 1u);
+    EXPECT_EQ(of_third.document->objects[0].kept_id, 0u);
+    /// and the id such bytes have is the one the object keeps
+    scene of_old("Third");
+    instantiate_scene(of_old, *of_third.document, default_codec_services());
+    ASSERT_NE(of_old.find_object(std::string_view{ "Alone" }), nullptr);
+    EXPECT_EQ(of_old.find_object(std::string_view{ "Alone" })->file_id, 7u);
+
     /// and bytes of a later kind are refused
     ostd::vector<uint8_t> later = s.capture_snapshot();
     later[4] = 9;
@@ -750,6 +777,42 @@ model_asset_id = ""
     const std::string again = write_scene_toml(*parsed.document);
     EXPECT_NE(again.find("[objects.components.render]\nmodel_asset_id = \"\"\n"), std::string::npos) << again;
     EXPECT_EQ(again.find("visible"), std::string::npos) << again;
+  }
+
+  TEST_F(prefab_tests, a_script_names_an_object_by_the_id_it_keeps_in_what_is_written_for_a_file) {
+    scene s("Kept");
+    const natural_t enemy_was = make_enemy(s);
+    const natural_t hand_file_id = s.find_object(child_named(s, child_named(s, enemy_was, "Arm"), "Hand"))->file_id;
+
+    /// made again, as a stop and an undo make it, the hand has another id and the file's
+    s.restore_snapshot(s.capture_snapshot());
+    const natural_t enemy = id_of(s, "Enemy");
+    const natural_t hand = child_named(s, child_named(s, enemy, "Arm"), "Hand");
+    ASSERT_NE(hand, hand_file_id);
+    EXPECT_EQ(s.find_object(hand)->file_id, hand_file_id);
+    EXPECT_EQ(field_of<natural_t>(s, enemy, "target"), hand);
+
+    scene_document doc = capture_scene(s, default_codec_services());
+    const ostd::map<natural_t, natural_t> ids = number_by_kept_ids(doc);
+    ASSERT_TRUE(ids.contains(hand));
+    EXPECT_EQ(ids.at(hand), hand_file_id);
+    const std::string text = write_scene_toml(doc);
+    EXPECT_NE(text.find(std::format("target = {{ object = {} }}", hand_file_id)), std::string::npos) << text;
+
+    /// and read from that, the field is the hand
+    const scene_parse_result parsed = parse_scene_toml(text);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    scene loaded("Kept Again");
+    instantiate_scene(loaded, *parsed.document, default_codec_services());
+    const natural_t enemy_again = id_of(loaded, "Enemy");
+    const natural_t hand_again = child_named(loaded, child_named(loaded, enemy_again, "Arm"), "Hand");
+    EXPECT_EQ(loaded.find_object(hand_again)->file_id, hand_file_id);
+    EXPECT_EQ(field_of<natural_t>(loaded, enemy_again, "target"), hand_again);
+
+    /// a prefab is a file of its own: its objects keep no id of the scene they were in
+    for (const object_record& record : make_enemy_prefab().objects) {
+      EXPECT_EQ(record.kept_id, 0u) << record.name;
+    }
   }
 
 }  // namespace other

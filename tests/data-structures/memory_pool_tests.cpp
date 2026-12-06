@@ -106,4 +106,56 @@ namespace other {
     ASSERT_EQ(pool.size(), 1);
   }
 
+  TEST_F(memory_pool_tests, freed_slots_are_given_again_oldest_first_and_never_one_in_use) {
+    memory_pool<int, 4> pool;
+    for (size_t i = 0; i < 4; ++i) {
+      pool.emplace();
+    }
+
+    /// every slot has been used once: what is freed comes back in the order it was freed
+    pool.free(2);
+    pool.free(0);
+    pool.free(3);
+    EXPECT_EQ(pool.emplace().second, 2u);
+    EXPECT_EQ(pool.emplace().second, 0u);
+    pool.free(1);
+    EXPECT_EQ(pool.emplace().second, 3u);
+    EXPECT_EQ(pool.emplace().second, 1u);
+    EXPECT_TRUE(pool.full());
+
+    /// many times round the ring, a slot is one object's at a time
+    std::array<int, 4> held = {};
+    for (size_t i = 0; i < 4; ++i) {
+      held[i] = 100 + static_cast<int>(i);
+      pool[i] = held[i];
+    }
+    for (int round = 1; round <= 50; ++round) {
+      const size_t later = static_cast<size_t>(round) % 4;
+      const size_t sooner = static_cast<size_t>(round + 3) % 4;
+      pool.free(sooner);
+      pool.free(later);
+      auto [one, one_idx] = pool.emplace();
+      ASSERT_EQ(one_idx, sooner);
+      auto [two, two_idx] = pool.emplace();
+      ASSERT_EQ(two_idx, later);
+      one = round;
+      two = -round;
+      held[sooner] = round;
+      held[later] = -round;
+      for (size_t i = 0; i < 4; ++i) {
+        ASSERT_EQ(pool[i], held[i]) << "slot " << i << " in round " << round;
+      }
+    }
+
+    /// a slot freed before all have been used once waits until they have
+    memory_pool<int, 4> fresh;
+    fresh.emplace();
+    fresh.emplace();
+    fresh.free(0);
+    EXPECT_EQ(fresh.emplace().second, 2u);
+    EXPECT_EQ(fresh.emplace().second, 3u);
+    EXPECT_EQ(fresh.emplace().second, 0u);
+    EXPECT_TRUE(fresh.full());
+  }
+
 }  // namespace other

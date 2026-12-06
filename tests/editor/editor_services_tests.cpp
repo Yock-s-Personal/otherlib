@@ -862,4 +862,37 @@ namespace other {
     EXPECT_TRUE(global(lua, "no_editor", false));
   }
 
+  TEST_F(editor_services_tests, the_selection_stays_on_its_object_where_two_have_one_name) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    scene& s = edited.s;
+    /// a second object named as the first is: by its name it is never the one found
+    const natural_t twin = s.create_object("First").id;
+    const natural_t twins_file_id = s.find_object(twin)->file_id;
+    services.tick_edit_tracker();
+
+    services.begin_edit("Move Second");
+    s.get_transform(edited.second).local_position = { 2.f, 0.f, 0.f };
+    services.end_edit();
+    services.set_selection(twin);
+    ASSERT_TRUE(services.can_undo_scene_edit());
+    services.undo_scene_edit();
+    ASSERT_EQ(services.current_selection.objects.size(), 1u);
+    const scene_object* after_undo = s.find_object(services.active_selection());
+    ASSERT_NE(after_undo, nullptr);
+    EXPECT_EQ(after_undo->file_id, twins_file_id);
+    EXPECT_NE(after_undo, s.find_object(std::string_view{ "First" }));
+
+    /// and over a play and a stop
+    services.capture_playback_selection();
+    s.play();
+    s.stop();
+    services.restore_playback_selection();
+    ASSERT_EQ(services.current_selection.objects.size(), 1u);
+    const scene_object* after_stop = s.find_object(services.active_selection());
+    ASSERT_NE(after_stop, nullptr);
+    EXPECT_EQ(after_stop->file_id, twins_file_id);
+    EXPECT_NE(after_stop, s.find_object(std::string_view{ "First" }));
+  }
+
 }  // namespace other

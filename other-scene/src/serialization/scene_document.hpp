@@ -28,6 +28,8 @@ namespace other {
       natural_t prefab_object = 0;
       /// the id the object has in this document, for what names it
       natural_t file_id = 0;
+      /// as object_record::kept_id
+      natural_t kept_id = 0;
       opt<std::string> name = std::nullopt;
       opt<bool> visible = std::nullopt;
       opt<bool> active = std::nullopt;
@@ -52,6 +54,10 @@ namespace other {
       std::string prefab = "";
       /// the object of its prefab this one was made from; 0 for an object of no prefab
       natural_t prefab_object = 0;
+      /// in a document captured from a scene: the id the object has in the scene's file
+      ///  (scene_object::file_id), where file_id is the id it had when it was captured. 0
+      ///  in a document read from a file, whose file_id is that id (number_by_kept_ids)
+      natural_t kept_id = 0;
       /// the top of an instance written as what differs: its components are only what it
       ///  has that the prefab's top does not, and what is under it is in differs and not
       ///  records of their own. such a document is made whole before a scene is made

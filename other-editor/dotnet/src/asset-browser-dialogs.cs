@@ -348,6 +348,7 @@ namespace Other.Editor
       {
         return;
       }
+      
       string title = dialog switch
       {
         Dialog.Rename => "Rename",
@@ -357,10 +358,12 @@ namespace Other.Editor
         Dialog.NewAnimationGraph => "New Animation Graph",
         _ => "New Folder",
       } + "###asset-dialog";
+      
       if (dialog_opens)
       {
         UIWidgets.OpenPopup(title);
       }
+
       if (!UIWidgets.BeginPopupModal(title, (int)WindowFlags.AlwaysAutoResize))
       {
         /// it was closed without an answer

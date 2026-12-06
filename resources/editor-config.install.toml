@@ -30,7 +30,7 @@ watch-assets = true
 # watch-interval-ms = 250
 
 [rendering]
-# fullscreen = true
+fullscreen = true
 # enable-debug = false
 # the game's UI (canvases on scene objects) is laid out and drawn over the game's picture:
 #  one walk of the canvases a frame, and a drawing of what was kept. a scene with no canvas

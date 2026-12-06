@@ -26,7 +26,8 @@ namespace other {
       /// 2: an object says which prefab it is the top of, and which object of a prefab it was made from
       /// 3: the byte that said whether an object is visible says in its second bit that it
       ///  is switched off. what an older reader wrote is 0 or 1, and reads as switched on
-      constexpr uint16_t kSceneBinaryFormatVersion = 3;
+      /// 4: an object says the id it keeps in its scene's file
+      constexpr uint16_t kSceneBinaryFormatVersion = 4;
       constexpr uint8_t kObjectVisibleBit = 1;
       constexpr uint8_t kObjectInactiveBit = 2;
       constexpr uint16_t kOldestSceneBinaryFormatVersion = 1;
@@ -45,6 +46,7 @@ namespace other {
           .active = object->active,
           .prefab = object->prefab,
           .prefab_object = object->prefab_object,
+          .kept_id = object->file_id,
         };
 
         for (const component_codec& codec : component_codecs()) {
@@ -82,12 +84,41 @@ namespace other {
       return doc;
     }
 
+    ostd::map<natural_t, natural_t> number_by_kept_ids(scene_document& doc) {
+      PROFILE_SECTION("number_by_kept_ids");
+      ostd::map<natural_t, natural_t> ids = {};
+      ostd::set<natural_t> kept = {};
+      for (const object_record& record : doc.objects) {
+        if (record.kept_id == 0 || record.linked || !kept.insert(record.kept_id).second) {
+          return {};
+        }
+        ids[record.file_id] = record.kept_id;
+      }
+      for (object_record& record : doc.objects) {
+        record.file_id = record.kept_id;
+        if (const auto parent = ids.find(record.parent_file_id); parent != ids.end()) {
+          record.parent_file_id = parent->second;
+        }
+        for (component_record& component : record.components) {
+          const component_codec* codec = find_component_codec(component.key_hash);
+          if (codec != nullptr && codec->remap_objects != nullptr) {
+            /// every object of the scene is in the document: what names another is none's
+            component.payload = codec->remap_objects(component.payload, ids, /*keep_others=*/false);
+          }
+        }
+      }
+      return ids;
+    }
+
     namespace {
 
       /// the shared instantiation loop: records with parent_file_id 0 land under
-      /// @p root_parent (nullptr = scene root)
-      void instantiate_records(scene& s, const scene_document& doc, scene_object* root_parent,
-                               const codec_services& services, ostd::map<natural_t, natural_t>& id_remap) {
+      /// @p root_parent (nullptr = scene root). file_ids says the document is a scene's
+      ///  file, whose ids are the ones its objects keep
+      void instantiate_records(scene& s, const scene_document& doc, scene_object* root_parent, const codec_services& services,
+                               ostd::map<natural_t, natural_t>& id_remap, bool file_ids) {
+        /// a capture says the id each object keeps. in a file the ids are those ids
+        const bool captured = std::ranges::any_of(doc.objects, [](const object_record& record) -> bool { return record.kept_id != 0; });
         /// a behavior is told it is awake once every object of the document is made, not
         ///  while the ones after its own are still missing
         scripting_environment* script_env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
@@ -110,6 +141,9 @@ namespace other {
           s.set_pending_object_source_id(record.file_id);
           scene_object& object = s.create_object(record.name, parent);
           id_remap[record.file_id] = object.id;
+          /// kept where no object of the scene has it: a duplicate keeps the new one it has
+          const natural_t in_a_file = file_ids ? record.file_id : 0;
+          s.keep_object_file_id(object.id, captured ? record.kept_id : in_a_file);
           /// before its components: a body made for what is switched off is made out of the world
           s.set_object_visible(object.id, record.visible);
           s.set_object_active(object.id, record.active);
@@ -164,9 +198,9 @@ namespace other {
         for (const std::string& warning : warnings) {
           CORE_LOG_ERROR("scene '{}': {}", doc.name, warning);
         }
-        instantiate_records(s, whole, nullptr, services, id_remap);
+        instantiate_records(s, whole, nullptr, services, id_remap, /*file_ids=*/true);
       } else {
-        instantiate_records(s, doc, nullptr, services, id_remap);
+        instantiate_records(s, doc, nullptr, services, id_remap, /*file_ids=*/true);
       }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
@@ -197,9 +231,9 @@ namespace other {
         for (const std::string& warning : warnings) {
           CORE_LOG_ERROR("'{}': {}", doc.name, warning);
         }
-        instantiate_records(s, whole, parent, services, id_remap);
+        instantiate_records(s, whole, parent, services, id_remap, /*file_ids=*/false);
       } else {
-        instantiate_records(s, doc, parent, services, id_remap);
+        instantiate_records(s, doc, parent, services, id_remap, /*file_ids=*/false);
       }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
@@ -233,6 +267,7 @@ namespace other {
           write_raw<uint8_t>(static_cast<uint8_t>((record.visible ? kObjectVisibleBit : 0) | (record.active ? 0 : kObjectInactiveBit)), out);
           write_sized_string(record.prefab, out);
           write_raw<natural_t>(record.prefab_object, out);
+          write_raw<natural_t>(record.kept_id, out);
 
           OTHER_ASSERT(record.tags.size() <= std::numeric_limits<uint16_t>::max(), "too many tags on object '{}'", record.name);
           write_raw<uint16_t>(static_cast<uint16_t>(record.tags.size()), out);
@@ -303,6 +338,10 @@ namespace other {
           /// before version 2 no object was of a prefab
           if (format_version >= 2 && (!read_sized_string(bytes, offset, record.prefab) || !read_raw(bytes, offset, record.prefab_object))) {
             return scene_parse_result::fail(std::format("truncated scene binary (object '{}' prefab)", record.name));
+          }
+          /// before version 4 no object said the id it keeps
+          if (format_version >= 4 && !read_raw(bytes, offset, record.kept_id)) {
+            return scene_parse_result::fail(std::format("truncated scene binary (object '{}' kept id)", record.name));
           }
 
           if (record.file_id == 0 || !seen_ids.insert(record.file_id).second) {

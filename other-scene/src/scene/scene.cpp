@@ -2035,6 +2035,35 @@ namespace other {
     return (node != nullptr && node->object != nullptr) ? node->object : nullptr;
   }
 
+  scene_object* scene::find_object_by_file_id(natural_t file_id) const {
+    ASSERT_MAIN_THREAD();
+    const auto found = objects_by_file_id.find(file_id);
+    return found != objects_by_file_id.end() ? find_object(found->second) : nullptr;
+  }
+
+  bool scene::keep_object_file_id(natural_t id, natural_t wanted) {
+    ASSERT_MAIN_THREAD();
+    scene_object* object = find_object(id);
+    if (object == nullptr || object->file_id == 0 || wanted == 0) {
+      return false;
+    }
+    if (object->file_id == wanted) {
+      return true;
+    }
+    if (objects_by_file_id.contains(wanted)) {
+      return false;
+    }
+    objects_by_file_id.erase(object->file_id);
+    /// the number it was made with is the next again when it was the last given
+    if (object->file_id + 1 == next_file_id) {
+      --next_file_id;
+    }
+    object->file_id = wanted;
+    objects_by_file_id.insert_or_assign(wanted, id);
+    next_file_id = std::max(next_file_id, wanted + 1);
+    return true;
+  }
+
   size_t scene::get_object_count() const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_object_count");
@@ -2795,6 +2824,13 @@ namespace other {
     /// its place in the pool may have been an object of a prefab
     object->prefab.clear();
     object->prefab_object = 0;
+    /// the root is in no file. any other object begins with the next number, and a document
+    ///  it is made from may give it the one it had (keep_object_file_id)
+    object->file_id = 0;
+    if (storage->tree.has_root()) {
+      object->file_id = next_file_id++;
+      objects_by_file_id.insert_or_assign(object->file_id, object->id);
+    }
     object->active_in_scene = object->active;
     object->visible_in_scene = object->visible;
 
@@ -2826,6 +2862,15 @@ namespace other {
   void scene::unregister_object(scene_object* object) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::unregister_object");
+    if (object->file_id != 0) {
+      objects_by_file_id.erase(object->file_id);
+      object->file_id = 0;
+      /// with no object left the next is the first again: a scene made again from a
+      ///  snapshot numbers what is new after it as it did before
+      if (objects_by_file_id.empty()) {
+        next_file_id = 1;
+      }
+    }
     {
       // auto& comb_reg = get_component<object_component_registry>(object);
       // comp_reg.unregister_all();

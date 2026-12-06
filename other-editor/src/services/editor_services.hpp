@@ -119,8 +119,9 @@ namespace other {
     void tick_selection();
 
     /// stop's snapshot restore reassigns every runtime id, so the selection is carried
-    ///  across a play/stop cycle by name (same identity rule as undo/redo restores)
-    ostd::vector<std::string> playback_selection_names = {};
+    ///  across a play/stop cycle by the id an object keeps in its scene's file, which two
+    ///  objects of one name do not share (same identity rule as undo/redo restores)
+    ostd::vector<natural_t> playback_selection_file_ids = {};
 
     void capture_playback_selection();
     void restore_playback_selection();

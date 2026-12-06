@@ -78,6 +78,38 @@ namespace other {
     }
 
     constexpr std::string_view kMadeModel = "assets://models/ground.modelsource";
+
+    /// a file whose ids have gaps and are not in the order its objects are in
+    constexpr std::string_view kNumbered = R"(
+[scene]
+schema-version = 4
+name = "Numbered"
+
+[[objects]]
+id = 10
+name = "Ground"
+
+[[objects]]
+id = 35
+parent = 10
+name = "Lamp"
+
+[[objects]]
+id = 20
+name = "Box"
+)";
+
+    /// what the editor writes at a save: a capture, numbered by the ids its objects keep
+    std::string text_for_a_file(scene& s) {
+      scene_document doc = capture_scene(s, default_codec_services());
+      EXPECT_FALSE(number_by_kept_ids(doc).empty());
+      return write_scene_toml(doc);
+    }
+
+    natural_t file_id_of(scene& s, const std::string_view name) {
+      const scene_object* object = s.find_object(name);
+      return object != nullptr ? object->file_id : 0;
+    }
     constexpr std::string_view kMadeMaterial = "assets://materials/own.material";
     constexpr std::string_view kFileModel = "resources/meshes/box.glb";
 
@@ -539,6 +571,108 @@ namespace other {
     ASSERT_NE(s.try_get_component<render_component>(box->id), nullptr);
     EXPECT_EQ(s.try_get_component<render_component>(box->id)->model_asset_id, 77u);
     std::filesystem::remove_all(folder);
+  }
+
+  TEST_F(scene_serializer_tests, a_files_ids_are_kept_through_an_undo_a_play_and_a_save) {
+    const scene_parse_result parsed = parse_scene_toml(kNumbered);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    /// two scenes of one name are not alive at once: the first is gone before the second
+    std::string text = {};
+    {
+      scene s("Numbered");
+      instantiate_scene(s, *parsed.document, default_codec_services());
+      EXPECT_EQ(file_id_of(s, "Ground"), 10u);
+      EXPECT_EQ(file_id_of(s, "Lamp"), 35u);
+      EXPECT_EQ(file_id_of(s, "Box"), 20u);
+      EXPECT_EQ(s.root_object().file_id, 0u);
+      ASSERT_NE(s.find_object_by_file_id(35), nullptr);
+      EXPECT_EQ(s.find_object_by_file_id(35)->name, "Lamp");
+      EXPECT_EQ(s.find_object_by_file_id(11), nullptr);
+
+      text = text_for_a_file(s);
+      EXPECT_NE(text.find("id = 35\nparent = 10\n"), std::string::npos) << text;
+      EXPECT_NE(text.find("id = 20\n"), std::string::npos) << text;
+
+      /// an undo and a redo put a snapshot back: every object is made again, in another slot
+      const natural_t lamp_was = s.find_object(std::string_view{ "Lamp" })->id;
+      s.restore_snapshot(s.capture_snapshot());
+      ASSERT_NE(s.find_object(std::string_view{ "Lamp" }), nullptr);
+      EXPECT_NE(s.find_object(std::string_view{ "Lamp" })->id, lamp_was);
+      EXPECT_EQ(text_for_a_file(s), text);
+
+      /// and so does a stop, which also takes away what the game made
+      s.play();
+      EXPECT_EQ(s.create_object("Made In Play").file_id, 36u);
+      s.stop();
+      EXPECT_EQ(s.find_object(std::string_view{ "Made In Play" }), nullptr);
+      EXPECT_EQ(text_for_a_file(s), text);
+    }
+
+    /// read from what was written, it is written the same again
+    const scene_parse_result again = parse_scene_toml(text);
+    ASSERT_TRUE(again.success()) << again.error;
+    scene read("Numbered");
+    instantiate_scene(read, *again.document, default_codec_services());
+    EXPECT_EQ(text_for_a_file(read), text);
+  }
+
+  TEST_F(scene_serializer_tests, a_new_object_and_a_copy_get_file_ids_no_object_has) {
+    const scene_parse_result parsed = parse_scene_toml(kNumbered);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    scene s("Numbered");
+    instantiate_scene(s, *parsed.document, default_codec_services());
+
+    /// one more than the highest the scene has
+    EXPECT_EQ(s.create_object("New").file_id, 36u);
+
+    /// an object taken out and put back from what was captured of it has the id it had
+    const natural_t lamp = s.find_object(std::string_view{ "Lamp" })->id;
+    const scene_document taken = capture_object_subtree(s, lamp, default_codec_services());
+    s.destroy_object(lamp);
+    EXPECT_EQ(s.find_object_by_file_id(35), nullptr);
+    instantiate_subtree(s, taken, s.find_object(std::string_view{ "Ground" }), default_codec_services());
+    EXPECT_EQ(file_id_of(s, "Lamp"), 35u);
+
+    /// a copy is beside what it was made from, which has its ids: the copy's are new
+    const natural_t ground = s.find_object(std::string_view{ "Ground" })->id;
+    const scene_object* copy = s.duplicate_object(ground);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(s.find_object(ground)->file_id, 10u);
+    EXPECT_EQ(copy->file_id, 37u);
+    const ostd::vector<uint64_t> under = s.get_children_ids(copy->id);
+    ASSERT_EQ(under.size(), 1u);
+    EXPECT_EQ(s.find_object(under[0])->file_id, 38u);
+    EXPECT_EQ(s.find_object_by_file_id(38), s.find_object(under[0]));
+
+    /// an id is one object's: it is not given to a second that asks for it
+    EXPECT_FALSE(s.keep_object_file_id(copy->id, 10));
+    EXPECT_EQ(copy->file_id, 37u);
+    EXPECT_TRUE(s.keep_object_file_id(copy->id, 90));
+    EXPECT_EQ(s.find_object_by_file_id(37), nullptr);
+    EXPECT_EQ(s.create_object("Last").file_id, 91u);
+  }
+
+  TEST_F(scene_serializer_tests, a_document_that_is_no_capture_of_a_scene_is_not_numbered_again) {
+    const scene_parse_result parsed = parse_scene_toml(kNumbered);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    /// what a file says is already the ids its objects keep
+    scene_document of_a_file = *parsed.document;
+    EXPECT_TRUE(number_by_kept_ids(of_a_file).empty());
+    EXPECT_EQ(of_a_file.objects[1].file_id, 35u);
+    EXPECT_EQ(of_a_file.objects[1].parent_file_id, 10u);
+
+    /// a snapshot's bytes say both ids of an object, and its parent by the one it had
+    scene s("Numbered");
+    instantiate_scene(s, *parsed.document, default_codec_services());
+    s.restore_snapshot(s.capture_snapshot());
+    const scene_parse_result bytes = parse_scene_binary(s.capture_snapshot());
+    ASSERT_TRUE(bytes.success()) << bytes.error;
+    ASSERT_EQ(bytes.document->objects.size(), 3u);
+    const object_record& lamp = bytes.document->objects[1];
+    EXPECT_EQ(lamp.name, "Lamp");
+    EXPECT_EQ(lamp.kept_id, 35u);
+    EXPECT_EQ(lamp.file_id, s.find_object(std::string_view{ "Lamp" })->id);
+    EXPECT_EQ(lamp.parent_file_id, s.find_object(std::string_view{ "Ground" })->id);
   }
 
 }  // namespace other

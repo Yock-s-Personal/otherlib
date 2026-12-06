@@ -774,14 +774,21 @@ namespace other {
           editor.forget_edit_history(/*now_unsaved=*/true);
         }
       }
-      const scene_document whole = serialization::capture_scene(s, services);
+      scene_document whole = serialization::capture_scene(s, services);
+      /// a file has the ids its objects keep, and not the ones they have since the last
+      ///  play or undo: saved again with nothing changed, it is the same file
+      const ostd::map<natural_t, natural_t> kept = serialization::number_by_kept_ids(whole);
       serialization::link_report report = {};
       scene_document linked = serialization::link_instances(whole, services.prefab_of, &report);
       for (const std::string& note : report.notes) {
         CORE_LOG_WARN("scene '{}': {}", s.name, note);
       }
       for (const natural_t top : report.cut_loose) {
-        s.cut_loose_from_prefab(top);
+        /// the report names an object as the document does
+        const scene_object* loose = kept.empty() ? s.find_object(top) : s.find_object_by_file_id(top);
+        if (loose != nullptr) {
+          s.cut_loose_from_prefab(loose->id);
+        }
       }
       if (!report.cut_loose.empty() && editor.current_selection.scene_ptr == &s && !in_play(s)) {
         /// the scene is not what the last step left: the next one starts from what it is

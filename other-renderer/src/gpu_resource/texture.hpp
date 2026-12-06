@@ -157,6 +157,9 @@ namespace other {
     texture& set_filter(filter min_filter, filter mag_filter = NEAREST);
     texture& set_wrap_mode(wrap wrap_s, wrap wrap_t = CLAMP_TO_EDGE, wrap wrap_r = CLAMP_TO_EDGE);
     texture& set_data(void* data, size_t size);
+    /// writes a rectangle (x, y, width, height) of a finalized texture from the rectangle's own
+    ///  pixels. false, and nothing written, when the rectangle is not inside the texture
+    bool update(const glm::ivec4& rect, const void* pixels, size_t byte_count);
 
     void unbind(uint32_t slot = 0);
     void finalize_texture();

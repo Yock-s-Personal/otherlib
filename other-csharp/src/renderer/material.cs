@@ -34,9 +34,22 @@ namespace Other
 
   /// a material that is loaded. a value set here is the material's for as long as it is
   ///  loaded, for every object drawn with it; its file is not written, and loading it again
-  ///  gives what the file has
+  ///  gives what the file has. for one object's own values, Copy it under a name and give
+  ///  the object the copy's Path
   public sealed unsafe class Material
   {
+    [NativeFunction("MaterialMake")]
+    internal static delegate* unmanaged[Cdecl]<byte*, ulong> NativeMake;
+    [NativeFunction("MaterialCopy")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, ulong> NativeCopy;
+    [NativeFunction("MaterialPath")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*> NativePath;
+    [NativeFunction("MaterialSetTexture")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*, NativeBool32> NativeSetTexture;
+    [NativeFunction("MaterialGetTexture")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeGetTexture;
+    [NativeFunction("MaterialRelease")]
+    internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
     [NativeFunction("MaterialFind")]
     internal static delegate* unmanaged[Cdecl]<byte*, ulong> NativeFind;
     [NativeFunction("MaterialOfObject")]
@@ -64,6 +77,29 @@ namespace Other
     {
       this.handle = handle;
     }
+
+    /// a material of the script's own, with no file and nothing said yet: a pipeline decides
+    ///  whatever it leaves unsaid. its name is its asset: made again under a name, it is the
+    ///  same material with nothing said. where nothing is drawn it is made of nothing, and
+    ///  every Set answers false
+    public Material(string name)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      handle = NativeMake(name_utf8.Pointer);
+    }
+
+    /// another material under that name with what this one says now, for an object to have
+    ///  values and textures the others drawn with this one do not. null when this one is
+    ///  no longer loaded
+    public Material? Copy(string name)
+    {
+      using var name_utf8 = new Utf8Arg(name, stackalloc byte[Utf8Arg.StackSize]);
+      ulong made = NativeCopy(handle, name_utf8.Pointer);
+      return made != 0 ? new Material(made) : null;
+    }
+
+    /// what RenderComponent.Material takes for it. empty once it is no longer loaded
+    public string Path => Utf8Arg.Read(NativePath(handle));
 
     /// the loaded material of a file, by the path a scene names it by. null when the path
     ///  leads to no material that is loaded
@@ -126,6 +162,52 @@ namespace Other
     public bool Set(string name, Vec4 value) => Set(name, MaterialValueKind.Vec4, value);
     public bool Set(string name, int value) => Set(name, MaterialValueKind.Int, new Vec4(value, 0f, 0f, 0f));
     public bool Set(string name, bool value) => Set(name, MaterialValueKind.Bool, new Vec4(value ? 1f : 0f, 0f, 0f, 0f));
+
+    /// a texture a script made, in the slot of that name; it is applied first if it never
+    ///  was. the names of a pipeline's slots are TextureSlotsOf's
+    public bool SetTexture(string slot, Texture texture)
+    {
+      if (texture == null || (!texture.Applied && !texture.Apply()))
+      {
+        return false;
+      }
+      return SetTexture(slot, texture.Path);
+    }
+
+    /// a texture the script holds
+    public bool SetTexture(string slot, AssetHold held)
+    {
+      return held != null && SetTexture(slot, held.Path);
+    }
+
+    /// a texture by its path, read as any asset path is. false, with why in the log, when
+    ///  the path leads to no texture
+    public bool SetTexture(string slot, string path)
+    {
+      using var slot_utf8 = new Utf8Arg(slot, stackalloc byte[Utf8Arg.StackSize]);
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      return NativeSetTexture(handle, slot_utf8.Pointer, path_utf8.Pointer);
+    }
+
+    /// the slot is left to what the pipeline draws with no texture
+    public bool ClearTexture(string slot)
+    {
+      return SetTexture(slot, "");
+    }
+
+    /// the path the slot was given, as it was written. empty for a slot with nothing in it
+    public string GetTexture(string slot)
+    {
+      using var slot_utf8 = new Utf8Arg(slot, stackalloc byte[Utf8Arg.StackSize]);
+      return Utf8Arg.Read(NativeGetTexture(handle, slot_utf8.Pointer));
+    }
+
+    /// lets go a material a script made or copied: what was drawn with it is drawn with its
+    ///  model's own. false for a file's material, which is let go by what holds it
+    public bool Release()
+    {
+      return NativeRelease(handle);
+    }
 
     /// a value of a kind said outright: a number, a whole number or a truth is in X
     public bool Set(string name, MaterialValueKind kind, Vec4 value)

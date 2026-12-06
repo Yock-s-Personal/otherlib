@@ -788,6 +788,7 @@ namespace other {
     if (const render_component* rc = storage->registry.try_get<render_component>(entity);
         rc != nullptr && rc->obj_model.source != nullptr) {
       data = &rc->obj_model.source->source_data();
+      phys_comp.shape_model = rc->obj_model.source;
     }
 
     const physics_shape_desc& desc = phys_comp.settings.shape;
@@ -971,6 +972,20 @@ namespace other {
           phys_comp.scale_checked = false;
           apply_component_shape(entity, phys_comp);
           return;
+        }
+
+        /// a shape made from the object's model is made again when the object has another: a
+        ///  script made its mesh again, or the model's file was read again. while the model
+        ///  is away the shape is as it was
+        if (shape_needs_geometry(phys_comp.settings.shape) || phys_comp.settings.shape.fit_render_bounds) {
+          const render_component* drawn = storage->registry.try_get<render_component>(entity);
+          if (drawn != nullptr && drawn->obj_model.source != nullptr && drawn->obj_model.source != phys_comp.shape_model) {
+            /// as one never built: if it is not made now, the next frame tries again
+            phys_comp.shape->applied.shape_kind = NUM_PHYSICS_SHAPE_KINDS;
+            phys_comp.scale_checked = false;
+            apply_component_shape(entity, phys_comp);
+            return;
+          }
         }
 
         /// an object right under the top is sized by its own scale: while that is what it
@@ -2354,8 +2369,12 @@ namespace other {
         /// what the ids came to is asked of the asset tables and the renderer only when one
         ///  of those has changed or an id has: this is every drawn object, every frame
         render_component::resolved_draw& kept = render.resolved;
-        const bool as_kept = kept.asset_changes == asset_changes && kept.resource_changes == resource_changes && kept.model_asset_id == render.model_asset_id &&
-          kept.material_asset_id == render.material_asset_id && render.obj_model.source != nullptr;
+        const bool as_kept =
+          kept.asset_changes == asset_changes &&
+          kept.resource_changes == resource_changes &&
+          kept.model_asset_id == render.model_asset_id &&
+          kept.material_asset_id == render.material_asset_id &&
+          render.obj_model.source != nullptr;
         if (!as_kept) {
           kept = {};
 
@@ -2381,6 +2400,8 @@ namespace other {
           /// either they are the same or we already validated the change
           const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
           if (!is_loaded) {
+            /// loading, or being loaded again: a source it had is gone from the renderer
+            render.obj_model = {};
             return;
           }
 

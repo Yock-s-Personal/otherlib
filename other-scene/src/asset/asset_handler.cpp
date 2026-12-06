@@ -14,13 +14,30 @@
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
 
+#include "gpu_resource/material.hpp"
+#include "gpu_resource/texture_importer.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/renderer_backend.hpp"
 
 #include "scene/scene.hpp"
 
 #include "asset.hpp"
+#include "asset/pipelines/texture_pipeline.hpp"
 
 namespace other {
+  namespace {
+
+    /// what the path of an asset made in memory ends in: no file has one of these
+    constexpr std::string_view memory_asset_ending(asset::type kind) {
+      switch (kind) {
+        case asset::type::MODEL_SOURCE: return ".modelsource";
+        case asset::type::TEXTURE: return ".texture";
+        case asset::type::MATERIAL: return ".material";
+        default: return "";
+      }
+    }
+
+  }  // namespace
 
   void asset_handler::begin_unload() {
     PROFILE_SECTION("asset_handler::begin_unload");
@@ -122,6 +139,9 @@ namespace other {
         }
       }
     }
+
+    /// after the unloads: what is being taken down is not loaded again first
+    begin_replacements();
   }
 
   void asset_handler::resolve_roots(std::span<const filepath> roots) {
@@ -305,31 +325,109 @@ namespace other {
   natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
     PROFILE_SECTION("asset_handler::add_model_source_asset");
     CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {})", name, vertices.size(), indices.size());
-    natural_t model_id = get_next_asset_id();
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name));
 
-    auto [it, inserted] = asset_pipelines.emplace(model_id, pipeline_context{
-                                                              .pipeline = asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices),
-                                                              .loading_asset = {
-                                                                .asset_type = asset::type::MODEL_SOURCE,
-                                                                .id = model_id,
-                                                                .stable_id = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name)),
-                                                                .path_hash = 0,
-                                                                .load_path = filepath{},
-                                                                .virtual_path = std::format("{}{}{}/{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name + ".modelsource"),
-                                                                .absolute_path = filepath{},
-                                                              },
-                                                            });
+    /// a mesh's name is its asset, and a script makes its mesh again each time its scene is
+    ///  played. a second asset would have the first one's path, which the renderer keeps it by
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+      begin_replacements();
+      return held;
+    }
+    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+  }
+
+  natural_t asset_handler::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
+    PROFILE_SECTION("asset_handler::add_texture_asset");
+    if (name.empty() || size.x <= 0 || size.y <= 0 || pixels.size() != static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * 4) {
+      CORE_LOG_ERROR("Texture '{}' is not made: {} bytes were given for {} by {} pixels of 4 bytes each.", name, pixels.size(), size.x, size.y);
+      return 0;
+    }
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::TEXTURE), name));
+    const natural_t held = runtime_id(stable);
+
+    /// loaded: changed where it is. an unload would leave what is drawn with it without one
+    if (const auto loaded = loaded_assets.find(held); loaded != loaded_assets.end()) {
+      return texture_importer::renew_texture_data(loaded->second.path_hash, name, size, pixels, settings) ? held : 0;
+    }
+
+    if (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING) {
+      replacements.insert_or_assign(held, asset_pipeline::get_texture_pipeline(&events, this, size, pixels, settings));
+      return held;
+    }
+    return add_memory_asset(asset::type::TEXTURE, stable, name, asset_pipeline::get_texture_pipeline(&events, this, size, pixels, settings));
+  }
+
+  natural_t asset_handler::add_material_asset(const std::string& name, material mat) {
+    PROFILE_SECTION("asset_handler::add_material_asset");
+    renderer_backend* renderer = subsystem<renderer_backend>::get();
+    if (name.empty() || renderer == nullptr) {
+      CORE_LOG_ERROR("Material '{}' is not made: {}.", name, name.empty() ? "it has no name" : "there is no renderer to hold it");
+      return 0;
+    }
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MATERIAL), name));
+
+    /// only values, and nothing to wait for: the renderer has it before the asset is loaded
+    mat.name = name;
+    renderer->update_material(FNV(memory_asset_path(asset::type::MATERIAL, name)), std::move(mat));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::MATERIAL, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::MATERIAL));
+  }
+
+  std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {
+    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, memory_asset_ending(kind));
+  }
+
+  bool asset_handler::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
+    PROFILE_SECTION("asset_handler::update_texture_asset");
+    const auto loaded = loaded_assets.find(asset_id);
+    if (loaded == loaded_assets.end()) {
+      return false;
+    }
+
+    if (loaded->second.asset_type != asset::type::TEXTURE || !loaded->second.load_path.empty()) {
+      CORE_LOG_ERROR("Asset ID {} is not a texture a script made: its pixels are not changed.", asset_id);
+      return false;
+    }
+
+    if (rect.z <= 0 || rect.w <= 0 || pixels.size() != static_cast<size_t>(rect.z) * static_cast<size_t>(rect.w) * 4) {
+      CORE_LOG_ERROR("Texture asset ID {} is not changed: {} bytes were given for {} by {} pixels of 4 bytes each.", asset_id, pixels.size(), rect.z, rect.w);
+      return false;
+    }
+    return subsystem<renderer_backend>::get()->update_texture(loaded->second.path_hash, rect, pixels);
+  }
+
+  natural_t asset_handler::add_memory_asset(asset::type kind, natural_t stable, const std::string& name, scope<asset_pipeline> pipeline) {
+    PROFILE_SECTION("asset_handler::add_memory_asset");
+    const natural_t id = get_next_asset_id();
+    /// its hash is of its path, and is known before its load has run: a material names a texture by it
+    const std::string path = memory_asset_path(kind, name);
+
+    auto [it, inserted] = asset_pipelines.emplace(id, pipeline_context{
+                                                        .pipeline = std::move(pipeline),
+                                                        .loading_asset = {
+                                                          .asset_type = kind,
+                                                          .id = id,
+                                                          .stable_id = stable,
+                                                          .path_hash = FNV(path),
+                                                          .load_path = filepath{},
+                                                          .virtual_path = path,
+                                                          .absolute_path = filepath{},
+                                                        },
+                                                      });
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
 
-    auto [state_it, state_inserted] = asset_states.emplace(model_id, asset_state_machine{});
+    auto [state_it, state_inserted] = asset_states.emplace(id, asset_state_machine{});
     ++table_changes;
-    OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for model source asset ID: {}", model_id);
-    CORE_LOG_DEBUG("Beginning add_model_source_asset for asset ID: {} (Name: {})", model_id, name);
+    OTHER_ASSERT(state_inserted, "Failed to insert asset state machine for asset ID: {}", id);
+    CORE_LOG_DEBUG("Beginning the load of an asset made in memory, asset ID: {} (Name: {})", id, name);
 
-    runtime_by_stable[it->second.loading_asset.stable_id] = model_id;
+    runtime_by_stable[stable] = id;
     begin_load(it, state_it);
 
-    return model_id;
+    return id;
   }
 
   natural_t asset_handler::add_scene_asset(scene* scene_ptr, opt<filepath> scene_path) {
@@ -565,7 +663,11 @@ namespace other {
       CORE_LOG_WARN("Asset ID {} is not currently loaded. Cannot reload asset that is not loaded.", asset_id);
       return;
     }
+    refresh_asset(asset_id, nullptr);
+  }
 
+  void asset_handler::refresh_asset(natural_t asset_id, scope<asset_pipeline> pipeline) {
+    PROFILE_SECTION("asset_handler::refresh_asset");
     auto state_it = asset_states.find(asset_id);
     if (state_it == asset_states.end()) {
       CORE_LOG_ERROR("Asset state machine not found for asset ID: {}", asset_id);
@@ -582,8 +684,11 @@ namespace other {
       ++table_changes;
     }
 
+    if (pipeline == nullptr) {
+      pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_to_reload.asset_type);
+    }
     auto [pl_itr, inserted] = asset_pipelines.emplace(asset_id, pipeline_context{
-                                                                  .pipeline = asset_pipeline::get_asset_pipeline(&events, this, asset_to_reload.asset_type),
+                                                                  .pipeline = std::move(pipeline),
                                                                   .loading_asset = std::move(asset_to_reload),
                                                                 });
     OTHER_ASSERT(inserted, "Failed to insert asset into loading assets list");
@@ -594,6 +699,39 @@ namespace other {
       jobs, &pl_itr->second.loading_asset,
       std::bind_front(&asset_handler::notify_asset_unload_complete, this),
       std::bind_front(&asset_handler::notify_asset_unload_failed, this));
+  }
+
+  void asset_handler::begin_replacements() {
+    if (replacements.empty()) {
+      return;
+    }
+    PROFILE_SECTION("asset_handler::begin_replacements");
+    for (auto it = replacements.begin(); it != replacements.end();) {
+      const natural_t id = it->first;
+      if (const auto loaded = loaded_assets.find(id); loaded != loaded_assets.end()) {
+        scope<asset_pipeline> pipeline = std::move(it->second);
+        it = replacements.erase(it);
+        if (loaded->second.asset_type == asset::type::TEXTURE) {
+          /// changed where it is: an unload would leave what is drawn with it without one
+          const texture_pipeline& made = static_cast<const texture_pipeline&>(*pipeline);
+          texture_importer::renew_texture_data(loaded->second.path_hash, loaded->second.virtual_path.stem().string(), { made.data.width, made.data.height }, made.data.pixels, made.settings);
+        } else {
+          refresh_asset(id, std::move(pipeline));
+        }
+        continue;
+      }
+
+      /// the one held is still on its way to loaded
+      if (asset_loading(id) && get_asset_state(id) != asset_state::UNLOADING) {
+        ++it;
+        continue;
+      }
+
+      if (!remove_after_unload) {
+        CORE_LOG_ERROR("What was made again for asset ID {} is not kept: the asset it was to take the place of did not load, or was unloaded.", id);
+      }
+      it = replacements.erase(it);
+    }
   }
 
   bool asset_handler::load_failed(const filepath& path) const {

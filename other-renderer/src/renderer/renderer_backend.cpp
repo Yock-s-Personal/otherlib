@@ -314,6 +314,28 @@ namespace other {
     }
   }
 
+  bool renderer_backend::update_texture(natural_t handle, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
+    PROFILE_SECTION("renderer_backend::update_texture");
+    const auto it = texture_assets.find(handle);
+    texture* held = it != texture_assets.end() ? api()->get_resource_as<texture>(it->second) : nullptr;
+    if (held == nullptr) {
+      CORE_LOG_ERROR("Texture with handle {} not found.", handle);
+      return false;
+    }
+    return held->update(rect, pixels.data(), pixels.size());
+  }
+
+  void renderer_backend::replace_texture(natural_t handle, resource_handle texture_handle) {
+    OTHER_ASSERT(texture_handle.id != 0, "Texture resource handle cannot be null.");
+    auto it = texture_assets.find(handle);
+    OTHER_ASSERT(it != texture_assets.end(), "Texture with handle {} is not held: there is none to take the place of.", handle);
+
+    const resource_handle replaced = it->second;
+    it->second = texture_handle;
+    texture::destroy_texture(replaced);
+    CORE_LOG_DEBUG("Replaced texture with handle: {}", handle);
+  }
+
   void renderer_backend::add_font(natural_t handle, const std::string& name, const font_data& data) {
     OTHER_ASSERT(data.valid(), "Font '{}' was not made.", name);
     OTHER_ASSERT(font_assets.find(handle) == font_assets.end(), "Font with handle {} already exists.", handle);

@@ -179,6 +179,23 @@ public static class PhysicsProbe
     }
   }
 
+  /// the crate's collider given a value and read back. 0 what it is, 1 its radius, 2 its
+  ///  half height, 3 whether a box is fitted to the model, 4 its half extents: the value,
+  ///  twice it and three times it, of which the second is read
+  public static float Collider(int what, float value)
+  {
+    PhysicsComponent crate = Body("Crate");
+    switch (what)
+    {
+      case 0: crate.Shape = (PhysicsShapeKind)(uint)value; return (float)(uint)crate.Shape;
+      case 1: crate.Radius = value; return crate.Radius;
+      case 2: crate.HalfHeight = value; return crate.HalfHeight;
+      case 3: crate.FitRenderBounds = value != 0f; return crate.FitRenderBounds ? 1f : 0f;
+      case 4: crate.HalfExtents = new Vec3(value, value * 2f, value * 3f); return crate.HalfExtents.Y;
+      default: return float.NaN;
+    }
+  }
+
   /// the "Load"'s weld: 0 the force on it, 1 whether it has broken, 2 what it breaks at,
   ///  3 whether it holds to the "Anchor"
   public static float Joint(int what)

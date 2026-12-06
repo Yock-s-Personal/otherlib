@@ -66,6 +66,11 @@ namespace other {
     void add_texture(natural_t handle, resource_handle texture_handle);
     resource_handle get_texture(natural_t handle) const;
     void remove_texture(natural_t handle);
+    /// writes a rectangle (x, y, width, height) of a held texture from the rectangle's pixels
+    bool update_texture(natural_t handle, const glm::ivec4& rect, const std::span<const uint8_t> pixels);
+    /// puts another texture where a held one is and destroys the held one: what is drawn by
+    ///  the handle is never without a texture
+    void replace_texture(natural_t handle, resource_handle texture_handle);
 
     /// fonts keyed by asset path hash: the texture is made here from what was made of
     ///  the font, and destroyed on removal. main thread only. nothing for a font that

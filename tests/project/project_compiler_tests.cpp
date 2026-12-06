@@ -22,6 +22,7 @@
 #include "event/event_system.hpp"
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
+#include "input/input_map_declarations.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "project/compile_session.hpp"
@@ -607,13 +608,31 @@ namespace other {
     EXPECT_TRUE(std::filesystem::exists(output / "Sandbox Game/game/assets/textures/wall.txt"));
   }
 
-  TEST_F(project_compiler_tests, the_package_cannot_be_made_inside_the_project) {
+  TEST_F(project_compiler_tests, inside_the_project_a_package_is_made_in_its_packages_folder_and_nowhere_else) {
     compile_settings inside = settings();
-    inside.output_directory = project_folder / "packages";
-    const compile_report report = compile(inside);
-    EXPECT_FALSE(report.success);
-    EXPECT_TRUE(any_holds(report.errors, "is inside the project"));
+    for (const filepath& refused : { project_folder, project_folder / "out", project_folder / "packages" / "deeper" }) {
+      inside.output_directory = refused;
+      const compile_report report = compile(inside);
+      EXPECT_FALSE(report.success) << refused.string();
+      EXPECT_TRUE(any_holds(report.errors, "is inside the project")) << refused.string();
+    }
+    EXPECT_FALSE(std::filesystem::exists(project_folder / "out"));
     EXPECT_FALSE(std::filesystem::exists(project_folder / "packages"));
+
+    write("game/assets/input/game.oass", "input-map game { context play { active = true  action jump { key = SPACE } } }\n");
+    inside.output_directory = project_folder / "packages";
+    compile_report report = compile(inside);
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_EQ(report.package_root.parent_path(), project_folder / "packages");
+    ASSERT_TRUE(std::filesystem::is_regular_file(report.package_root / "game/assets/input/game.oass"));
+
+    /// made again, the package before it is no part of the new one, and its copy of the
+    ///  project's input map is not one of the project's
+    report = compile(inside);
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_FALSE(std::filesystem::exists(report.package_root / "game/packages"));
+    EXPECT_TRUE(read(report.package_root / "game/game.toml").contains("maps = [ \"game/assets/input/game.oass\" ]"));
+    EXPECT_EQ(find_input_map_files(project_folder).size(), 1u);
   }
 
   TEST_F(project_compiler_tests, an_assembly_the_project_already_has_ships_as_it_is) {
@@ -830,6 +849,30 @@ namespace other {
     /// and the project itself is as it was
     EXPECT_EQ(read(project_folder / "assets/scenes/main.oscn"), kScene);
     EXPECT_EQ(read(project_folder / "game.toml"), kProject);
+  }
+
+  /// what an editor started inside the project's folder reads, a compile reads too
+  TEST_F(project_compiler_tests, a_project_written_from_its_own_folder_is_packaged_as_one_written_from_beside_it) {
+    std::string text{ kProject };
+    const std::string_view from_beside = "\"game/";
+    for (size_t at = text.find(from_beside); at != std::string::npos; at = text.find(from_beside, at)) {
+      text.erase(at + 1, from_beside.size() - 1);
+    }
+    ASSERT_TRUE(text.contains("path = \"assets/scenes/main.oscn\""));
+    ASSERT_TRUE(text.contains("projectrc-path = \"project.lua\""));
+    write("game/game.toml", text);
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+    for (const std::string_view scene : { "main", "second" }) {
+      EXPECT_TRUE(std::filesystem::exists(game / "assets/scenes" / std::format("{}.oscnb", scene))) << scene;
+    }
+    /// the package's file is written as the project's is, and the game finds it the same way
+    const std::string packaged = read(game / "game.toml");
+    EXPECT_TRUE(packaged.contains("  { name = \"Main\", path = \"assets/scenes/main.oscnb\" },\n"));
+    EXPECT_TRUE(packaged.contains("projectrc-path = \"project.lua\""));
+    EXPECT_TRUE(std::filesystem::exists(game / "project.lua"));
   }
 
   TEST_F(project_compiler_tests, a_scene_that_cannot_be_read_stops_the_compile_before_it_starts) {

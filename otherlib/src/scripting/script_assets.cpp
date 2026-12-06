@@ -144,6 +144,14 @@ namespace other {
         }
         return 0;
       };
+      /// made by a script: it has no file to find, and is held under the path itself
+      if (const asset* made = assets->get_asset_by_virtual_path(filepath{ path }); made != nullptr && made->load_path.empty()) {
+        if (field_kind != asset::EMPTY && made->asset_type != field_kind) {
+          return refused(std::format("'{}' is {} and the field takes {}", path, asset::kind_with_article(made->asset_type), asset::kind_with_article(field_kind)));
+        }
+        return made->id;
+      }
+
       const asset_path found = find_asset_path(path);
       if (!found.found()) {
         return refused(std::format("the path '{}' {}", path, found.problem.empty() ? std::string{ "leads nowhere" } : found.problem));

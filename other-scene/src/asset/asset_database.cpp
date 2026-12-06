@@ -147,6 +147,10 @@ namespace other {
           if (script_project && (name == "bin" || name == "obj")) {
             continue;
           }
+          /// nor are the packages made inside a project: they hold copies of its assets
+          if (folder == root && name == "packages") {
+            continue;
+          }
           paths.push_back(path);
           folders.push_back(true);
           sizes.push_back(0);

@@ -28,6 +28,7 @@ target_sources(DotnetTesting PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/input-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/object-api-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/asset-api-probe.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/texture-api-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/physics-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/audio-probe.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/view-probe.cs

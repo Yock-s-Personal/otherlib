@@ -46,6 +46,7 @@
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_object_bindings.hpp"
 #include "scripting/dotnet_bindings/storage_bindings.hpp"
+#include "scripting/dotnet_bindings/texture_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_draw_list_bindings.hpp"
 #include "scripting/dotnet_bindings/ui_node_canvas_bindings.hpp"
@@ -400,6 +401,10 @@ namespace other {
       .bind<bindings::native_asset_hold_release>("AssetHoldRelease")
       .bind<bindings::native_asset_hold_state>("AssetHoldState")
       .bind<bindings::native_asset_hold_path>("AssetHoldPath")
+      .bind<bindings::native_asset_hold_reload>("AssetHoldReload")
+      .bind<bindings::native_assets_read_file>("AssetsReadFile")
+      .bind<bindings::native_assets_take_file>("AssetsTakeFile")
+      .bind<bindings::native_mesh_release>("MeshRelease")
       .bind<bindings::native_material_find>("MaterialFind")
       .bind<bindings::native_material_of_object>("MaterialOfObject")
       .bind<bindings::native_material_of_asset>("MaterialOfAsset")
@@ -410,6 +415,18 @@ namespace other {
       .bind<bindings::native_material_layout_param_at>("MaterialLayoutParamAt")
       .bind<bindings::native_material_layout_slot_count>("MaterialLayoutSlotCount")
       .bind<bindings::native_material_layout_slot_at>("MaterialLayoutSlotAt")
+      .bind<bindings::native_material_make>("MaterialMake")
+      .bind<bindings::native_material_copy>("MaterialCopy")
+      .bind<bindings::native_material_path>("MaterialPath")
+      .bind<bindings::native_material_set_texture>("MaterialSetTexture")
+      .bind<bindings::native_material_get_texture>("MaterialGetTexture")
+      .bind<bindings::native_material_release>("MaterialRelease")
+      .bind<bindings::native_texture_path>("TexturePath")
+      .bind<bindings::native_texture_apply>("TextureApply")
+      .bind<bindings::native_texture_apply_rect>("TextureApplyRect")
+      .bind<bindings::native_texture_read_file>("TextureReadFile")
+      .bind<bindings::native_texture_take_read>("TextureTakeRead")
+      .bind<bindings::native_texture_release>("TextureRelease")
       .bind<bindings::native_assets_referrers>("AssetsReferrers")
       .bind<bindings::native_assets_referrers_when_read>("AssetsReferrersWhenRead")
       .bind<bindings::native_assets_listed>("AssetsListed")
@@ -504,6 +521,9 @@ namespace other {
       /// Object Visibility.
       .bind<bindings::native_scene_revision>("SceneRevision")
       .bind<bindings::native_scene_get_name>("SceneGetName")
+      .bind<bindings::native_scene_get_clear_color>("SceneGetClearColor")
+      .bind<bindings::native_scene_set_clear_color>("SceneSetClearColor")
+      .bind<bindings::native_scene_is_playing>("SceneIsPlaying")
       .bind<bindings::native_scene_get_top_ids>("SceneGetTopIds")
       .bind<bindings::native_scene_get_object_visible>("SceneGetObjectVisible")
       .bind<bindings::native_scene_set_object_visible>("SceneSetObjectVisible")

@@ -146,6 +146,88 @@ namespace other {
       return true;
     }
 
+    natural_t native_material_make(const char* name) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_material_make");
+      asset_handler* assets = script_assets::handler();
+      const std::string_view named = text_of(name);
+      if (assets == nullptr || named.empty() || subsystem<renderer_backend>::get() == nullptr) {
+        return 0;
+      }
+      const natural_t made = assets->add_material_asset(std::string{ named }, {});
+      return made != 0 ? assets->get_asset_hash(made) : 0;
+    }
+
+    natural_t native_material_copy(natural_t material, const char* name) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_material_copy");
+      asset_handler* assets = script_assets::handler();
+      const struct material* found = loaded(material);
+      const std::string_view named = text_of(name);
+      if (assets == nullptr || found == nullptr || named.empty()) {
+        return 0;
+      }
+      const natural_t made = assets->add_material_asset(std::string{ named }, *found);
+      return made != 0 ? assets->get_asset_hash(made) : 0;
+    }
+
+    const char* native_material_path(natural_t material) {
+      const asset_handler* assets = script_assets::handler();
+      const natural_t asset_id = assets != nullptr && loaded(material) != nullptr ? assets->get_asset_id_by_path_hash(material) : 0;
+      return returned_string(asset_id != 0 ? script_assets::path(asset_id) : std::string{});
+    }
+
+    nbool32 native_material_set_texture(natural_t material, const char* slot, const char* path) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_material_set_texture");
+      const asset_handler* assets = script_assets::handler();
+      const struct material* found = loaded(material);
+      const std::string_view named = text_of(slot);
+      if (assets == nullptr || found == nullptr || named.empty()) {
+        return false;
+      }
+      const natural_t slot_hash = FNV(named);
+      const std::string_view asked = text_of(path);
+
+      /// the material every object with it shares, as a value set is
+      struct material changed = *found;
+      changed.texture_names[slot_hash] = std::string{ named };
+      changed.texture_paths[slot_hash] = std::string{ asked };
+      if (asked.empty()) {
+        changed.texture_hashes.erase(slot_hash);
+      } else {
+        /// why a path leads to no texture is said where it is read
+        const natural_t texture_id = script_assets::of_path(asked, asset::TEXTURE);
+        if (texture_id == 0) {
+          return false;
+        }
+        changed.texture_hashes[slot_hash] = assets->get_asset_hash(texture_id);
+      }
+      subsystem<renderer_backend>::get()->update_material(material, std::move(changed));
+      return true;
+    }
+
+    const char* native_material_get_texture(natural_t material, const char* slot) {
+      const struct material* found = loaded(material);
+      if (found == nullptr) {
+        return returned_string({});
+      }
+      const auto path = found->texture_paths.find(FNV(text_of(slot)));
+      return returned_string(path != found->texture_paths.end() ? std::string_view{ path->second } : std::string_view{});
+    }
+
+    nbool32 native_material_release(natural_t material) {
+      ASSERT_MAIN_THREAD();
+      asset_handler* assets = script_assets::handler();
+      const natural_t asset_id = assets != nullptr && material != 0 ? assets->get_asset_id_by_path_hash(material) : 0;
+      const asset* held = asset_id != 0 ? assets->get_asset(asset_id) : nullptr;
+      if (held == nullptr || held->asset_type != asset::MATERIAL || !held->load_path.empty()) {
+        return false;
+      }
+      assets->unload_asset(asset_id);
+      return true;
+    }
+
     int32_t native_material_layout_param_count(const char* pipeline) {
       const material_layout* layout = layout_of(pipeline);
       return layout != nullptr ? static_cast<int32_t>(layout->params.size()) : 0;

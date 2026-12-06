@@ -39,6 +39,11 @@ namespace other {
         const size_t first = files.size();
         std::error_code ec;
         for (std::filesystem::recursive_directory_iterator entry(folder, ec), end; !ec && entry != end; entry.increment(ec)) {
+          /// a package made inside the project holds copies of its prefabs
+          if (entry.depth() == 0 && entry->is_directory(ec) && entry->path().filename() == "packages") {
+            entry.disable_recursion_pending();
+            continue;
+          }
           if (entry->is_regular_file(ec) && entry->path().extension() == serialization::kPrefabTomlExtension) {
             files.push_back({ .path = entry->path(), .shown = entry->path().generic_string() });
           }

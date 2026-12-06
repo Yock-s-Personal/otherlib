@@ -418,6 +418,27 @@ namespace other {
       return returned_string(active_scene != nullptr ? std::string_view{ active_scene->name } : std::string_view{});
     }
 
+    void native_scene_get_clear_color(float* out_color) {
+      OTHER_ASSERT(out_color != nullptr, "A scene's clear colour is written somewhere.");
+      scene* active_scene = detail::get_active_scene();
+      const glm::vec4 color = active_scene != nullptr ? active_scene->get_storage().clear_color : glm::vec4{ 0.f, 0.f, 0.f, 1.f };
+      for (int32_t i = 0; i < 4; ++i) {
+        out_color[i] = color[i];
+      }
+    }
+
+    void native_scene_set_clear_color(float r, float g, float b, float a) {
+      scene* active_scene = detail::get_active_scene();
+      if (active_scene != nullptr) {
+        active_scene->get_storage().clear_color = glm::vec4{ r, g, b, a };
+      }
+    }
+
+    nbool32 native_scene_is_playing() {
+      const scene* active_scene = detail::get_active_scene();
+      return active_scene != nullptr && active_scene->is_playing();
+    }
+
     void native_scene_get_top_ids(natural_t* out_ids, int32_t* out_count, int32_t max_count) {
       *out_count = 0;
       scene* active_scene = detail::get_active_scene();

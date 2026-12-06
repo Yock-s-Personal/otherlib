@@ -53,6 +53,12 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64> NativeRevision;
     [NativeFunction("SceneGetName")]
     internal static unsafe delegate* unmanaged[Cdecl]<byte*> NativeGetName;
+    [NativeFunction("SceneGetClearColor")]
+    internal static unsafe delegate* unmanaged[Cdecl]<float*, void> NativeGetClearColor;
+    [NativeFunction("SceneSetClearColor")]
+    internal static unsafe delegate* unmanaged[Cdecl]<float, float, float, float, void> NativeSetClearColor;
+    [NativeFunction("SceneIsPlaying")]
+    internal static unsafe delegate* unmanaged[Cdecl]<NativeBool32> NativeIsPlaying;
     [NativeFunction("SceneGetTopIds")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64*, int*, int, void> NativeGetTopIds;
 
@@ -206,6 +212,27 @@ namespace Other
     public static string Name
     {
       get { unsafe { return Utf8Arg.Read(NativeGetName()); } }
+    }
+
+    /// what the scene is cleared to before it is drawn: what shows where nothing is
+    public static Color ClearColor
+    {
+      get
+      {
+        unsafe
+        {
+          float* color = stackalloc float[4];
+          NativeGetClearColor(color);
+          return new Color(color[0], color[1], color[2], color[3]);
+        }
+      }
+      set { unsafe { NativeSetClearColor(value.R, value.G, value.B, value.A); } }
+    }
+
+    /// the scene is being played, and not edited
+    public static bool IsPlaying
+    {
+      get { unsafe { return NativeIsPlaying(); } }
     }
 
     /// the objects at the top of the scene, in its order

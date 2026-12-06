@@ -90,4 +90,35 @@ public static class AssetApiProbe
   }
 
   public static int SetColour(float r, float g, float b, float a) => Material.Of(Walker)?.Set("base_color", new Vec4(r, g, b, a)) == true ? 1 : 0;
+
+  /// a file read whole by its path: 0 the material's, 1 a path that leads nowhere. part 0
+  ///  how many bytes it is, 1 what they add up to, 2 whether its text is those bytes. -1
+  ///  when nothing was read
+  public static int Read(int which, int part)
+  {
+    string path = which == 0 ? kHull : "heldassets://nothing.bin";
+    byte[] bytes = Assets.ReadBytes(path);
+    if (bytes == null)
+    {
+      return -1;
+    }
+    switch (part)
+    {
+      case 0: return bytes.Length;
+      case 1:
+        int sum = 0;
+        foreach (byte one in bytes)
+        {
+          sum += one;
+        }
+        return sum;
+      default: return Assets.ReadText(path) == System.Text.Encoding.UTF8.GetString(bytes) ? 1 : 0;
+    }
+  }
+
+  /// the hold told to read its file again. 1 when it was
+  public static int Reload(int which) => Held(which).Reload() ? 1 : 0;
+
+  /// a mesh let go by its name: 0 the one the suite made, 1 one nothing was made under
+  public static int ReleaseMesh(int which) => new Mesh(which == 0 ? "probe-mesh" : "probe-no-mesh").Release() ? 1 : 0;
 }

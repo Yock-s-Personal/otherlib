@@ -31,6 +31,7 @@ namespace other {
   }  // namespace detail
 
   struct pipeline_definition;
+  struct material;
 
   class scene;
 
@@ -126,6 +127,17 @@ namespace other {
     natural_t load_asset(const filepath& file_path, load_completion_callback on_complete = nullptr);
     natural_t load_asset(const std::string_view engine_path, load_completion_callback on_complete = nullptr);
     natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
+    /// a texture a script made, rgba8 row by row. its name is its asset: made again once
+    ///  loaded its pixels are changed where they are, and 0 comes back if that failed. main thread only
+    natural_t add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings);
+    /// writes a rectangle (x, y, width, height) of a loaded texture a script made. false while
+    ///  it is not loaded: the whole of it is given to add_texture_asset then
+    bool update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels);
+    /// a material a script made. it is the renderer's at once, so a value of it can be set in
+    ///  the call after; made again under its name it is the same asset with the values given
+    natural_t add_material_asset(const std::string& name, material mat);
+    /// the path an asset made in memory under that name is held by, made or not
+    std::string memory_asset_path(asset::type kind, const std::string_view name) const;
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);
     natural_t add_rendering_pipeline_asset(const std::string_view name, const pipeline_definition& definition);
     void unload_asset(natural_t asset_id);
@@ -296,6 +308,9 @@ namespace other {
     /// unload requests that arrived while the asset was still loading; drained by
     /// update_pipelines once the load settles
     ostd::queue<natural_t> pending_unloads;
+    /// a mesh or texture made again under the name of one that is held, by the held one's id. it
+    ///  takes that asset's place once the asset is loaded; made a third time, only the newest waits
+    ostd::unordered_map<natural_t, scope<asset_pipeline>> replacements;
 
     std::string default_mount = "assets";
 
@@ -320,6 +335,11 @@ namespace other {
     }
 
     void begin_load(ostd::map<natural_t, pipeline_context>::iterator pipeline_it, ostd::unordered_map<natural_t, asset_state_machine>::iterator state_it);
+    /// unloads a loaded asset and loads it again with the pipeline given, or with a new one of its kind
+    void refresh_asset(natural_t asset_id, scope<asset_pipeline> pipeline);
+    void begin_replacements();
+    /// begins the load of an asset with no file, held under its stable id and the path made of its name
+    natural_t add_memory_asset(asset::type kind, natural_t stable, const std::string& name, scope<asset_pipeline> pipeline);
     ostd::unordered_map<natural_t, asset>::iterator begin_unload(natural_t asset_id);
 
     asset* find_asset_by_path(const filepath& file_path) const;

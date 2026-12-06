@@ -20,6 +20,12 @@ namespace other {
   class scene;
   struct pipeline_definition;
 
+  namespace texture_importer {
+
+    struct texture_settings;
+
+  }  // namespace texture_importer
+
   class asset_pipeline {
     OTHER_ENVIRONMENT_INTERFACE("Asset", "Pipeline", event_system*, asset_handler*);
 
@@ -41,6 +47,7 @@ namespace other {
 
     static scope<asset_pipeline> get_asset_pipeline(event_system* events, asset_handler* handler, asset::type type);
     static scope<asset_pipeline> get_model_source_pipeline(event_system* events, asset_handler* handler, const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
+    static scope<asset_pipeline> get_texture_pipeline(event_system* events, asset_handler* handler, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings);
     static scope<asset_pipeline> get_scene_pipeline(event_system* events, asset_handler* handler, scene* scene_ptr);
     static scope<asset_pipeline> get_rendering_pipeline_pipeline(event_system* events, asset_handler* handler, const pipeline_definition& definition);
 

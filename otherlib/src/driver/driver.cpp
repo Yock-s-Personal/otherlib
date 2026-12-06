@@ -352,6 +352,16 @@ namespace other {
     return driver_kernel_ptr->get_core_system<asset_system>().add_model_source_asset(name, vertices, indices);
   }
 
+  natural_t driver::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
+    OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
+    return driver_kernel_ptr->get_core_system<asset_system>().add_texture_asset(name, size, pixels, settings);
+  }
+
+  bool driver::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
+    OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
+    return driver_kernel_ptr->get_core_system<asset_system>().update_texture_asset(asset_id, rect, pixels);
+  }
+
   natural_t driver::add_scene_asset(scene* scene_ptr, opt<filepath> scene_path) {
     OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
     return driver_kernel_ptr->get_core_system<asset_system>().add_scene_asset(scene_ptr, scene_path);

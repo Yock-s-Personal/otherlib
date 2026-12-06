@@ -119,6 +119,10 @@ namespace other {
     /// the project file a path stands for: the path itself when it is a file, or the .toml or
     ///  .oproj a folder holds under the folder's own name. empty when there is no such file
     static opt<filepath> find_project_file(const filepath& path);
+    /// the file or folder a project file names with no mount: in the project's own folder,
+    ///  else in the folder beside it, where `oecli new` writes paths from, else from the
+    ///  working folder. whole; nothing when it is in none of them
+    static opt<filepath> find_named_file(const filepath& project_folder, const filepath& written);
 
     void load_from_file(driver_kernel* kernel, const filepath& path);
     void generate_at(driver_kernel* kernel, const filepath& directory);
@@ -248,6 +252,11 @@ namespace other {
       std::string name;
       std::string working_directory;
     };
+
+    /// what the project file names, found: spelled as written when that leads to it from the
+    ///  working folder, whole when it does not, and as written when it is nowhere
+    filepath named_file(const filepath& written) const;
+    void read_script_file_lists(const toml::table& table);
 
     state current_state = EMPTY;
 

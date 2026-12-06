@@ -228,6 +228,42 @@ namespace {
     EXPECT_NE(captured_out.find(project_file.string()), std::string::npos);
   }
 
+  /// the folder passed, the folder of the project file passed, or the folder it is asked from
+  TEST_F(cli_tool_tests, open_starts_an_installed_editor_in_the_projects_own_folder) {
+    const filepath root = sandbox / "fake-sdk";
+    std::filesystem::create_directories(root / "cmake");
+    std::filesystem::create_directories(root / "resources");
+    write_file(root / "cmake" / "otherlib-config.cmake", "## marker\n");
+    write_file(root / "resources" / "editor-config.toml", "[application]\n");
+    ctx.env = locate_environment(root);
+    ASSERT_TRUE(ctx.env.found);
+    ASSERT_FALSE(ctx.env.in_source_tree);
+    const filepath editor = ctx.env.editor_executable("Release");
+    std::filesystem::create_directories(editor.parent_path());
+    write_file(editor, "stub");
+    ASSERT_TRUE(execute("create my-proj").success());
+
+    /// asked from inside the project, with no path and with a dot
+    const std::string own_folder = std::format("from cwd: {}\n", (sandbox / "my-proj").string());
+    ctx.working_directory = sandbox / "my-proj";
+    for (const std::string_view line : { "open --dry-run --config Release", "open . --dry-run --config Release" }) {
+      captured_out.clear();
+      const tool_result opened = execute(line);
+      ASSERT_TRUE(opened.success()) << opened.message;
+      EXPECT_NE(captured_out.find(own_folder), std::string::npos) << line << "\n"
+                                                                  << captured_out;
+    }
+    /// and from somewhere else, by its folder and by its file
+    ctx.working_directory = sandbox;
+    for (const std::string_view line : { "open my-proj --dry-run --config Release", "open my-proj/my-proj.toml --dry-run --config Release" }) {
+      captured_out.clear();
+      const tool_result opened = execute(line);
+      ASSERT_TRUE(opened.success()) << opened.message;
+      EXPECT_NE(captured_out.find(own_folder), std::string::npos) << line << "\n"
+                                                                  << captured_out;
+    }
+  }
+
   TEST_F(cli_tool_tests, dev_tools_require_an_environment) {
     ctx.env = {};
     for (const std::string_view line : { "build --dry-run", "test --dry-run", "run --dry-run", "install --dry-run", "package --dry-run" }) {

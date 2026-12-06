@@ -210,12 +210,13 @@ namespace other {
                                               ctx.env.in_source_tree ? "" : " (reinstall the SDK; the editor and its config ship together)"));
       }
 
-      /// the editor resolves engine resources relative to its working directory, so it
-      ///  always launches from the environment root; the project rides along via -f
+      /// an installed editor works in the project's own folder, however the project was named
+      ///  and wherever it was asked from. the source tree's editor finds the engine's resources
+      ///  from where it starts, and stays
       const process_launch launch = {
         .executable = editor.executable,
         .arguments = { ctx.env.editor_config.string(), "-f", project_file.string() },
-        .working_directory = ctx.working_directory,
+        .working_directory = ctx.env.in_source_tree ? ctx.working_directory : project_file.lexically_normal().parent_path(),
         .wait_for_exit = wait_for_exit,
         .new_console = !wait_for_exit,
       };

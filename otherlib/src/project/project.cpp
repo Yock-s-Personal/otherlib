@@ -60,6 +60,44 @@ namespace other {
     return std::nullopt;
   }
 
+  opt<filepath> project::find_named_file(const filepath& project_folder, const filepath& written) {
+    if (written.empty() || written.string().contains(file_system::kPathSeparator)) {
+      return std::nullopt;
+    }
+    std::error_code ec;
+    if (written.is_absolute()) {
+      return std::filesystem::exists(written, ec) ? opt<filepath>{ written } : std::nullopt;
+    }
+    /// never the working folder first: the same file is found wherever the process was started
+    for (const filepath& from : { project_folder, project_folder.parent_path(), std::filesystem::current_path(ec) }) {
+      const filepath candidate = (from / written).lexically_normal();
+      if (!from.empty() && std::filesystem::exists(candidate, ec)) {
+        return candidate;
+      }
+    }
+    return std::nullopt;
+  }
+
+  filepath project::named_file(const filepath& written) const {
+    const opt<filepath> found = find_named_file(project_folder, written);
+    if (!found.has_value()) {
+      return written;
+    }
+    std::error_code ec;
+    return std::filesystem::equivalent(written, *found, ec) ? written : *found;
+  }
+
+  void project::read_script_file_lists(const toml::table& table) {
+    lua_files = read_project_lua_files(table);
+    lua_behavior_folders = read_project_lua_behavior_folders(table);
+    input_maps_listed = read_project_input_maps(table);
+    for (ostd::vector<filepath>* list : { &lua_files, &lua_behavior_folders, &input_maps_listed }) {
+      for (filepath& entry : *list) {
+        entry = named_file(entry);
+      }
+    }
+  }
+
   void project::load_from_file(driver_kernel* kernel, const filepath& path) {
     OTHER_ASSERT(kernel != nullptr, "Driver kernel is null in process_project_file.");
 
@@ -418,9 +456,7 @@ namespace other {
 
     /// read again whatever they were: the project system runs the project's Lua again
     ///  when the list is not the one it ran
-    lua_files = read_project_lua_files(table);
-    lua_behavior_folders = read_project_lua_behavior_folders(table);
-    input_maps_listed = read_project_input_maps(table);
+    read_script_file_lists(table);
     /// which assembly a type name means is taken as the file has it now: what was made
     ///  from the other is made again
     take_script_type_choices(table);
@@ -506,7 +542,7 @@ namespace other {
     }
 
     for (const project_scene_name& added : change->added) {
-      const filepath file{ added.path };
+      const filepath file = named_file(added.path);
       std::error_code ec;
       if (!std::filesystem::is_regular_file(file, ec)) {
         CORE_LOG_ERROR("[PROJECT] The project file changed on disk: its new scene '{}' is not loaded, since there is no file '{}'.", added.name, added.path);
@@ -640,6 +676,10 @@ namespace other {
   std::string project::retry_scene(const std::string_view name) {
     PROFILE_SECTION("project::retry_scene");
     const std::string scene_name{ name };
+    /// a file that was nowhere when it was dropped may be in any place it is looked for now
+    if (const auto dropped = std::ranges::find(dropped_scenes, scene_name, &dropped_scene::name); dropped != dropped_scenes.end()) {
+      dropped->path = named_file(dropped->path);
+    }
     std::string why = retry_project_scene({ .scenes = scenes_in_project, .dropped = dropped_scenes, .errors = load_errors, .starting_scene_id = starting_scene_id }, scene_name, scene_names_read,
                                           graph_description.starting_scene);
     if (!why.empty()) {
@@ -881,7 +921,7 @@ namespace other {
       }
 
       std::string plugin_name = name_node.as_string()->get();
-      filepath plugin_path = perform_tag_replacement(path_node.as_string()->get());
+      filepath plugin_path = named_file(perform_tag_replacement(path_node.as_string()->get()));
       CORE_LOG_DEBUG("Project plugin specified in project file: '{}' at path '{}'", plugin_name, plugin_path.string());
       if (!std::filesystem::exists(plugin_path)) {
         CORE_LOG_ERROR("Plugin file '{}' specified in project file does not exist.", plugin_path.string());
@@ -1043,9 +1083,7 @@ namespace other {
 
   bool project::process_scripting_sections(const toml::table& table, driver_kernel* kernel) {
     PROFILE_SECTION("project::process_scripting_sections");
-    lua_files = read_project_lua_files(table);
-    lua_behavior_folders = read_project_lua_behavior_folders(table);
-    input_maps_listed = read_project_input_maps(table);
+    read_script_file_lists(table);
     /// before any script assembly of the project is loaded, so a name means its type from the first
     take_script_type_choices(table);
     CORE_LOG_DEBUG("The project names {} Lua file(s) and {} folder(s) of Lua behaviors", lua_files.size(), lua_behavior_folders.size());
@@ -1079,7 +1117,7 @@ namespace other {
 
       CORE_LOG_DEBUG("Processing scripting entry with key '{}'", k);
       if (k == "cs_project" && value.is_string()) {
-        project_scripts.csproject_path = value.as_string()->get();
+        project_scripts.csproject_path = named_file(value.as_string()->get());
         waiting_for_script_load = true;
       }
     });
@@ -1089,14 +1127,14 @@ namespace other {
     const auto assembly = scripting_table->get("assembly");
     if (assembly && assembly->is_string()) {
       /// written like any asset path: tags are replaced and a mount is followed. with no mount
-      ///  it is a path from the working directory, as cs_project beside it is
+      ///  it is found as cs_project beside it is
       const std::string written = perform_tag_replacement(assembly->as_string()->get());
       if (written.contains(file_system::kPathSeparator)) {
         /// kept as written when the mount or the file is not there, so the error names it
         const asset_path mounted = resolve_asset_path(written);
         prebuilt_assembly = mounted.found() ? mounted.resolved : filepath{ written };
       } else {
-        prebuilt_assembly = written;
+        prebuilt_assembly = named_file(written);
       }
       project_scripts.csproject_path.clear();
       waiting_for_script_load = true;
@@ -1179,7 +1217,7 @@ namespace other {
 
       scenes_in_project.push_back({
         .name = name_node.as_string()->get(),
-        .path = filepath(path_node.as_string()->get()),
+        .path = named_file(path_node.as_string()->get()),
         // might get overwritten if binary scene file with baked id
         .scene_id = FNV(filepath(path_node.as_string()->get()).filename().stem().string()),
       });

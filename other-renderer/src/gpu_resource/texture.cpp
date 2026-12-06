@@ -220,6 +220,22 @@ namespace other {
     subsystem<renderer_backend>::get()->api()->upload_texture(handle(), get_type(), get_format(), mip_levels, generate_mips, size, depth, data, data_size);
   }
 
+  bool texture::update(const glm::ivec4& rect, const void* pixels, size_t byte_count) {
+    PROFILE_SECTION("texture::update");
+    if (pixels == nullptr || byte_count == 0) {
+      CORE_LOG_ERROR("Invalid texture data: data pointer is null or size is zero.");
+      return false;
+    }
+
+    if (rect.x < 0 || rect.y < 0 || rect.z <= 0 || rect.w <= 0 || rect.x + rect.z > size.x || rect.y + rect.w > size.y) {
+      CORE_LOG_ERROR("A rectangle of {} by {} pixels at ({}, {}) is not inside a texture of {} by {}.", rect.z, rect.w, rect.x, rect.y, size.x, size.y);
+      return false;
+    }
+
+    subsystem<renderer_backend>::get()->api()->update_texture(handle(), get_type(), get_format(), rect, generate_mips, pixels, byte_count);
+    return true;
+  }
+
   ImTextureID texture::get_imgui_texture_id() {
     return (ImTextureID)(uintptr_t)subsystem<renderer_backend>::get()->api()->get_texture_gpu_resource(handle());
   }

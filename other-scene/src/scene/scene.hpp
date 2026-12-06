@@ -27,6 +27,7 @@ namespace other {
 
   struct udp_handle;
   struct physics_component;
+  struct camera_component;
   class graph_player;
 
   /// a clip that does not loop came to its end
@@ -305,6 +306,8 @@ namespace other {
     ///  has not, or one with no camera
     natural_t main_camera() const;
     bool set_main_camera(natural_t object_id);
+    /// the cameras of active objects that draw into a texture (target_asset_id)
+    ostd::vector<camera_component*> target_cameras();
 
     /// a message to the object's scripts: each of its behaviours that is running is asked
     ///  at once, and how many took it comes back. 0 for an object with none, and for one

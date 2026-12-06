@@ -101,6 +101,17 @@ namespace other {
 
     static void apply_uniforms(shader& s, const ostd::map<std::string, value>& uniforms);
 
+    /// a value a pass's shader is given each frame, after what the pipeline's file sets for
+    ///  it, until it is cleared: kept when the pipeline is made again. false for a pass the
+    ///  pipeline has not, and for a value of another kind than the file sets under the name
+    bool set_pass_value(const std::string_view pass, const std::string_view name, const value& val);
+    /// what was set, else what the file sets. nothing where neither does
+    opt<value> pass_value(const std::string_view pass, const std::string_view name) const;
+    bool clear_pass_value(const std::string_view pass, const std::string_view name);
+    void clear_pass_values() { set_values.clear(); }
+    /// in the order the file has them
+    ostd::vector<std::string> get_pass_names() const;
+
    private:
     struct named_resource {
       std::string name;
@@ -130,6 +141,8 @@ namespace other {
     opt<resource_handle> quad_mesh_handle;
 
     ostd::map<natural_t, pass_runtime> pass_runtimes;
+    /// by a pass's name, and in it by the value's
+    ostd::map<std::string, ostd::map<std::string, value>> set_values;
 
     /// packed param blobs per material key, invalidated by material revision bumps (reload)
     ///  and cleared on pipeline rebuild/reload (the layout itself may have changed)

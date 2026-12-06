@@ -2103,6 +2103,25 @@ namespace other {
     return nullptr;
   }
 
+  ostd::vector<camera_component*> scene::target_cameras() {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION_VERBOSE("scene::target_cameras");
+    ostd::vector<camera_component*> found;
+    if (storage == nullptr) {
+      return found;
+    }
+    storage->registry.view<object_handle, camera_component>().each([this, &found](entt::entity entity, object_handle& handle, camera_component& held) {
+      if (held.target_asset_id == 0) {
+        return;
+      }
+      const scene_object* object = find_object(handle.id);
+      if (object != nullptr && object->active_in_scene) {
+        found.push_back(&held);
+      }
+    });
+    return found;
+  }
+
   const camera* scene::get_primary_camera() const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_primary_camera_const");

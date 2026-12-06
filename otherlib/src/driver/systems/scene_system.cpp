@@ -34,6 +34,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/game_input.hpp"
 #include "scripting/scene_interface.hpp"
+#include "scripting/script_pipelines.hpp"
 #include "scripting/script_storage.hpp"
 #include "scripting/script_waits.hpp"
 #include "scripting/script_window.hpp"
@@ -1224,6 +1225,8 @@ namespace other {
       /// what the play's scripts kept is in its files, and the next play reads them
       script_storage::end_play();
       script_waits::end_play();
+      /// what the play's scripts set for a pipeline's passes is not the next play's
+      script_pipelines::clear_values();
       get_driver().on_scene_stopped(active_scene->id);
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();

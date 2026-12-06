@@ -22,6 +22,25 @@ namespace other {
     nbool32 native_camera_screen_ray(natural_t camera, float x, float y, float* out_line);
     /// point and out_point are 3 numbers each
     nbool32 native_camera_world_to_screen(natural_t camera, const float* point, float* out_point);
+    /// the scene is drawn from the object's camera into a texture a script made; asset 0
+    ///  stops it. false for an object with no camera, and for an asset that is no such texture
+    nbool32 native_camera_set_target(natural_t object_id, natural_t texture_asset);
+    /// the texture's path; empty for none
+    const char* native_camera_target(natural_t object_id);
+
+    int32_t native_renderer_pipeline_count();
+    const char* native_renderer_pipeline_name(int32_t index);
+    int32_t native_renderer_pass_count(const char* pipeline);
+    const char* native_renderer_pass_name(const char* pipeline, int32_t index);
+    /// 1 to 4 numbers. false for a pipeline or a pass there is not, and for a value of
+    ///  another kind than the pipeline's file sets under the name
+    nbool32 native_renderer_set_value(const char* pipeline, const char* pass, const char* name, int32_t count, const float* numbers);
+    nbool32 native_renderer_set_whole(const char* pipeline, const char* pass, const char* name, int32_t number);
+    /// how many numbers were written, of at most 4: what a script set, else what the
+    ///  pipeline's file sets. 0 where the pass is given nothing under the name
+    int32_t native_renderer_get_value(const char* pipeline, const char* pass, const char* name, float* out_numbers);
+    nbool32 native_renderer_clear_value(const char* pipeline, const char* pass, const char* name);
+    void native_renderer_clear_values();
 
     void native_window_size(int32_t* out_size);
     nbool32 native_window_set_size(int32_t width, int32_t height);

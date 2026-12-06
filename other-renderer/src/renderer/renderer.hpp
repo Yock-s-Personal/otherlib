@@ -142,6 +142,10 @@ namespace other {
     ///  pipeline run once more with them and its camera, and the picture copied into its
     ///  texture. after begin_frame and before render, whose things are as they were after
     void render_view(viewport& view, render_data& data);
+    /// draws the scene once more from another camera, through every pipeline up to the one
+    ///  named, and puts that one's picture into a texture of any size. after begin_frame and
+    ///  before render. false where there is no scene, no such pipeline or no texture
+    bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target);
     void present_texture(const resource_handle& handle);
     void end_frame();
 

@@ -933,7 +933,7 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest) {
+  void opengl_api::copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows) {
     PROFILE_SECTION("opengl_api::copy_texture_scaled");
     PROFILE_GPU_SECTION("opengl_api::copy_texture_scaled");
     const auto src_itr = gpu_resources.find(src.id);
@@ -959,12 +959,15 @@ namespace other {
     while (halvings < 3 && (size.x << (halvings + 1)) <= src_rect.z && (size.y << (halvings + 1)) <= src_rect.w) {
       ++halvings;
     }
+    /// read from its last row to its first, the stretch writes the rows the other way up
+    const int32_t first_row = flip_rows ? src_rect.y + src_rect.w : src_rect.y;
+    const int32_t last_row = flip_rows ? src_rect.y : src_rect.y + src_rect.w;
 
     debug_group_begin("Scaled Copy");
     glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, src_itr->second, 0);
     if (halvings == 0) {
       glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
-      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, src_rect.y, src_rect.x + src_rect.z, src_rect.y + src_rect.w, 0, 0, size.x, size.y,
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, first_row, src_rect.x + src_rect.z, last_row, 0, 0, size.x, size.y,
                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
     } else {
       const glm::ivec3 wanted = { size.x << halvings, size.y << halvings, halvings + 1 };
@@ -977,10 +980,13 @@ namespace other {
         scaled_scratch_size = wanted;
       }
       glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, 0);
-      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, src_rect.y, src_rect.x + src_rect.z, src_rect.y + src_rect.w, 0, 0, wanted.x, wanted.y,
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, src_rect.x, first_row, src_rect.x + src_rect.z, last_row, 0, 0, wanted.x, wanted.y,
                              GL_COLOR_BUFFER_BIT, GL_LINEAR);
       glGenerateTextureMipmap(scaled_scratch_texture);
       glCopyImageSubData(scaled_scratch_texture, GL_TEXTURE_2D, halvings, 0, 0, 0, dest_itr->second, GL_TEXTURE_2D, 0, 0, 0, 0, size.x, size.y, 1);
+    }
+    if (dest_texture->second.get_mips() > 1 || dest_texture->second.generated_mips()) {
+      glGenerateTextureMipmap(dest_itr->second);
     }
     /// neither texture is kept hold of: either may be gone before the next copy
     glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);

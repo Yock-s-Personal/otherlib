@@ -22,9 +22,12 @@
 #include "gpu_resource/texture.hpp"
 #include "model/model_source.hpp"
 #include "model/vertex.hpp"
+#include "renderer/pipeline_definition.hpp"
+#include "renderer/render_pipeline.hpp"
 
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/camera_component.hpp"
 #include "object/render_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_text_component.hpp"
@@ -32,6 +35,8 @@
 
 #include "scripting/script_assets.hpp"
 #include "scripting/script_audio.hpp"
+#include "scripting/script_camera.hpp"
+#include "scripting/script_pipelines.hpp"
 
 #include "audio/audio_environment.hpp"
 #include "audio/audio_test_fixtures.hpp"
@@ -468,6 +473,90 @@ namespace other {
     EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ReleaseOwn"), 1);
     EXPECT_TRUE(rig->unloaded(own_id));
     EXPECT_EQ(renderer->get_material(own_hash), nullptr);
+  }
+
+  TEST_F(script_asset_tests, a_camera_is_given_a_texture_a_script_made_to_draw_into) {
+    walker_scene scene;
+    let_the_renderer_make_textures();
+    scene.s.add_component<camera_component>(scene.s.find_object(scene.walker));
+    camera_component* camera = scene.s.get_component<camera_component>(scene.walker);
+    ASSERT_NE(camera, nullptr);
+    EXPECT_TRUE(scene.s.target_cameras().empty());
+
+    /// a texture not yet applied is applied, and is the camera's
+    ASSERT_EQ(csharp<int32_t>("RenderApiProbe", "DrawInto"), 1);
+    const asset* screen = rig->handler->get_asset_by_virtual_path("assets://textures/probe-screen.texture");
+    ASSERT_NE(screen, nullptr);
+    const natural_t screen_id = screen->id;
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+    ASSERT_EQ(scene.s.target_cameras().size(), 1u);
+    EXPECT_EQ(scene.s.target_cameras().front(), camera);
+
+    /// an asset of another kind, a file's, and an object with no camera are refused
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(hull));
+    EXPECT_FALSE(script_camera::set_target(scene.walker, hull));
+    EXPECT_FALSE(script_camera::set_target(scene.s.create_object("Bare").id, screen_id));
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+    EXPECT_EQ(script_camera::target(scene.walker), screen_id);
+
+    /// given nothing, it draws into nothing
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoNothing"), 1);
+    EXPECT_EQ(camera->target_asset_id, 0u);
+    EXPECT_TRUE(scene.s.target_cameras().empty());
+
+    /// the texture let go while the camera has it: the camera is left with its id, which
+    ///  whatever draws finds no asset under
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoAndLetGo"), 1);
+    EXPECT_TRUE(rig->unloaded(screen_id));
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+  }
+
+  TEST_F(script_asset_tests, a_pass_is_given_a_value_by_a_script_over_its_files_until_cleared) {
+    walker_scene scene;
+    pipeline_definition def;
+    def.name = "probe-pipeline";
+    pipeline_pass_definition light;
+    light.name = "probe-light";
+    pipeline_pass_definition tone;
+    tone.name = "probe-tone";
+    tone.uniforms[FNV("probe-tone.OE_exposure")] = pass_uniform_definition{ .pass_name = "probe-tone", .name = "OE_exposure", .val = value{ 0.6f } };
+    def.passes.push_back(light);
+    def.passes.push_back(tone);
+    render_pipeline held{ def };
+    render_pipeline* const pipelines[] = { &held };
+    detail::set_pipelines_for_bindings(pipelines);
+
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "NamesAre"), 1);
+
+    /// what the file sets is read until a script sets another, and again once that is cleared
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposure", 1.5f), 1);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 1.5f, 1e-6f);
+    ASSERT_TRUE(held.pass_value("probe-tone", "OE_exposure").has_value());
+    EXPECT_EQ(held.pass_value("probe-tone", "OE_exposure")->type(), value_type::FLOAT);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposureOfAnotherKind"), 0);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 1.5f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearExposure"), 1);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearExposure"), 0);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+
+    /// each kind under a name the file does not set, and nothing where there is no pass
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetEachKind"), 1);
+    ASSERT_TRUE(held.pass_value("probe-light", "steps").has_value());
+    EXPECT_EQ(held.pass_value("probe-light", "steps")->type(), value_type::INT32);
+    ASSERT_TRUE(held.pass_value("probe-light", "tint").has_value());
+    EXPECT_EQ(held.pass_value("probe-light", "tint")->type(), value_type::VEC3);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetWhereThereIsNone"), 0);
+    EXPECT_FALSE(held.pass_value("nothing", "tint").has_value());
+
+    /// all of it cleared at once, as a play's stop does
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposure", 2.f), 1);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearAll"), 1);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+    EXPECT_FALSE(held.pass_value("probe-light", "tint").has_value());
+
+    detail::set_pipelines_for_bindings({});
   }
 
   TEST_F(script_asset_tests, a_file_is_read_whole_by_its_path) {

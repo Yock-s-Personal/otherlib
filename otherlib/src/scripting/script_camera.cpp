@@ -13,6 +13,7 @@
 #include "driver/driver.hpp"
 #include "driver/systems/rendering_system.hpp"
 #include "scripting/other_abi.hpp"
+#include "scripting/script_assets.hpp"
 
 namespace other {
   namespace detail {
@@ -87,6 +88,31 @@ namespace other {
         return std::nullopt;
       }
       return seen_through->world_to_screen(point, picture);
+    }
+
+    bool set_target(const natural_t camera_object, const natural_t texture_asset) {
+      scene* active = abi::oe_scene_or_none();
+      if (active == nullptr || !active->has_object(camera_object) || !active->has_component<camera_component>(camera_object)) {
+        return false;
+      }
+      if (texture_asset != 0) {
+        asset_handler* assets = script_assets::handler();
+        const asset* made = assets != nullptr ? assets->get_asset(texture_asset) : nullptr;
+        /// a file's texture is the file's: drawn into, it would not be the file's picture
+        if (made == nullptr || made->asset_type != asset::TEXTURE || !made->load_path.empty()) {
+          return false;
+        }
+      }
+      active->get_component<camera_component>(camera_object)->target_asset_id = texture_asset;
+      return true;
+    }
+
+    natural_t target(const natural_t camera_object) {
+      scene* active = abi::oe_scene_or_none();
+      if (active == nullptr || !active->has_object(camera_object) || !active->has_component<camera_component>(camera_object)) {
+        return 0;
+      }
+      return active->get_component<camera_component>(camera_object)->target_asset_id;
     }
 
   }  // namespace script_camera

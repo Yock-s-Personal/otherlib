@@ -80,6 +80,13 @@ namespace other {
           return out;
         }
 
+        /// what a slot says of an asset a script made: it is held in memory and has no file to name
+        constexpr std::string_view kGenerated = "<generated>";
+
+        std::string name_shown(const asset& held) {
+          return held.load_path.empty() ? std::string{ kGenerated } : held.load_path.filename().string();
+        }
+
         std::string display_name_for(natural_t asset_id, asset_handler* handler, asset_slot_state& out_state) {
           if (asset_id == 0) {
             out_state = asset_slot_state::EMPTY;
@@ -95,7 +102,7 @@ namespace other {
           }
           if (const asset* a = handler->get_loaded_asset(asset_id); a != nullptr) {
             out_state = asset_slot_state::FILLED;
-            return a->load_path.filename().string();
+            return name_shown(*a);
           }
           if (handler->get_asset_state(asset_id) == asset_state::ERROR_STATE) {
             out_state = asset_slot_state::INVALID;
@@ -103,7 +110,7 @@ namespace other {
           }
           out_state = asset_slot_state::LOADING;
           if (const asset* a = handler->get_asset(asset_id); a != nullptr) {
-            return a->load_path.filename().string();
+            return name_shown(*a);
           }
           return "Loading...";
         }
@@ -214,7 +221,12 @@ namespace other {
               shown.clear();
             }
             const asset_path found = find_asset_path(path);
-            known = shown.insert_or_assign(path, shown_asset{ .id = found.found() ? drvr->begin_asset_load(found.resolved) : 0, .asked_at = now }).first;
+            natural_t asked = found.found() ? drvr->begin_asset_load(found.resolved) : 0;
+            /// made by a script: there is no file to find, and its path is the one it is held under
+            if (const asset* made = asked == 0 ? handler->get_asset_by_virtual_path(path) : nullptr; made != nullptr && made->load_path.empty()) {
+              asked = made->id;
+            }
+            known = shown.insert_or_assign(path, shown_asset{ .id = asked, .asked_at = now }).first;
           }
           id = known->second.id;
         }
@@ -252,7 +264,7 @@ namespace other {
           ImGui::PushStyleColor(ImGuiCol_Button, colors::rgba_to_imvec4(colors::inspector::kFieldBG));
           ImGui::PushStyleColor(ImGuiCol_ButtonHovered, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
           ImGui::PushStyleColor(ImGuiCol_ButtonActive, colors::rgba_to_imvec4(colors::inspector::kComponentHeaderHover));
-          ImGui::PushStyleColor(ImGuiCol_Text, colors::rgba_to_imvec4(colors::inspector::kPropertyValueText));
+          ImGui::PushStyleColor(ImGuiCol_Text, colors::rgba_to_imvec4(display == kGenerated ? colors::kTextDisabled : colors::inspector::kPropertyValueText));
           ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
           ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.f);
 

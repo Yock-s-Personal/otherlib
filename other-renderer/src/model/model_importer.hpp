@@ -28,7 +28,9 @@ namespace other {
   };
 
   model_import_result import(const filepath& file_path, const import_limits& limits = {});
-  model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices);
+  /// a mesh from what a script gave. with no parts it is one submesh; a part that runs
+  ///  past the triangles is cut to them, and one left with none is not a submesh
+  model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices, std::span<const mesh_part> parts = {});
 
   namespace model_importer {
 

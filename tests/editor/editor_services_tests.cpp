@@ -369,7 +369,7 @@ namespace other {
 
   TEST_F(editor_services_tests, component_types_are_listed_added_and_removed_by_id) {
     edited_scene edited;
-    EXPECT_EQ(abi::oe_component_type_count(), 20);
+    EXPECT_EQ(abi::oe_component_type_count(), 21);
 
     uint64_t id = 0;
     nbool32 removable = true;
@@ -382,6 +382,75 @@ namespace other {
     EXPECT_STREQ(abi::oe_component_type_at(-1, &id, &removable), "");
 
     EXPECT_EQ(probe("ComponentTypes"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_the_browser_can_make_is_listed_in_order_asked_and_gone_when_disposed) {
+    edited_scene edited;
+    EXPECT_EQ(probe("AssetCreatorsAreListedAskedAndGone"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_an_assembly_declares_can_be_made_is_listed_with_no_call_written) {
+    edited_scene edited;
+    EXPECT_EQ(probe("DeclaredAssetCreatorIsListedAndAsked"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_the_menu_of_a_file_can_do_is_listed_for_its_kind_or_ending_run_and_gone_when_disposed) {
+    edited_scene edited;
+    EXPECT_EQ(probe("AssetActionsAreListedRunAndGone"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_an_assembly_declares_can_be_done_to_a_file_is_listed_with_no_call_written) {
+    edited_scene edited;
+    EXPECT_EQ(probe("DeclaredAssetActionIsListedAndRun"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_lua_says_can_be_made_is_in_the_one_list_and_goes_with_the_state) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    EXPECT_EQ(probe("LuaAssetCreatorCount"), 0);
+
+    project_lua lua(environment->config);
+    ASSERT_TRUE(run_lua(lua, services,
+                        "local editor = Other:Editor()\n"
+                        "table_maker = editor:AddAssetCreator{ menu = 'Probe Lua/Table', ending = '.tbl', order = 3, make = function(file)\n"
+                        "  asked = (asked or 0) + 1\n"
+                        "  last_file = file\n"
+                        "  if file:find('refuse') then return 'not that one' end\n"
+                        "  if file:find('false') then return false end\n"
+                        "  if file:find('throw') then error('not today') end\n"
+                        "end }\n"
+                        "plain_maker = editor:AddAssetCreator{ menu = 'Probe Lua/Plain', make = function() return true end }\n"
+                        "no_name = editor:AddAssetCreator{ make = function() end }\n"
+                        "nothing_to_make = editor:AddAssetCreator{ menu = 'Probe Lua/Nothing' }\n"
+                        "no_last_name = editor:AddAssetCreator{ menu = 'Probe Lua/', make = function() end }\n"
+                        "function take_plain_out() taken = editor:RemoveAssetCreator(plain_maker) end\n"))
+      << lua.error();
+    EXPECT_NE(global(lua, "table_maker", 0), 0);
+    EXPECT_NE(global(lua, "plain_maker", 0), 0);
+    EXPECT_EQ(global(lua, "no_name", -1), 0);
+    EXPECT_EQ(global(lua, "nothing_to_make", -1), 0);
+    EXPECT_EQ(global(lua, "no_last_name", -1), 0);
+    EXPECT_EQ(services.asset_creators.count(), 2u);
+
+    EXPECT_EQ(probe("LuaAssetCreatorCount"), 2);
+    EXPECT_EQ(probe("LuaAssetCreatorIsListedAndAsked"), 1);
+    EXPECT_EQ(global(lua, "asked", 0), 4);
+    EXPECT_TRUE(global(lua, "last_file", std::string{}).ends_with("throw.tbl")) << "it is given the whole file";
+    EXPECT_TRUE(lua.is_open()) << "one that failed does not close the state";
+
+    /// one taken out is out of the list, and the other stays
+    ASSERT_TRUE(lua.call_function("take_plain_out"));
+    EXPECT_TRUE(global(lua, "taken", false));
+    EXPECT_EQ(probe("LuaAssetCreatorCount"), 1);
+
+    /// the state goes, and what it said can be made with it
+    lua.close();
+    EXPECT_EQ(services.asset_creators.count(), 0u);
+    EXPECT_EQ(probe("LuaAssetCreatorCount"), 0);
+
+    /// run again there is one of each, not two
+    ASSERT_TRUE(lua.open()) << lua.error();
+    EXPECT_EQ(probe("LuaAssetCreatorCount"), 2);
   }
 
   TEST_F(editor_services_tests, playback_and_saving_are_asked_of_the_driver) {
@@ -860,6 +929,39 @@ namespace other {
     lua.set_files(files);
     ASSERT_TRUE(lua.open()) << lua.error();
     EXPECT_TRUE(global(lua, "no_editor", false));
+  }
+
+  TEST_F(editor_services_tests, the_selection_stays_on_its_object_where_two_have_one_name) {
+    edited_scene edited;
+    editor_services& services = edited.services;
+    scene& s = edited.s;
+    /// a second object named as the first is: by its name it is never the one found
+    const natural_t twin = s.create_object("First").id;
+    const natural_t twins_file_id = s.find_object(twin)->file_id;
+    services.tick_edit_tracker();
+
+    services.begin_edit("Move Second");
+    s.get_transform(edited.second).local_position = { 2.f, 0.f, 0.f };
+    services.end_edit();
+    services.set_selection(twin);
+    ASSERT_TRUE(services.can_undo_scene_edit());
+    services.undo_scene_edit();
+    ASSERT_EQ(services.current_selection.objects.size(), 1u);
+    const scene_object* after_undo = s.find_object(services.active_selection());
+    ASSERT_NE(after_undo, nullptr);
+    EXPECT_EQ(after_undo->file_id, twins_file_id);
+    EXPECT_NE(after_undo, s.find_object(std::string_view{ "First" }));
+
+    /// and over a play and a stop
+    services.capture_playback_selection();
+    s.play();
+    s.stop();
+    services.restore_playback_selection();
+    ASSERT_EQ(services.current_selection.objects.size(), 1u);
+    const scene_object* after_stop = s.find_object(services.active_selection());
+    ASSERT_NE(after_stop, nullptr);
+    EXPECT_EQ(after_stop->file_id, twins_file_id);
+    EXPECT_NE(after_stop, s.find_object(std::string_view{ "First" }));
   }
 
 }  // namespace other

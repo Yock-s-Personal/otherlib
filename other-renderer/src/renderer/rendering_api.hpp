@@ -149,8 +149,9 @@ namespace other {
     virtual void blit_texture(const blit_data& src, const blit_data& dest, const glm::ivec3& size) = 0;
     /// copies a rectangle of one texture (x, y, width, height, in its pixels) over the
     ///  whole of another of another size, smoothly: a small picture of a large one. the
-    ///  one written to is RGBA8
-    virtual void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest) = 0;
+    ///  one written to is RGBA8, and its mipmaps are made again. flip_rows turns a drawn
+    ///  picture, whose first row is its lowest, into what an image file's texture is
+    virtual void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows = false) = 0;
     virtual void present_texture(const resource_handle& handle) = 0;
 
     virtual void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) = 0;

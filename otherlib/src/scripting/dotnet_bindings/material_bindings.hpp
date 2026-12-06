@@ -45,6 +45,10 @@ namespace other {
     const char* native_material_get_texture(natural_t material, const char* slot);
     /// false for a material that is no script's own: a file's is let go by what holds it
     nbool32 native_material_release(natural_t material);
+    /// the material as it is now, written as a file of declarations (.oass) at a path a
+    ///  script's file is written by, a slot's file named from the written file's folder.
+    ///  empty when it was written; otherwise why it was not
+    const char* native_material_save(natural_t material, const char* path);
 
     /// what a pipeline has its materials say, in its order. 0 for a pipeline that is not
     ///  there or declares nothing of materials

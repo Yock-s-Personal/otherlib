@@ -69,6 +69,10 @@ namespace other {
   asset_path find_asset_path(const std::string_view raw, const filepath& referencing_file = {});
   /// the same, with a path that leads nowhere logged as an error
   asset_path resolve_asset_path(const std::string_view raw, const filepath& referencing_file = {});
+  /// where a path is written: through its mount when it names one, as it is when it is
+  ///  absolute, and from the project's folder otherwise (the working folder where there
+  ///  is no project). the file need not be there. logs nothing
+  asset_path find_write_path(const std::string_view raw);
 
   std::string normalize_lexical(const filepath& p);
 

@@ -5,14 +5,16 @@
 #define OTHER_RENDERER_MODEL_MODEL_SOURCE_HPP
 
 #include "core/defines.hpp"
+#include "core/ref.hpp"
 #include "core/ref_counted.hpp"
 
 #include "gpu_resource/material.hpp"
+#include "gpu_resource/renderer_resource.hpp"
 #include "model/model_data.hpp"
 
-#include "model.hpp"
-
 namespace other {
+
+  struct model;
 
   /// cpu-side model data plus the gpu handles for it; construction does no gpu work, so this is
   ///  buildable on any thread (renderer_backend::upload_model / destroy_model own the gpu half)

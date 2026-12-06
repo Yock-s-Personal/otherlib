@@ -3,6 +3,7 @@
  **/
 #include "serialization/scene_serializer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -25,7 +26,8 @@ namespace other {
       /// 2: an object says which prefab it is the top of, and which object of a prefab it was made from
       /// 3: the byte that said whether an object is visible says in its second bit that it
       ///  is switched off. what an older reader wrote is 0 or 1, and reads as switched on
-      constexpr uint16_t kSceneBinaryFormatVersion = 3;
+      /// 4: an object says the id it keeps in its scene's file
+      constexpr uint16_t kSceneBinaryFormatVersion = 4;
       constexpr uint8_t kObjectVisibleBit = 1;
       constexpr uint8_t kObjectInactiveBit = 2;
       constexpr uint16_t kOldestSceneBinaryFormatVersion = 1;
@@ -44,6 +46,7 @@ namespace other {
           .active = object->active,
           .prefab = object->prefab,
           .prefab_object = object->prefab_object,
+          .kept_id = object->file_id,
         };
 
         for (const component_codec& codec : component_codecs()) {
@@ -81,12 +84,41 @@ namespace other {
       return doc;
     }
 
+    ostd::map<natural_t, natural_t> number_by_kept_ids(scene_document& doc) {
+      PROFILE_SECTION("number_by_kept_ids");
+      ostd::map<natural_t, natural_t> ids = {};
+      ostd::set<natural_t> kept = {};
+      for (const object_record& record : doc.objects) {
+        if (record.kept_id == 0 || record.linked || !kept.insert(record.kept_id).second) {
+          return {};
+        }
+        ids[record.file_id] = record.kept_id;
+      }
+      for (object_record& record : doc.objects) {
+        record.file_id = record.kept_id;
+        if (const auto parent = ids.find(record.parent_file_id); parent != ids.end()) {
+          record.parent_file_id = parent->second;
+        }
+        for (component_record& component : record.components) {
+          const component_codec* codec = find_component_codec(component.key_hash);
+          if (codec != nullptr && codec->remap_objects != nullptr) {
+            /// every object of the scene is in the document: what names another is none's
+            component.payload = codec->remap_objects(component.payload, ids, /*keep_others=*/false);
+          }
+        }
+      }
+      return ids;
+    }
+
     namespace {
 
       /// the shared instantiation loop: records with parent_file_id 0 land under
-      /// @p root_parent (nullptr = scene root)
-      void instantiate_records(scene& s, const scene_document& doc, scene_object* root_parent,
-                               const codec_services& services, ostd::map<natural_t, natural_t>& id_remap) {
+      /// @p root_parent (nullptr = scene root). file_ids says the document is a scene's
+      ///  file, whose ids are the ones its objects keep
+      void instantiate_records(scene& s, const scene_document& doc, scene_object* root_parent, const codec_services& services,
+                               ostd::map<natural_t, natural_t>& id_remap, bool file_ids) {
+        /// a capture says the id each object keeps. in a file the ids are those ids
+        const bool captured = std::ranges::any_of(doc.objects, [](const object_record& record) -> bool { return record.kept_id != 0; });
         /// a behavior is told it is awake once every object of the document is made, not
         ///  while the ones after its own are still missing
         scripting_environment* script_env = subsystem<scripting_environment>::inert ? nullptr : subsystem<scripting_environment>::get();
@@ -109,6 +141,9 @@ namespace other {
           s.set_pending_object_source_id(record.file_id);
           scene_object& object = s.create_object(record.name, parent);
           id_remap[record.file_id] = object.id;
+          /// kept where no object of the scene has it: a duplicate keeps the new one it has
+          const natural_t in_a_file = file_ids ? record.file_id : 0;
+          s.keep_object_file_id(object.id, captured ? record.kept_id : in_a_file);
           /// before its components: a body made for what is switched off is made out of the world
           s.set_object_visible(object.id, record.visible);
           s.set_object_active(object.id, record.active);
@@ -163,9 +198,9 @@ namespace other {
         for (const std::string& warning : warnings) {
           CORE_LOG_ERROR("scene '{}': {}", doc.name, warning);
         }
-        instantiate_records(s, whole, nullptr, services, id_remap);
+        instantiate_records(s, whole, nullptr, services, id_remap, /*file_ids=*/true);
       } else {
-        instantiate_records(s, doc, nullptr, services, id_remap);
+        instantiate_records(s, doc, nullptr, services, id_remap, /*file_ids=*/true);
       }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
@@ -196,9 +231,9 @@ namespace other {
         for (const std::string& warning : warnings) {
           CORE_LOG_ERROR("'{}': {}", doc.name, warning);
         }
-        instantiate_records(s, whole, parent, services, id_remap);
+        instantiate_records(s, whole, parent, services, id_remap, /*file_ids=*/false);
       } else {
-        instantiate_records(s, doc, parent, services, id_remap);
+        instantiate_records(s, doc, parent, services, id_remap, /*file_ids=*/false);
       }
       if (out_id_remap != nullptr) {
         *out_id_remap = std::move(id_remap);
@@ -232,6 +267,7 @@ namespace other {
           write_raw<uint8_t>(static_cast<uint8_t>((record.visible ? kObjectVisibleBit : 0) | (record.active ? 0 : kObjectInactiveBit)), out);
           write_sized_string(record.prefab, out);
           write_raw<natural_t>(record.prefab_object, out);
+          write_raw<natural_t>(record.kept_id, out);
 
           OTHER_ASSERT(record.tags.size() <= std::numeric_limits<uint16_t>::max(), "too many tags on object '{}'", record.name);
           write_raw<uint16_t>(static_cast<uint16_t>(record.tags.size()), out);
@@ -302,6 +338,10 @@ namespace other {
           /// before version 2 no object was of a prefab
           if (format_version >= 2 && (!read_sized_string(bytes, offset, record.prefab) || !read_raw(bytes, offset, record.prefab_object))) {
             return scene_parse_result::fail(std::format("truncated scene binary (object '{}' prefab)", record.name));
+          }
+          /// before version 4 no object said the id it keeps
+          if (format_version >= 4 && !read_raw(bytes, offset, record.kept_id)) {
+            return scene_parse_result::fail(std::format("truncated scene binary (object '{}' kept id)", record.name));
           }
 
           if (record.file_id == 0 || !seen_ids.insert(record.file_id).second) {
@@ -617,6 +657,47 @@ namespace other {
 
     /// -- files -------------------------------------------------------------
 
+    namespace {
+
+      bool names_memory_asset(const scene_document& doc) {
+        return std::ranges::any_of(collect_scene_asset_refs(doc), [](const component_asset_ref& ref) -> bool { return asset::is_memory_path(ref.path); });
+      }
+
+      /// takes out of a document every reference to an asset made in memory, which no file
+      ///  can name. each is told an object that had any, and their paths. returns how many
+      size_t drop_memory_asset_refs(scene_document& doc, const std::function<void(const object_record&, const std::string&)>& each) {
+        size_t dropped = 0;
+        for (object_record& object : doc.objects) {
+          std::string paths = "";
+          const asset_path_rewrite_fn rewrite = [&dropped, &paths](const std::string& path) -> std::string {
+            if (!asset::is_memory_path(path)) {
+              return path;
+            }
+            ++dropped;
+            paths += std::format("{}'{}'", paths.empty() ? "" : ", ", path);
+            return "";
+          };
+          const auto rewrite_in = [&rewrite](ostd::vector<component_record>& components) {
+            for (component_record& component : components) {
+              const component_codec* codec = find_component_codec(component.key_hash);
+              if (codec != nullptr && codec->rewrite_asset_refs != nullptr) {
+                component.payload = codec->rewrite_asset_refs(component.payload, rewrite);
+              }
+            }
+          };
+          rewrite_in(object.components);
+          for (object_difference& differs : object.differs) {
+            rewrite_in(differs.components);
+          }
+          if (!paths.empty() && each != nullptr) {
+            each(object, paths);
+          }
+        }
+        return dropped;
+      }
+
+    }  // namespace
+
     scene_parse_result load_scene_document(const filepath& path) {
       PROFILE_SECTION("load_scene_document");
       std::ifstream in(path, std::ios::binary);
@@ -626,13 +707,18 @@ namespace other {
       ostd::vector<char> contents{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
 
       const std::string extension = path.extension().string();
-      if (extension == kSceneTomlExtension || extension == kPrefabTomlExtension) {
-        return parse_scene_toml(std::string_view{ contents.data(), contents.size() });
+      const bool text = extension == kSceneTomlExtension || extension == kPrefabTomlExtension;
+      if (!text && extension != kSceneBinaryExtension && extension != kPrefabBinaryExtension) {
+        return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
       }
-      if (extension == kSceneBinaryExtension || extension == kPrefabBinaryExtension) {
-        return parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
+      scene_parse_result parsed = text ? parse_scene_toml(std::string_view{ contents.data(), contents.size() }) : parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
+      /// a file written before these were kept out of files may name an asset a script made:
+      ///  there is no such file to look for, so it is read as no asset
+      if (parsed.document.has_value() && names_memory_asset(*parsed.document)) {
+        const size_t dropped = drop_memory_asset_refs(*parsed.document, nullptr);
+        CORE_LOG_DEBUG("'{}' names {} asset(s) made in memory, which no file can name: read as none.", path.string(), dropped);
       }
-      return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
+      return parsed;
     }
 
     namespace {
@@ -678,6 +764,15 @@ namespace other {
 
     bool save_scene_document(const scene_document& doc, const filepath& path) {
       PROFILE_SECTION("save_scene_document");
+      /// a file never names what is not a file: an asset a script made is saved as none,
+      ///  and the script gives it again when it runs
+      if (names_memory_asset(doc)) {
+        scene_document kept = doc;
+        drop_memory_asset_refs(kept, [&path](const object_record& object, const std::string& paths) {
+          CORE_LOG_INFO("'{}' has what a script made in memory ({}), which no file can name: '{}' is saved with none in its place.", object.name, paths, path.filename().string());
+        });
+        return save_scene_document(kept, path);
+      }
       const std::string extension = path.extension().string();
       std::ofstream out(path, std::ios::binary | std::ios::trunc);
       if (!out.is_open()) {

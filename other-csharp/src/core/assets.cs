@@ -165,6 +165,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<byte*, int> NativeReadFile;
     [NativeFunction("AssetsTakeFile")]
     internal static delegate* unmanaged[Cdecl]<byte*, int, void> NativeTakeFile;
+    [NativeFunction("AssetsWriteFile")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*, int, byte*> NativeWriteFile;
 
     /// what a list asks for besides its folder
     private const uint kRecursive = 1;
@@ -385,6 +387,33 @@ namespace Other
     {
       byte[]? bytes = ReadBytes(path);
       return bytes == null ? null : System.Text.Encoding.UTF8.GetString(bytes);
+    }
+
+    /// writes a whole file, for a tool: at an asset path
+    ///  ("test-project://assets/data/heights.bin"), a path from the project's folder, or
+    ///  a whole path on the disk, as an [AssetCreateMenu] method is given one. its folders
+    ///  are made, a file already there is written over, and the disk is looked at again.
+    ///  empty when it was written; otherwise why it was not. what a game keeps of its own
+    ///  is Storage's
+    public static string WriteBytes(string path, System.ReadOnlySpan<byte> bytes)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      string why;
+      fixed (byte* from = bytes)
+      {
+        why = Utf8Arg.Read(NativeWriteFile(path_utf8.Pointer, from, bytes.Length));
+      }
+      if (why.Length == 0)
+      {
+        NativeRefresh();
+      }
+      return why;
+    }
+
+    /// the same with UTF-8 text
+    public static string WriteText(string path, string text)
+    {
+      return WriteBytes(path, System.Text.Encoding.UTF8.GetBytes(text));
     }
   }
 }

@@ -114,6 +114,7 @@ target_sources(otherlib
     src/scripting/script_waits.cpp
     src/scripting/script_window.cpp
     src/scripting/script_physics.cpp
+    src/scripting/script_pipelines.cpp
 
     src/scripting/actions/action.cpp
     src/scripting/actions/callback.cpp

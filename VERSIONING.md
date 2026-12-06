@@ -2,7 +2,7 @@
 
 Other Environment ships under one semantic version, `MAJOR.MINOR.PATCH`. The root
 `VERSION` file is the single source of truth; everything else derives from it.
-Current: **1.0.1** - the first full release (the editor, the runtime and the SDK) with its first fix.
+Current: **1.0.2** - the first full release (the editor, the runtime and the SDK) with its first fix.
 
 ## Bump rules
 

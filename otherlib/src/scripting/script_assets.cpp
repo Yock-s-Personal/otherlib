@@ -3,7 +3,9 @@
  **/
 #include "scripting/script_assets.hpp"
 
+#include <filesystem>
 #include <format>
+#include <fstream>
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
@@ -161,6 +163,41 @@ namespace other {
         return refused(std::format("'{}' is {} and the field takes {}", path, asset::kind_with_article(is), asset::kind_with_article(field_kind)));
       }
       return assets->load_asset(found.resolved);
+    }
+
+    filepath file_to_write(const std::string_view path, std::string& why) {
+      const asset_path found = find_write_path(path);
+      if (!found.found()) {
+        why = std::format("The path '{}' {}.", path, found.problem);
+        return {};
+      }
+      std::error_code failed;
+      if (std::filesystem::is_directory(found.resolved, failed)) {
+        why = std::format("'{}' is a folder.", found.resolved.generic_string());
+        return {};
+      }
+      std::filesystem::create_directories(found.resolved.parent_path(), failed);
+      if (failed) {
+        why = std::format("The folder of '{}' could not be made: {}.", found.resolved.generic_string(), failed.message());
+        return {};
+      }
+      return found.resolved;
+    }
+
+    std::string write_file(const std::string_view path, const std::span<const uint8_t> bytes) {
+      PROFILE_SECTION("script_assets::write_file");
+      std::string why;
+      const filepath file = file_to_write(path, why);
+      if (file.empty()) {
+        return why;
+      }
+      std::ofstream out{ file, std::ios::binary | std::ios::trunc };
+      out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+      out.flush();
+      if (!out) {
+        return std::format("'{}' could not be written.", file.generic_string());
+      }
+      return {};
     }
 
   }  // namespace script_assets

@@ -26,6 +26,10 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, float*, void> NativeCameraGetClipPlanes;
     [NativeFunction("CameraSetClipPlanes")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, void> NativeCameraSetClipPlanes;
+    [NativeFunction("CameraSetTarget")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, UInt64, NativeBool32> NativeCameraSetTarget;
+    [NativeFunction("CameraTarget")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*> NativeCameraTarget;
 
     public CameraComponent(ulong object_id)
       : base(object_id)
@@ -136,6 +140,40 @@ namespace Other
           float near = 0f, far = 0f;
           NativeCameraGetClipPlanes(ObjectId, &near, &far);
           NativeCameraSetClipPlanes(ObjectId, near, value);
+        }
+      }
+    }
+
+    /// the scene is drawn from this camera into the texture, each frame from the next,
+    ///  until null is given or the play stops. the picture has the texture's shape and is
+    ///  the engine's: the texture's own pixels are not it, and Apply puts them back over
+    ///  it until the next frame. a texture not yet applied is applied. false, with why in
+    ///  the log, where nothing is drawn or the object has no camera
+    public bool RenderTo(Texture? texture)
+    {
+      ulong asset = 0;
+      if (texture != null)
+      {
+        if (!texture.Applied && !texture.Apply())
+        {
+          return false;
+        }
+        asset = texture.AssetId;
+      }
+      unsafe
+      {
+        return NativeCameraSetTarget(ObjectId, asset);
+      }
+    }
+
+    /// the path of the texture this camera draws into; empty for none
+    public string TargetPath
+    {
+      get
+      {
+        unsafe
+        {
+          return Utf8Arg.Read(NativeCameraTarget(ObjectId));
         }
       }
     }

@@ -36,6 +36,9 @@ namespace other {
     ///  prefab's document. 0 for an object that is of no prefab. kept through a save, a
     ///  play and an undo: what an instance is saved as is worked out from it
     natural_t prefab_object = 0;
+    /// the id the object has in its scene's file. no two objects of a scene have the same,
+    ///  and it is kept through a save, a play and an undo, where id is not. 0 for the root
+    natural_t file_id = 0;
 
     // each stream here must be configure to the other::vertex layout
     render_stream_registry geometry_streams;

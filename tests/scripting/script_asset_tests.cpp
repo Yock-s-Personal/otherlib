@@ -14,23 +14,35 @@
 #include <glm/glm.hpp>
 
 #include "core/fnv.hpp"
+#include "serialization/animation_serializer.hpp"
 #include "serialization/component_codec.hpp"
 
 #include "gpu_resource/gpu_buffer.hpp"
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/texture.hpp"
+#include "model/model_importer.hpp"
+#include "model/model_source.hpp"
 #include "model/vertex.hpp"
+#include "renderer/pipeline_definition.hpp"
+#include "renderer/render_pipeline.hpp"
 
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/camera_component.hpp"
 #include "object/render_component.hpp"
 #include "object/ui_image_component.hpp"
 #include "object/ui_text_component.hpp"
 #include "scene/asset_hold_tests.hpp"
 
+#include "render/material_declarations.hpp"
 #include "scripting/script_assets.hpp"
+#include "scripting/script_audio.hpp"
+#include "scripting/script_camera.hpp"
+#include "scripting/script_pipelines.hpp"
 
+#include "audio/audio_environment.hpp"
+#include "audio/audio_test_fixtures.hpp"
 #include "script_api_tests.hpp"
 
 namespace other {
@@ -466,6 +478,138 @@ namespace other {
     EXPECT_EQ(renderer->get_material(own_hash), nullptr);
   }
 
+  TEST_F(script_asset_tests, a_camera_is_given_a_texture_a_script_made_to_draw_into) {
+    walker_scene scene;
+    let_the_renderer_make_textures();
+    scene.s.add_component<camera_component>(scene.s.find_object(scene.walker));
+    camera_component* camera = scene.s.get_component<camera_component>(scene.walker);
+    ASSERT_NE(camera, nullptr);
+    EXPECT_TRUE(scene.s.target_cameras().empty());
+
+    /// a texture not yet applied is applied, and is the camera's
+    ASSERT_EQ(csharp<int32_t>("RenderApiProbe", "DrawInto"), 1);
+    const asset* screen = rig->handler->get_asset_by_virtual_path("assets://textures/probe-screen.texture");
+    ASSERT_NE(screen, nullptr);
+    const natural_t screen_id = screen->id;
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+    ASSERT_EQ(scene.s.target_cameras().size(), 1u);
+    EXPECT_EQ(scene.s.target_cameras().front(), camera);
+
+    /// an asset of another kind, a file's, and an object with no camera are refused
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(hull));
+    EXPECT_FALSE(script_camera::set_target(scene.walker, hull));
+    EXPECT_FALSE(script_camera::set_target(scene.s.create_object("Bare").id, screen_id));
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+    EXPECT_EQ(script_camera::target(scene.walker), screen_id);
+
+    /// given nothing, it draws into nothing
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoNothing"), 1);
+    EXPECT_EQ(camera->target_asset_id, 0u);
+    EXPECT_TRUE(scene.s.target_cameras().empty());
+
+    /// the texture let go while the camera has it: the camera is left with its id, which
+    ///  whatever draws finds no asset under
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoAndLetGo"), 1);
+    EXPECT_TRUE(rig->unloaded(screen_id));
+    EXPECT_EQ(camera->target_asset_id, screen_id);
+  }
+
+  TEST_F(script_asset_tests, what_a_script_made_is_written_as_files_the_importers_read_back) {
+    walker_scene scene;
+    const filepath written = rig->folder / "written";
+    ASSERT_FALSE(std::filesystem::exists(written));
+
+    /// a texture and a sound are read back by the probe, through the engine's importers
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveTexture"), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveSound"), 1);
+
+    /// a mesh is the model it was: its two parts, its points where they were, and a
+    ///  texture's first row at the top of it
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveMesh"), 1);
+    model_import_result model = import(written / "made.glb");
+    ASSERT_TRUE(model.data.has_value()) << model.error;
+    EXPECT_EQ(model.data->submeshes.size(), 2u);
+    EXPECT_EQ(model.data->indices.size(), 2u);
+    EXPECT_FLOAT_EQ(model.data->bounds.max.x, 2.f);
+    EXPECT_FLOAT_EQ(model.data->bounds.max.y, 3.f);
+    ASSERT_FALSE(model.data->vertices.empty());
+    for (const vertex& point : model.data->vertices) {
+      EXPECT_FLOAT_EQ(point.tex_coord.x, point.position.x / 2.f);
+      EXPECT_FLOAT_EQ(point.tex_coord.y, 1.f - point.position.y / 3.f);
+      EXPECT_FLOAT_EQ(point.normal.z, 1.f);
+    }
+
+    /// a clip is its keys, with nothing made of it in the engine
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveClip"), 1);
+    const serialization::clip_parse_result clip = serialization::load_animation_clip(written / "made.oanim");
+    ASSERT_TRUE(clip.success()) << clip.error;
+    EXPECT_FLOAT_EQ(clip.clip->duration, 2.f);
+    ASSERT_EQ(clip.clip->joint_tracks.size(), 1u);
+    EXPECT_EQ(clip.clip->joint_tracks[0].joint_name, "arm");
+    ASSERT_EQ(clip.clip->joint_tracks[0].position_keyframes.size(), 2u);
+    EXPECT_FLOAT_EQ(clip.clip->joint_tracks[0].position_keyframes[1].value.y, 4.f);
+
+    /// a material is a file of declarations a material is read from, and names its
+    ///  texture's file from its own folder, as the loader reads it
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveMaterial"), 1);
+    const material_parse_result declared = read_material_declarations(written / "materials" / "made.oass");
+    ASSERT_TRUE(declared.success()) << declared.error;
+    ASSERT_EQ(declared.mat->texture_paths.size(), 1u);
+    EXPECT_EQ(declared.mat->texture_paths.begin()->second, "../made.png");
+
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "WriteText"), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "Refused"), 1);
+    EXPECT_FALSE(std::filesystem::exists(written / "empty.glb"));
+  }
+
+  TEST_F(script_asset_tests, a_pass_is_given_a_value_by_a_script_over_its_files_until_cleared) {
+    walker_scene scene;
+    pipeline_definition def;
+    def.name = "probe-pipeline";
+    pipeline_pass_definition light;
+    light.name = "probe-light";
+    pipeline_pass_definition tone;
+    tone.name = "probe-tone";
+    tone.uniforms[FNV("probe-tone.OE_exposure")] = pass_uniform_definition{ .pass_name = "probe-tone", .name = "OE_exposure", .val = value{ 0.6f } };
+    def.passes.push_back(light);
+    def.passes.push_back(tone);
+    render_pipeline held{ def };
+    render_pipeline* const pipelines[] = { &held };
+    detail::set_pipelines_for_bindings(pipelines);
+
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "NamesAre"), 1);
+
+    /// what the file sets is read until a script sets another, and again once that is cleared
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposure", 1.5f), 1);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 1.5f, 1e-6f);
+    ASSERT_TRUE(held.pass_value("probe-tone", "OE_exposure").has_value());
+    EXPECT_EQ(held.pass_value("probe-tone", "OE_exposure")->type(), value_type::FLOAT);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposureOfAnotherKind"), 0);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 1.5f, 1e-6f);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearExposure"), 1);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearExposure"), 0);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+
+    /// each kind under a name the file does not set, and nothing where there is no pass
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetEachKind"), 1);
+    ASSERT_TRUE(held.pass_value("probe-light", "steps").has_value());
+    EXPECT_EQ(held.pass_value("probe-light", "steps")->type(), value_type::INT32);
+    ASSERT_TRUE(held.pass_value("probe-light", "tint").has_value());
+    EXPECT_EQ(held.pass_value("probe-light", "tint")->type(), value_type::VEC3);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetWhereThereIsNone"), 0);
+    EXPECT_FALSE(held.pass_value("nothing", "tint").has_value());
+
+    /// all of it cleared at once, as a play's stop does
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "SetExposure", 2.f), 1);
+    EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "ClearAll"), 1);
+    EXPECT_NEAR(csharp<float>("RenderApiProbe", "Exposure"), 0.6f, 1e-6f);
+    EXPECT_FALSE(held.pass_value("probe-light", "tint").has_value());
+
+    detail::set_pipelines_for_bindings({});
+  }
+
   TEST_F(script_asset_tests, a_file_is_read_whole_by_its_path) {
     std::ifstream file{ rig->folder / "hull.oass", std::ios::binary };
     const std::string on_disk{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
@@ -543,6 +687,237 @@ namespace other {
     EXPECT_TRUE(rig->unloaded(made));
     EXPECT_EQ(subsystem<renderer_backend>::get()->get_model_source(hash), nullptr);
     EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ReleaseMesh", int32_t{ 0 }), 0) << "it was let go already";
+  }
+
+  /// a mesh made by a script with no component: in parts, its normals and tangents found
+  ///  for it, applied, and applied again with what it is drawn as changed at once
+  TEST_F(script_asset_tests, a_mesh_a_script_made_in_parts_is_applied_with_no_component_and_again) {
+    using ::testing::_;
+    mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+    EXPECT_CALL(*api, create_mesh_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> mesh* {
+        static std::deque<mesh> meshes;  /// stable addresses; callers hold the pointer
+        return &meshes.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, create_buffer_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> gpu_buffer* {
+        static std::deque<gpu_buffer> buffers;  /// stable addresses; callers hold the pointer
+        return &buffers.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, destroy_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, destroy_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_buffer_resource(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, set_mesh_vertex_attributes(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, buffer_data(_, _, _, _)).Times(testing::AnyNumber());
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "MeshInParts"), 0) << "the number is the step that was not as it should be";
+
+    const asset* made = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::MODEL_SOURCE, "probe-parts") });
+    ASSERT_NE(made, nullptr);
+    const natural_t id = made->id;
+    ASSERT_TRUE(rig->loaded(id));
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    {
+      const ref<model_source> source = subsystem<renderer_backend>::get()->get_model_source(hash);
+      ASSERT_NE(source, nullptr);
+      const model_data& data = source->source_data();
+      EXPECT_EQ(data.vertices.size(), 4u);
+      ASSERT_EQ(data.submeshes.size(), 2u);
+      EXPECT_EQ(data.submeshes[0].idx_cnt, 3u);
+      EXPECT_EQ(data.submeshes[1].base_idx, 3u);
+      /// the second part's material is one the script made
+      ASSERT_EQ(data.submesh_material_assets.size(), 2u);
+      EXPECT_EQ(data.submesh_material_assets[0], 0u);
+      EXPECT_NE(data.submesh_material_assets[1], 0u);
+      EXPECT_TRUE(rig->handler->asset_exists(data.submesh_material_assets[1]));
+      /// as the script found them: the square faces +z, and its texture runs along x
+      EXPECT_NEAR(data.vertices[0].normal.z, 1.f, 1e-4f);
+      EXPECT_NEAR(data.vertices[0].tangent.x, 1.f, 1e-4f);
+    }
+
+    /// one triangle of it, under the same name: there with nothing run between
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "MeshAgain"), 1);
+    const ref<model_source> again = subsystem<renderer_backend>::get()->get_model_source(hash);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->source_data().indices.size(), 1u);
+    EXPECT_EQ(again->source_data().submeshes.size(), 1u);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
+  }
+
+  /// a sound made by a script from samples: applied, measured and played once in the one
+  ///  call, made again under its name, and a sound file's samples read. on the audio's
+  ///  own clock for tests
+  TEST_F(script_asset_tests, a_sound_a_script_made_from_samples_is_played_and_made_again) {
+    audio_environment* env = subsystem<audio_environment>::get();
+    ASSERT_NE(env, nullptr);
+    audio_config config{};
+    config.force_pump_mode = true;
+    ASSERT_TRUE(env->initialize(config));
+    struct env_guard {
+      ~env_guard() {
+        detail::set_audio_for_bindings(nullptr);
+        subsystem<audio_environment>::shutdown();
+      }
+    } ___env_guard;
+    detail::set_audio_for_bindings(env);
+    /// a quarter second of two channels, for the script to read
+    ASSERT_TRUE(write_test_wav(rig->folder / "tone.wav", 0.25f, 8000, 2));
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipFromSamples"), 0) << "the number is the step that was not as it should be";
+
+    const asset* made = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::AUDIO, "probe-tone") });
+    ASSERT_NE(made, nullptr);
+    const natural_t id = made->id;
+    ASSERT_TRUE(rig->loaded(id));
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    {
+      const audio_clip* clip = env->get_clip(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->channels, 1u);
+      EXPECT_EQ(clip->sample_rate, 8000u);
+      EXPECT_EQ(clip->frames, 2000u);
+      EXPECT_FLOAT_EQ(clip->default_gain, 0.5f);
+      EXPECT_EQ(clip->loop.start_frame, 500u);
+      EXPECT_EQ(clip->loop.end_frame, 1500u);
+      ASSERT_EQ(clip->pcm.size(), 2000u);
+      EXPECT_FLOAT_EQ(clip->pcm[3], 0.75f);
+    }
+    /// the sound the script played once
+    EXPECT_EQ(env->live_voice_count(), 1u);
+
+    /// twice as long, under the same name: there with nothing run between, and the voice gone
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipAgain"), 1);
+    {
+      const audio_clip* clip = env->get_clip(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->frames, 4000u);
+      EXPECT_FLOAT_EQ(clip->default_gain, 1.f);
+      EXPECT_EQ(clip->loop.end_frame, 0u);
+    }
+    EXPECT_EQ(env->live_voice_count(), 0u);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
+
+    /// let go by the script, and the audio has it no more
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipRelease"), 1);
+    EXPECT_TRUE(rig->pump([this, id]() -> bool { return !rig->handler->asset_loaded(id) && !rig->handler->asset_loading(id); }));
+    EXPECT_EQ(env->get_clip(hash), nullptr);
+  }
+
+  /// a rigged model's bones found, read and held by a script, and a clip the script made
+  ///  of keys played on it in the frame it was made, made again with other bones, let go
+  TEST_F(script_asset_tests, a_script_holds_a_bone_and_plays_a_clip_it_made_of_keys) {
+    using ::testing::_;
+    mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+    EXPECT_CALL(*api, create_mesh_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> mesh* {
+        static std::deque<mesh> meshes;  /// stable addresses; callers hold the pointer
+        return &meshes.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, create_buffer_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> gpu_buffer* {
+        static std::deque<gpu_buffer> buffers;  /// stable addresses; callers hold the pointer
+        return &buffers.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, destroy_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, destroy_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_buffer_resource(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, set_mesh_vertex_attributes(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, buffer_data(_, _, _, _)).Times(testing::AnyNumber());
+
+    const natural_t model = rig->handler->load_asset(filepath{ "tests/resources/models/bone-test-2-1.glb" });
+    ASSERT_NE(model, 0u);
+    ASSERT_TRUE(rig->loaded(model));
+
+    bound_scene bound;
+    scene& s = bound.s;
+    scene_object& made = s.create_object("Walker");
+    const natural_t walker = made.id;
+    {
+      render_component render = {};
+      render.model_asset_id = model;
+      s.add_component<render_component>(&made, std::move(render));
+      s.add_component<animation_component>(&made);
+    }
+    /// the model is the object's once it has been drawn
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 0 }), 0);
+    s.prepare_render_data(rig->handler);
+    s.play();
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 0 }), 2);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 1 }), 0) << "the number is the step that was not as it should be";
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "BoneParentOf", int32_t{ 1 }), s.try_get_component<render_component>(walker)->obj_model.source->source_data().skel.joints[1].parent);
+    /// a bone's place in the world goes with its object
+    s.set_transform(walker, transform{ { 3.f, 0.f, 0.f } });
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 2 }), 0);
+    s.set_transform(walker, transform{ { 0.f, 0.f, 0.f } });
+
+    /// held with no clip: the pose made next has it
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "HoldBone", int32_t{ 0 }), 0);
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "HoldBone", int32_t{ 1 }), 0);
+    animation_component* animation = s.try_get_component<animation_component>(walker);
+    ASSERT_NE(animation, nullptr);
+    EXPECT_TRUE(animation->held_joints.empty());
+
+    /// a clip of keys, the object's in the call that made it
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeys"), 0) << "the number is the step that was not as it should be";
+    const asset* clip_asset = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::ANIMATION, "probe-wave") });
+    ASSERT_NE(clip_asset, nullptr);
+    const natural_t id = clip_asset->id;
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    EXPECT_EQ(animation->animation_asset_id, id);
+    {
+      const animation_clip* clip = subsystem<renderer_backend>::get()->get_animation(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->name, "probe-wave");
+      EXPECT_FLOAT_EQ(clip->duration, 1.f);
+      ASSERT_EQ(clip->joint_tracks.size(), 1u);
+      /// added last first, and kept in time's order
+      ASSERT_EQ(clip->joint_tracks[0].rotation_keyframes.size(), 2u);
+      EXPECT_FLOAT_EQ(clip->joint_tracks[0].rotation_keyframes[0].t, 0.f);
+      EXPECT_FLOAT_EQ(clip->joint_tracks[0].rotation_keyframes[1].t, 1.f);
+    }
+    /// played before its asset has been through a load
+    s.update(0.5, rig->handler);
+    ASSERT_NE(animation->clip, nullptr);
+    EXPECT_EQ(animation->clip->name, "probe-wave");
+    EXPECT_FLOAT_EQ(animation->time, 0.5f);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipPose", int32_t{ 45 }), 0);
+    ASSERT_TRUE(rig->loaded(id));
+
+    /// made again with two bones where it had one: the same asset, and the object goes on with it
+    animation->playing = false;
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeysAgain"), 1);
+    {
+      const animation_clip* clip = subsystem<renderer_backend>::get()->get_animation(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->joint_tracks.size(), 2u);
+      EXPECT_FLOAT_EQ(clip->duration, 2.f);
+    }
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipPose", int32_t{ 30 }), 0);
+    ASSERT_EQ(animation->working_pose.size(), 2u);
+    EXPECT_NEAR(animation->working_pose.positions[0].y, 2.f, 1e-4f);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
+
+    /// taken off the object and let go by the script: the renderer has it no more
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeysRelease"), 1);
+    EXPECT_EQ(animation->animation_asset_id, 0u);
+    EXPECT_TRUE(rig->unloaded(id));
+    EXPECT_EQ(subsystem<renderer_backend>::get()->get_animation(hash), nullptr);
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(animation->clip, nullptr);
+    s.stop();
   }
 
 }  // namespace other

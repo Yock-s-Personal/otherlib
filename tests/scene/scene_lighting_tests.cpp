@@ -1,0 +1,199 @@
+/**
+ * \file tests/scene/scene_lighting_tests.cpp
+ *
+ * what a scene's lights and sky come to in what the renderer is given: the sun a scene
+ * says nothing of, a light tagged the sun, how strong a light is, and the sky
+ **/
+#include <cmath>
+
+#include <glm/glm.hpp>
+#include <gtest/gtest.h>
+
+#include "serialization/component_codec.hpp"
+#include "serialization/scene_serializer.hpp"
+
+#include "renderer/gpu_structs.hpp"
+#include "renderer/renderer.hpp"
+
+#include "object/light_component.hpp"
+#include "object/sky_component.hpp"
+#include "scene/object_tags.hpp"
+#include "scene/scene.hpp"
+
+#include "asset/asset_handler.hpp"
+#include "cli/tools/create_project.hpp"
+#include "other_test.hpp"
+
+namespace other {
+  namespace {
+
+    void expect_near(const glm::vec4& got, const glm::vec4& wanted, const std::string_view what) {
+      for (glm::length_t i = 0; i < 4; ++i) {
+        EXPECT_NEAR(got[i], wanted[i], 1e-5f) << what << " [" << i << "]";
+      }
+    }
+
+  }  // namespace
+
+  class scene_lighting_tests : public other_test {
+   protected:
+    /// a scene makes a script object for each of its objects
+    bool script_and_physics() const override {
+      return true;
+    }
+
+    static gpu::simulation_environment_buffer environment_of(scene& s) {
+      scope<asset_handler> assets = nullptr;
+      return s.prepare_render_data(assets).simulation_environment;
+    }
+
+    static ostd::vector<gpu::light> lights_of(scene& s) {
+      scope<asset_handler> assets = nullptr;
+      const render_data data = s.prepare_render_data(assets);
+      return ostd::vector<gpu::light>{ data.lights.begin(), data.lights.end() };
+    }
+
+    /// a directional light on an object of its own, tagged the sun when asked
+    static direction_light& add_direction_light(scene& s, const std::string& name, bool sun) {
+      scene_object& object = s.create_object(name);
+      direction_light& light = s.add_component<direction_light_component>(&object).light;
+      if (sun) {
+        EXPECT_TRUE(s.add_object_tag(object.id, object_tags::kSun));
+      }
+      return light;
+    }
+  };
+
+  /// the lights and the sky begin as what the environment has of its own: one set of numbers
+  TEST_F(scene_lighting_tests, a_light_and_a_sky_begin_as_the_environments_own) {
+    const gpu::simulation_environment_buffer own;
+    const direction_light light;
+    EXPECT_EQ(light.direction, glm::vec3(own.sun_direction));
+    EXPECT_EQ(glm::vec3(light.color), glm::vec3(own.sun_color));
+    EXPECT_EQ(light.intensity, own.sun_color.w);
+
+    const sky_component sky;
+    EXPECT_EQ(sky.zenith_color, glm::vec3(own.zenith_color));
+    EXPECT_EQ(sky.horizon_color, glm::vec3(own.horizon_color));
+    EXPECT_EQ(sky.ground_color, glm::vec3(own.ground_color));
+    EXPECT_NEAR(glm::radians(sky.sun_size), own.sun_direction.w, 1e-7f);
+  }
+
+  /// a light added in the editor is as it begins. tagged the sun it was a black sun of no direction
+  TEST_F(scene_lighting_tests, a_light_added_as_it_is_and_tagged_the_sun_leaves_the_lighting_as_it_was) {
+    scene bare("Bare");
+    const gpu::simulation_environment_buffer before = environment_of(bare);
+    EXPECT_NEAR(glm::length(glm::vec3(before.sun_direction)), 1.f, 1e-5f);
+
+    scene s("Sun Added");
+    add_direction_light(s, "Sun", true);
+    s.add_component<sky_component>(&s.create_object("Sky"));
+    const gpu::simulation_environment_buffer after = environment_of(s);
+    expect_near(after.sun_direction, before.sun_direction, "sun direction");
+    expect_near(after.sun_color, before.sun_color, "sun colour");
+    expect_near(after.zenith_color, before.zenith_color, "zenith");
+    expect_near(after.horizon_color, before.horizon_color, "horizon");
+    expect_near(after.ground_color, before.ground_color, "ground");
+    expect_near(after.ambient_color, before.ambient_color, "ambient");
+    /// the sun lights through the environment and not through the list of lights as well
+    EXPECT_TRUE(lights_of(s).empty());
+  }
+
+  TEST_F(scene_lighting_tests, a_direction_of_no_length_is_the_default_suns_and_one_of_any_length_is_a_unit) {
+    const glm::vec3 own = glm::normalize(glm::vec3(gpu::simulation_environment_buffer{}.sun_direction));
+
+    scene s("No Direction");
+    add_direction_light(s, "Sun", true).direction = { 0.f, 0.f, 0.f };
+    add_direction_light(s, "Lamp", false).direction = { 0.f, 0.f, 0.f };
+    add_direction_light(s, "Long", false).direction = { 0.f, 5.f, 0.f };
+
+    const glm::vec4 sun = environment_of(s).sun_direction;
+    for (glm::length_t i = 0; i < 3; ++i) {
+      EXPECT_FALSE(std::isnan(sun[i]));
+      EXPECT_NEAR(sun[i], own[i], 1e-6f);
+    }
+    const ostd::vector<gpu::light> lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 2u);
+    /// the order of the list is the registry's, not the order they were added in
+    const size_t lamp = lights[0].vector.y > 0.99f ? 1 : 0;
+    expect_near(lights[lamp].vector, glm::vec4(own, 0.f), "a light of no direction");
+    expect_near(lights[1 - lamp].vector, glm::vec4(0.f, 1.f, 0.f, 0.f), "a long direction");
+  }
+
+  TEST_F(scene_lighting_tests, a_lights_strength_is_its_intensity_and_not_its_alpha) {
+    scene s("Strength");
+    direction_light& sun = add_direction_light(s, "Sun", true);
+    sun.color = { 0.5f, 0.4f, 0.3f, 0.f };
+    sun.intensity = 2.f;
+    direction_light& fill = add_direction_light(s, "Fill", false);
+    fill.color = { 1.f, 0.5f, 0.25f, 0.f };
+    fill.intensity = 0.5f;
+    point_light& lamp = s.add_component<point_light_component>(&s.create_object("Lamp")).light;
+    lamp.color = { 1.f, 0.5f, 0.25f, 1.f };
+    lamp.intensity = 2.f;
+
+    expect_near(environment_of(s).sun_color, glm::vec4(0.5f, 0.4f, 0.3f, 2.f), "the sun");
+    const ostd::vector<gpu::light> lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 2u);
+    EXPECT_EQ(lights[0].light_type, gpu::light::kPoint);
+    EXPECT_EQ(glm::vec3(lights[0].color), glm::vec3(2.f, 1.f, 0.5f));
+    EXPECT_EQ(lights[1].light_type, gpu::light::kDirection);
+    EXPECT_EQ(glm::vec3(lights[1].color), glm::vec3(0.5f, 0.25f, 0.125f));
+
+    /// a strength below nothing is nothing
+    sun.intensity = -3.f;
+    EXPECT_EQ(environment_of(s).sun_color.w, 0.f);
+  }
+
+  TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {
+    const gpu::simulation_environment_buffer own;
+    scene s("Sky");
+    scene_object& off = s.create_object("Off");
+    s.add_component<sky_component>(&off).zenith_color = { 1.f, 0.f, 0.f };
+    s.set_object_active(off.id, false);
+    sky_component& sky = s.add_component<sky_component>(&s.create_object("Sky"));
+    sky.zenith_color = { 0.1f, 0.2f, 0.3f };
+    sky.horizon_color = { 0.4f, 0.5f, 0.6f };
+    sky.ground_color = { 0.7f, 0.8f, 0.9f };
+    sky.sun_size = 2.f;
+
+    const gpu::simulation_environment_buffer got = environment_of(s);
+    expect_near(got.zenith_color, glm::vec4(0.1f, 0.2f, 0.3f, own.zenith_color.w), "zenith");
+    expect_near(got.horizon_color, glm::vec4(0.4f, 0.5f, 0.6f, own.horizon_color.w), "horizon");
+    expect_near(got.ground_color, glm::vec4(0.7f, 0.8f, 0.9f, own.ground_color.w), "ground");
+    EXPECT_NEAR(got.sun_direction.w, glm::radians(2.f), 1e-6f);
+    /// the sun's place and colour are no part of the sky's
+    expect_near(glm::vec4(glm::vec3(got.sun_direction), 0.f), glm::vec4(glm::normalize(glm::vec3(own.sun_direction)), 0.f), "sun direction");
+    expect_near(got.sun_color, own.sun_color, "sun colour");
+  }
+
+  /// a new project's scene and a scene added in the editor are this text
+  TEST_F(scene_lighting_tests, a_new_scene_has_a_sun_and_a_sky_that_look_as_a_scene_with_none) {
+    const serialization::scene_parse_result parsed = serialization::parse_scene_toml(cli::starter_scene_text("fresh"));
+    ASSERT_TRUE(parsed.document.has_value()) << parsed.error;
+    scene s("fresh");
+    serialization::instantiate_scene(s, *parsed.document, serialization::default_codec_services());
+
+    scene_object* sun = s.find_object("Sun");
+    ASSERT_NE(sun, nullptr);
+    EXPECT_TRUE(s.object_has_tag(sun->id, object_tags::kSun));
+    ASSERT_TRUE(s.has_component<direction_light_component>(sun->id));
+    ASSERT_TRUE(s.has_component<sky_component>(sun->id));
+    EXPECT_FLOAT_EQ(s.get_component<direction_light_component>(sun->id)->light.intensity, 1.6f);
+
+    scene bare("Bare");
+    const gpu::simulation_environment_buffer before = environment_of(bare);
+    const gpu::simulation_environment_buffer after = environment_of(s);
+    expect_near(after.sun_direction, before.sun_direction, "sun direction");
+    expect_near(after.sun_color, before.sun_color, "sun colour");
+    expect_near(after.zenith_color, before.zenith_color, "zenith");
+    expect_near(after.horizon_color, before.horizon_color, "horizon");
+    expect_near(after.ground_color, before.ground_color, "ground");
+
+    /// what the file is given back as says the strength and the sky
+    const std::string written = serialization::write_scene_toml(serialization::capture_scene(s, serialization::default_codec_services()));
+    EXPECT_NE(written.find("intensity = 1.6"), std::string::npos) << written;
+    EXPECT_NE(written.find("[objects.components.sky]"), std::string::npos) << written;
+  }
+
+}  // namespace other

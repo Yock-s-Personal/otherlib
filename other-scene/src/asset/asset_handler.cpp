@@ -22,22 +22,11 @@
 #include "scene/scene.hpp"
 
 #include "asset.hpp"
+#include "asset/pipelines/model_source_pipeline.hpp"
 #include "asset/pipelines/texture_pipeline.hpp"
+#include "audio/audio_environment.hpp"
 
 namespace other {
-  namespace {
-
-    /// what the path of an asset made in memory ends in: no file has one of these
-    constexpr std::string_view memory_asset_ending(asset::type kind) {
-      switch (kind) {
-        case asset::type::MODEL_SOURCE: return ".modelsource";
-        case asset::type::TEXTURE: return ".texture";
-        case asset::type::MATERIAL: return ".material";
-        default: return "";
-      }
-    }
-
-  }  // namespace
 
   void asset_handler::begin_unload() {
     PROFILE_SECTION("asset_handler::begin_unload");
@@ -322,19 +311,41 @@ namespace other {
     return load_asset(file->absolute_path(), std::move(on_complete));
   }
 
-  natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
+  namespace {
+
+    /// the mesh made again takes the first one's place in the renderer: an unload and a
+    ///  load would leave what is drawn with it without one for the frames between
+    bool renew_model_source(natural_t path_hash, model_data&& data) {
+      renderer_backend* renderer = subsystem<renderer_backend>::get();
+      if (renderer == nullptr || !data.valid()) {
+        CORE_LOG_ERROR("Mesh '{}' is not made again: {}.", data.name, renderer == nullptr ? "there is no renderer to hold it" : "it has no triangles");
+        return false;
+      }
+      ref<model_source> made = make_ref<model_source>(std::move(data));
+      renderer->upload_model(*made);
+      renderer->replace_model_source(path_hash, std::move(made));
+      return true;
+    }
+
+  }  // namespace
+
+  natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts) {
     PROFILE_SECTION("asset_handler::add_model_source_asset");
-    CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {})", name, vertices.size(), indices.size());
+    CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {}, parts: {})", name, vertices.size(), indices.size(), parts.size());
     const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name));
+    const natural_t held = runtime_id(stable);
 
     /// a mesh's name is its asset, and a script makes its mesh again each time its scene is
     ///  played. a second asset would have the first one's path, which the renderer keeps it by
-    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
-      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
-      begin_replacements();
+    if (const auto loaded = loaded_assets.find(held); loaded != loaded_assets.end()) {
+      return renew_model_source(loaded->second.path_hash, build(name, vertices, indices, parts)) ? held : 0;
+    }
+
+    if (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING) {
+      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices, parts));
       return held;
     }
-    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices, parts));
   }
 
   natural_t asset_handler::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
@@ -376,8 +387,59 @@ namespace other {
     return add_memory_asset(asset::type::MATERIAL, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::MATERIAL));
   }
 
+  natural_t asset_handler::add_audio_asset(const std::string& name, audio_clip&& clip) {
+    PROFILE_SECTION("asset_handler::add_audio_asset");
+    /// more than any sound file has; a wrong number of channels is a mistake, not a sound
+    constexpr uint32_t kMostChannels = 8;
+    if (subsystem<audio_environment>::inert) {
+      CORE_LOG_WARN("Sound '{}' is not made: no audio runs here to hold it.", name);
+      return 0;
+    }
+    if (name.empty() || clip.channels == 0 || clip.channels > kMostChannels || clip.sample_rate == 0 || clip.frames == 0 || clip.pcm.size() != clip.frames * clip.channels) {
+      CORE_LOG_ERROR("Sound '{}' is not made: {} samples were given for {} frames of {} channels at {} Hz.", name, clip.pcm.size(), clip.frames, clip.channels, clip.sample_rate);
+      return 0;
+    }
+    audio_environment* audio = subsystem<audio_environment>::get();
+    OTHER_ASSERT(audio != nullptr, "Audio environment subsystem is not available in add_audio_asset");
+    clip.seconds = static_cast<float>(clip.frames) / static_cast<float>(clip.sample_rate);
+    clip.streamed = false;
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::AUDIO), name));
+    const natural_t hash = FNV(memory_asset_path(asset::type::AUDIO, name));
+
+    /// only samples, and nothing to wait for: the audio has it before the asset is loaded.
+    ///  the one before is taken out first, and its voices with it
+    if (audio->get_clip(hash) != nullptr) {
+      audio->stop_voices_on(hash);
+      audio->remove_clip(hash);
+    }
+    audio->add_clip(hash, std::move(clip));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::AUDIO, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::AUDIO));
+  }
+
+  natural_t asset_handler::add_animation_asset(const std::string& name, animation_clip&& clip) {
+    PROFILE_SECTION("asset_handler::add_animation_asset");
+    renderer_backend* renderer = subsystem<renderer_backend>::inert ? nullptr : subsystem<renderer_backend>::get();
+    if (name.empty() || renderer == nullptr || clip.joint_tracks.empty()) {
+      const std::string_view why = name.empty() ? "it has no name" : (renderer == nullptr ? "there is no renderer to hold it" : "it has no keys");
+      CORE_LOG_ERROR("Animation clip '{}' is not made: {}.", name, why);
+      return 0;
+    }
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::ANIMATION), name));
+
+    /// only keys, and nothing to wait for: the renderer has it before the asset is loaded
+    clip.name = name;
+    renderer->replace_animation(FNV(memory_asset_path(asset::type::ANIMATION, name)), std::move(clip));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::ANIMATION, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::ANIMATION));
+  }
+
   std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {
-    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, memory_asset_ending(kind));
+    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, asset::memory_path_ending(kind));
   }
 
   bool asset_handler::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
@@ -715,6 +777,9 @@ namespace other {
           /// changed where it is: an unload would leave what is drawn with it without one
           const texture_pipeline& made = static_cast<const texture_pipeline&>(*pipeline);
           texture_importer::renew_texture_data(loaded->second.path_hash, loaded->second.virtual_path.stem().string(), { made.data.width, made.data.height }, made.data.pixels, made.settings);
+        } else if (loaded->second.asset_type == asset::type::MODEL_SOURCE && loaded->second.load_path.empty()) {
+          /// a mesh a script made: as a texture, it is never away
+          renew_model_source(loaded->second.path_hash, std::move(static_cast<model_source_pipeline&>(*pipeline).data));
         } else {
           refresh_asset(id, std::move(pipeline));
         }
@@ -786,6 +851,14 @@ namespace other {
     }
 
     return nullptr;
+  }
+
+  natural_t asset_handler::memory_asset_at(const std::string_view path) {
+    const asset* made = get_asset_by_virtual_path(filepath{ path });
+    if (made == nullptr || !made->load_path.empty() || get_asset_state(made->id) == asset_state::UNLOADING) {
+      return 0;
+    }
+    return made->id;
   }
 
   asset* asset_handler::get_asset_by_virtual_path(const filepath& virtual_path) {

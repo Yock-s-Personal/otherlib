@@ -57,6 +57,8 @@ namespace other {
 
     if (config.get_value<bool>("rendering.fullscreen", false)) {
       flags |= SDL_WINDOW_FULLSCREEN;
+    } else if (config.get_value<bool>("rendering.windowed-fullscreen", false)) {
+      flags |= SDL_WINDOW_MAXIMIZED;
     }
 
     {
@@ -230,6 +232,24 @@ namespace other {
     } else {
       CORE_LOG_ERROR("Model source with handle {} not found.", handle);
     }
+  }
+
+  void renderer_backend::replace_model_source(natural_t handle, ref<model_source> source) {
+    OTHER_ASSERT(source != nullptr, "Model source cannot be null.");
+    OTHER_ASSERT(source->uploaded(), "Model source '{}' takes another's place before it is uploaded.", source->get_name());
+    auto it = model_sources.find(handle);
+    if (it == model_sources.end()) {
+      add_model_source(handle, std::move(source));
+      return;
+    }
+
+    /// a model that still has the old one keeps its data, and finds the new one when the
+    ///  count below has moved
+    ref<model_source> old = std::move(it->second);
+    it->second = std::move(source);
+    destroy_model(*old);
+    ++resource_changes;
+    CORE_LOG_DEBUG("Replaced model source with handle: {}", handle);
   }
 
   void renderer_backend::upload_model(model_source& source) {
@@ -407,8 +427,15 @@ namespace other {
   void renderer_backend::add_animation(natural_t handle, animation_clip clip) {
     OTHER_ASSERT(animation_assets.find(handle) == animation_assets.end(), "Animation clip with handle {} already exists.", handle);
 
+    clip.serial = ++animation_serial;
     animation_assets[handle] = std::move(clip);
     CORE_LOG_DEBUG("Added animation clip with handle: {}", handle);
+  }
+
+  void renderer_backend::replace_animation(natural_t handle, animation_clip clip) {
+    clip.serial = ++animation_serial;
+    animation_assets.insert_or_assign(handle, std::move(clip));
+    CORE_LOG_DEBUG("Replaced animation clip with handle: {}", handle);
   }
 
   const animation_clip* renderer_backend::get_animation(natural_t handle) const {

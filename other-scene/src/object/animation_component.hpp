@@ -38,6 +38,12 @@ namespace other {
     const skeleton* bound_skeleton = nullptr;
     clip_binding binding;
     pose working_pose;
+    /// joints a script holds, put over what the clip or the graph gives each tick. runtime
+    ///  state as the rest here, never saved
+    ostd::vector<joint_hold> held_joints;
+    /// the pose was last made with a hold in it: a model with no clip is put back in its
+    ///  bind pose once, after the last hold is let go
+    bool held_posed = false;
 
     /// an animation graph's file. with one, the graph drives the object and the clip's
     ///  fields above are not used

@@ -14,6 +14,8 @@
 #include "gpu_resource/framebuffer.hpp"
 #include "renderer/gpu_structs.hpp"
 
+#include "object/camera_component.hpp"
+
 #include "driver/driver.hpp"
 #include "driver/environment_registry.hpp"
 #include "driver/systems/asset_system.hpp"
@@ -361,6 +363,9 @@ namespace other {
       PROFILE_SECTION("rendering_system::render--frame");
       renderer_ptr->begin_frame(data_ptr);
       get_driver().on_begin_frame(data_ptr);
+      if (data_ptr != nullptr) {
+        draw_camera_targets(*active_scene, *asset_mgr);
+      }
 
       {
         OTHER_STAT_TIME("draw.views");
@@ -386,6 +391,39 @@ namespace other {
       {
         OTHER_STAT_TIME("draw.present");
         renderer_ptr->end_frame();
+      }
+    }
+  }
+
+  void rendering_system::draw_camera_targets(scene& drawn, asset_handler& assets) {
+    const ostd::vector<camera_component*> cameras = drawn.target_cameras();
+    if (cameras.empty()) {
+      return;
+    }
+    PROFILE_SECTION("rendering_system::draw_camera_targets");
+    OTHER_STAT_TIME("draw.camera-targets");
+    const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
+    if (!renderer_ptr->has_pipeline(pipeline)) {
+      if (!target_pipeline_missing) {
+        CORE_LOG_ERROR("A camera draws into a texture through the pipeline '{}' ([rendering] main-pipeline), and there is no such pipeline: nothing is drawn into it.", pipeline);
+        target_pipeline_missing = true;
+      }
+      return;
+    }
+    for (camera_component* held : cameras) {
+      const natural_t texture_asset = held->target_asset_id;
+      if (!assets.asset_exists(texture_asset)) {
+        /// let go by its script: the camera draws into nothing from here on
+        held->target_asset_id = 0;
+        continue;
+      }
+      /// applied this frame, it is the renderer's in a later one
+      if (!assets.asset_loaded(texture_asset)) {
+        continue;
+      }
+      const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(assets.get_asset_hash(texture_asset));
+      if (texture.id != 0) {
+        renderer_ptr->render_to_texture(held->camera, pipeline, texture);
       }
     }
   }
@@ -679,6 +717,7 @@ namespace other {
 
       modified |= ui::inspector::property_vec3("Position", pl.position, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", pl.color, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Intensity", pl.intensity, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;
@@ -692,8 +731,9 @@ namespace other {
       const std::string id = std::format("{}##directional_light", label);
       ImGui::PushID(id.c_str());
 
-      modified |= ui::inspector::property_vec3("Direction", dl.direction, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_vec3("Direction To Light", dl.direction, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", dl.color, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Intensity", dl.intensity, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;

@@ -49,6 +49,9 @@ namespace other {
     context.save_scene = [this]() -> bool {
       return save_active_scene();
     };
+    context.save_scene_copy = [this](const filepath& file) -> bool {
+      return save_active_scene_copy(file);
+    };
     context.show_folder_dialog = [this]() {
       /// answered on the dialog's own thread, with nothing when it was cancelled
       const auto picked = [](void* userdata, const char* const* filelist, int32_t filter) -> void {
@@ -273,6 +276,21 @@ namespace other {
       OTHER_CRITICAL_FAILURE("{} of the editor's functions could not be bound to OtherEditor.dll. The error above each says how its native and C# declarations differ.", refused);
     }
     editor_api_bound = true;
+
+    /// what a project's own editor scripts are built against
+    std::error_code ec;
+    const filepath started_in = std::filesystem::current_path(ec);
+    const auto engine_file = [&](const std::string_view key) -> filepath {
+      const filepath named{ perform_tag_replacement(get_config_value<std::string>(key, "")) };
+      return named.empty() || named.is_absolute() ? named : (started_in / named).lexically_normal();
+    };
+    context.project_editor_scripts.set_engine({
+      .other_cs = engine_file("scripting.other-csharp"),
+      .bindings = engine_file("scripting.dotnet-bindings"),
+      .editor_api = engine_file("scripting.editor-api"),
+      .configuration = get_project_build_config_string(),
+      .working_folder = started_in,
+    });
   }
 
   void editor_driver::on_early_initialize() {
@@ -479,9 +497,10 @@ namespace other {
         auto world_trans = scene->get_world_transform(obj_id);
 
         /// what is selected has an outline round it, in the pose it is drawn in.
-        ///  obj_model.source stays null until the model asset finishes its async load
+        ///  obj_model.source stays null until the model asset finishes its async load, and
+        ///  one the renderer has let go of has nothing uploaded until the scene takes the next
         if (auto* render = scene->try_get_component<render_component>(obj.id);
-            render != nullptr && render->visible && render->obj_model.source != nullptr) {
+            render != nullptr && render->visible && render->obj_model.source != nullptr && render->obj_model.source->uploaded()) {
           outlined.mesh(render->obj_model.source->get_mesh_handle(), world_trans, basic_colors::kWhite, false, render->obj_model.bone_matrices);
         }
 
@@ -541,6 +560,7 @@ namespace other {
     context.pictures.clear();
     picture_drawer.stop(*this);
     context.materials.close();
+    context.project_editor_scripts.close();
     graph_preview.stop(*this);
     preview.stop(*this);
     if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {
@@ -593,6 +613,14 @@ namespace other {
     auto& projects = kernel.get_core_system<project_system>();
     const bool open = projects.has_project() && projects.get_project().is_loaded();
     context.scene_graph.follow(open ? projects.get_project_file() : std::nullopt, projects.project_file_revision());
+    if (editor_api_bound) {
+      editor_scripts_project scripts_of = {};
+      if (open && projects.get_project_file().has_value()) {
+        const project& current = projects.get_project();
+        scripts_of = { .folder = projects.get_project_file()->parent_path(), .game_project = current.script_project_path(), .game_assembly = current.loaded_script_assembly() };
+      }
+      context.project_editor_scripts.tick(get_job_system(), scripts_of, frame_seconds());
+    }
     update_input();
   }
 
@@ -691,6 +719,29 @@ namespace other {
     }
     CORE_LOG_INFO("Saved scene '{}' to '{}' ({} objects).", s->name, s->source_path->string(), doc.objects.size());
     context.mark_scene_saved();
+    return true;
+  }
+
+  bool editor_driver::save_active_scene_copy(const filepath& file) {
+    PROFILE_SECTION("editor_driver::save_active_scene_copy");
+    scene* s = get_active_scene();
+    if (s == nullptr) {
+      CORE_LOG_WARN("No active scene to save a copy of.");
+      return false;
+    }
+
+    /// as a save does: what is written is the scene with the edit being made in it
+    if (context.edit_tracker.session_active) {
+      context.edit_tracker.idle_frames = editor_context::scene_edit_tracker::kIdleFramesToCommit;
+      context.tick_edit_tracker();
+    }
+
+    const serialization::scene_document doc = prefab_edits::document_to_save(context, *s);
+    if (!serialization::save_scene_document(doc, file)) {
+      CORE_LOG_ERROR("Failed to save a copy of scene '{}' to '{}'.", s->name, file.string());
+      return false;
+    }
+    CORE_LOG_INFO("Saved a copy of scene '{}' to '{}' ({} objects).", s->name, file.string(), doc.objects.size());
     return true;
   }
 

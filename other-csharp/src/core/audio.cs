@@ -26,6 +26,8 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<uint, float, void> NativeSetBusVolume;
     [NativeFunction("AudioGetBusVolume")]
     internal static unsafe delegate* unmanaged[Cdecl]<uint, float> NativeGetBusVolume;
+    [NativeFunction("AudioClipLength")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, float> NativeClipLength;
 
     /// best effort: the clip must be a loaded AUDIO asset (scene-referenced clips
     /// are; a first-ever call may only kick the load and stay silent).
@@ -50,6 +52,31 @@ namespace Other
       {
         float* at = stackalloc float[3] { position.X, position.Y, position.Z };
         return NativePlayOneShotAsset(clip.Id, at, volume, pitch, bus, ignore_time_scale);
+      }
+    }
+
+    /// a sound a script made, applied first if it was not. false when nothing was played.
+    public static bool PlayOneShot(AudioClip clip, Vec3 position, float volume = 1f, float pitch = 1f, uint bus = SfxBus, bool ignore_time_scale = false)
+    {
+      if (clip == null || !(clip.Applied || clip.Apply()))
+      {
+        return false;
+      }
+      unsafe
+      {
+        float* at = stackalloc float[3] { position.X, position.Y, position.Z };
+        return NativePlayOneShotAsset(clip.AssetId, at, volume, pitch, bus, ignore_time_scale);
+      }
+    }
+
+    /// how long a sound is, in seconds, by its path: a sound file's, or an AudioClip's
+    /// Path. a file's load is begun if it was not, and this is 0 until it is loaded.
+    public static float ClipLength(string clip)
+    {
+      unsafe
+      {
+        using var clip_utf8 = new Utf8Arg(clip ?? "", stackalloc byte[Utf8Arg.StackSize]);
+        return NativeClipLength(clip_utf8.Pointer);
       }
     }
 

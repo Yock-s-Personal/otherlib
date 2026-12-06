@@ -22,6 +22,8 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-host.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-fields.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-ref.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-create-menu-attribute.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-action-menu-attribute.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-hold.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/filesystem.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/mathf.cs
@@ -41,12 +43,15 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/script-values.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/events.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/input.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/animation-clip.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio-clip.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/time.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/timers.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/driver.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/storage.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/file-encoders.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/project.cs
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/raw-vertex.cs
@@ -93,6 +98,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/sky-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/joint-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/physics-component.cs

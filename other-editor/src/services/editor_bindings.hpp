@@ -53,6 +53,9 @@ namespace other {
     /// 0 play, 1 pause, 2 stop
     void native_editor_playback_command(int32_t command);
     nbool32 native_editor_scene_save();
+    /// the scene as it is now written to another file, at a path a script's file is
+    ///  written by. false with why in the log
+    nbool32 native_editor_scene_save_copy(const char* path);
 
     /// where the camera of the editor's view is, which way it looks and the point it turns
     ///  round, three floats each. false, and nothing written, when there is no view
@@ -133,6 +136,18 @@ namespace other {
     nbool32 native_editor_outside_command_enabled(uint64_t id);
     /// one command of the list, said while the list is being read
     void native_editor_command_listed(const char* name, const char* label, const char* keys, nbool32 enabled, nbool32 outside);
+
+    /// what code that is not C#'s can make in a folder, as the C# list of what can be made
+    ///  reads it: how many there are and the number that changes when they do, one of them
+    ///  (its menu, or its ending), and one asked to make a file. see
+    ///  services/outside_asset_creators.hpp
+    int32_t native_editor_outside_creators(uint64_t* out_revision);
+    const char* native_editor_outside_creator_at(int32_t index, uint64_t* out_id, int32_t* out_order, nbool32 ending);
+    /// why it was not made. empty when it was
+    const char* native_editor_outside_creator_make(uint64_t id, const char* file);
+    /// the first file of a kind the editor makes itself, written to file and named for it.
+    ///  kind is a new_asset_file (services/new_asset_files.hpp). why not, when not
+    const char* native_editor_new_asset_file(int32_t kind, const char* file);
 
     /// fn is a void (*)(), called while the view's window is drawn, after its picture:
     ///  where the C# side runs its scene tools. null for none

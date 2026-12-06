@@ -179,6 +179,38 @@ namespace other {
     return result;
   }
 
+  asset_path find_write_path(const std::string_view raw) {
+    asset_path result = { .raw = std::string{ raw } };
+    if (raw.empty()) {
+      result.problem = "is empty";
+      return result;
+    }
+
+    std::string expanded = perform_tag_replacement(raw);
+    std::ranges::replace(expanded, '\\', '/');
+
+    if (opt<filepath> mounted = resolve_mount_qualified(expanded); mounted.has_value()) {
+      result.resolved = *mounted;
+      return result;
+    }
+    if (const size_t sep = expanded.find(file_system::kPathSeparator); sep != std::string::npos) {
+      result.problem = std::format("names mount '{}', which is not mounted", expanded.substr(0, sep));
+      return result;
+    }
+
+    const filepath candidate{ expanded };
+    if (candidate.is_absolute()) {
+      result.resolved = candidate.lexically_normal();
+      return result;
+    }
+
+    auto* fs = subsystem<file_system>::get();
+    OTHER_ASSERT(fs != nullptr, "file_system unavailable");
+    const ostd::vector<filepath> roots = fs->project_mount_roots();
+    result.resolved = ((roots.empty() ? file_system::get_cwd() : roots.front()) / candidate).lexically_normal();
+    return result;
+  }
+
   std::string normalize_lexical(const filepath& p) {
     std::string s = p.lexically_normal().generic_string();
     if (s.size() > 1 && s.back() == '/') s.pop_back();

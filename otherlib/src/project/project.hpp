@@ -191,6 +191,9 @@ namespace other {
     ///  its folder that declares one, looked for as this is asked
     ostd::vector<filepath> input_map_files() const;
     inline const filepath get_csproj_path() const { return project_scripts.csproject_path; }
+    /// the assembly the project's C# project built, while it is loaded. empty when there
+    ///  is none, and while it is being built again
+    inline filepath loaded_script_assembly() const { return project_assembly != nullptr ? project_scripts.cs_script_source : filepath{}; }
 
     inline void set_dotnet_assembly(ref<assembly> a) { project_assembly = a; }
     inline state get_state() const { return current_state; }

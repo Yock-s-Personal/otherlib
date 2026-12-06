@@ -140,6 +140,8 @@ namespace Other.Editor
     protected override void OnInitialize()
     {
       AssetOpeners.Register();
+      EngineAssetCreators.Register();
+      EngineAssetActions.Register();
     }
 
     protected override void OnShutdown()
@@ -147,6 +149,8 @@ namespace Other.Editor
       Keep();
       state?.Save();
       AssetOpeners.Remove();
+      EngineAssetCreators.Remove();
+      EngineAssetActions.Remove();
     }
 
     protected override void OnRenderBody()
@@ -500,6 +504,23 @@ namespace Other.Editor
         UIWidgets.TextDisabled("(read-only)");
       }
 
+      /// what a right click on the folder also has under New, for whoever does not right click
+      UIWidgets.BeginDisabled(!at.Writable);
+      if (UIWidgets.Button("+###asset-new"))
+      {
+        UIWidgets.OpenPopup("asset-new-popup");
+      }
+      UIWidgets.EndDisabled();
+      if (UIWidgets.IsItemHovered())
+      {
+        UIWidgets.SetTooltip("Make something new in this folder");
+      }
+      if (UIWidgets.BeginPopup("asset-new-popup"))
+      {
+        DrawNewItems();
+        UIWidgets.EndPopup();
+      }
+      UIWidgets.SameLine();
       UIWidgets.SetNextItemWidth(200f);
       if (UIWidgets.InputTextWithHint("###asset-search", "search here and below", ref search, 128))
       {
@@ -702,6 +723,7 @@ namespace Other.Editor
       selected.IntersectWith(shown);
       if (select_path.Length > 0)
       {
+        bool is_shown = false;
         foreach (Item item in items)
         {
           if (item.Asset.Path == select_path)
@@ -709,9 +731,21 @@ namespace Other.Editor
             selected.Clear();
             selected.Add(item.Asset.Id);
             anchor = item.Asset.Id;
+            is_shown = true;
           }
         }
-        select_path = "";
+        /// what was just made is shown, whatever it is: a project's own things to make
+        ///  write files of no kind the engine knows, and those are hidden until asked for
+        if (!is_shown && !other_files && root >= 0 && root < roots.Count && System.IO.File.Exists(System.IO.Path.Combine(roots[root].Folder, select_path)))
+        {
+          other_files = true;
+          listing_stale = true;
+          Changed();
+        }
+        else
+        {
+          select_path = "";
+        }
       }
       details_stale = true;
 

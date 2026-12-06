@@ -95,7 +95,7 @@ public static class EditorProbe
   public static int ComponentTypes()
   {
     IReadOnlyList<ComponentType> all = ComponentType.All;
-    if (all.Count != 20 || all[0].Name != "Transform" || all[0].Removable || all[1].Name != "Scripts" || all[1].Removable) { return 2; }
+    if (all.Count != 21 || all[0].Name != "Transform" || all[0].Removable || all[1].Name != "Scripts" || all[1].Removable) { return 2; }
     /// a kind's id is the id its class has, and the list is the same list each time
     ComponentType transform = ComponentType.Of<Transform>();
     ComponentType light = ComponentType.Of<PointLightComponent>();
@@ -267,5 +267,242 @@ public static class EditorProbe
 
     SceneObject.Find("Second").Destroy();
     return SceneView.Top.Count == 1 && SceneView.All.Count == 2 ? 1 : 10;
+  }
+
+  private static int PlaceOf(IReadOnlyList<AssetCreator> all, AssetCreator one)
+  {
+    for (int i = 0; i < all.Count; i++)
+    {
+      if (ReferenceEquals(all[i], one)) { return i; }
+    }
+    return -1;
+  }
+
+  /// what the Asset Browser can make: registered, listed in order, one of a name, asked to
+  ///  make, and gone when disposed
+  public static int AssetCreatorsAreListedAskedAndGone()
+  {
+    int before = AssetCreators.All.Count;
+    string wrote = "";
+    AssetCreator late = AssetCreators.Register("Probe/Late", ".late", file => { wrote = file; return ""; }, 50);
+    AssetCreator early = AssetCreators.Register("Probe/Early", ".early", file => "refused", -50);
+    AssetCreator beside = AssetCreators.Register("Beside", "", file => "", 50);
+    IReadOnlyList<AssetCreator> all = AssetCreators.All;
+    if (all.Count != before + 3) { return 2; }
+    /// by order, and those of one order as they were registered
+    if (PlaceOf(all, early) < 0 || PlaceOf(all, early) > PlaceOf(all, late) || PlaceOf(all, late) > PlaceOf(all, beside)) { return 3; }
+    if (late.Menu != "Probe/Late" || late.Label != "Late" || late.Ending != ".late" || late.Order != 50 || beside.Label != "Beside" || !late.Registered) { return 4; }
+
+    /// it is given the whole file, and what it says is why not
+    if (late.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.late") { return 5; }
+    if (!wrote.Replace('\\', '/').EndsWith("somewhere/thing.late")) { return 6; }
+    if (early.Make("C:/somewhere", "thing", out made) != "refused" || !early.Draw()) { return 7; }
+
+    /// one that throws is a refusal, and the editor goes on
+    AssetCreator thrower = AssetCreators.Register("Probe/Throws", "", file => throw new InvalidOperationException("the probe's own"));
+    if (thrower.Make("C:/somewhere", "thing", out made).Length == 0) { return 8; }
+
+    /// a second of a name is the one of that name while it is there
+    AssetCreator second = AssetCreators.Register("Probe/Late", ".later", file => "", 50);
+    all = AssetCreators.All;
+    if (all.Count != before + 4 || PlaceOf(all, late) >= 0 || PlaceOf(all, second) < 0) { return 9; }
+    second.Dispose();
+    all = AssetCreators.All;
+    if (second.Registered || all.Count != before + 4 || PlaceOf(all, late) < 0) { return 10; }
+
+    late.Dispose();
+    early.Dispose();
+    beside.Dispose();
+    thrower.Dispose();
+    return AssetCreators.All.Count == before && !late.Registered ? 1 : 11;
+  }
+
+  private static AssetCreator? CreatorOf(string menu)
+  {
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu == menu) { return creator; }
+    }
+    return null;
+  }
+
+  /// what this assembly declares can be made is in the list with no call written, and
+  ///  what is declared wrongly is not
+  public static int DeclaredAssetCreatorIsListedAndAsked()
+  {
+    int notes = 0;
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu == "Probe Declared/Wrong") { return 2; }
+      if (creator.Menu == "Probe Declared/Note") { notes++; }
+    }
+    AssetCreator? note = CreatorOf("Probe Declared/Note");
+    if (notes != 1 || note == null) { return 3; }
+    if (note.Label != "Note" || note.Ending != ".note" || note.Order != 7 || !note.Registered) { return 4; }
+
+    DeclaredCreators.wrote = "";
+    if (note.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.note") { return 5; }
+    if (!DeclaredCreators.wrote.Replace('\\', '/').EndsWith("somewhere/thing.note")) { return 6; }
+    if (note.Make("C:/somewhere", "refuse", out made) != "refused") { return 7; }
+    /// read once: asked again, there is still one
+    return CreatorOf("Probe Declared/Note") == note ? 1 : 8;
+  }
+
+  public static int LuaAssetCreatorCount()
+  {
+    int count = 0;
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu.StartsWith("Probe Lua/")) { count++; }
+    }
+    return count;
+  }
+
+  /// what the test's Lua said can be made: in the list as C#'s own are, and asked
+  public static int LuaAssetCreatorIsListedAndAsked()
+  {
+    AssetCreator? table = CreatorOf("Probe Lua/Table");
+    AssetCreator? plain = CreatorOf("Probe Lua/Plain");
+    if (table == null || plain == null) { return 2; }
+    if (table.Label != "Table" || table.Ending != ".tbl" || table.Order != 3 || !table.Registered) { return 3; }
+    if (plain.Ending != "" || plain.Order != 0) { return 4; }
+    /// by order, as C#'s are
+    IReadOnlyList<AssetCreator> all = AssetCreators.All;
+    if (PlaceOf(all, plain) > PlaceOf(all, table)) { return 5; }
+
+    if (table.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.tbl") { return 6; }
+    if (table.Make("C:/somewhere", "refuse", out made) != "not that one") { return 7; }
+    if (table.Make("C:/somewhere", "false", out made).Length == 0) { return 8; }
+    /// one that fails is a refusal, and the editor goes on
+    if (table.Make("C:/somewhere", "throw", out made).Length == 0) { return 9; }
+    return plain.Make("C:/somewhere", "thing", out made).Length == 0 && made == "thing" ? 1 : 10;
+  }
+
+  private static int PlaceOf(List<AssetAction> all, AssetAction one)
+  {
+    for (int i = 0; i < all.Count; i++)
+    {
+      if (ReferenceEquals(all[i], one)) { return i; }
+    }
+    return -1;
+  }
+
+  /// what the menu of a file can do: registered for a kind or an ending, listed in order,
+  ///  one of a name, run, and gone when disposed
+  public static int AssetActionsAreListedRunAndGone()
+  {
+    const string kName = "probe.thing";
+    int before = AssetActions.For(AssetKind.Audio, kName).Count;
+    string ran = "";
+    AssetAction late = AssetActions.Register(AssetKind.Audio, "Probe/Late", asset => { ran = "late"; return ""; }, 50);
+    AssetAction early = AssetActions.Register(".thing", "Probe/Early", asset => "refused", -50);
+    AssetAction every = AssetActions.Register("", "Beside", asset => "", 50);
+    AssetAction of_fonts = AssetActions.Register(AssetKind.Font, "Probe/Font", asset => "");
+    AssetAction of_else = AssetActions.Register(".else", "Probe/Else", asset => "");
+
+    List<AssetAction> all = AssetActions.For(AssetKind.Audio, kName);
+    if (all.Count != before + 3) { return 2; }
+    /// by order, and those of one order as they were registered
+    if (PlaceOf(all, early) < 0 || PlaceOf(all, early) > PlaceOf(all, late) || PlaceOf(all, late) > PlaceOf(all, every)) { return 3; }
+    if (late.Menu != "Probe/Late" || late.Label != "Late" || late.Kind != AssetKind.Audio || early.Kind != null || early.Ending != ".thing" || !late.Registered) { return 4; }
+    /// an ending is held whatever the case of its letters, and a kind's own are not another's
+    if (!early.IsFor(AssetKind.Texture, "A.THING") || late.IsFor(AssetKind.Texture, kName) || PlaceOf(AssetActions.For(AssetKind.Font, "a.ttf"), of_fonts) < 0) { return 5; }
+
+    var file = new Asset();
+    if (late.Run(file).Length != 0 || ran != "late") { return 6; }
+    if (early.Run(file) != "refused") { return 7; }
+    /// one that throws is a refusal, and the editor goes on
+    AssetAction thrower = AssetActions.Register("", "Probe/Throws", asset => throw new InvalidOperationException("the probe's own"));
+    if (thrower.Run(file).Length == 0) { return 8; }
+
+    /// a second of a name is the one of that name, for the files both are for
+    AssetAction second = AssetActions.Register("", "Probe/Late", asset => "");
+    all = AssetActions.For(AssetKind.Audio, kName);
+    if (PlaceOf(all, late) >= 0 || PlaceOf(all, second) < 0) { return 9; }
+    second.Dispose();
+    if (second.Registered || PlaceOf(AssetActions.For(AssetKind.Audio, kName), late) < 0) { return 10; }
+
+    late.Dispose();
+    early.Dispose();
+    every.Dispose();
+    of_fonts.Dispose();
+    of_else.Dispose();
+    thrower.Dispose();
+    return AssetActions.For(AssetKind.Audio, kName).Count == before && !late.Registered ? 1 : 11;
+  }
+
+  /// what this assembly declares can be done to a file is in that file's menu with no call
+  ///  written, and what is declared wrongly is not
+  public static int DeclaredAssetActionIsListedAndRun()
+  {
+    AssetAction? roll = null;
+    int rolls = 0;
+    foreach (AssetAction action in AssetActions.For(AssetKind.Other, "table.rolls"))
+    {
+      if (action.Menu == "Probe Declared/Wrong" || action.Menu == "Probe Declared/Scene") { return 2; }
+      if (action.Menu == "Probe Declared/Roll")
+      {
+        roll = action;
+        rolls++;
+      }
+    }
+    if (rolls != 1 || roll == null) { return 3; }
+    if (roll.Label != "Roll" || roll.Kind != null || roll.Ending != ".rolls" || roll.Order != 7 || !roll.Registered) { return 4; }
+
+    /// one that says a kind is for that kind
+    bool on_scenes = false;
+    foreach (AssetAction action in AssetActions.For(AssetKind.Scene, "cave.oscn"))
+    {
+      if (action.Menu == "Probe Declared/Roll" || action.Menu == "Probe Declared/Wrong") { return 5; }
+      on_scenes |= action.Menu == "Probe Declared/Scene" && action.Kind == AssetKind.Scene;
+    }
+    if (!on_scenes) { return 6; }
+
+    DeclaredActions.ran = 0;
+    return roll.Run(new Asset()).Length == 0 && DeclaredActions.ran == 1 ? 1 : 7;
+  }
+}
+
+/// what this assembly declares the editor can make in a folder: found with no call written
+public static class DeclaredCreators
+{
+  public static string wrote = "";
+
+  [AssetCreateMenu("Probe Declared/Note", Ending = ".note", Order = 7)]
+  private static string MakeNote(string file)
+  {
+    wrote = file;
+    return file.Contains("refuse") ? "refused" : "";
+  }
+
+  /// declared but not a method that can be asked: it is passed over with an error
+  [AssetCreateMenu("Probe Declared/Wrong")]
+  private static void NotOne(string file)
+  {
+  }
+}
+
+/// what this assembly declares the editor can do to a file: found with no call written
+public static class DeclaredActions
+{
+  public static int ran;
+
+  [AssetActionMenu("Probe Declared/Roll", Ending = ".rolls", Order = 7)]
+  private static string Roll(Asset asset)
+  {
+    ran++;
+    return "";
+  }
+
+  [AssetActionMenu("Probe Declared/Scene", Kind = AssetKind.Scene)]
+  private static string OnScene(Asset asset)
+  {
+    return "";
+  }
+
+  /// declared but not a method that can be asked: it is passed over with an error
+  [AssetActionMenu("Probe Declared/Wrong")]
+  private static void NotOne(Asset asset)
+  {
   }
 }

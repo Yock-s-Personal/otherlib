@@ -9,6 +9,7 @@
 #ifndef OTHERLIB_SCRIPTING_SCRIPT_ASSETS_HPP
 #define OTHERLIB_SCRIPTING_SCRIPT_ASSETS_HPP
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -53,6 +54,13 @@ namespace other {
     ///  the same in the log, when it leads nowhere or the field is of a kind the file is
     ///  not; any kind goes where none is given. no hold: what names it keeps it
     natural_t of_path(const std::string_view path, asset::type field_kind = asset::EMPTY, std::string* why = nullptr);
+
+    /// the file a path is written as (find_write_path), with its folders made. empty with
+    ///  why when the path leads nowhere, names a folder, or a folder could not be made
+    filepath file_to_write(const std::string_view path, std::string& why);
+    /// the bytes written whole as that file, over one already there. empty when it was
+    ///  written, and otherwise why it was not
+    std::string write_file(const std::string_view path, std::span<const uint8_t> bytes);
 
   }  // namespace script_assets
 }  // namespace other

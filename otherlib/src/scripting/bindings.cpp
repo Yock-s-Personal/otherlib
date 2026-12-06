@@ -18,6 +18,7 @@
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
 #include "object/script_component.hpp"
+#include "object/sky_component.hpp"
 #include "object/transform.hpp"
 #include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
@@ -404,7 +405,10 @@ namespace other {
       .bind<bindings::native_asset_hold_reload>("AssetHoldReload")
       .bind<bindings::native_assets_read_file>("AssetsReadFile")
       .bind<bindings::native_assets_take_file>("AssetsTakeFile")
+      .bind<bindings::native_assets_write_file>("AssetsWriteFile")
       .bind<bindings::native_mesh_release>("MeshRelease")
+      .bind<bindings::native_mesh_path>("MeshPath")
+      .bind<bindings::native_mesh_apply>("MeshApply")
       .bind<bindings::native_material_find>("MaterialFind")
       .bind<bindings::native_material_of_object>("MaterialOfObject")
       .bind<bindings::native_material_of_asset>("MaterialOfAsset")
@@ -421,6 +425,7 @@ namespace other {
       .bind<bindings::native_material_set_texture>("MaterialSetTexture")
       .bind<bindings::native_material_get_texture>("MaterialGetTexture")
       .bind<bindings::native_material_release>("MaterialRelease")
+      .bind<bindings::native_material_save>("MaterialSave")
       .bind<bindings::native_texture_path>("TexturePath")
       .bind<bindings::native_texture_apply>("TextureApply")
       .bind<bindings::native_texture_apply_rect>("TextureApplyRect")
@@ -677,7 +682,6 @@ namespace other {
       .bind<bindings::native_render_component_get_num_indices>("GetNumIndices")
       .bind<bindings::native_render_component_get_mesh_name>("GetMeshName")
       .bind<bindings::native_render_component_fetch_mesh>("FetchMesh")
-      .bind<bindings::native_render_component_upload_mesh>("UploadMesh")
       .bind<bindings::native_render_component_get_material_path>("GetMaterialPath")
       .bind<bindings::native_render_component_set_material_path>("SetMaterialPath")
       .bind<bindings::native_animation_component_get_clip_path>("GetAnimationClipPath")
@@ -742,7 +746,24 @@ namespace other {
       .bind<bindings::native_audio_play_one_shot_asset>("AudioPlayOneShotAsset")
       .bind<bindings::native_audio_bus_ignores_time_scale>("AudioBusIgnoresTimeScale")
       .bind<bindings::native_audio_set_bus_ignores_time_scale>("AudioSetBusIgnoresTimeScale")
+      .bind<bindings::native_audio_clip_path>("AudioClipPath")
+      .bind<bindings::native_audio_clip_apply>("AudioClipApply")
+      .bind<bindings::native_audio_clip_read_file>("AudioClipReadFile")
+      .bind<bindings::native_audio_clip_take_read>("AudioClipTakeRead")
+      .bind<bindings::native_audio_clip_release>("AudioClipRelease")
+      .bind<bindings::native_audio_clip_length>("AudioClipLength")
       .bind<bindings::native_animation_length>("AnimationLength")
+      .bind<bindings::native_animation_bone_count>("AnimationBoneCount")
+      .bind<bindings::native_animation_find_bone>("AnimationFindBone")
+      .bind<bindings::native_animation_bone_name>("AnimationBoneName")
+      .bind<bindings::native_animation_bone_parent>("AnimationBoneParent")
+      .bind<bindings::native_animation_bone_get>("AnimationBoneGet")
+      .bind<bindings::native_animation_bone_hold>("AnimationBoneHold")
+      .bind<bindings::native_animation_bone_release>("AnimationBoneRelease")
+      .bind<bindings::native_animation_clip_path>("AnimationClipPath")
+      .bind<bindings::native_animation_clip_apply>("AnimationClipApply")
+      .bind<bindings::native_animation_clip_release>("AnimationClipRelease")
+      .bind<bindings::native_animation_clip_save>("AnimationClipSave")
       .bind<bindings::native_animation_graph_set>("AnimationGraphSet")
       .bind<bindings::native_animation_graph_value>("AnimationGraphValue")
       .bind<bindings::native_animation_graph_go_to>("AnimationGraphGoTo")
@@ -759,6 +780,17 @@ namespace other {
       .bind<bindings::native_camera_view_size>("CameraViewSize")
       .bind<bindings::native_camera_screen_ray>("CameraScreenRay")
       .bind<bindings::native_camera_world_to_screen>("CameraWorldToScreen")
+      .bind<bindings::native_camera_set_target>("CameraSetTarget")
+      .bind<bindings::native_camera_target>("CameraTarget")
+      .bind<bindings::native_renderer_pipeline_count>("RendererPipelineCount")
+      .bind<bindings::native_renderer_pipeline_name>("RendererPipelineName")
+      .bind<bindings::native_renderer_pass_count>("RendererPassCount")
+      .bind<bindings::native_renderer_pass_name>("RendererPassName")
+      .bind<bindings::native_renderer_set_value>("RendererSetValue")
+      .bind<bindings::native_renderer_set_whole>("RendererSetWhole")
+      .bind<bindings::native_renderer_get_value>("RendererGetValue")
+      .bind<bindings::native_renderer_clear_value>("RendererClearValue")
+      .bind<bindings::native_renderer_clear_values>("RendererClearValues")
       .bind<bindings::native_window_size>("WindowGetSize")
       .bind<bindings::native_window_set_size>("WindowSetSize")
       .bind<bindings::native_window_fullscreen>("WindowGetFullscreen")
@@ -998,6 +1030,7 @@ namespace other {
       bind_lua_component<grid_component>(lua_state, "__native_grid_component");
       bind_lua_component<point_light_component>(lua_state, "__native_point_light_component");
       bind_lua_component<direction_light_component>(lua_state, "__native_direction_light_component");
+      bind_lua_component<sky_component>(lua_state, "__native_sky_component");
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
       bind_lua_component<audio_listener_component>(lua_state, "__native_audio_listener_component");
@@ -1084,6 +1117,7 @@ namespace other {
     detail::describe_component<grid_component>("Grid", tint::kComponentGrid);
     detail::describe_component<point_light_component>("Point Light", tint::kComponentPointLight);
     detail::describe_component<direction_light_component>("Directional Light", tint::kComponentDirectionLight);
+    detail::describe_component<sky_component>("Sky", tint::kComponentDirectionLight);
     detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
     detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);
     detail::describe_component<audio_listener_component>("Audio Listener", tint::kComponentAudio);

@@ -13,8 +13,10 @@
 
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 
 #include "services/editor_services.hpp"
+#include "services/new_asset_files.hpp"
 
 namespace other {
   namespace bindings {
@@ -82,6 +84,7 @@ namespace other {
       bind<native_editor_playback_state>(host, "EditorPlaybackState", refused);
       bind<native_editor_playback_command>(host, "EditorPlaybackCommand", refused);
       bind<native_editor_scene_save>(host, "EditorSceneSave", refused);
+      bind<native_editor_scene_save_copy>(host, "EditorSceneSaveCopy", refused);
       /// SceneViewport.
       bind<native_editor_view_camera>(host, "EditorViewCamera", refused);
       bind<native_editor_view_focus_selection>(host, "EditorViewFocusSelection", refused);
@@ -128,6 +131,11 @@ namespace other {
       bind<native_editor_outside_command_run>(host, "EditorOutsideCommandRun", refused);
       bind<native_editor_outside_command_enabled>(host, "EditorOutsideCommandEnabled", refused);
       bind<native_editor_command_listed>(host, "EditorCommandListed", refused);
+      /// AssetCreators.
+      bind<native_editor_outside_creators>(host, "EditorOutsideCreators", refused);
+      bind<native_editor_outside_creator_at>(host, "EditorOutsideCreatorAt", refused);
+      bind<native_editor_outside_creator_make>(host, "EditorOutsideCreatorMake", refused);
+      bind<native_editor_new_asset_file>(host, "EditorNewAssetFile", refused);
       /// Compile.
       bind<native_editor_compile_poll>(host, "EditorCompilePoll", refused);
       bind<native_editor_compile_refresh>(host, "EditorCompileRefresh", refused);
@@ -439,6 +447,19 @@ namespace other {
       return editor != nullptr && editor->save_scene && editor->save_scene();
     }
 
+    nbool32 native_editor_scene_save_copy(const char* path) {
+      if (editor == nullptr || !editor->save_scene_copy) {
+        return false;
+      }
+      std::string why;
+      const filepath file = script_assets::file_to_write(path != nullptr ? std::string_view{ path } : std::string_view{}, why);
+      if (file.empty()) {
+        CORE_LOG_ERROR("No copy of the scene was saved: {}", why);
+        return false;
+      }
+      return editor->save_scene_copy(file);
+    }
+
     int32_t native_editor_scenes_read() {
       if (editor == nullptr) {
         return 0;
@@ -509,6 +530,35 @@ namespace other {
         .enabled = static_cast<bool>(enabled),
         .outside = static_cast<bool>(outside),
       });
+    }
+
+    int32_t native_editor_outside_creators(uint64_t* out_revision) {
+      *out_revision = editor != nullptr ? editor->asset_creators.revision() : 0;
+      return editor != nullptr ? static_cast<int32_t>(editor->asset_creators.count()) : 0;
+    }
+
+    const char* native_editor_outside_creator_at(int32_t index, uint64_t* out_id, int32_t* out_order, nbool32 ending) {
+      const outside_asset_creators::entry* found = editor != nullptr && index >= 0 ? editor->asset_creators.at(static_cast<size_t>(index)) : nullptr;
+      *out_id = found != nullptr ? found->id : 0;
+      *out_order = found != nullptr ? found->creator.order : 0;
+      if (found == nullptr) {
+        return returned_string({});
+      }
+      return returned_string(static_cast<bool>(ending) ? found->creator.ending : found->creator.menu);
+    }
+
+    const char* native_editor_outside_creator_make(uint64_t id, const char* file) {
+      if (editor == nullptr) {
+        return returned_string("There is no editor to make it.");
+      }
+      return returned_string(editor->asset_creators.make(id, file != nullptr ? file : ""));
+    }
+
+    const char* native_editor_new_asset_file(int32_t kind, const char* file) {
+      if (kind < 0 || kind >= static_cast<int32_t>(new_asset_file::NUM_KINDS) || file == nullptr) {
+        return returned_string("That is not a kind of file the editor makes.");
+      }
+      return returned_string(write_new_asset_file(static_cast<new_asset_file>(kind), filepath{ file }));
     }
 
     void native_editor_set_scene_view_function(void* fn) {

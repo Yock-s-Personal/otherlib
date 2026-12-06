@@ -804,41 +804,6 @@ namespace other {
       *out_num_indices = static_cast<int32_t>(triangle_count);
     }
 
-    void native_render_component_upload_mesh(natural_t object_id, const char* name, const float* vertex_data, const int32_t* vertex_count, const int32_t* index_data, const int32_t* index_count) {
-      ASSERT_MAIN_THREAD();
-      OTHER_ASSERT(vertex_data != nullptr, "Vertex data pointer is null.");
-      OTHER_ASSERT(index_data != nullptr, "Index data pointer is null.");
-      OTHER_ASSERT(vertex_count != nullptr, "Vertex count pointer is null.");
-      OTHER_ASSERT(index_count != nullptr, "Index count pointer is null.");
-      PROFILE_SECTION("native_render_component_upload_mesh");
-
-      driver* d = detail::get_dotnet_native_driver();
-      OTHER_ASSERT(d != nullptr, "Driver is null in native_render_component_upload_mesh.");
-      if (!d->rendering_enabled()) {
-        CORE_LOG_WARN("Rendering is not enabled, cannot upload mesh data for object ID {}", object_id);
-        return;
-      }
-
-      scene* active_scene = detail::get_active_scene_checked();
-      OTHER_ASSERT(active_scene != nullptr, "Active scene is null.");
-      if (!active_scene->has_component<render_component>(object_id)) {
-        CORE_LOG_ERROR("Object with ID {} does not have a render component, cannot upload mesh data.", object_id);
-        return;
-      }
-
-      render_component* comp = active_scene->get_component<render_component>(object_id);
-      OTHER_ASSERT(comp != nullptr, "Render component not found for object with ID {}", object_id);
-
-      /// build mesh
-      ostd::vector<vertex> vertices = detail::build_vertex_data(vertex_data, *vertex_count);
-      ostd::vector<index> indices = detail::build_index_data(index_data, *index_count);
-
-      std::string model_name = name;
-      CORE_LOG_DEBUG("Uploading mesh data for object ID {} with name '{}', vertex count {}, index count {}", object_id, model_name, vertices.size(), indices.size());
-      comp->model_asset_id = d->add_model_source_asset(model_name, vertices, indices);
-      CORE_LOG_DEBUG(" - Uploaded mesh data for object ID {} with asset ID {} ({})", object_id, comp->model_asset_id, d->get_asset_hash(comp->model_asset_id));
-    }
-
   }  // namespace bindings
   namespace detail {
 

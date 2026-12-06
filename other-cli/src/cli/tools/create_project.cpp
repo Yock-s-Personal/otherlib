@@ -100,6 +100,31 @@ constrain_pitch = true
 i = [ -1.0, 0.0, 0.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ 0.0, 0.0, -1.0 ]
+
+## the scene's sun and sky, as the environment has them when a scene says nothing: here to
+## be selected and changed. where the Sun object is does not matter, only its light's direction
+[[objects]]
+id = 2
+name = "Sun"
+tags = [ "sun" ]
+[objects.components.transform]
+local_position = [ 0.0, 6.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.direction-light]
+[objects.components.direction-light.light]
+direction = [ 0.36, 0.82, 0.45 ]
+color = [ 1.0, 0.95, 0.86, 1.0 ]
+intensity = 1.6
+[objects.components.sky]
+zenith_color = [ 0.2, 0.38, 0.72 ]
+horizon_color = [ 0.72, 0.8, 0.88 ]
+ground_color = [ 0.3, 0.28, 0.26 ]
+sun_size = 1.1459156
 )__";
 
       constexpr std::string_view kCsprojTemplate =
@@ -110,6 +135,11 @@ k = [ 0.0, 0.0, -1.0 ]
     <RootNamespace></RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the C# files under 'editor' are the project's editor scripts: the editor builds them
+         into an assembly of their own, and a game has none of them -->
+    <Compile Remove="editor/**" />
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Reference Include="OtherCs">
       <HintPath>${othercs-debug}</HintPath>

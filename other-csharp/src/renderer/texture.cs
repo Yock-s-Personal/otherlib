@@ -224,6 +224,20 @@ namespace Other
       }
     }
 
+    /// the pixels kept here as the bytes of a PNG file
+    public byte[] EncodePng()
+    {
+      return FileEncoders.Png(pixels, Width, Height);
+    }
+
+    /// writes the pixels kept here as a PNG, at a path Assets.WriteBytes writes by. what
+    ///  a camera draws into the texture is the engine's alone and is not in it. empty
+    ///  when it was written; otherwise why it was not
+    public string Save(string path)
+    {
+      return Assets.WriteBytes(path, EncodePng());
+    }
+
     private int Offset(int x, int y)
     {
       if (x < 0 || y < 0 || x >= Width || y >= Height)

@@ -59,6 +59,28 @@ function _Editor:AddCommand(command)
   return native.add_command(command.name, tostring(command.label or command.name), tostring(command.keys or ""), tostring(command.menu or ""), command.run, command.enabled)
 end
 function _Editor:RemoveCommand(command) return type(command) == "number" and native.remove_command(command) end
+--- something the project's own code makes in a folder: an item where new things are made
+--- in the Asset Browser. AddAssetCreator{ menu = "Data/Loot Table", ending = ".toml",
+--- order = 0, make = function(file) end }. only menu and make are needed. make is given
+--- the whole file to write, and answers with nothing when it was written and otherwise
+--- with why it was not. what comes back takes it out again, and is 0 when it was not added
+function _Editor:AddAssetCreator(creator)
+  if type(creator) ~= "table" or type(creator.menu) ~= "string" or creator.menu == "" or type(creator.make) ~= "function"
+  then
+    OtherLog.Error("Something to make needs a name and a function that makes it: AddAssetCreator{ menu = \"Data/Loot Table\", ending = \".toml\", make = function(file) end }")
+    return 0
+  end
+  local make = creator.make
+  return native.add_asset_creator(creator.menu, tostring(creator.ending or ""), math.floor(tonumber(creator.order) or 0), function(file)
+    local why_not = make(file)
+    if why_not == false
+    then
+      return "It was not made."
+    end
+    return type(why_not) == "string" and why_not or ""
+  end)
+end
+function _Editor:RemoveAssetCreator(creator) return type(creator) == "number" and native.remove_asset_creator(creator) end
 --- any command of the editor, by its name: "edit.undo". false when there is none of that
 --- name, it is not enabled, or it failed
 function _Editor:RunCommand(name) return type(name) == "string" and native.run_command(name) end
@@ -189,6 +211,30 @@ _Meta._editor = _Editor
       });
     });
     editor_table.set_function("remove_command", [&made](natural_t owned_command) -> bool { return made.take_back(owned_command); });
+
+    /// something the state's own code makes in a folder: where new things are made while
+    ///  the state is there
+    editor_table.set_function("add_asset_creator", [&made, &services](const std::string& menu, const std::string& ending, int32_t order, sol::protected_function make) -> natural_t {
+      const natural_t make_kept = made.keep(std::move(make));
+      const natural_t id = services.asset_creators.add({
+        .menu = menu,
+        .ending = ending,
+        .order = order,
+        .make = [&made, make_kept](const std::string& file) -> std::string {
+          /// one that fails has said why in the log
+          return made.ask_text(make_kept, file).value_or("It could not be made: see the log.");
+        },
+      });
+      if (id == 0) {
+        made.drop(make_kept);
+        return 0;
+      }
+      return made.own([&made, &services, id, make_kept]() {
+        services.asset_creators.remove(id);
+        made.drop(make_kept);
+      });
+    });
+    editor_table.set_function("remove_asset_creator", [&made](natural_t owned_creator) -> bool { return made.take_back(owned_creator); });
     editor_table.set_function("run_command", [&services](const std::string& name) -> bool { return services.commands.run(name); });
     editor_table.set_function("commands", [&services](sol::this_state lua) {
       sol::state_view view{ lua };

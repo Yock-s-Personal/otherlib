@@ -364,6 +364,28 @@ namespace other {
     return answer.is<bool>() ? answer.as<bool>() : answer.get_type() != sol::type::lua_nil;
   }
 
+  opt<std::string> project_lua::ask_text(natural_t kept_function, const std::string& given) {
+    const auto found = kept.find(kept_function);
+    if (!is_open() || found == kept.end()) {
+      return std::nullopt;
+    }
+
+    /// a copy: the call may drop it
+    sol::protected_function function = found->second;
+    const running_call running{ *this };
+    sol::protected_function_result result = function(given);
+    if (!result.valid()) {
+      sol::error problem = result;
+      CORE_LOG_ERROR("[PROJECT] Lua: {}", problem.what());
+      return std::nullopt;
+    }
+    if (result.return_count() == 0) {
+      return std::string{};
+    }
+    sol::object answer = result.get<sol::object>();
+    return answer.get_type() == sol::type::string ? answer.as<std::string>() : std::string{};
+  }
+
   ostd::vector<std::string> project_lua::global_functions() {
     ostd::vector<std::string> names;
     for (const auto& [key, held] : state().globals()) {

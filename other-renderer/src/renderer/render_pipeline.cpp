@@ -396,6 +396,11 @@ namespace other {
         diag.mark(iter == 0 ? "pass:begin" : "pass:iter");
 
         n.start_pass(renderer_ptr, &runtime);
+        if (!set_values.empty() && n.pass->shader_handle.has_value()) {
+          if (const auto set_itr = set_values.find(pass->name); set_itr != set_values.end()) {
+            apply_uniforms(renderer_ptr->get_resource<shader>(*n.pass->shader_handle), set_itr->second);
+          }
+        }
         apply_ring_block_bindings(&n, runtime);
         if (n.pass->shader_handle.has_value() && frame_render_data != nullptr) {
           const auto& env = frame_render_data->simulation_environment;
@@ -545,6 +550,86 @@ namespace other {
     }
   }
 
+  namespace {
+
+    /// what a shader tells apart: a whole number, one with a sign, one with a fraction,
+    ///  and two, three or four of those. 0 for what no pass is given
+    uint32_t pass_value_kind(const value_type type) {
+      switch (type) {
+        case value_type::INT8:
+        case value_type::INT16:
+        case value_type::INT32:
+          return 1;
+        case value_type::UINT8:
+        case value_type::UINT16:
+        case value_type::UINT32:
+          return 2;
+        case value_type::FLOAT: return 3;
+        case value_type::VEC2: return 4;
+        case value_type::VEC3: return 5;
+        case value_type::VEC4: return 6;
+        default: return 0;
+      }
+    }
+
+    const value* value_of_file(const pipeline_pass_definition& pass, const std::string_view name) {
+      for (const auto& [_, set] : pass.uniforms) {
+        if (set.name == name && !set.val.is_empty()) {
+          return &set.val;
+        }
+      }
+      return nullptr;
+    }
+
+  }  // namespace
+
+  bool render_pipeline::set_pass_value(const std::string_view pass, const std::string_view name, const value& val) {
+    const auto found = std::ranges::find(definition.passes, pass, &pipeline_pass_definition::name);
+    if (found == definition.passes.end() || name.empty() || pass_value_kind(val.type()) == 0) {
+      return false;
+    }
+    /// a value of another kind would be refused by the shader each frame it was given
+    if (const value* in_file = value_of_file(*found, name); in_file != nullptr && pass_value_kind(in_file->type()) != pass_value_kind(val.type())) {
+      return false;
+    }
+    set_values[std::string{ pass }][std::string{ name }] = val;
+    return true;
+  }
+
+  opt<value> render_pipeline::pass_value(const std::string_view pass, const std::string_view name) const {
+    const auto found = std::ranges::find(definition.passes, pass, &pipeline_pass_definition::name);
+    if (found == definition.passes.end()) {
+      return std::nullopt;
+    }
+    if (const auto of_pass = set_values.find(std::string{ pass }); of_pass != set_values.end()) {
+      if (const auto set = of_pass->second.find(std::string{ name }); set != of_pass->second.end()) {
+        return opt<value>{ std::in_place, set->second };
+      }
+    }
+    const value* in_file = value_of_file(*found, name);
+    return in_file != nullptr ? opt<value>{ std::in_place, *in_file } : std::nullopt;
+  }
+
+  bool render_pipeline::clear_pass_value(const std::string_view pass, const std::string_view name) {
+    const auto of_pass = set_values.find(std::string{ pass });
+    if (of_pass == set_values.end() || of_pass->second.erase(std::string{ name }) == 0) {
+      return false;
+    }
+    if (of_pass->second.empty()) {
+      set_values.erase(of_pass);
+    }
+    return true;
+  }
+
+  ostd::vector<std::string> render_pipeline::get_pass_names() const {
+    ostd::vector<std::string> names;
+    names.reserve(definition.passes.size());
+    for (const pipeline_pass_definition& pass : definition.passes) {
+      names.push_back(pass.name);
+    }
+    return names;
+  }
+
   ostd::vector<std::string> render_pipeline::get_texture_names() const {
     ostd::vector<std::string> names;
     for (const auto& [_, res] : texture_resources) {
@@ -676,6 +761,10 @@ namespace other {
         case value_type::INT64: s.set_uniform(name, (int64_t)val); break;
         case value_type::UINT64: s.set_uniform(name, (uint64_t)val); break;
         case value_type::FLOAT: s.set_uniform(name, (float)val); break;
+        case value_type::VEC2: {
+          glm::vec2 v = val;
+          s.set_uniform(name, v);
+        } break;
         case value_type::VEC3: {
           glm::vec3 v = val;
           s.set_uniform(name, v);

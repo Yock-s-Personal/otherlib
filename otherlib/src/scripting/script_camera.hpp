@@ -41,6 +41,13 @@ namespace other {
     /// x and y from the picture's top left, z how far in front of the camera: below 0 behind
     opt<glm::vec3> world_to_screen(natural_t camera_object, const glm::vec3& point);
 
+    /// the scene is drawn from that object's camera into a texture a script made, each
+    ///  frame from the next; asset 0 stops it. false for an object with no camera, and for
+    ///  an asset that is no texture a script made
+    bool set_target(natural_t camera_object, natural_t texture_asset);
+    /// the texture's asset. 0 for none, and for an object with no camera
+    natural_t target(natural_t camera_object);
+
   }  // namespace script_camera
 }  // namespace other
 

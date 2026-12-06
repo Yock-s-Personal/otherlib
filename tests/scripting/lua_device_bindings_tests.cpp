@@ -752,14 +752,14 @@ namespace other {
   TEST_F(component_descriptions_alone_tests, the_components_are_described_with_no_scripting_started) {
     describe_native_components();
     const binding_registry& registry = abi::oe_get_registry();
-    EXPECT_EQ(registry.get_component_order().size(), 20u);
+    EXPECT_EQ(registry.get_component_order().size(), 21u);
     const component_binding_descriptor* described = registry.find_component("transform");
     ASSERT_NE(described, nullptr);
     EXPECT_NE(described->find_field("local_position"), nullptr);
     EXPECT_NE(registry.find_component("physics_component"), nullptr);
     /// asked again, they are the ones there are
     describe_native_components();
-    EXPECT_EQ(registry.get_component_order().size(), 20u);
+    EXPECT_EQ(registry.get_component_order().size(), 21u);
   }
 
 }  // namespace other

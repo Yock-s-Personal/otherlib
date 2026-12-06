@@ -32,6 +32,8 @@ namespace other {
 
   struct pipeline_definition;
   struct material;
+  struct audio_clip;
+  struct animation_clip;
 
   class scene;
 
@@ -126,7 +128,10 @@ namespace other {
 
     natural_t load_asset(const filepath& file_path, load_completion_callback on_complete = nullptr);
     natural_t load_asset(const std::string_view engine_path, load_completion_callback on_complete = nullptr);
-    natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
+    /// a mesh a script made, whole or in parts that each have a material. its name is its
+    ///  asset: made again once loaded, the new one takes its place in the renderer within
+    ///  the call, and 0 comes back if it has no triangles. main thread only
+    natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts = {});
     /// a texture a script made, rgba8 row by row. its name is its asset: made again once
     ///  loaded its pixels are changed where they are, and 0 comes back if that failed. main thread only
     natural_t add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings);
@@ -136,6 +141,14 @@ namespace other {
     /// a material a script made. it is the renderer's at once, so a value of it can be set in
     ///  the call after; made again under its name it is the same asset with the values given
     natural_t add_material_asset(const std::string& name, material mat);
+    /// a sound a script made from samples. the audio has it when this returns. made again
+    ///  under its name it is the same asset, and what plays the one before is stopped: a
+    ///  voice reads its clip's own samples. 0 where no audio runs. main thread only
+    natural_t add_audio_asset(const std::string& name, audio_clip&& clip);
+    /// an animation clip a script made from keys. the renderer has it when this returns.
+    ///  made again under its name it is the same asset with the keys given, and what plays
+    ///  it goes on with them. 0 with no renderer to hold it. main thread only
+    natural_t add_animation_asset(const std::string& name, animation_clip&& clip);
     /// the path an asset made in memory under that name is held by, made or not
     std::string memory_asset_path(asset::type kind, const std::string_view name) const;
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);
@@ -186,6 +199,9 @@ namespace other {
 
     asset* get_asset(natural_t asset_id);
     asset* get_asset_by_virtual_path(const filepath& virtual_path);
+    /// the asset made in memory that is held under the path (memory_asset_path). 0 for a
+    ///  path none is held under, and for one that is being let go
+    natural_t memory_asset_at(const std::string_view path);
     ostd::vector<asset*> get_assets_of_type(asset::type type);
 
     std::span<const natural_t> get_all_asset_ids() const;

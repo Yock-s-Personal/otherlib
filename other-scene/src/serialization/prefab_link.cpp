@@ -201,7 +201,7 @@ namespace other {
         for (size_t d = 1; d < prefab->objects.size(); ++d) {
           const object_record& of_prefab = prefab->objects[d];
           const object_record& made = *members.at(of_prefab.file_id);
-          object_difference differs = { .prefab_object = of_prefab.file_id, .file_id = made.file_id };
+          object_difference differs = { .prefab_object = of_prefab.file_id, .file_id = made.file_id, .kept_id = made.kept_id };
           if (made.name != of_prefab.name) {
             differs.name = made.name;
           }
@@ -291,6 +291,7 @@ namespace other {
                                                                                                    of_prefab.active,
             .prefab = is_top ? record.prefab : std::string{},
             .prefab_object = of_prefab.file_id,
+            .kept_id = is_top ? record.kept_id : (differs != nullptr ? differs->kept_id : 0),
           };
           for (const component_record& component : of_prefab.components) {
             /// what the prefab's object names inside the prefab, it names inside the instance
@@ -333,6 +334,8 @@ namespace other {
       }
       for (object_record& record : prefab.objects) {
         record.file_id = ids.at(record.file_id);
+        /// a prefab is a file of its own: none of its objects keeps an id of a scene
+        record.kept_id = 0;
         const auto parent = ids.find(record.parent_file_id);
         record.parent_file_id = parent != ids.end() ? parent->second : 0;
         for (component_record& component : record.components) {

@@ -10,18 +10,20 @@
 
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/renderer_resource.hpp"
+#include "model/model_source.hpp"
 #include "model/skeleton.hpp"
 #include "model/vertex.hpp"
 
 namespace other {
 
   struct shader;
-  class model_source;
 
   struct model {
     std::string name;
 
-    model_source* source = nullptr;
+    /// held, not borrowed: a source the renderer has let go of (made again, read again,
+    ///  unloaded) is there for the model until the model is given another
+    ref<model_source> source = nullptr;
     skeleton* skel = nullptr;
 
     ostd::vector<uint32_t> submesh_indices;

@@ -185,6 +185,44 @@ namespace other {
     scene_data = scenes;
   }
 
+  bool renderer::render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::render_to_texture");
+    render_pipeline* drawn_by = get_pipeline(pipeline);
+    if (scene_data == nullptr || drawn_by == nullptr || !drawn_by->is_valid() || target.id == 0) {
+      return false;
+    }
+    const glm::ivec2 size = get_resource<texture>(target).get_size();
+    if (size.x <= 0 || size.y <= 0) {
+      return false;
+    }
+    OTHER_STAT_COUNT("draw.views-drawn", 1);
+    rendering()->api()->debug_group_begin("Render Camera Target");
+
+    /// the camera is given the texture's shape: the pipeline draws at the window's size,
+    ///  and the copy brings its picture to the texture's
+    const glm::vec2 shape_before = from.image_size;
+    from.set_viewport_size(glm::vec2(size));
+    from.calculate_matrices(size);
+
+    camera* const scenes_camera = scene_data->primary_camera;
+    scene_data->primary_camera = &from;
+    scene_data->game_picture = false;
+    render_current_scene(scene_data, drawn_by->get_name());
+    scene_data->primary_camera = scenes_camera;
+    scene_data->game_picture = true;
+
+    const resource_handle picture = drawn_by->get_screen_texture();
+    const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
+    rendering()->api()->copy_texture_scaled(picture, glm::ivec4{ 0, 0, picture_size.x, picture_size.y }, target, true);
+
+    /// the scene's own camera may be the one: it is left the shape it had
+    from.set_viewport_size(shape_before);
+    from.calculate_matrices(glm::ivec2(shape_before));
+    rendering()->api()->debug_group_end();
+    return true;
+  }
+
   void renderer::present_texture(const resource_handle& handle) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("renderer::present_texture");

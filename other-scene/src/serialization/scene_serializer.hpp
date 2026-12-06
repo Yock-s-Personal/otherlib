@@ -30,6 +30,13 @@ namespace other {
     /// not captured - scenes construct their own root
     scene_document capture_scene(scene& s, const codec_services& services);
 
+    /// numbers a document captured from a scene by the ids its objects keep in the scene's
+    ///  file (kept_id), which is what a file has, and not by the ids they had when it was
+    ///  captured. what a component names is renumbered with it. gives, for each id the
+    ///  document had, the one it has now. empty, with nothing done, for a document that is
+    ///  not such a capture: an object of it keeps no id, or it has linked instances
+    ostd::map<natural_t, natural_t> number_by_kept_ids(scene_document& doc);
+
     /// instantiates the document's objects into @p s via normal creation APIs (entt construct signals
     /// rebuild scripts/physics); file ids remap to fresh runtime ids, written to @p out_id_remap for join snapshots.
     /// a document whose instances are written as what differs is made whole first, from services.prefab_of

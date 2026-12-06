@@ -20,6 +20,7 @@
 namespace other {
 
   class asset_handler;
+  class scene;
 
   struct viewport_definition {
     natural_t id;
@@ -138,6 +139,12 @@ namespace other {
     uint32_t window_size_still_frames = 0;
 
     void follow_window_size();
+
+    /// the scene is drawn once more from each camera a script gave a texture, through the
+    ///  pipeline `[rendering] main-pipeline` names, before the views: what shows such a
+    ///  texture in a view shows this frame's
+    void draw_camera_targets(scene& drawn, asset_handler& assets);
+    bool target_pipeline_missing = false;
 
     scope<renderer> renderer_ptr = nullptr;
     scope<pass_executor_resolver> pass_resolver_ptr = nullptr;

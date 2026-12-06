@@ -226,4 +226,24 @@ namespace other {
     }
   }
 
+  std::string_view asset::memory_path_ending(asset::type asset_type) {
+    switch (asset_type) {
+      case asset::MODEL_SOURCE: return ".modelsource";
+      case asset::TEXTURE: return ".texture";
+      case asset::MATERIAL: return ".material";
+      case asset::AUDIO: return ".audioclip";
+      case asset::ANIMATION: return ".animclip";
+      default: return "";
+    }
+  }
+
+  bool asset::is_memory_path(const std::string_view path) {
+    for (const asset::type made : { asset::MODEL_SOURCE, asset::TEXTURE, asset::MATERIAL, asset::AUDIO, asset::ANIMATION }) {
+      if (path.ends_with(memory_path_ending(made))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
 }  // namespace other

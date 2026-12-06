@@ -19,6 +19,7 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/sky_component.hpp"
 #include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
@@ -33,6 +34,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/game_input.hpp"
 #include "scripting/scene_interface.hpp"
+#include "scripting/script_pipelines.hpp"
 #include "scripting/script_storage.hpp"
 #include "scripting/script_waits.hpp"
 #include "scripting/script_window.hpp"
@@ -984,6 +986,7 @@ namespace other {
     component_reg->register_component_type<character_controller_component>("Character Controller");
     component_reg->register_component_type<point_light_component>("Point Light");
     component_reg->register_component_type<direction_light_component>("Directional Light");
+    component_reg->register_component_type<sky_component>("Sky");
     component_reg->register_component_type<camera_component>("Camera");
     component_reg->register_component_type<grid_component>("Grid");
     component_reg->register_component_type<animation_component>("Animation");
@@ -1222,6 +1225,8 @@ namespace other {
       /// what the play's scripts kept is in its files, and the next play reads them
       script_storage::end_play();
       script_waits::end_play();
+      /// what the play's scripts set for a pipeline's passes is not the next play's
+      script_pipelines::clear_values();
       get_driver().on_scene_stopped(active_scene->id);
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();

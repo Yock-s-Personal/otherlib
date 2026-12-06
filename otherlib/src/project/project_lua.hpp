@@ -122,6 +122,9 @@ namespace other {
     ///  false is yes. none when it is gone or it failed; one that fails is let go, so it is
     ///  said once and not each time it is asked
     opt<bool> ask(natural_t kept_function);
+    /// what a kept function answers in words when it is given some: empty when what it
+    ///  answered is not text. none when it is gone or it failed
+    opt<std::string> ask_text(natural_t kept_function, const std::string& given);
 
     /// a global function of the project's files, by its name
     bool has_function(const std::string_view name);

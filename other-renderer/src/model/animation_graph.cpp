@@ -227,7 +227,7 @@ namespace other {
   graph_player::bound_clip& graph_player::bind(const int32_t state, const size_t index, const graph_clip& clip, const skeleton& skel, const clip_finder& find) {
     bound_clip& kept = bound[state][index];
     const animation_clip* found = find(clip);
-    if (found == kept.clip && &skel == kept.skel) {
+    if (found == kept.clip && &skel == kept.skel && (found == nullptr || kept.binding.built_for(*found))) {
       return kept;
     }
     kept.clip = found;

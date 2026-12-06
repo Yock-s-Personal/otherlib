@@ -141,6 +141,9 @@ namespace other {
       write("game/.git/HEAD", "");
       write("game/Game.csproj", "<Project />");
       write("game/scripts/Thing.cs", "class Thing {}");
+      /// the project's editor code, and what that code keeps beside it
+      write("game/editor/Tool.cs", "class Tool {}");
+      write("game/editor/templates/table.toml", "rolls = 1\n");
 
       /// stand-ins for the parts of the engine a compile only copies
       write("engine/runtime/other_runtime.exe", "the runtime");
@@ -306,7 +309,7 @@ namespace other {
     EXPECT_EQ(read(game / "assets/textures/wall.txt"), "a texture, as far as a copy is concerned");
     EXPECT_EQ(read(game / "project.lua"), "-- project settings\n");
     EXPECT_FALSE(ocmd_toolchain{}.read_obin(game / "boot.obin").empty());
-    for (const std::string_view left_out : { "assets/vm", "bin", "obj", "logs", ".git", "Game.csproj", "scripts/Thing.cs" }) {
+    for (const std::string_view left_out : { "assets/vm", "bin", "obj", "logs", ".git", "editor", "Game.csproj", "scripts/Thing.cs" }) {
       EXPECT_FALSE(std::filesystem::exists(game / left_out)) << left_out;
     }
 

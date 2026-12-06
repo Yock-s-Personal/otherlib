@@ -35,6 +35,7 @@
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
+#include "object/sky_component.hpp"
 #include "object/transform.hpp"
 #include "scene/object_tags.hpp"
 #include "scene/object_transforms.hpp"
@@ -757,6 +758,25 @@ namespace other {
       bool valid() const { return !positions.empty(); }
     };
 
+    /// towards a light, as a unit vector. one of no length is the environment's own sun's:
+    ///  made a unit vector it is no number, and so is every pixel it lights
+    glm::vec3 light_direction(const glm::vec3& written) {
+      if (glm::dot(written, written) < 1e-12f) {
+        static bool said = false;
+        if (!said) {
+          said = true;
+          CORE_LOG_WARN("A directional light has the direction (0, 0, 0), which is none: the default sun's is used for it.");
+        }
+        return glm::normalize(glm::vec3(gpu::simulation_environment_buffer{}.sun_direction));
+      }
+      return glm::normalize(written);
+    }
+
+    /// what a light is given to the shaders as: its colour, as strong as it is
+    glm::vec4 light_color(const glm::vec4& color, float intensity) {
+      return glm::vec4(glm::vec3(color) * std::max(intensity, 0.f), color.a);
+    }
+
     extracted_geometry extract_render_geometry(const model_data& data) {
       PROFILE_SECTION("extract_render_geometry");
       extracted_geometry geo;
@@ -1260,12 +1280,26 @@ namespace other {
 
   namespace {
 
+    /// a model with no clip to play is posed by what a script holds of it, and stands in
+    ///  its bind pose again once that is let go
+    void pose_held_joints(animation_component& anim, render_component& render, const skeleton& skel) {
+      if (anim.held_joints.empty() && !anim.held_posed) {
+        return;
+      }
+      anim.working_pose.reset_to_bind(skel);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
+
+      render.obj_model.bone_matrices.resize(skel.joints.size());
+      build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
+    }
+
     /// resolves the component's clip, advances its clock, samples the working pose, builds the
     ///  model's palette; runs after every script surface so state set this frame lands in this frame's pose.
     ///  true when a clip that does not loop came to its end in this tick
     bool tick_animation(animation_component& anim, render_component& render, double delta_time, scope<asset_handler>& asset_handler) {
       PROFILE_SECTION("tick_animation");
-      model_source* source = render.obj_model.source;
+      model_source* source = render.obj_model.source.raw_ptr();
       if (source == nullptr || source->source_data().skel.empty()) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
@@ -1284,9 +1318,9 @@ namespace other {
 
       const animation_clip* resolved = nullptr;
       if (anim.animation_asset_id != 0) {
-        /// standalone .oanim through the backend registry
-        /// not-yet-loaded stays in bind pose
-        if (asset_handler->asset_loaded(anim.animation_asset_id)) {
+        /// standalone .oanim through the backend registry, which has it once it is loaded
+        ///  and stays in bind pose until then. one a script made it has as soon as it is made
+        if (asset_handler->asset_exists(anim.animation_asset_id)) {
           resolved = subsystem<renderer_backend>::get()->get_animation(asset_handler->get_asset_hash(anim.animation_asset_id));
         }
       } else if (!anim.clip_name.empty()) {
@@ -1297,10 +1331,11 @@ namespace other {
       if (resolved == nullptr) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
+        pose_held_joints(anim, render, skel);
         return false;
       }
 
-      if (anim.clip != resolved || anim.bound_skeleton != &skel) {
+      if (anim.clip != resolved || anim.bound_skeleton != &skel || !anim.binding.built_for(*resolved)) {
         /// first sight of this clip, or a hot reload swapped the clip/model underneath
         anim.clip = resolved;
         anim.bound_skeleton = &skel;
@@ -1331,6 +1366,8 @@ namespace other {
 
       anim.working_pose.reset_to_bind(skel);
       sample_clip(*anim.clip, anim.binding, anim.time, anim.working_pose);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
 
       render.obj_model.bone_matrices.resize(skel.joints.size());
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
@@ -1367,7 +1404,7 @@ namespace other {
     ///  graph or the play is new, moved on by the frame's time, and its pose made the model's
     void tick_animation_graph(animation_component& anim, render_component& render, double delta_time, ostd::vector<graph_notice>& told) {
       PROFILE_SECTION("tick_animation_graph");
-      const model_source* source = render.obj_model.source;
+      const model_source* source = render.obj_model.source.raw_ptr();
       if (source == nullptr || source->source_data().skel.empty()) {
         return;
       }
@@ -1385,6 +1422,8 @@ namespace other {
         return backend != nullptr ? backend->get_animation(clip.asset) : nullptr;
       };
       anim.player.advance(static_cast<float>(delta_time), skel, find, anim.working_pose, told);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
 
       render.obj_model.bone_matrices.resize(skel.joints.size());
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
@@ -2015,6 +2054,35 @@ namespace other {
     return (node != nullptr && node->object != nullptr) ? node->object : nullptr;
   }
 
+  scene_object* scene::find_object_by_file_id(natural_t file_id) const {
+    ASSERT_MAIN_THREAD();
+    const auto found = objects_by_file_id.find(file_id);
+    return found != objects_by_file_id.end() ? find_object(found->second) : nullptr;
+  }
+
+  bool scene::keep_object_file_id(natural_t id, natural_t wanted) {
+    ASSERT_MAIN_THREAD();
+    scene_object* object = find_object(id);
+    if (object == nullptr || object->file_id == 0 || wanted == 0) {
+      return false;
+    }
+    if (object->file_id == wanted) {
+      return true;
+    }
+    if (objects_by_file_id.contains(wanted)) {
+      return false;
+    }
+    objects_by_file_id.erase(object->file_id);
+    /// the number it was made with is the next again when it was the last given
+    if (object->file_id + 1 == next_file_id) {
+      --next_file_id;
+    }
+    object->file_id = wanted;
+    objects_by_file_id.insert_or_assign(wanted, id);
+    next_file_id = std::max(next_file_id, wanted + 1);
+    return true;
+  }
+
   size_t scene::get_object_count() const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::get_object_count");
@@ -2033,6 +2101,25 @@ namespace other {
       }
     }
     return nullptr;
+  }
+
+  ostd::vector<camera_component*> scene::target_cameras() {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION_VERBOSE("scene::target_cameras");
+    ostd::vector<camera_component*> found;
+    if (storage == nullptr) {
+      return found;
+    }
+    storage->registry.view<object_handle, camera_component>().each([this, &found](entt::entity entity, object_handle& handle, camera_component& held) {
+      if (held.target_asset_id == 0) {
+        return;
+      }
+      const scene_object* object = find_object(handle.id);
+      if (object != nullptr && object->active_in_scene) {
+        found.push_back(&held);
+      }
+    });
+    return found;
   }
 
   const camera* scene::get_primary_camera() const {
@@ -2309,7 +2396,7 @@ namespace other {
       glm::vec3 world_pos = get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f);
       gpu::light l{
         .vector = { world_pos.x, world_pos.y, world_pos.z, 0.f },
-        .color = light.light.color,
+        .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kPoint,
       };
       data.lights.push_back(l);
@@ -2334,8 +2421,8 @@ namespace other {
       /// every other directional light shades through the light buffer; vector.xyz keeps
       ///  the component's TO-the-light convention (the same one sim env's sun_direction uses)
       gpu::light l{
-        .vector = glm::vec4(light.light.direction, 0.f),
-        .color = light.light.color,
+        .vector = glm::vec4(light_direction(light.light.direction), 0.f),
+        .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kDirection,
       };
       data.lights.push_back(l);
@@ -2414,7 +2501,7 @@ namespace other {
             render.obj_model = {};
             return;
           }
-          if (render.obj_model.source != model_src.raw_ptr()) {
+          if (render.obj_model.source != model_src) {
             /// first sight of this asset, or a hot reload swapped the source under the same hash
             render.obj_model = model_src->produce_model();
           }
@@ -2433,6 +2520,16 @@ namespace other {
           if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
             kept.material_key = asset_handler->get_asset_hash(render.material_asset_id);
             kept.override_material = backend->get_material(kept.material_key);
+          }
+          /// a mesh a script made in parts names a material for each, found as the override is
+          const std::span<const natural_t> part_assets = render.obj_model.source->source_data().submesh_material_assets;
+          if (!part_assets.empty()) {
+            kept.part_materials.resize(taken.size(), nullptr);
+            for (size_t part = 0; part < part_assets.size() && part < taken.size(); ++part) {
+              if (part_assets[part] != 0 && asset_handler->asset_exists(part_assets[part])) {
+                kept.part_materials[part] = backend->get_material(asset_handler->get_asset_hash(part_assets[part]));
+              }
+            }
           }
           kept.asset_changes = asset_changes;
           kept.resource_changes = resource_changes;
@@ -2464,6 +2561,9 @@ namespace other {
 
           const submesh& sm = submeshes[sm_idx];
           const material* draw_material = override_material;
+          if (draw_material == nullptr && sm_idx < kept.part_materials.size()) {
+            draw_material = kept.part_materials[sm_idx];
+          }
           if (draw_material == nullptr && sm.material_index < imported_materials.size()) {
             draw_material = &imported_materials[sm.material_index];
           }
@@ -2535,10 +2635,28 @@ namespace other {
       });
     }
 
+    /// the light tagged the sun says where the sun is, its colour and how strong it is. the
+    ///  direction is a unit vector either way: the sky's shader reads how high it is
+    gpu::simulation_environment_buffer& environment = data.simulation_environment;
     if (scene_ambient_light != nullptr) {
-      /// the light has a direction and no size: the size stays what the environment has
-      data.simulation_environment.sun_direction = glm::vec4(scene_ambient_light->direction, data.simulation_environment.sun_direction.w);
-      data.simulation_environment.sun_color = scene_ambient_light->color;
+      environment.sun_direction = glm::vec4(light_direction(scene_ambient_light->direction), environment.sun_direction.w);
+      environment.sun_color = glm::vec4(glm::vec3(scene_ambient_light->color), std::max(scene_ambient_light->intensity, 0.f));
+    } else {
+      environment.sun_direction = glm::vec4(glm::normalize(glm::vec3(environment.sun_direction)), environment.sun_direction.w);
+    }
+
+    /// the first sky found says what the sky is, and how large the sun is drawn in it
+    const sky_component* scene_sky = nullptr;
+    storage->registry.view<object_handle, sky_component>().each([&scene_sky](const object_handle& handle, const sky_component& sky) {
+      if (scene_sky == nullptr && (handle.object == nullptr || handle.object->active_in_scene)) {
+        scene_sky = &sky;
+      }
+    });
+    if (scene_sky != nullptr) {
+      environment.zenith_color = glm::vec4(scene_sky->zenith_color, environment.zenith_color.w);
+      environment.horizon_color = glm::vec4(scene_sky->horizon_color, environment.horizon_color.w);
+      environment.ground_color = glm::vec4(scene_sky->ground_color, environment.ground_color.w);
+      environment.sun_direction.w = glm::radians(std::max(scene_sky->sun_size, 0.f));
     }
 
     /// average of all light contributions for now, we can do something more complex later if needed
@@ -2757,6 +2875,13 @@ namespace other {
     /// its place in the pool may have been an object of a prefab
     object->prefab.clear();
     object->prefab_object = 0;
+    /// the root is in no file. any other object begins with the next number, and a document
+    ///  it is made from may give it the one it had (keep_object_file_id)
+    object->file_id = 0;
+    if (storage->tree.has_root()) {
+      object->file_id = next_file_id++;
+      objects_by_file_id.insert_or_assign(object->file_id, object->id);
+    }
     object->active_in_scene = object->active;
     object->visible_in_scene = object->visible;
 
@@ -2788,6 +2913,15 @@ namespace other {
   void scene::unregister_object(scene_object* object) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::unregister_object");
+    if (object->file_id != 0) {
+      objects_by_file_id.erase(object->file_id);
+      object->file_id = 0;
+      /// with no object left the next is the first again: a scene made again from a
+      ///  snapshot numbers what is new after it as it did before
+      if (objects_by_file_id.empty()) {
+        next_file_id = 1;
+      }
+    }
     {
       // auto& comb_reg = get_component<object_component_registry>(object);
       // comp_reg.unregister_all();

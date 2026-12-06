@@ -15,9 +15,8 @@ namespace Other.Editor
       Rename,
       Delete,
       Move,
-      NewFolder,
-      NewMaterial,
-      NewAnimationGraph,
+      /// something made in a folder: a folder, or what dialog_creator makes
+      New,
     }
 
     /// the most names a question lists before it says how many more there are
@@ -33,6 +32,8 @@ namespace Other.Editor
     private bool dialog_opens;
     private readonly List<Asset> dialog_assets = new();
     private List<Asset> dialog_referrers = new();
+    /// what a New makes. null for a folder, which is the browser's own to make
+    private AssetCreator? dialog_creator;
     /// what is typed in it
     private string dialog_name = "";
     /// where what is moved goes, and where a folder is made
@@ -101,6 +102,7 @@ namespace Other.Editor
             LoadRecovery.LoadAgain(asset.File);
             details_stale = true;
           }
+          DrawActions(asset);
         }
         UIWidgets.Separator();
         if (UIWidgets.MenuItem("Rename...", "F2", false, writable))
@@ -114,32 +116,60 @@ namespace Other.Editor
       }
     }
 
+    /// what is registered with AssetActions for that file: the editor's own for its kind,
+    ///  and anything a project adds
+    private void DrawActions(Asset asset)
+    {
+      List<AssetAction> actions = AssetActions.For(asset);
+      if (actions.Count > 0)
+      {
+        UIWidgets.Separator();
+        DrawActions(asset, actions, "");
+      }
+    }
+
+    /// the actions whose menu begins with prefix: an item for each that has no '/' after
+    ///  it, and a menu for each name before a further '/', where the first of it is
+    private void DrawActions(Asset asset, List<AssetAction> actions, string prefix)
+    {
+      var menus = new HashSet<string>();
+      foreach (AssetAction action in actions)
+      {
+        if (!action.Menu.StartsWith(prefix, StringComparison.Ordinal))
+        {
+          continue;
+        }
+        string rest = action.Menu.Substring(prefix.Length);
+        int slash = rest.IndexOf('/');
+        if (slash < 0)
+        {
+          if (UIWidgets.MenuItem(rest))
+          {
+            /// what it wrote, if it wrote, is in the database before the folder is next drawn
+            if (Say(action.Run(asset)))
+            {
+              Assets.Refresh();
+            }
+            details_stale = true;
+          }
+          continue;
+        }
+        string menu = rest.Substring(0, slash);
+        if (menus.Add(menu) && UIWidgets.BeginMenu(menu))
+        {
+          DrawActions(asset, actions, prefix + menu + "/");
+          UIWidgets.EndMenu();
+        }
+      }
+    }
+
     private void DrawFolderMenu()
     {
       AssetRoot at = roots[root];
-      if (UIWidgets.MenuItem("New Folder...", "", false, at.Writable))
+      if (UIWidgets.BeginMenu("New", at.Writable))
       {
-        dialog = Dialog.NewFolder;
-        dialog_opens = true;
-        dialog_root = root;
-        dialog_folder = folder;
-        dialog_name = "";
-      }
-      if (UIWidgets.MenuItem("New Material...", "", false, at.Writable))
-      {
-        dialog = Dialog.NewMaterial;
-        dialog_opens = true;
-        dialog_root = root;
-        dialog_folder = folder;
-        dialog_name = "";
-      }
-      if (UIWidgets.MenuItem("New Animation Graph...", "", false, at.Writable))
-      {
-        dialog = Dialog.NewAnimationGraph;
-        dialog_opens = true;
-        dialog_root = root;
-        dialog_folder = folder;
-        dialog_name = "";
+        DrawNewItems();
+        UIWidgets.EndMenu();
       }
       if (UIWidgets.MenuItem("Show in File Explorer"))
       {
@@ -155,6 +185,118 @@ namespace Other.Editor
         UIWidgets.TextDisabled("The engine's own files are not changed from here.");
         UIWidgets.TextDisabled("`edit-engine-resources` in the editor's config lets them be.");
       }
+    }
+
+    /// what can be made in the folder that is shown: a folder, then all that is registered
+    ///  with AssetCreators, which is the editor's own kinds and anything a project adds
+    private void DrawNewItems()
+    {
+      if (UIWidgets.MenuItem("Folder..."))
+      {
+        AskNew(null);
+      }
+      IReadOnlyList<AssetCreator> all = AssetCreators.All;
+      if (all.Count > 0)
+      {
+        UIWidgets.Separator();
+        DrawCreators(all, "");
+      }
+      /// what is not made here comes in as a file: a texture, a model, a sound, a font
+      UIWidgets.Separator();
+      if (UIWidgets.MenuItem("Import..."))
+      {
+        AskImport();
+      }
+    }
+
+    /// asks the system for a file, which is copied into the folder that is shown now
+    private void AskImport()
+    {
+      if (root < 0 || root >= roots.Count || !roots[root].Writable)
+      {
+        Say("Nothing is brought in here: this folder is not the project's to write.");
+        return;
+      }
+      string into_root = roots[root].Folder;
+      string into = folder;
+      if (!Dialogs.PickFile(picked => Import(picked, into_root, into)))
+      {
+        Say("There is nothing to show a file dialog with.");
+      }
+    }
+
+    /// the answer comes on a later frame: the folder is the one that was asked for, and
+    ///  the file is shown when that folder still is
+    private void Import(string file, string into_root, string into)
+    {
+      string name = System.IO.Path.GetFileName(file);
+      string to = System.IO.Path.Combine(into_root, into, name);
+      if (System.IO.File.Exists(to) || System.IO.Directory.Exists(to))
+      {
+        Say($"There is a '{name}' here already.");
+        return;
+      }
+      try
+      {
+        System.IO.File.Copy(file, to);
+      }
+      catch (Exception e)
+      {
+        Say($"'{name}' could not be copied in: {e.Message}");
+        return;
+      }
+      /// the database has it before the folder is next drawn
+      Assets.Refresh();
+      if (root >= 0 && root < roots.Count && roots[root].Folder == into_root && folder == into)
+      {
+        select_path = folder.Length == 0 ? name : folder + "/" + name;
+      }
+    }
+
+    /// the creators whose menu begins with prefix: an item for each that has no '/' after
+    ///  it, and a menu for each name before a further '/', where the first of it is
+    private void DrawCreators(IReadOnlyList<AssetCreator> all, string prefix)
+    {
+      var menus = new HashSet<string>();
+      foreach (AssetCreator creator in all)
+      {
+        if (!creator.Menu.StartsWith(prefix, StringComparison.Ordinal))
+        {
+          continue;
+        }
+        string rest = creator.Menu.Substring(prefix.Length);
+        int slash = rest.IndexOf('/');
+        if (slash < 0)
+        {
+          if (UIWidgets.MenuItem(rest + "..."))
+          {
+            AskNew(creator);
+          }
+          continue;
+        }
+        string menu = rest.Substring(0, slash);
+        if (menus.Add(menu) && UIWidgets.BeginMenu(menu))
+        {
+          DrawCreators(all, prefix + menu + "/");
+          UIWidgets.EndMenu();
+        }
+      }
+    }
+
+    private void AskNew(AssetCreator? creator)
+    {
+      if (root < 0 || root >= roots.Count || !roots[root].Writable)
+      {
+        Say("Nothing is made here: this folder is not the project's to write.");
+        return;
+      }
+      dialog = Dialog.New;
+      dialog_opens = true;
+      dialog_creator = creator;
+      dialog_root = root;
+      dialog_folder = folder;
+      dialog_name = "";
+      creator?.Opened(System.IO.Path.Combine(roots[root].Folder, folder));
     }
 
     /// true when the files are of a root that can be changed. says why not otherwise
@@ -287,13 +429,16 @@ namespace Other.Editor
       }
     }
 
-    /// a material's file, new, in the form new ones are written in, with what the
-    ///  pipeline would decide said in it
-    private void MakeMaterial()
+    /// what the question was about, made in the folder it was asked for
+    private void MakeNew()
     {
+      if (dialog_creator == null)
+      {
+        MakeFolder();
+        return;
+      }
       string name = dialog_name.Trim();
-      string file = System.IO.Path.Combine(roots[dialog_root].Folder, dialog_folder, name + ".oass");
-      if (!Say(MaterialEdit.Create(file)))
+      if (!Say(dialog_creator.Make(System.IO.Path.Combine(roots[dialog_root].Folder, dialog_folder), name, out string made)))
       {
         return;
       }
@@ -301,24 +446,7 @@ namespace Other.Editor
       Assets.Refresh();
       if (dialog_root == root && dialog_folder == folder)
       {
-        select_path = folder.Length == 0 ? name + ".oass" : folder + "/" + name + ".oass";
-      }
-    }
-
-    /// an animation graph's file, new, with one state: the rest is made in its window
-    private void MakeAnimationGraph()
-    {
-      string name = dialog_name.Trim();
-      string file = System.IO.Path.Combine(roots[dialog_root].Folder, dialog_folder, name + ".oass");
-      if (!Say(AnimationGraphEdit.Create(file)))
-      {
-        return;
-      }
-      /// the database has it before the folder is next drawn
-      Assets.Refresh();
-      if (dialog_root == root && dialog_folder == folder)
-      {
-        select_path = folder.Length == 0 ? name + ".oass" : folder + "/" + name + ".oass";
+        select_path = folder.Length == 0 ? made : folder + "/" + made;
       }
     }
 
@@ -348,23 +476,34 @@ namespace Other.Editor
       {
         return;
       }
+      
+      /// the code that would make it went with its assembly while the question was open
+      if (dialog == Dialog.New && dialog_creator != null && !dialog_creator.Registered)
+      {
+        dialog = Dialog.None;
+        dialog_creator = null;
+        dialog_opens = false;
+        return;
+      }
+
       string title = dialog switch
       {
         Dialog.Rename => "Rename",
         Dialog.Delete => "Delete",
         Dialog.Move => "Move",
-        Dialog.NewMaterial => "New Material",
-        Dialog.NewAnimationGraph => "New Animation Graph",
-        _ => "New Folder",
+        _ => "New " + (dialog_creator?.Label ?? "Folder"),
       } + "###asset-dialog";
+
       if (dialog_opens)
       {
         UIWidgets.OpenPopup(title);
       }
+
       if (!UIWidgets.BeginPopupModal(title, (int)WindowFlags.AlwaysAutoResize))
       {
         /// it was closed without an answer
         dialog = Dialog.None;
+        dialog_creator = null;
         dialog_opens = false;
         return;
       }
@@ -428,47 +567,23 @@ namespace Other.Editor
           break;
         }
 
-        case Dialog.NewMaterial:
-        {
-          string where = dialog_folder.Length == 0 ? roots[dialog_root].Name : dialog_folder;
-          UIWidgets.Text($"A new material in '{where}'");
-          bool entered = DrawNameField();
-          UIWidgets.TextDisabled("Its file is named for it, and ends in '.oass'.");
-          UIWidgets.BeginDisabled(dialog_name.Trim().Length == 0);
-          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
-          {
-            MakeMaterial();
-            done = true;
-          }
-          UIWidgets.EndDisabled();
-          break;
-        }
-
-        case Dialog.NewAnimationGraph:
-        {
-          string where = dialog_folder.Length == 0 ? roots[dialog_root].Name : dialog_folder;
-          UIWidgets.Text($"A new animation graph in '{where}'");
-          bool entered = DrawNameField();
-          UIWidgets.TextDisabled("Its file is named for it, and ends in '.oass'.");
-          UIWidgets.BeginDisabled(dialog_name.Trim().Length == 0);
-          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
-          {
-            MakeAnimationGraph();
-            done = true;
-          }
-          UIWidgets.EndDisabled();
-          break;
-        }
-
         default:
         {
           string where = dialog_folder.Length == 0 ? roots[dialog_root].Name : dialog_folder;
-          UIWidgets.Text($"A new folder in '{where}'");
+          string what = dialog_creator?.Label ?? "Folder";
+          UIWidgets.Text($"A new {what.ToLowerInvariant()} in '{where}'");
           bool entered = DrawNameField();
-          UIWidgets.BeginDisabled(dialog_name.Trim().Length == 0);
-          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && dialog_name.Trim().Length > 0))
+          if (dialog_creator != null && dialog_creator.Ending.Length > 0)
           {
-            MakeFolder();
+            UIWidgets.TextDisabled($"Its file is named for it, and ends in '{dialog_creator.Ending}'.");
+          }
+          /// what it asks besides a name
+          bool ready = dialog_creator == null || dialog_creator.Draw();
+          bool named = dialog_name.Trim().Length > 0;
+          UIWidgets.BeginDisabled(!named || !ready);
+          if (UIWidgets.Button("Make###asset-dialog-yes") || (entered && named && ready))
+          {
+            MakeNew();
             done = true;
           }
           UIWidgets.EndDisabled();
@@ -485,6 +600,7 @@ namespace Other.Editor
       if (done)
       {
         dialog = Dialog.None;
+        dialog_creator = null;
         UIWidgets.CloseCurrentPopup();
       }
       UIWidgets.EndPopup();

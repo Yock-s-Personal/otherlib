@@ -27,6 +27,7 @@ namespace other {
 
   struct udp_handle;
   struct physics_component;
+  struct camera_component;
   class graph_player;
 
   /// a clip that does not loop came to its end
@@ -289,6 +290,12 @@ namespace other {
 
     scene_object* find_object(const std::string_view name) const;
     scene_object* find_object(natural_t id) const;
+    /// the object that has the id in the scene's file (scene_object::file_id); null for none
+    scene_object* find_object_by_file_id(natural_t file_id) const;
+    /// gives an object the file id a document has for it, when no other object of the scene
+    ///  has it. false when one does: the object keeps the new id it was made with, as a
+    ///  duplicate or a second instance of a prefab does
+    bool keep_object_file_id(natural_t id, natural_t wanted);
 
     size_t get_object_count() const;
 
@@ -299,6 +306,8 @@ namespace other {
     ///  has not, or one with no camera
     natural_t main_camera() const;
     bool set_main_camera(natural_t object_id);
+    /// the cameras of active objects that draw into a texture (target_asset_id)
+    ostd::vector<camera_component*> target_cameras();
 
     /// a message to the object's scripts: each of its behaviours that is running is asked
     ///  at once, and how many took it comes back. 0 for an object with none, and for one
@@ -660,6 +669,10 @@ namespace other {
     /// script objects of objects created during play; swept after the rebuild as real removals
     ostd::vector<integer_t> orphaned_script_objects = {};
     natural_t pending_object_source_id = 0;
+
+    /// which object has which file id, and one more than the highest that is in use
+    ostd::unordered_map<natural_t, natural_t> objects_by_file_id = {};
+    natural_t next_file_id = 1;
   };
 
 }  // namespace other

@@ -95,7 +95,7 @@ namespace other {
     return out;
   }
 
-  audio_import_result import_audio(const filepath& absolute) {
+  audio_import_result import_audio(const filepath& absolute, const bool whole) {
     PROFILE_SECTION("import_audio");
     audio_import_result out{};
 
@@ -124,7 +124,7 @@ namespace other {
     clip.seconds = static_cast<float>(frames) / static_cast<float>(clip.sample_rate);
     clip.default_gain = sidecar.sidecar.volume;
 
-    if (sidecar.sidecar.stream) {
+    if (sidecar.sidecar.stream && !whole) {
       ma_decoder_uninit(&decoder);
       clip.streamed = true;
       clip.source_absolute = absolute;
@@ -133,7 +133,7 @@ namespace other {
       return out;
     }
 
-    if (clip.seconds > kStreamAdvisorySeconds) {
+    if (clip.seconds > kStreamAdvisorySeconds && !whole) {
       out.warnings.push_back(std::format("{:.1f}s clip is not flagged stream = true; decoding whole file", clip.seconds));
     }
 

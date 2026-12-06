@@ -217,8 +217,10 @@ namespace other {
   TEST_F(physics_shape_tests, a_shape_made_from_the_model_is_made_again_when_the_object_has_another) {
     for (const bool fitted : { false, true }) {
       scene s("ModelAgain");
-      model_source lesser{ cube_model(0.5f) };
-      model_source greater{ cube_model(1.5f) };
+      ref<model_source> lesser_held = make_ref<model_source>(cube_model(0.5f));
+      model_source& lesser = *lesser_held;
+      ref<model_source> greater_held = make_ref<model_source>(cube_model(1.5f));
+      model_source& greater = *greater_held;
 
       scene_object& obj = s.create_object("rock", glm::vec3(0.f, 5.f, 0.f));
       render_component drawn = {};
@@ -232,7 +234,7 @@ namespace other {
       s.play();
       tick(s, 2);
       ASSERT_NE(pc.shape, nullptr) << fitted;
-      EXPECT_EQ(pc.shape_model, &lesser) << fitted;
+      EXPECT_EQ(pc.shape_model.raw_ptr(), &lesser) << fitted;
       /// a hull's box is its points'; a fitted box says only what it was asked for
       if (!fitted) {
         EXPECT_NEAR(pc.shape->get_bounding_box().max.x, 0.5f, 1e-2f);
@@ -240,7 +242,7 @@ namespace other {
 
       s.get_component<render_component>(obj.id)->obj_model = greater.produce_model();
       tick(s, 2);
-      EXPECT_EQ(pc.shape_model, &greater) << fitted;
+      EXPECT_EQ(pc.shape_model.raw_ptr(), &greater) << fitted;
       EXPECT_TRUE(pc.shape->applied == from_model) << fitted;
       if (!fitted) {
         EXPECT_NEAR(pc.shape->get_bounding_box().max.x, 1.5f, 1e-2f);

@@ -164,7 +164,8 @@ namespace other {
   }
 
   TEST_F(scene_pick_tests, the_nearer_of_two_objects_is_met_and_a_hidden_one_is_not) {
-    model_source source{ square_model() };
+    ref<model_source> source_held = make_ref<model_source>(square_model());
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     const natural_t front = place(s, "Front", source, { 0.f, 0.f, 0.f });
     const natural_t back = place(s, "Back", source, { 0.f, 0.f, -3.f });
@@ -192,8 +193,10 @@ namespace other {
     model_data half = square_model();
     half.indices.pop_back();
     half.submeshes[0].idx_cnt = 3;
-    model_source triangle{ std::move(half) };
-    model_source square{ square_model() };
+    ref<model_source> triangle_held = make_ref<model_source>(std::move(half));
+    model_source& triangle = *triangle_held;
+    ref<model_source> square_held = make_ref<model_source>(square_model());
+    model_source& square = *square_held;
 
     scene s{ "Pick Scene" };
     const natural_t front = place(s, "Half", triangle, { 0.f, 0.f, 0.f });
@@ -211,7 +214,8 @@ namespace other {
   }
 
   TEST_F(scene_pick_tests, an_object_is_met_where_it_stands_at_the_size_it_is_and_from_behind) {
-    model_source source{ square_model() };
+    ref<model_source> source_held = make_ref<model_source>(square_model());
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     const natural_t moved = place(s, "Moved", source, { 6.f, 0.f, 0.f });
     s.get_transform(moved).local_scale = glm::vec3(2.f);
@@ -234,7 +238,8 @@ namespace other {
     /// the second square's indices count from its own first vertex, not the model's
     model_data data = square_model();
     add_square(data, { 4.f, 0.f, 0.f });
-    model_source source{ std::move(data) };
+    ref<model_source> source_held = make_ref<model_source>(std::move(data));
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     const natural_t both = place(s, "Both", source, { 0.f, 0.f, 0.f });
 
@@ -246,7 +251,8 @@ namespace other {
     /// a submesh whose box nobody set is met all the same: its triangles are what count
     model_data unboxed = square_model();
     unboxed.submeshes[0].bounds = bounding_box{};
-    model_source no_box{ std::move(unboxed) };
+    ref<model_source> no_box_held = make_ref<model_source>(std::move(unboxed));
+    model_source& no_box = *no_box_held;
     const natural_t plain = place(s, "No Box", no_box, { 0.f, 5.f, 0.f });
     hit = pick_object(s, ray_at(0.5f, 5.5f));
     ASSERT_TRUE(hit.has_value());
@@ -265,7 +271,8 @@ namespace other {
     joint& bone = data.skel.joints.emplace_back();
     bone.name = "bone";
     bone.influenced_bounds = data.submeshes[0].bounds;
-    model_source source{ std::move(data) };
+    ref<model_source> source_held = make_ref<model_source>(std::move(data));
+    model_source& source = *source_held;
 
     scene s{ "Pick Scene" };
     const natural_t posed = place(s, "Posed", source, { 0.f, 0.f, 0.f });
@@ -285,7 +292,8 @@ namespace other {
   }
 
   TEST_F(scene_pick_tests, the_view_answers_for_places_of_the_screen_as_its_window_drew_it) {
-    model_source source{ square_model() };
+    ref<model_source> source_held = make_ref<model_source>(square_model());
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     const natural_t square = place(s, "Square", source, { 0.f, 0.f, 0.f });
 
@@ -340,7 +348,8 @@ namespace other {
   }
 
   TEST_F(scene_pick_tests, a_light_and_a_camera_have_an_icon_that_is_clicked_before_what_is_behind_it) {
-    model_source source{ square_model() };
+    ref<model_source> source_held = make_ref<model_source>(square_model());
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     const natural_t square = place(s, "Square", source, { 0.f, 0.f, 0.f });
     scene_object& lamp = s.create_object("Lamp", glm::vec3{ 0.5f, 0.5f, 2.f });
@@ -422,7 +431,8 @@ namespace other {
   }
 
   TEST_F(scene_pick_tests, a_model_is_placed_where_the_pointer_is_over_the_scene_as_one_undo_step) {
-    model_source source{ square_model() };
+    ref<model_source> source_held = make_ref<model_source>(square_model());
+    model_source& source = *source_held;
     scene s{ "Pick Scene" };
     place(s, "Square", source, { 0.f, 0.f, 0.f });
 

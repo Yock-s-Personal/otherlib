@@ -17,8 +17,6 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*> NativeGetMeshName;
     [NativeFunction("FetchMesh")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, int*, int*, int*, void> NativeFetchMesh;
-    [NativeFunction("UploadMesh")]
-    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*, float*, int*, int*, int*, void> NativeUploadMesh;
     [NativeFunction("GetMaterialPath")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, byte*> NativeGetMaterialPath;
     [NativeFunction("SetMaterialPath")]
@@ -79,6 +77,8 @@ namespace Other
         }
         return model;
       }
+      /// the mesh is applied, as it is now, and the object is drawn with it. null changes
+      ///  nothing of what the object is drawn with
       set
       {
         model = value;
@@ -86,30 +86,26 @@ namespace Other
         {
           return;
         }
-
-        List<RawVertex> raw_vertices = new List<RawVertex>();
-        List<float> vertex_data = new List<float>();
-        model.Vertices.ForEach(vertex => raw_vertices.Add(vertex.ToRawVertex()));
-        raw_vertices.ForEach(raw_vertex => raw_vertex.AddToList(vertex_data));
-
-        List<RawIndex> raw_indices = new List<RawIndex>();
-        List<int> index_data = new List<int>();
-        model.Indices.ForEach(index => raw_indices.Add(index.ToRawIndex()));
-        raw_indices.ForEach(raw_index => raw_index.AddToList(index_data));
-
-        Span<float> vertices = CollectionsMarshal.AsSpan(vertex_data);
-        Span<int> indices = CollectionsMarshal.AsSpan(index_data);
-        unsafe
+        if (model.Apply())
         {
-          fixed (float* vertex_ptr = vertices)
-          fixed (int* index_ptr = indices)
-          {
-            int vertex_count = model.VertexCount;
-            int index_count = model.IndexCount;
-            using var name_utf8 = new Utf8Arg(model.Name, stackalloc byte[Utf8Arg.StackSize]);
-            NativeUploadMesh(ObjectId, name_utf8.Pointer, vertex_ptr, &vertex_count, index_ptr, &index_count);
-          }
+          ModelAssetId = model.AssetId;
         }
+      }
+    }
+
+    /// the object is drawn with the mesh as the engine has it, the same one every object
+    ///  given it shares: nothing is made again, unless the mesh was never applied. what is
+    ///  changed in the mesh afterwards is drawn once the mesh is applied
+    public void UseModel(Mesh mesh)
+    {
+      model = mesh;
+      if (mesh == null)
+      {
+        return;
+      }
+      if (mesh.Applied || mesh.Apply())
+      {
+        ModelAssetId = mesh.AssetId;
       }
     }
 

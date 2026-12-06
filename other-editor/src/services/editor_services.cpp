@@ -21,7 +21,7 @@ namespace other {
   namespace {
 
     /// a snapshot-pair edit: undo restores `before`, redo restores `after`; scene resolved at
-    ///  invoke time (never a captured pointer), selection carried by name since restore reassigns runtime ids
+    ///  invoke time (never a captured pointer), selection carried by the id an object keeps in its file since restore reassigns runtime ids
     edit make_snapshot_edit(editor_services* services, const std::string_view name, ostd::vector<uint8_t> before, ostd::vector<uint8_t> after) {
       auto restore = [services](const ostd::vector<uint8_t>& snapshot) {
         scene* s = services->current_selection.scene_ptr;
@@ -30,11 +30,11 @@ namespace other {
           return;
         }
 
-        ostd::vector<std::string> selected_names = {};
+        ostd::vector<natural_t> selected_file_ids = {};
         for (const natural_t obj_id : services->current_selection.objects) {
           const scene_object* obj = s->find_object(obj_id);
           if (obj != nullptr) {
-            selected_names.push_back(obj->name);
+            selected_file_ids.push_back(obj->file_id);
           }
         }
 
@@ -42,8 +42,8 @@ namespace other {
 
         /// objects absent from the restored state (e.g. undoing a create) drop out
         services->current_selection.objects.clear();
-        for (const std::string& obj_name : selected_names) {
-          const scene_object* obj = s->find_object(obj_name);
+        for (const natural_t file_id : selected_file_ids) {
+          const scene_object* obj = s->find_object_by_file_id(file_id);
           if (obj != nullptr && std::ranges::find(services->current_selection.objects, obj->id) == services->current_selection.objects.end()) {
             services->current_selection.objects.push_back(obj->id);
           }
@@ -250,7 +250,7 @@ namespace other {
 
   void editor_services::capture_playback_selection() {
     PROFILE_SECTION("editor_services::capture_playback_selection");
-    playback_selection_names.clear();
+    playback_selection_file_ids.clear();
     scene* s = current_selection.scene_ptr;
     if (s == nullptr) {
       return;
@@ -259,7 +259,7 @@ namespace other {
     for (const natural_t obj_id : current_selection.objects) {
       const scene_object* obj = s->find_object(obj_id);
       if (obj != nullptr) {
-        playback_selection_names.push_back(obj->name);
+        playback_selection_file_ids.push_back(obj->file_id);
       }
     }
   }
@@ -274,13 +274,13 @@ namespace other {
     /// every pre-stop id is dead after the restore; objects absent from the restored
     ///  state (e.g. selected while playing after being spawned by a script) drop out
     current_selection.objects.clear();
-    for (const std::string& obj_name : playback_selection_names) {
-      const scene_object* obj = s->find_object(obj_name);
+    for (const natural_t file_id : playback_selection_file_ids) {
+      const scene_object* obj = s->find_object_by_file_id(file_id);
       if (obj != nullptr && std::ranges::find(current_selection.objects, obj->id) == current_selection.objects.end()) {
         current_selection.objects.push_back(obj->id);
       }
     }
-    playback_selection_names.clear();
+    playback_selection_file_ids.clear();
   }
 
   void editor_services::select_object(natural_t object_id) {

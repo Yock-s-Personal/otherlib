@@ -20,6 +20,7 @@
 #include "scene/scene.hpp"
 
 #include "driver/driver.hpp"
+#include "render/material_declarations.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/dotnet_bindings/scene_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
@@ -226,6 +227,29 @@ namespace other {
       }
       assets->unload_asset(asset_id);
       return true;
+    }
+
+    const char* native_material_save(natural_t material, const char* path) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_material_save");
+      const struct material* found = loaded(material);
+      if (found == nullptr) {
+        return returned_string("The material is not loaded.");
+      }
+      std::string why;
+      const filepath file = script_assets::file_to_write(text_of(path), why);
+      if (file.empty()) {
+        return returned_string(why);
+      }
+      /// a material's file names its textures from its own folder, and a script from anywhere
+      struct material written = *found;
+      for (auto& [slot, given] : written.texture_paths) {
+        if (const asset_path texture = find_asset_path(given); texture.found()) {
+          const filepath from_file = texture.resolved.lexically_relative(file.parent_path());
+          given = (from_file.empty() ? texture.resolved : from_file).generic_string();
+        }
+      }
+      return returned_string(write_material_file(file, written));
     }
 
     int32_t native_material_layout_param_count(const char* pipeline) {

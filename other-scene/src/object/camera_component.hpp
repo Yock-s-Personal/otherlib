@@ -12,6 +12,9 @@ namespace other {
 
   struct camera_component {
     camera camera;
+    /// a texture a script made, which the scene is drawn into from this camera each frame.
+    ///  0 for none. it is the play's own: not saved, and gone when the play stops
+    natural_t target_asset_id = 0;
   };
 
   struct camera_component_lua_proxy {

@@ -23,8 +23,10 @@
 #include "services/compile_service.hpp"
 #include "services/edit_stack.hpp"
 #include "services/editor_camera.hpp"
+#include "services/editor_scripts.hpp"
 #include "services/editor_selection.hpp"
 #include "services/material_editor_service.hpp"
+#include "services/outside_asset_creators.hpp"
 #include "services/outside_commands.hpp"
 #include "services/prefab_edits.hpp"
 #include "services/scene_graph_service.hpp"
@@ -119,8 +121,9 @@ namespace other {
     void tick_selection();
 
     /// stop's snapshot restore reassigns every runtime id, so the selection is carried
-    ///  across a play/stop cycle by name (same identity rule as undo/redo restores)
-    ostd::vector<std::string> playback_selection_names = {};
+    ///  across a play/stop cycle by the id an object keeps in its scene's file, which two
+    ///  objects of one name do not share (same identity rule as undo/redo restores)
+    ostd::vector<natural_t> playback_selection_file_ids = {};
 
     void capture_playback_selection();
     void restore_playback_selection();
@@ -180,6 +183,7 @@ namespace other {
     ///  is no driver, asking for either does nothing
     std::function<void(const std::string_view)> send_playback_command = nullptr;
     std::function<bool()> save_scene = nullptr;
+    std::function<bool(const filepath&)> save_scene_copy = nullptr;
 
     /// one scene of the project as a list of them shows it
     struct scene_listing {
@@ -223,6 +227,10 @@ namespace other {
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;
+    /// what code that is not C# can make in a folder of the project
+    outside_asset_creators asset_creators;
+    /// the open project's own editor code, built from its 'editor' folder and loaded
+    editor_scripts project_editor_scripts;
 
     /// the prefabs that changed and the open scenes still made of what they were
     prefab_edits::pending prefab_changes;

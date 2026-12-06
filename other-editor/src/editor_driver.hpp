@@ -45,6 +45,9 @@ namespace other {
     /// writes the active scene to the file it was loaded from. false when there is no scene,
     ///  it has no file, or the write failed; the log says which
     bool save_active_scene();
+    /// writes the active scene as it is now to another file. the scene stays the one of
+    ///  its own file, and is no more saved than it was. false with why in the log
+    bool save_active_scene_copy(const filepath& file);
 
    private:
     editor_context context;

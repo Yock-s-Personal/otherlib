@@ -151,11 +151,11 @@ namespace other {
     }
   }
 
-  scope<asset_pipeline> asset_pipeline::get_model_source_pipeline(event_system* events, asset_handler* handler, const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
+  scope<asset_pipeline> asset_pipeline::get_model_source_pipeline(event_system* events, asset_handler* handler, const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts) {
     PROFILE_SECTION("asset_pipeline::get_model_source_pipeline");
     CORE_LOG_DEBUG("Building model source pipeline for model '{}', vertex count {}, index count {}", name, vertices.size(), indices.size());
     scope<model_source_pipeline> pl = make_scope<model_source_pipeline>(events, handler);
-    pl->data = build(name, vertices, indices);
+    pl->data = build(name, vertices, indices, parts);
     return pl;
   }
 
@@ -430,6 +430,17 @@ namespace other {
     task load_audio(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
+      /// made in memory: the audio was given it where it was made, and there is no file to read
+      if (asset_ptr->load_path.empty()) {
+        co_await task::yield();
+        if (subsystem<audio_environment>::inert || subsystem<audio_environment>::get()->get_clip(asset_ptr->path_hash) != nullptr) {
+          call_pipeline_fn<audio_pipeline>(pipeline, on_success);
+        } else {
+          call_pipeline_fn<audio_pipeline>(pipeline, on_failure, std::format("Sound '{}' was made by a script: there is no file to load it from again", asset_ptr->virtual_path.string()));
+        }
+        co_return;
+      }
+
       const filepath source_path = asset_ptr->absolute_path;
       if (!std::filesystem::exists(source_path)) {
         call_pipeline_fn<audio_pipeline>(pipeline, on_failure, std::format("Audio file does not exist: {}", source_path.string()));
@@ -493,6 +504,17 @@ namespace other {
     /// standalone .oanim clips; embedded clips ride their model_source instead
     task load_animation(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
+
+      /// made in memory: the renderer was given it where it was made, and there is no file to read
+      if (asset_ptr->load_path.empty()) {
+        co_await task::yield();
+        if (subsystem<renderer_backend>::get()->get_animation(asset_ptr->path_hash) != nullptr) {
+          call_pipeline_fn<animation_pipeline>(pipeline, on_success);
+        } else {
+          call_pipeline_fn<animation_pipeline>(pipeline, on_failure, std::format("Animation clip '{}' was made by a script: there is no file to load it from again", asset_ptr->virtual_path.string()));
+        }
+        co_return;
+      }
 
       const filepath source_path = asset_ptr->absolute_path;
       if (!std::filesystem::exists(source_path)) {

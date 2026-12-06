@@ -45,7 +45,8 @@ namespace other {
     ///  are drawn, and the fonts kept from being made again
     /// where a project's packages go when they are made inside it: no part of the project
     constexpr std::string_view kProjectPackagesFolder = "packages";
-    constexpr std::array<std::string_view, 6> kSkippedProjectFolders = { "bin", "obj", "logs", ".git", ".other", kProjectPackagesFolder };
+    /// 'editor' is the project's editor code and whatever that code keeps beside it: a game has none of it
+    constexpr std::array<std::string_view, 7> kSkippedProjectFolders = { "bin", "obj", "logs", ".git", ".other", "editor", kProjectPackagesFolder };
     constexpr std::array<std::string_view, 22> kReservedFileNames = {
       "CON",
       "PRN",

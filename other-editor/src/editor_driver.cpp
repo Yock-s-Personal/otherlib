@@ -273,6 +273,21 @@ namespace other {
       OTHER_CRITICAL_FAILURE("{} of the editor's functions could not be bound to OtherEditor.dll. The error above each says how its native and C# declarations differ.", refused);
     }
     editor_api_bound = true;
+
+    /// what a project's own editor scripts are built against
+    std::error_code ec;
+    const filepath started_in = std::filesystem::current_path(ec);
+    const auto engine_file = [&](const std::string_view key) -> filepath {
+      const filepath named{ perform_tag_replacement(get_config_value<std::string>(key, "")) };
+      return named.empty() || named.is_absolute() ? named : (started_in / named).lexically_normal();
+    };
+    context.project_editor_scripts.set_engine({
+      .other_cs = engine_file("scripting.other-csharp"),
+      .bindings = engine_file("scripting.dotnet-bindings"),
+      .editor_api = engine_file("scripting.editor-api"),
+      .configuration = get_project_build_config_string(),
+      .working_folder = started_in,
+    });
   }
 
   void editor_driver::on_early_initialize() {
@@ -541,6 +556,7 @@ namespace other {
     context.pictures.clear();
     picture_drawer.stop(*this);
     context.materials.close();
+    context.project_editor_scripts.close();
     graph_preview.stop(*this);
     preview.stop(*this);
     if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && backend->get_material(material_preview::material_handle()) != nullptr) {
@@ -593,6 +609,14 @@ namespace other {
     auto& projects = kernel.get_core_system<project_system>();
     const bool open = projects.has_project() && projects.get_project().is_loaded();
     context.scene_graph.follow(open ? projects.get_project_file() : std::nullopt, projects.project_file_revision());
+    if (editor_api_bound) {
+      editor_scripts_project scripts_of = {};
+      if (open && projects.get_project_file().has_value()) {
+        const project& current = projects.get_project();
+        scripts_of = { .folder = projects.get_project_file()->parent_path(), .game_project = current.script_project_path(), .game_assembly = current.loaded_script_assembly() };
+      }
+      context.project_editor_scripts.tick(get_job_system(), scripts_of, frame_seconds());
+    }
     update_input();
   }
 

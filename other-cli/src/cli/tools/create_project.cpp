@@ -135,6 +135,11 @@ sun_size = 1.1459156
     <RootNamespace></RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- the C# files under 'editor' are the project's editor scripts: the editor builds them
+         into an assembly of their own, and a game has none of them -->
+    <Compile Remove="editor/**" />
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Reference Include="OtherCs">
       <HintPath>${othercs-debug}</HintPath>

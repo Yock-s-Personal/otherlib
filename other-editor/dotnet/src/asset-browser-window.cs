@@ -721,7 +721,7 @@ namespace Other.Editor
       selected.IntersectWith(shown);
       if (select_path.Length > 0)
       {
-        bool found = false;
+        bool is_shown = false;
         foreach (Item item in items)
         {
           if (item.Asset.Path == select_path)
@@ -729,12 +729,12 @@ namespace Other.Editor
             selected.Clear();
             selected.Add(item.Asset.Id);
             anchor = item.Asset.Id;
-            found = true;
+            is_shown = true;
           }
         }
         /// what was just made is shown, whatever it is: a project's own things to make
         ///  write files of no kind the engine knows, and those are hidden until asked for
-        if (!found && !other_files && root >= 0 && root < roots.Count && System.IO.File.Exists(System.IO.Path.Combine(roots[root].Folder, select_path)))
+        if (!is_shown && !other_files && root >= 0 && root < roots.Count && System.IO.File.Exists(System.IO.Path.Combine(roots[root].Folder, select_path)))
         {
           other_files = true;
           listing_stale = true;

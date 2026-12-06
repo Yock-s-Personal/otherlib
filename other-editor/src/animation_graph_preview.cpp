@@ -185,7 +185,7 @@ namespace other {
     if (const opt<animation_graph_editor_service::live_graph> live = graphs.live(active, editor.current_selection.objects, file_of); live.has_value()) {
       const render_component* render = active->try_get_component<render_component>(live->object);
       if (render != nullptr && render->obj_model.source != nullptr) {
-        shown = render->obj_model.source;
+        shown = render->obj_model.source.raw_ptr();
         bones = render->obj_model.bone_matrices;
         material_asset = render->material_asset_id;
         moves = true;
@@ -219,7 +219,7 @@ namespace other {
             }
             const opt<filepath> file = file_of(animation.graph_asset_id);
             if (file.has_value() && graphs.is_file(*file)) {
-              shown = render.obj_model.source;
+              shown = render.obj_model.source.raw_ptr();
               material_asset = render.material_asset_id;
               state.says = std::format("The model of '{}', which runs this graph in the scene.", active->get_object(handle.id).name);
             }

@@ -3,6 +3,7 @@
  **/
 #include "model/model_importer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -657,7 +658,7 @@ namespace other {
     return { .error = std::format("unsupported model format '{}'", extension) };
   }
 
-  model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices) {
+  model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices, std::span<const mesh_part> parts) {
     PROFILE_SECTION("model_importer::build--from-vertices");
 
     model_data data;
@@ -671,15 +672,6 @@ namespace other {
     data.vertices = { vertices.begin(), vertices.end() };
     data.indices = { indices.begin(), indices.end() };
 
-    submesh& sm = data.submeshes.emplace_back();
-    sm.base_vertex = 0;
-    sm.base_idx = 0;
-    sm.vert_cnt = static_cast<uint32_t>(vertices.size());
-    sm.idx_cnt = static_cast<uint32_t>(indices.size() * 3);
-    sm.sub_mesh_id = 0;
-    sm.local_transform = glm::mat4(1.f);
-    sm.name = name;
-
     data.bounds = bounding_box::empty;
     for (const vertex& v : vertices) {
       data.bounds.min = glm::min(data.bounds.min, v.position);
@@ -690,7 +682,60 @@ namespace other {
     node.name = name;
     node.local_transform = glm::mat4(1.f);
     node.inverse_local_transform = glm::mat4(1.f);
-    node.sub_meshes.push_back(0);
+
+    /// every submesh has all the vertices under it: its indices are the mesh's own
+    const auto add_submesh = [&](uint32_t first_triangle, uint32_t triangle_count, natural_t material_asset) -> void {
+      const uint32_t at = static_cast<uint32_t>(data.submeshes.size());
+      submesh& sm = data.submeshes.emplace_back();
+      sm.base_vertex = 0;
+      sm.base_idx = first_triangle * 3;
+      sm.vert_cnt = static_cast<uint32_t>(vertices.size());
+      sm.idx_cnt = triangle_count * 3;
+      sm.material_index = at;
+      sm.sub_mesh_id = at;
+      sm.node_id = 0;
+      sm.local_transform = glm::mat4(1.f);
+      sm.name = parts.empty() ? name : std::format("{}_{}", name, at);
+
+      /// of the corners its triangles name: one that names a vertex the mesh has not
+      ///  leaves it with no box, and what picks by the box then asks the triangles
+      bounding_box box = bounding_box::empty;
+      bool whole = true;
+      for (const index& triangle : indices.subspan(first_triangle, triangle_count)) {
+        for (const uint32_t corner : { triangle.v0, triangle.v1, triangle.v2 }) {
+          if (corner >= vertices.size()) {
+            whole = false;
+            continue;
+          }
+          box.min = glm::min(box.min, vertices[corner].position);
+          box.max = glm::max(box.max, vertices[corner].position);
+        }
+      }
+      if (whole) {
+        sm.bounds = box;
+      }
+
+      node.sub_meshes.push_back(at);
+      data.submesh_material_assets.push_back(material_asset);
+    };
+
+    const uint32_t triangles = static_cast<uint32_t>(indices.size());
+    for (const mesh_part& part : parts) {
+      if (part.first_triangle >= triangles) {
+        continue;
+      }
+      const uint32_t count = std::min(part.triangle_count, triangles - part.first_triangle);
+      if (count > 0) {
+        add_submesh(part.first_triangle, count, part.material_asset);
+      }
+    }
+    if (data.submeshes.empty()) {
+      add_submesh(0, triangles, 0);
+    }
+    /// no part has a material: as a mesh with none
+    if (std::ranges::all_of(data.submesh_material_assets, [](natural_t asset) -> bool { return asset == 0; })) {
+      data.submesh_material_assets.clear();
+    }
 
     return data;
   }

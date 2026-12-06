@@ -20,6 +20,7 @@
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/texture.hpp"
+#include "model/model_source.hpp"
 #include "model/vertex.hpp"
 
 #include "object/animation_component.hpp"
@@ -543,6 +544,66 @@ namespace other {
     EXPECT_TRUE(rig->unloaded(made));
     EXPECT_EQ(subsystem<renderer_backend>::get()->get_model_source(hash), nullptr);
     EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ReleaseMesh", int32_t{ 0 }), 0) << "it was let go already";
+  }
+
+  /// a mesh made by a script with no component: in parts, its normals and tangents found
+  ///  for it, applied, and applied again with what it is drawn as changed at once
+  TEST_F(script_asset_tests, a_mesh_a_script_made_in_parts_is_applied_with_no_component_and_again) {
+    using ::testing::_;
+    mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+    EXPECT_CALL(*api, create_mesh_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> mesh* {
+        static std::deque<mesh> meshes;  /// stable addresses; callers hold the pointer
+        return &meshes.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, create_buffer_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> gpu_buffer* {
+        static std::deque<gpu_buffer> buffers;  /// stable addresses; callers hold the pointer
+        return &buffers.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, destroy_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, destroy_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_buffer_resource(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, set_mesh_vertex_attributes(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, buffer_data(_, _, _, _)).Times(testing::AnyNumber());
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "MeshInParts"), 0) << "the number is the step that was not as it should be";
+
+    const asset* made = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::MODEL_SOURCE, "probe-parts") });
+    ASSERT_NE(made, nullptr);
+    const natural_t id = made->id;
+    ASSERT_TRUE(rig->loaded(id));
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    {
+      const ref<model_source> source = subsystem<renderer_backend>::get()->get_model_source(hash);
+      ASSERT_NE(source, nullptr);
+      const model_data& data = source->source_data();
+      EXPECT_EQ(data.vertices.size(), 4u);
+      ASSERT_EQ(data.submeshes.size(), 2u);
+      EXPECT_EQ(data.submeshes[0].idx_cnt, 3u);
+      EXPECT_EQ(data.submeshes[1].base_idx, 3u);
+      /// the second part's material is one the script made
+      ASSERT_EQ(data.submesh_material_assets.size(), 2u);
+      EXPECT_EQ(data.submesh_material_assets[0], 0u);
+      EXPECT_NE(data.submesh_material_assets[1], 0u);
+      EXPECT_TRUE(rig->handler->asset_exists(data.submesh_material_assets[1]));
+      /// as the script found them: the square faces +z, and its texture runs along x
+      EXPECT_NEAR(data.vertices[0].normal.z, 1.f, 1e-4f);
+      EXPECT_NEAR(data.vertices[0].tangent.x, 1.f, 1e-4f);
+    }
+
+    /// one triangle of it, under the same name: there with nothing run between
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "MeshAgain"), 1);
+    const ref<model_source> again = subsystem<renderer_backend>::get()->get_model_source(hash);
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->source_data().indices.size(), 1u);
+    EXPECT_EQ(again->source_data().submeshes.size(), 1u);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
   }
 
 }  // namespace other

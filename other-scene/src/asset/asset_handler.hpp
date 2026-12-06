@@ -126,7 +126,10 @@ namespace other {
 
     natural_t load_asset(const filepath& file_path, load_completion_callback on_complete = nullptr);
     natural_t load_asset(const std::string_view engine_path, load_completion_callback on_complete = nullptr);
-    natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices);
+    /// a mesh a script made, whole or in parts that each have a material. its name is its
+    ///  asset: made again once loaded, the new one takes its place in the renderer within
+    ///  the call, and 0 comes back if it has no triangles. main thread only
+    natural_t add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts = {});
     /// a texture a script made, rgba8 row by row. its name is its asset: made again once
     ///  loaded its pixels are changed where they are, and 0 comes back if that failed. main thread only
     natural_t add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings);

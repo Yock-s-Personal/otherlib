@@ -151,11 +151,11 @@ namespace other {
     }
   }
 
-  scope<asset_pipeline> asset_pipeline::get_model_source_pipeline(event_system* events, asset_handler* handler, const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
+  scope<asset_pipeline> asset_pipeline::get_model_source_pipeline(event_system* events, asset_handler* handler, const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts) {
     PROFILE_SECTION("asset_pipeline::get_model_source_pipeline");
     CORE_LOG_DEBUG("Building model source pipeline for model '{}', vertex count {}, index count {}", name, vertices.size(), indices.size());
     scope<model_source_pipeline> pl = make_scope<model_source_pipeline>(events, handler);
-    pl->data = build(name, vertices, indices);
+    pl->data = build(name, vertices, indices, parts);
     return pl;
   }
 

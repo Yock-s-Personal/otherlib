@@ -1285,7 +1285,7 @@ namespace other {
     ///  true when a clip that does not loop came to its end in this tick
     bool tick_animation(animation_component& anim, render_component& render, double delta_time, scope<asset_handler>& asset_handler) {
       PROFILE_SECTION("tick_animation");
-      model_source* source = render.obj_model.source;
+      model_source* source = render.obj_model.source.raw_ptr();
       if (source == nullptr || source->source_data().skel.empty()) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
@@ -1387,7 +1387,7 @@ namespace other {
     ///  graph or the play is new, moved on by the frame's time, and its pose made the model's
     void tick_animation_graph(animation_component& anim, render_component& render, double delta_time, ostd::vector<graph_notice>& told) {
       PROFILE_SECTION("tick_animation_graph");
-      const model_source* source = render.obj_model.source;
+      const model_source* source = render.obj_model.source.raw_ptr();
       if (source == nullptr || source->source_data().skel.empty()) {
         return;
       }
@@ -2463,7 +2463,7 @@ namespace other {
             render.obj_model = {};
             return;
           }
-          if (render.obj_model.source != model_src.raw_ptr()) {
+          if (render.obj_model.source != model_src) {
             /// first sight of this asset, or a hot reload swapped the source under the same hash
             render.obj_model = model_src->produce_model();
           }
@@ -2482,6 +2482,16 @@ namespace other {
           if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
             kept.material_key = asset_handler->get_asset_hash(render.material_asset_id);
             kept.override_material = backend->get_material(kept.material_key);
+          }
+          /// a mesh a script made in parts names a material for each, found as the override is
+          const std::span<const natural_t> part_assets = render.obj_model.source->source_data().submesh_material_assets;
+          if (!part_assets.empty()) {
+            kept.part_materials.resize(taken.size(), nullptr);
+            for (size_t part = 0; part < part_assets.size() && part < taken.size(); ++part) {
+              if (part_assets[part] != 0 && asset_handler->asset_exists(part_assets[part])) {
+                kept.part_materials[part] = backend->get_material(asset_handler->get_asset_hash(part_assets[part]));
+              }
+            }
           }
           kept.asset_changes = asset_changes;
           kept.resource_changes = resource_changes;
@@ -2513,6 +2523,9 @@ namespace other {
 
           const submesh& sm = submeshes[sm_idx];
           const material* draw_material = override_material;
+          if (draw_material == nullptr && sm_idx < kept.part_materials.size()) {
+            draw_material = kept.part_materials[sm_idx];
+          }
           if (draw_material == nullptr && sm.material_index < imported_materials.size()) {
             draw_material = &imported_materials[sm.material_index];
           }

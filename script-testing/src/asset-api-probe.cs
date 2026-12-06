@@ -121,4 +121,81 @@ public static class AssetApiProbe
 
   /// a mesh let go by its name: 0 the one the suite made, 1 one nothing was made under
   public static int ReleaseMesh(int which) => new Mesh(which == 0 ? "probe-mesh" : "probe-no-mesh").Release() ? 1 : 0;
+
+  private static Mesh parts_mesh;
+  private static ulong parts_id;
+
+  private static bool Near(Vec3 a, Vec3 b) => (a - b).Length() < 1e-4f;
+
+  /// a square in two parts, the second with a material, with no component anywhere.
+  ///  0 when every step was as it should be, or the number of the first that was not
+  public static int MeshInParts()
+  {
+    var mesh = new Mesh("probe-parts");
+    /// the normals are wrong on purpose, and the tangents are whatever they are
+    Vec3 wrong = new Vec3(0f, 1f, 0f);
+    foreach (Vec3 corner in new[] { new Vec3(0f, 0f, 0f), new Vec3(1f, 0f, 0f), new Vec3(1f, 1f, 0f), new Vec3(0f, 1f, 0f) })
+    {
+      mesh.AddVertex(corner, wrong, wrong, wrong, new Vec2(corner.X, corner.Y));
+    }
+    mesh.AddIndices(0, 1, 2);
+    if (mesh.SubmeshCount != 1)
+    {
+      return 1;
+    }
+    mesh.BeginSubmesh(new Material("probe-part-material"));
+    mesh.AddIndices(0, 2, 3);
+    if (mesh.SubmeshCount != 2)
+    {
+      return 2;
+    }
+
+    mesh.RecalculateNormals();
+    foreach (Vertex vertex in mesh.Vertices)
+    {
+      if (!Near(vertex.Normal, new Vec3(0f, 0f, 1f)))
+      {
+        return 3;
+      }
+    }
+    mesh.RecalculateTangents();
+    foreach (Vertex vertex in mesh.Vertices)
+    {
+      if (!Near(vertex.Tangent, new Vec3(1f, 0f, 0f)) || !Near(vertex.Bitangent, new Vec3(0f, 1f, 0f)))
+      {
+        return 4;
+      }
+    }
+    if (!mesh.GetBounds(out Vec3 min, out Vec3 max) || !Near(min, Vec3.Zero) || !Near(max, new Vec3(1f, 1f, 0f)))
+    {
+      return 5;
+    }
+
+    if (mesh.Path.Length == 0 || !mesh.Path.Contains("probe-parts"))
+    {
+      return 6;
+    }
+    if (mesh.Applied || mesh.AssetId != 0)
+    {
+      return 7;
+    }
+    if (!mesh.Apply() || !mesh.Applied)
+    {
+      return 8;
+    }
+    parts_mesh = mesh;
+    parts_id = mesh.AssetId;
+    return 0;
+  }
+
+  /// the same mesh as one triangle, applied again. 1 when it is the asset it was
+  public static int MeshAgain()
+  {
+    parts_mesh.Clear();
+    parts_mesh.AddVertex(0f, 0f, 0f);
+    parts_mesh.AddVertex(1f, 0f, 0f);
+    parts_mesh.AddVertex(0f, 1f, 0f);
+    parts_mesh.AddIndices(0, 1, 2);
+    return parts_mesh.SubmeshCount == 1 && parts_mesh.Apply() && parts_mesh.AssetId == parts_id ? 1 : 0;
+  }
 }

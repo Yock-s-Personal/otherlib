@@ -494,9 +494,10 @@ namespace other {
         auto world_trans = scene->get_world_transform(obj_id);
 
         /// what is selected has an outline round it, in the pose it is drawn in.
-        ///  obj_model.source stays null until the model asset finishes its async load
+        ///  obj_model.source stays null until the model asset finishes its async load, and
+        ///  one the renderer has let go of has nothing uploaded until the scene takes the next
         if (auto* render = scene->try_get_component<render_component>(obj.id);
-            render != nullptr && render->visible && render->obj_model.source != nullptr) {
+            render != nullptr && render->visible && render->obj_model.source != nullptr && render->obj_model.source->uploaded()) {
           outlined.mesh(render->obj_model.source->get_mesh_handle(), world_trans, basic_colors::kWhite, false, render->obj_model.bone_matrices);
         }
 

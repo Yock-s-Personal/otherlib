@@ -22,6 +22,8 @@
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/renderer_resource.hpp"
 #include "gpu_resource/texture_importer.hpp"
+#include "model/model_importer.hpp"
+#include "model/model_source.hpp"
 #include "renderer/renderer.hpp"
 #include "renderer/renderer_backend.hpp"
 
@@ -388,7 +390,8 @@ worker_count = {}
   }  // namespace
 
   /// a script makes its mesh in OnStart, so each play of a scene makes it again under the
-  ///  same name. the second was a second asset with the first's path: the editor died
+  ///  same name. the second was a second asset with the first's path: the editor died.
+  ///  made again once loaded, it is the renderer's within the call: it is never away
   TEST_F(asset_tests, mesh_made_again_under_its_name_takes_the_place_of_the_first) {
     dtor ___destructor_guard;
 
@@ -408,18 +411,71 @@ worker_count = {}
     const natural_t hash = handler->get_asset_hash(id);
     ASSERT_NE(hash, 0);
     EXPECT_EQ(vertices_held(hash), 3u);
+    /// as an object drawn with it has it
+    model drawn = subsystem<renderer_backend>::get()->get_model_source(hash)->produce_model();
+    ASSERT_TRUE(drawn.source->uploaded());
 
     const made_mesh second = make_triangles(2);
     EXPECT_EQ(handler->add_model_source_asset("planet", second.vertices, second.indices), id);
-    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) == asset_state::LOADED && vertices_held(hash) == 6u; });
+    /// with nothing run between
+    EXPECT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+    EXPECT_EQ(vertices_held(hash), 6u);
     EXPECT_EQ(handler->get_asset_hash(id), hash);
     EXPECT_EQ(handler->get_num_assets_in_flight(), 1);
+    /// the model still has the first, whole, with nothing of it left in the renderer
+    EXPECT_FALSE(drawn.source->uploaded());
+    EXPECT_EQ(drawn.source->source_data().vertices.size(), 3u);
+    drawn = {};
+
+    /// one with no triangles does not take the place of one that has
+    EXPECT_EQ(handler->add_model_source_asset("planet", {}, {}), 0u);
+    EXPECT_EQ(vertices_held(hash), 6u);
 
     handler->begin_unload();
     pump_until(io_context, jobs, *handler, [&] { return handler->all_assets_unloaded(); });
     EXPECT_EQ(vertices_held(hash), 0u);
 
     handler = nullptr;
+  }
+
+  /// a mesh in parts is a submesh for each, with the part's triangles, its box and its
+  ///  material's asset. a part that runs past the end is cut, and one with nothing is left out
+  TEST_F(asset_tests, mesh_built_in_parts_has_a_submesh_for_each_part) {
+    const made_mesh made = make_triangles(3);
+
+    const model_data whole = build("whole", made.vertices, made.indices);
+    ASSERT_EQ(whole.submeshes.size(), 1u);
+    EXPECT_EQ(whole.submeshes[0].idx_cnt, 9u);
+    EXPECT_TRUE(whole.submesh_material_assets.empty());
+
+    const mesh_part parts[] = {
+      { .first_triangle = 0, .triangle_count = 1, .material_asset = 0 },
+      { .first_triangle = 1, .triangle_count = 7, .material_asset = 42 },
+      { .first_triangle = 3, .triangle_count = 1, .material_asset = 43 },
+    };
+    const model_data parted = build("parted", made.vertices, made.indices, parts);
+    ASSERT_TRUE(parted.valid());
+    ASSERT_EQ(parted.submeshes.size(), 2u);
+    ASSERT_EQ(parted.nodes.size(), 1u);
+    EXPECT_EQ(parted.nodes[0].sub_meshes.size(), 2u);
+    EXPECT_EQ(parted.submeshes[0].base_idx, 0u);
+    EXPECT_EQ(parted.submeshes[0].idx_cnt, 3u);
+    EXPECT_EQ(parted.submeshes[1].base_idx, 3u);
+    EXPECT_EQ(parted.submeshes[1].idx_cnt, 6u) << "cut to the two triangles that are left";
+    EXPECT_EQ(parted.submeshes[1].base_vertex, 0u);
+    /// the triangles are side by side along x, one unit each
+    EXPECT_FLOAT_EQ(parted.submeshes[0].bounds.max.x, 1.f);
+    EXPECT_FLOAT_EQ(parted.submeshes[1].bounds.min.x, 1.f);
+    EXPECT_FLOAT_EQ(parted.submeshes[1].bounds.max.x, 3.f);
+    ASSERT_EQ(parted.submesh_material_assets.size(), 2u);
+    EXPECT_EQ(parted.submesh_material_assets[0], 0u);
+    EXPECT_EQ(parted.submesh_material_assets[1], 42u);
+
+    /// parts with no material at all: as a mesh that has none
+    const mesh_part bare[] = { { .first_triangle = 0, .triangle_count = 2 }, { .first_triangle = 2, .triangle_count = 1 } };
+    const model_data unpainted = build("unpainted", made.vertices, made.indices, bare);
+    EXPECT_EQ(unpainted.submeshes.size(), 2u);
+    EXPECT_TRUE(unpainted.submesh_material_assets.empty());
   }
 
   /// two objects with one script make the same name in one frame: the first is not loaded yet
@@ -1515,6 +1571,83 @@ worker_count = {}
     for (size_t slot = 0; slot < 2; ++slot) {
       const bool is_posed = data.draw_tints[0].tints[slot].x == 0.f;
       EXPECT_EQ(pose_of(data, 0, slot).size(), is_posed ? 2u : 0u);
+    }
+
+    handler = nullptr;
+  }
+
+  /// each part of a mesh a script made is drawn with its own material, the component's own
+  ///  is drawn in place of them all, and the mesh made again is drawn in the very next
+  ///  picture: there is none without it
+  TEST_F(animation_draw_tests, a_mesh_in_parts_is_drawn_with_each_parts_material_and_is_never_away) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 2);
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+
+    const natural_t grass = handler->add_material_asset("grass", material{});
+    const natural_t paint = handler->add_material_asset("paint", material{});
+    ASSERT_NE(grass, 0u);
+    ASSERT_NE(paint, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(grass) && handler->asset_loaded(paint); });
+    const material* grass_material = backend->get_material(handler->get_asset_hash(grass));
+    const material* paint_material = backend->get_material(handler->get_asset_hash(paint));
+    ASSERT_NE(grass_material, nullptr);
+    ASSERT_NE(paint_material, nullptr);
+
+    const made_mesh first = make_triangles(2);
+    const mesh_part parts[] = {
+      { .first_triangle = 0, .triangle_count = 1, .material_asset = 0 },
+      { .first_triangle = 1, .triangle_count = 1, .material_asset = grass },
+    };
+    const natural_t mesh_id = handler->add_model_source_asset("field", first.vertices, first.indices, parts);
+    ASSERT_NE(mesh_id, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(mesh_id); });
+
+    scene s("Parts Scene");
+    scene_object& obj = s.create_object("Field");
+    const natural_t object_id = obj.id;
+    render_component made = {};
+    made.model_asset_id = mesh_id;
+    s.add_component<render_component>(&obj, std::move(made));
+
+    {
+      const render_data data = s.prepare_render_data(handler);
+      ASSERT_EQ(data.draw_calls.size(), 2u);
+      for (size_t draw = 0; draw < 2; ++draw) {
+        const bool second_part = data.draw_calls[draw].submesh_index == 1;
+        EXPECT_EQ(data.draw_calls[draw].index_count, 3u);
+        EXPECT_EQ(data.draw_calls[draw].index_offset, second_part ? 3u : 0u);
+        EXPECT_EQ(data.draw_materials[draw], second_part ? grass_material : nullptr);
+      }
+    }
+
+    /// the component's own material, over both
+    render_component* render = s.try_get_component<render_component>(object_id);
+    ASSERT_NE(render, nullptr);
+    render->material_asset_id = paint;
+    {
+      const render_data data = s.prepare_render_data(handler);
+      ASSERT_EQ(data.draw_calls.size(), 2u);
+      EXPECT_EQ(data.draw_materials[0], paint_material);
+      EXPECT_EQ(data.draw_materials[1], paint_material);
+    }
+    render->material_asset_id = 0;
+
+    /// made again as one part of three triangles, and drawn at once
+    const made_mesh second = make_triangles(3);
+    ASSERT_EQ(handler->add_model_source_asset("field", second.vertices, second.indices), mesh_id);
+    {
+      const render_data data = s.prepare_render_data(handler);
+      ASSERT_EQ(data.draw_calls.size(), 1u);
+      EXPECT_EQ(data.draw_calls[0].index_count, 9u);
+      EXPECT_EQ(data.draw_materials[0], nullptr);
     }
 
     handler = nullptr;

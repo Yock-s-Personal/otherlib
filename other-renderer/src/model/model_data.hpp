@@ -26,6 +26,14 @@ namespace other {
     std::string emissive_texture;
   };
 
+  /// a run of the triangles of a mesh a script made, drawn with one material
+  struct mesh_part {
+    uint32_t first_triangle = 0;
+    uint32_t triangle_count = 0;
+    /// the asset id of its material. 0: the pipeline's own values
+    natural_t material_asset = 0;
+  };
+
   struct model_data {
     std::string name;
 
@@ -35,6 +43,9 @@ namespace other {
     ostd::vector<mesh_node> nodes;
 
     ostd::vector<imported_material> materials;
+    /// a mesh a script made in parts: the asset id of each submesh's material, 0 for
+    ///  none. empty for a model from a file, whose materials are its own
+    ostd::vector<natural_t> submesh_material_assets;
 
     skeleton skel;
     ostd::vector<animation_clip> clips;

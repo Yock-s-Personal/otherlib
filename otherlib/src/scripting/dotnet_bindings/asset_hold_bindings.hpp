@@ -33,6 +33,13 @@ namespace other {
 
     /// the mesh a script made under a name is unloaded; false when there is none
     nbool32 native_mesh_release(const char* name);
+    /// the path the mesh a script makes under a name is held by; "" with no name
+    const char* native_mesh_path(const char* name);
+    /// makes the mesh, or makes it again where it is. a vertex is Vertex.Stride floats and
+    ///  an index entry one triangle. part_firsts has the first triangle of each of
+    ///  part_count parts, rising, and part_materials their materials' paths with a line
+    ///  feed between them ("" for none). the mesh's asset id; 0 when it was not made
+    natural_t native_mesh_apply(const char* name, const float* vertex_data, int32_t vertex_count, const int32_t* index_data, int32_t triangle_count, const int32_t* part_firsts, const char* part_materials, int32_t part_count);
 
   }  // namespace bindings
 }  // namespace other

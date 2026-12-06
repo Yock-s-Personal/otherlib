@@ -22,6 +22,7 @@
 #include "scene/scene.hpp"
 
 #include "asset.hpp"
+#include "asset/pipelines/model_source_pipeline.hpp"
 #include "asset/pipelines/texture_pipeline.hpp"
 
 namespace other {
@@ -309,19 +310,41 @@ namespace other {
     return load_asset(file->absolute_path(), std::move(on_complete));
   }
 
-  natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices) {
+  namespace {
+
+    /// the mesh made again takes the first one's place in the renderer: an unload and a
+    ///  load would leave what is drawn with it without one for the frames between
+    bool renew_model_source(natural_t path_hash, model_data&& data) {
+      renderer_backend* renderer = subsystem<renderer_backend>::get();
+      if (renderer == nullptr || !data.valid()) {
+        CORE_LOG_ERROR("Mesh '{}' is not made again: {}.", data.name, renderer == nullptr ? "there is no renderer to hold it" : "it has no triangles");
+        return false;
+      }
+      ref<model_source> made = make_ref<model_source>(std::move(data));
+      renderer->upload_model(*made);
+      renderer->replace_model_source(path_hash, std::move(made));
+      return true;
+    }
+
+  }  // namespace
+
+  natural_t asset_handler::add_model_source_asset(const std::string& name, const std::span<const vertex> vertices, const std::span<const index> indices, const std::span<const mesh_part> parts) {
     PROFILE_SECTION("asset_handler::add_model_source_asset");
-    CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {})", name, vertices.size(), indices.size());
+    CORE_LOG_DEBUG("Adding model source asset with name: {} (vertex count: {}, index count: {}, parts: {})", name, vertices.size(), indices.size(), parts.size());
     const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::MODEL_SOURCE), name));
+    const natural_t held = runtime_id(stable);
 
     /// a mesh's name is its asset, and a script makes its mesh again each time its scene is
     ///  played. a second asset would have the first one's path, which the renderer keeps it by
-    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
-      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
-      begin_replacements();
+    if (const auto loaded = loaded_assets.find(held); loaded != loaded_assets.end()) {
+      return renew_model_source(loaded->second.path_hash, build(name, vertices, indices, parts)) ? held : 0;
+    }
+
+    if (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING) {
+      replacements.insert_or_assign(held, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices, parts));
       return held;
     }
-    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices));
+    return add_memory_asset(asset::type::MODEL_SOURCE, stable, name, asset_pipeline::get_model_source_pipeline(&events, this, name, vertices, indices, parts));
   }
 
   natural_t asset_handler::add_texture_asset(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_importer::texture_settings& settings) {
@@ -702,6 +725,9 @@ namespace other {
           /// changed where it is: an unload would leave what is drawn with it without one
           const texture_pipeline& made = static_cast<const texture_pipeline&>(*pipeline);
           texture_importer::renew_texture_data(loaded->second.path_hash, loaded->second.virtual_path.stem().string(), { made.data.width, made.data.height }, made.data.pixels, made.settings);
+        } else if (loaded->second.asset_type == asset::type::MODEL_SOURCE && loaded->second.load_path.empty()) {
+          /// a mesh a script made: as a texture, it is never away
+          renew_model_source(loaded->second.path_hash, std::move(static_cast<model_source_pipeline&>(*pipeline).data));
         } else {
           refresh_asset(id, std::move(pipeline));
         }

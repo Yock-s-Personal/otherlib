@@ -55,6 +55,9 @@ namespace other {
     ///  by a handle before it moved is what would be found now
     uint64_t resources_changed_count() const { return resource_changes; }
     void remove_model_source(natural_t handle);
+    /// the uploaded source takes the place of the one held under the handle, which is
+    ///  destroyed after it: nothing drawn with the handle is ever without a source
+    void replace_model_source(natural_t handle, ref<model_source> source);
 
     /// gpu half of a model source; upload interleaves via vertex::to_gpu_buffer into one MESH
     ///  resource. main thread only. remove_model_source and shutdown call destroy_model.

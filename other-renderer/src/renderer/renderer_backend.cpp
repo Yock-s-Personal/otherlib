@@ -234,6 +234,24 @@ namespace other {
     }
   }
 
+  void renderer_backend::replace_model_source(natural_t handle, ref<model_source> source) {
+    OTHER_ASSERT(source != nullptr, "Model source cannot be null.");
+    OTHER_ASSERT(source->uploaded(), "Model source '{}' takes another's place before it is uploaded.", source->get_name());
+    auto it = model_sources.find(handle);
+    if (it == model_sources.end()) {
+      add_model_source(handle, std::move(source));
+      return;
+    }
+
+    /// a model that still has the old one keeps its data, and finds the new one when the
+    ///  count below has moved
+    ref<model_source> old = std::move(it->second);
+    it->second = std::move(source);
+    destroy_model(*old);
+    ++resource_changes;
+    CORE_LOG_DEBUG("Replaced model source with handle: {}", handle);
+  }
+
   void renderer_backend::upload_model(model_source& source) {
     OTHER_ASSERT(!source.uploaded(), "Model source '{}' is already uploaded.", source.get_name());
     PROFILE_SECTION("renderer_backend::upload_model");

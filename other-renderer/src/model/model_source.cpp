@@ -8,6 +8,8 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "model/model.hpp"
+
 namespace other {
 
   model_source::model_source(model_data&& data)

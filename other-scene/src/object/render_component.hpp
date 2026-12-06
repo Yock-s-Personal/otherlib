@@ -41,6 +41,9 @@ namespace other {
       natural_t material_asset_id = 0;
       natural_t material_key = 0;
       const material* override_material = nullptr;
+      /// for a mesh a script made in parts: each submesh's own material, null where it
+      ///  has none or it is not there yet. empty for every other model
+      ostd::vector<const material*> part_materials;
     };
     resolved_draw resolved;
   };

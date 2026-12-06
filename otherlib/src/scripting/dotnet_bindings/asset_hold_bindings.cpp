@@ -3,6 +3,7 @@
  **/
 #include "scripting/dotnet_bindings/asset_hold_bindings.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -13,6 +14,8 @@
 #include "core/profiler.hpp"
 #include "file/path_helpers.hpp"
 
+#include "renderer/renderer_backend.hpp"
+
 #include "driver/driver.hpp"
 #include "driver/systems/asset_system.hpp"
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
@@ -22,6 +25,13 @@
 #include "asset/asset_handler.hpp"
 
 namespace other {
+  namespace detail {
+
+    /// in component_bindings.cpp: what C# sends for a vertex and for a triangle
+    ostd::vector<vertex> build_vertex_data(const float* vertex_data, int32_t vertex_count);
+    ostd::vector<index> build_index_data(const int32_t* index_data, int32_t index_count);
+
+  }  // namespace detail
   namespace bindings {
     namespace {
 
@@ -135,6 +145,53 @@ namespace other {
       }
       assets->unload_asset(id);
       return true;
+    }
+
+    const char* native_mesh_path(const char* name) {
+      const asset_handler* assets = script_assets::handler();
+      const std::string_view named = text_of(name);
+      return returned_string(assets != nullptr && !named.empty() ? assets->memory_asset_path(asset::MODEL_SOURCE, named) : std::string{});
+    }
+
+    natural_t native_mesh_apply(const char* name, const float* vertex_data, int32_t vertex_count, const int32_t* index_data, int32_t triangle_count, const int32_t* part_firsts, const char* part_materials, int32_t part_count) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_mesh_apply");
+      const std::string named{ text_of(name) };
+      asset_handler* assets = script_assets::handler();
+      driver* host = detail::get_dotnet_native_driver_unchecked();
+      if (assets == nullptr || subsystem<renderer_backend>::get() == nullptr || (host != nullptr && !host->rendering_enabled())) {
+        CORE_LOG_WARN("Mesh '{}' is not made: nothing is drawn here, so there is no renderer to hold it.", named);
+        return 0;
+      }
+      if (named.empty() || vertex_data == nullptr || index_data == nullptr || vertex_count <= 0 || triangle_count <= 0) {
+        CORE_LOG_ERROR("Mesh '{}' is not made: it has {}.", named, named.empty() ? "no name" : "no triangles");
+        return 0;
+      }
+
+      const ostd::vector<vertex> vertices = detail::build_vertex_data(vertex_data, vertex_count);
+      const ostd::vector<index> indices = detail::build_index_data(index_data, triangle_count);
+
+      /// a part runs to where the next begins, and the last to the end
+      ostd::vector<mesh_part> parts;
+      std::string_view materials = text_of(part_materials);
+      for (int32_t part = 0; part_firsts != nullptr && part < part_count; ++part) {
+        const size_t line = materials.find('\n');
+        const std::string_view material = materials.substr(0, line);
+        materials = line == std::string_view::npos ? std::string_view{} : materials.substr(line + 1);
+
+        const int32_t first = std::clamp(part_firsts[part], 0, triangle_count);
+        const int32_t next = part + 1 < part_count ? std::clamp(part_firsts[part + 1], first, triangle_count) : triangle_count;
+        mesh_part& made = parts.emplace_back();
+        made.first_triangle = static_cast<uint32_t>(first);
+        made.triangle_count = static_cast<uint32_t>(next - first);
+        if (!material.empty()) {
+          made.material_asset = script_assets::of_path(material, asset::MATERIAL);
+          if (made.material_asset == 0) {
+            CORE_LOG_ERROR("Material '{}' of mesh '{}' could not begin loading: that part is drawn with none.", material, named);
+          }
+        }
+      }
+      return assets->add_model_source_asset(named, vertices, indices, parts);
     }
 
   }  // namespace bindings

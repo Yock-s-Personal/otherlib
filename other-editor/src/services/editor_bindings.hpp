@@ -134,6 +134,15 @@ namespace other {
     /// one command of the list, said while the list is being read
     void native_editor_command_listed(const char* name, const char* label, const char* keys, nbool32 enabled, nbool32 outside);
 
+    /// what code that is not C#'s can make in a folder, as the C# list of what can be made
+    ///  reads it: how many there are and the number that changes when they do, one of them
+    ///  (its menu, or its ending), and one asked to make a file. see
+    ///  services/outside_asset_creators.hpp
+    int32_t native_editor_outside_creators(uint64_t* out_revision);
+    const char* native_editor_outside_creator_at(int32_t index, uint64_t* out_id, int32_t* out_order, nbool32 ending);
+    /// why it was not made. empty when it was
+    const char* native_editor_outside_creator_make(uint64_t id, const char* file);
+
     /// fn is a void (*)(), called while the view's window is drawn, after its picture:
     ///  where the C# side runs its scene tools. null for none
     void native_editor_set_scene_view_function(void* fn);

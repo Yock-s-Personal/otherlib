@@ -25,6 +25,7 @@
 #include "services/editor_camera.hpp"
 #include "services/editor_selection.hpp"
 #include "services/material_editor_service.hpp"
+#include "services/outside_asset_creators.hpp"
 #include "services/outside_commands.hpp"
 #include "services/prefab_edits.hpp"
 #include "services/scene_graph_service.hpp"
@@ -224,6 +225,8 @@ namespace other {
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;
+    /// what code that is not C# can make in a folder of the project
+    outside_asset_creators asset_creators;
 
     /// the prefabs that changed and the open scenes still made of what they were
     prefab_edits::pending prefab_changes;

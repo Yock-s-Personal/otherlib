@@ -22,6 +22,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-host.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/behavior-fields.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-ref.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-create-menu-attribute.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/asset-hold.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/filesystem.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/mathf.cs

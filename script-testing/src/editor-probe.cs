@@ -316,4 +316,84 @@ public static class EditorProbe
     thrower.Dispose();
     return AssetCreators.All.Count == before && !late.Registered ? 1 : 11;
   }
+
+  private static AssetCreator? CreatorOf(string menu)
+  {
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu == menu) { return creator; }
+    }
+    return null;
+  }
+
+  /// what this assembly declares can be made is in the list with no call written, and
+  ///  what is declared wrongly is not
+  public static int DeclaredAssetCreatorIsListedAndAsked()
+  {
+    int notes = 0;
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu == "Probe Declared/Wrong") { return 2; }
+      if (creator.Menu == "Probe Declared/Note") { notes++; }
+    }
+    AssetCreator? note = CreatorOf("Probe Declared/Note");
+    if (notes != 1 || note == null) { return 3; }
+    if (note.Label != "Note" || note.Ending != ".note" || note.Order != 7 || !note.Registered) { return 4; }
+
+    DeclaredCreators.wrote = "";
+    if (note.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.note") { return 5; }
+    if (!DeclaredCreators.wrote.Replace('\\', '/').EndsWith("somewhere/thing.note")) { return 6; }
+    if (note.Make("C:/somewhere", "refuse", out made) != "refused") { return 7; }
+    /// read once: asked again, there is still one
+    return CreatorOf("Probe Declared/Note") == note ? 1 : 8;
+  }
+
+  public static int LuaAssetCreatorCount()
+  {
+    int count = 0;
+    foreach (AssetCreator creator in AssetCreators.All)
+    {
+      if (creator.Menu.StartsWith("Probe Lua/")) { count++; }
+    }
+    return count;
+  }
+
+  /// what the test's Lua said can be made: in the list as C#'s own are, and asked
+  public static int LuaAssetCreatorIsListedAndAsked()
+  {
+    AssetCreator? table = CreatorOf("Probe Lua/Table");
+    AssetCreator? plain = CreatorOf("Probe Lua/Plain");
+    if (table == null || plain == null) { return 2; }
+    if (table.Label != "Table" || table.Ending != ".tbl" || table.Order != 3 || !table.Registered) { return 3; }
+    if (plain.Ending != "" || plain.Order != 0) { return 4; }
+    /// by order, as C#'s are
+    IReadOnlyList<AssetCreator> all = AssetCreators.All;
+    if (PlaceOf(all, plain) > PlaceOf(all, table)) { return 5; }
+
+    if (table.Make("C:/somewhere", "thing", out string made).Length != 0 || made != "thing.tbl") { return 6; }
+    if (table.Make("C:/somewhere", "refuse", out made) != "not that one") { return 7; }
+    if (table.Make("C:/somewhere", "false", out made).Length == 0) { return 8; }
+    /// one that fails is a refusal, and the editor goes on
+    if (table.Make("C:/somewhere", "throw", out made).Length == 0) { return 9; }
+    return plain.Make("C:/somewhere", "thing", out made).Length == 0 && made == "thing" ? 1 : 10;
+  }
+}
+
+/// what this assembly declares the editor can make in a folder: found with no call written
+public static class DeclaredCreators
+{
+  public static string wrote = "";
+
+  [AssetCreateMenu("Probe Declared/Note", Ending = ".note", Order = 7)]
+  private static string MakeNote(string file)
+  {
+    wrote = file;
+    return file.Contains("refuse") ? "refused" : "";
+  }
+
+  /// declared but not a method that can be asked: it is passed over with an error
+  [AssetCreateMenu("Probe Declared/Wrong")]
+  private static void NotOne(string file)
+  {
+  }
 }

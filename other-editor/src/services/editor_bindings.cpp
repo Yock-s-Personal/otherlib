@@ -128,6 +128,10 @@ namespace other {
       bind<native_editor_outside_command_run>(host, "EditorOutsideCommandRun", refused);
       bind<native_editor_outside_command_enabled>(host, "EditorOutsideCommandEnabled", refused);
       bind<native_editor_command_listed>(host, "EditorCommandListed", refused);
+      /// AssetCreators.
+      bind<native_editor_outside_creators>(host, "EditorOutsideCreators", refused);
+      bind<native_editor_outside_creator_at>(host, "EditorOutsideCreatorAt", refused);
+      bind<native_editor_outside_creator_make>(host, "EditorOutsideCreatorMake", refused);
       /// Compile.
       bind<native_editor_compile_poll>(host, "EditorCompilePoll", refused);
       bind<native_editor_compile_refresh>(host, "EditorCompileRefresh", refused);
@@ -509,6 +513,28 @@ namespace other {
         .enabled = static_cast<bool>(enabled),
         .outside = static_cast<bool>(outside),
       });
+    }
+
+    int32_t native_editor_outside_creators(uint64_t* out_revision) {
+      *out_revision = editor != nullptr ? editor->asset_creators.revision() : 0;
+      return editor != nullptr ? static_cast<int32_t>(editor->asset_creators.count()) : 0;
+    }
+
+    const char* native_editor_outside_creator_at(int32_t index, uint64_t* out_id, int32_t* out_order, nbool32 ending) {
+      const outside_asset_creators::entry* found = editor != nullptr && index >= 0 ? editor->asset_creators.at(static_cast<size_t>(index)) : nullptr;
+      *out_id = found != nullptr ? found->id : 0;
+      *out_order = found != nullptr ? found->creator.order : 0;
+      if (found == nullptr) {
+        return returned_string({});
+      }
+      return returned_string(static_cast<bool>(ending) ? found->creator.ending : found->creator.menu);
+    }
+
+    const char* native_editor_outside_creator_make(uint64_t id, const char* file) {
+      if (editor == nullptr) {
+        return returned_string("There is no editor to make it.");
+      }
+      return returned_string(editor->asset_creators.make(id, file != nullptr ? file : ""));
     }
 
     void native_editor_set_scene_view_function(void* fn) {

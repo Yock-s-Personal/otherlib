@@ -15,6 +15,7 @@
 #include "scripting/main_thread_only.hpp"
 
 #include "services/editor_services.hpp"
+#include "services/new_asset_files.hpp"
 
 namespace other {
   namespace bindings {
@@ -132,6 +133,7 @@ namespace other {
       bind<native_editor_outside_creators>(host, "EditorOutsideCreators", refused);
       bind<native_editor_outside_creator_at>(host, "EditorOutsideCreatorAt", refused);
       bind<native_editor_outside_creator_make>(host, "EditorOutsideCreatorMake", refused);
+      bind<native_editor_new_asset_file>(host, "EditorNewAssetFile", refused);
       /// Compile.
       bind<native_editor_compile_poll>(host, "EditorCompilePoll", refused);
       bind<native_editor_compile_refresh>(host, "EditorCompileRefresh", refused);
@@ -535,6 +537,13 @@ namespace other {
         return returned_string("There is no editor to make it.");
       }
       return returned_string(editor->asset_creators.make(id, file != nullptr ? file : ""));
+    }
+
+    const char* native_editor_new_asset_file(int32_t kind, const char* file) {
+      if (kind < 0 || kind >= static_cast<int32_t>(new_asset_file::NUM_KINDS) || file == nullptr) {
+        return returned_string("That is not a kind of file the editor makes.");
+      }
+      return returned_string(write_new_asset_file(static_cast<new_asset_file>(kind), filepath{ file }));
     }
 
     void native_editor_set_scene_view_function(void* fn) {

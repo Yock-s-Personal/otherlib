@@ -153,6 +153,56 @@ namespace Other.Editor
         UIWidgets.Separator();
         DrawCreators(all, "");
       }
+      /// what is not made here comes in as a file: a texture, a model, a sound, a font
+      UIWidgets.Separator();
+      if (UIWidgets.MenuItem("Import..."))
+      {
+        AskImport();
+      }
+    }
+
+    /// asks the system for a file, which is copied into the folder that is shown now
+    private void AskImport()
+    {
+      if (root < 0 || root >= roots.Count || !roots[root].Writable)
+      {
+        Say("Nothing is brought in here: this folder is not the project's to write.");
+        return;
+      }
+      string into_root = roots[root].Folder;
+      string into = folder;
+      if (!Dialogs.PickFile(picked => Import(picked, into_root, into)))
+      {
+        Say("There is nothing to show a file dialog with.");
+      }
+    }
+
+    /// the answer comes on a later frame: the folder is the one that was asked for, and
+    ///  the file is shown when that folder still is
+    private void Import(string file, string into_root, string into)
+    {
+      string name = System.IO.Path.GetFileName(file);
+      string to = System.IO.Path.Combine(into_root, into, name);
+      if (System.IO.File.Exists(to) || System.IO.Directory.Exists(to))
+      {
+        Say($"There is a '{name}' here already.");
+        return;
+      }
+      try
+      {
+        System.IO.File.Copy(file, to);
+      }
+      catch (Exception e)
+      {
+        Say($"'{name}' could not be copied in: {e.Message}");
+        return;
+      }
+      /// the database has it before the folder is next drawn
+      Assets.Refresh();
+      if (root >= 0 && root < roots.Count && roots[root].Folder == into_root && folder == into)
+      {
+        select_path = folder.Length == 0 ? name : folder + "/" + name;
+      }
     }
 
     /// the creators whose menu begins with prefix: an item for each that has no '/' after

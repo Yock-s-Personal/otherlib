@@ -142,6 +142,9 @@ namespace other {
     const char* native_editor_outside_creator_at(int32_t index, uint64_t* out_id, int32_t* out_order, nbool32 ending);
     /// why it was not made. empty when it was
     const char* native_editor_outside_creator_make(uint64_t id, const char* file);
+    /// the first file of a kind the editor makes itself, written to file and named for it.
+    ///  kind is a new_asset_file (services/new_asset_files.hpp). why not, when not
+    const char* native_editor_new_asset_file(int32_t kind, const char* file);
 
     /// fn is a void (*)(), called while the view's window is drawn, after its picture:
     ///  where the C# side runs its scene tools. null for none

@@ -54,6 +54,19 @@ namespace Other.Editor
     public abstract string Make(string folder, string name);
   }
 
+  /// the kinds whose first file the editor writes itself, for those that have no window
+  ///  of their own to make them. the numbers are the editor's own
+  public enum AssetTemplate
+  {
+    Scene = 0,
+    CsBehavior,
+    LuaBehavior,
+    CommandScript,
+    Declarations,
+    InputMap,
+    RenderPipeline,
+  }
+
   /// one thing that can be made in a folder. disposed, it no longer can
   public sealed class AssetCreator : IDisposable
   {
@@ -149,6 +162,9 @@ namespace Other.Editor
     [NativeFunction("EditorOutsideCreatorMake")]
     internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeOutsideMake;
 
+    [NativeFunction("EditorNewAssetFile")]
+    internal static delegate* unmanaged[Cdecl]<int, byte*, byte*> NativeNewFile;
+
     private static readonly List<AssetCreator> registered = new();
     /// what All gives: in order, and one of a name. null when it is to be made again
     private static List<AssetCreator>? listed;
@@ -168,6 +184,15 @@ namespace Other.Editor
     public static AssetCreator Register(AssetCreateDialog dialog)
     {
       return Add(new AssetCreator(dialog.Menu, dialog.Ending, dialog.Order, null, dialog, dialog.GetType().Assembly));
+    }
+
+    /// writes the first file of one of the engine's kinds. what the kind names by its
+    ///  file (a behavior's class, a map, a pipeline) is named for it. nothing when it was
+    ///  written, and otherwise why it was not: a file that is there is not written over
+    public static string WriteTemplate(AssetTemplate what, string file)
+    {
+      using var file_utf8 = new Utf8Arg(file, stackalloc byte[Utf8Arg.StackSize]);
+      return Utf8Arg.Read(NativeNewFile((int)what, file_utf8.Pointer));
     }
 
     /// in the order a menu shows them: by Order, and those of one Order as they were

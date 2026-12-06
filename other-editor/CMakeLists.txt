@@ -15,6 +15,7 @@ target_sources(other_editor_services
     src/services/outside_commands.cpp
     src/services/outside_asset_creators.cpp
     src/services/editor_scripts.cpp
+    src/services/new_asset_files.cpp
     src/services/editor_lua.cpp
     src/services/compile_service.cpp
     src/services/scene_pick.cpp

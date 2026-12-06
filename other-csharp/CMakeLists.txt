@@ -51,6 +51,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/driver.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/window.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/storage.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/file-encoders.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/project.cs
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/raw-vertex.cs

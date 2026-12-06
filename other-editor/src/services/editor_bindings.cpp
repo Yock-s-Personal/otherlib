@@ -13,6 +13,7 @@
 
 #include "scripting/dotnet_bindings/project_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
+#include "scripting/script_assets.hpp"
 
 #include "services/editor_services.hpp"
 #include "services/new_asset_files.hpp"
@@ -83,6 +84,7 @@ namespace other {
       bind<native_editor_playback_state>(host, "EditorPlaybackState", refused);
       bind<native_editor_playback_command>(host, "EditorPlaybackCommand", refused);
       bind<native_editor_scene_save>(host, "EditorSceneSave", refused);
+      bind<native_editor_scene_save_copy>(host, "EditorSceneSaveCopy", refused);
       /// SceneViewport.
       bind<native_editor_view_camera>(host, "EditorViewCamera", refused);
       bind<native_editor_view_focus_selection>(host, "EditorViewFocusSelection", refused);
@@ -443,6 +445,19 @@ namespace other {
 
     nbool32 native_editor_scene_save() {
       return editor != nullptr && editor->save_scene && editor->save_scene();
+    }
+
+    nbool32 native_editor_scene_save_copy(const char* path) {
+      if (editor == nullptr || !editor->save_scene_copy) {
+        return false;
+      }
+      std::string why;
+      const filepath file = script_assets::file_to_write(path != nullptr ? std::string_view{ path } : std::string_view{}, why);
+      if (file.empty()) {
+        CORE_LOG_ERROR("No copy of the scene was saved: {}", why);
+        return false;
+      }
+      return editor->save_scene_copy(file);
     }
 
     int32_t native_editor_scenes_read() {

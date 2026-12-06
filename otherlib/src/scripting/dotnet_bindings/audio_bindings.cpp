@@ -16,6 +16,7 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 #include "file/path_helpers.hpp"
+#include "serialization/animation_serializer.hpp"
 
 #include "model/animation_clip.hpp"
 #include "model/skeleton.hpp"
@@ -275,6 +276,50 @@ namespace other {
       return returned_string(assets != nullptr && !named.empty() ? assets->memory_asset_path(asset::ANIMATION, named) : std::string{});
     }
 
+    namespace {
+
+      /// the clip a script's keys are. none, with why in the log, when no key is one a
+      ///  bone can be given
+      opt<animation_clip> clip_of_keys(const std::string_view named, const float duration, const char* bones, const raw_clip_key* keys, const int32_t key_count) {
+        animation_clip clip{};
+        for (const auto line : std::views::split(text_of(bones), '\n')) {
+          const std::string_view bone{ line.begin(), line.end() };
+          clip.joint_tracks.push_back({ .joint_name_hash = FNV(bone), .joint_name = std::string{ bone } });
+        }
+
+        float last = 0.f;
+        size_t taken = 0;
+        for (const raw_clip_key& key : std::span<const raw_clip_key>{ keys, static_cast<size_t>(key_count) }) {
+          const bool numbers = std::isfinite(key.time) && std::ranges::all_of(key.value, [](const float number) -> bool { return std::isfinite(number); });
+          if (!numbers || key.time < 0.f || key.bone < 0 || static_cast<size_t>(key.bone) >= clip.joint_tracks.size()) {
+            continue;
+          }
+          joint_track& track = clip.joint_tracks[key.bone];
+          switch (key.part) {
+            case 0: track.position_keyframes.push_back({ key.time, glm::vec3{ key.value[0], key.value[1], key.value[2] } }); break;
+            case 1: track.rotation_keyframes.push_back({ key.time, turn_of(key.value[0], key.value[1], key.value[2], key.value[3]) }); break;
+            case 2: track.scale_keyframes.push_back({ key.time, glm::vec3{ key.value[0], key.value[1], key.value[2] } }); break;
+            default: continue;
+          }
+          last = std::max(last, key.time);
+          ++taken;
+        }
+        if (taken == 0) {
+          CORE_LOG_ERROR("Animation clip '{}' is not made: none of its {} keys is one a bone can be given.", named, key_count);
+          return std::nullopt;
+        }
+        /// a clip is sampled between the keys either side of a time: a script may add them in any order
+        for (joint_track& track : clip.joint_tracks) {
+          std::ranges::stable_sort(track.position_keyframes, {}, &keyframe<glm::vec3>::t);
+          std::ranges::stable_sort(track.rotation_keyframes, {}, &keyframe<glm::quat>::t);
+          std::ranges::stable_sort(track.scale_keyframes, {}, &keyframe<glm::vec3>::t);
+        }
+        clip.duration = std::isfinite(duration) && duration > 0.f ? duration : last;
+        return clip;
+      }
+
+    }  // namespace
+
     natural_t native_animation_clip_apply(const char* name, const float duration, const char* bones, const raw_clip_key* keys, const int32_t key_count) {
       ASSERT_MAIN_THREAD();
       PROFILE_SECTION("bindings::native_animation_clip_apply");
@@ -283,42 +328,24 @@ namespace other {
       if (assets == nullptr || named.empty() || keys == nullptr || key_count <= 0) {
         return 0;
       }
+      opt<animation_clip> clip = clip_of_keys(named, duration, bones, keys, key_count);
+      return clip.has_value() ? assets->add_animation_asset(std::string{ named }, std::move(*clip)) : 0;
+    }
 
-      animation_clip clip{};
-      for (const auto line : std::views::split(text_of(bones), '\n')) {
-        const std::string_view bone{ line.begin(), line.end() };
-        clip.joint_tracks.push_back({ .joint_name_hash = FNV(bone), .joint_name = std::string{ bone } });
+    const char* native_animation_clip_save(const char* name, const float duration, const char* bones, const raw_clip_key* keys, const int32_t key_count, const char* path) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_animation_clip_save");
+      const std::string_view named = text_of(name);
+      if (named.empty() || keys == nullptr || key_count <= 0) {
+        return returned_string("The clip has no keys.");
       }
-
-      float last = 0.f;
-      size_t taken = 0;
-      for (const raw_clip_key& key : std::span<const raw_clip_key>{ keys, static_cast<size_t>(key_count) }) {
-        const bool numbers = std::isfinite(key.time) && std::ranges::all_of(key.value, [](const float number) -> bool { return std::isfinite(number); });
-        if (!numbers || key.time < 0.f || key.bone < 0 || static_cast<size_t>(key.bone) >= clip.joint_tracks.size()) {
-          continue;
-        }
-        joint_track& track = clip.joint_tracks[key.bone];
-        switch (key.part) {
-          case 0: track.position_keyframes.push_back({ key.time, glm::vec3{ key.value[0], key.value[1], key.value[2] } }); break;
-          case 1: track.rotation_keyframes.push_back({ key.time, turn_of(key.value[0], key.value[1], key.value[2], key.value[3]) }); break;
-          case 2: track.scale_keyframes.push_back({ key.time, glm::vec3{ key.value[0], key.value[1], key.value[2] } }); break;
-          default: continue;
-        }
-        last = std::max(last, key.time);
-        ++taken;
+      opt<animation_clip> clip = clip_of_keys(named, duration, bones, keys, key_count);
+      if (!clip.has_value()) {
+        return returned_string("None of the clip's keys is one a bone can be given.");
       }
-      if (taken == 0) {
-        CORE_LOG_ERROR("Animation clip '{}' is not made: none of its {} keys is one a bone can be given.", named, key_count);
-        return 0;
-      }
-      /// a clip is sampled between the keys either side of a time: a script may add them in any order
-      for (joint_track& track : clip.joint_tracks) {
-        std::ranges::stable_sort(track.position_keyframes, {}, &keyframe<glm::vec3>::t);
-        std::ranges::stable_sort(track.rotation_keyframes, {}, &keyframe<glm::quat>::t);
-        std::ranges::stable_sort(track.scale_keyframes, {}, &keyframe<glm::vec3>::t);
-      }
-      clip.duration = std::isfinite(duration) && duration > 0.f ? duration : last;
-      return assets->add_animation_asset(std::string{ named }, std::move(clip));
+      clip->name = std::string{ named };
+      const ostd::vector<uint8_t> bytes = serialization::serialize_animation_clip(*clip);
+      return returned_string(script_assets::write_file(text_of(path), bytes));
     }
 
     nbool32 native_animation_clip_release(const natural_t asset_id) {

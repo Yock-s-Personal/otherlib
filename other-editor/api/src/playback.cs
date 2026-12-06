@@ -42,12 +42,24 @@ namespace Other.Editor
   {
     [NativeFunction("EditorSceneSave")]
     internal static delegate* unmanaged[Cdecl]<NativeBool32> NativeSave;
+    [NativeFunction("EditorSceneSaveCopy")]
+    internal static delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeSaveCopy;
 
     /// writes the scene to the file it was loaded from. false when there is no scene, it
     ///  has no file, or the write failed; the log says which
     public static bool Save()
     {
       return NativeSave();
+    }
+
+    /// writes the scene as it is now to another file: an asset path, a path from the
+    ///  project's folder, or a whole path on the disk. the scene in the editor stays the
+    ///  one of its own file, and is no more saved than it was. false when there is no
+    ///  scene or the write failed; the log says which
+    public static bool SaveCopy(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      return NativeSaveCopy(path_utf8.Pointer);
     }
   }
 }

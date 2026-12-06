@@ -72,6 +72,9 @@ namespace other {
     natural_t native_animation_clip_apply(const char* name, float duration, const char* bones, const raw_clip_key* keys, int32_t key_count);
     /// false for an asset that is no clip a script made
     nbool32 native_animation_clip_release(natural_t asset_id);
+    /// the clip those keys are, written as a clip's file (.oanim) at a path a script's file
+    ///  is written by. nothing is made of it here. empty when it was written; otherwise why not
+    const char* native_animation_clip_save(const char* name, float duration, const char* bones, const raw_clip_key* keys, int32_t key_count, const char* path);
 
     /// an animation's graph (scripting/script_audio.hpp). false, and nothing changed,
     ///  with no graph running or no parameter or state of that name

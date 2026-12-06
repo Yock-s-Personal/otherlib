@@ -14,12 +14,14 @@
 #include <glm/glm.hpp>
 
 #include "core/fnv.hpp"
+#include "serialization/animation_serializer.hpp"
 #include "serialization/component_codec.hpp"
 
 #include "gpu_resource/gpu_buffer.hpp"
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/texture.hpp"
+#include "model/model_importer.hpp"
 #include "model/model_source.hpp"
 #include "model/vertex.hpp"
 #include "renderer/pipeline_definition.hpp"
@@ -33,6 +35,7 @@
 #include "object/ui_text_component.hpp"
 #include "scene/asset_hold_tests.hpp"
 
+#include "render/material_declarations.hpp"
 #include "scripting/script_assets.hpp"
 #include "scripting/script_audio.hpp"
 #include "scripting/script_camera.hpp"
@@ -510,6 +513,54 @@ namespace other {
     EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoAndLetGo"), 1);
     EXPECT_TRUE(rig->unloaded(screen_id));
     EXPECT_EQ(camera->target_asset_id, screen_id);
+  }
+
+  TEST_F(script_asset_tests, what_a_script_made_is_written_as_files_the_importers_read_back) {
+    walker_scene scene;
+    const filepath written = rig->folder / "written";
+    ASSERT_FALSE(std::filesystem::exists(written));
+
+    /// a texture and a sound are read back by the probe, through the engine's importers
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveTexture"), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveSound"), 1);
+
+    /// a mesh is the model it was: its two parts, its points where they were, and a
+    ///  texture's first row at the top of it
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveMesh"), 1);
+    model_import_result model = import(written / "made.glb");
+    ASSERT_TRUE(model.data.has_value()) << model.error;
+    EXPECT_EQ(model.data->submeshes.size(), 2u);
+    EXPECT_EQ(model.data->indices.size(), 2u);
+    EXPECT_FLOAT_EQ(model.data->bounds.max.x, 2.f);
+    EXPECT_FLOAT_EQ(model.data->bounds.max.y, 3.f);
+    ASSERT_FALSE(model.data->vertices.empty());
+    for (const vertex& point : model.data->vertices) {
+      EXPECT_FLOAT_EQ(point.tex_coord.x, point.position.x / 2.f);
+      EXPECT_FLOAT_EQ(point.tex_coord.y, 1.f - point.position.y / 3.f);
+      EXPECT_FLOAT_EQ(point.normal.z, 1.f);
+    }
+
+    /// a clip is its keys, with nothing made of it in the engine
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveClip"), 1);
+    const serialization::clip_parse_result clip = serialization::load_animation_clip(written / "made.oanim");
+    ASSERT_TRUE(clip.success()) << clip.error;
+    EXPECT_FLOAT_EQ(clip.clip->duration, 2.f);
+    ASSERT_EQ(clip.clip->joint_tracks.size(), 1u);
+    EXPECT_EQ(clip.clip->joint_tracks[0].joint_name, "arm");
+    ASSERT_EQ(clip.clip->joint_tracks[0].position_keyframes.size(), 2u);
+    EXPECT_FLOAT_EQ(clip.clip->joint_tracks[0].position_keyframes[1].value.y, 4.f);
+
+    /// a material is a file of declarations a material is read from, and names its
+    ///  texture's file from its own folder, as the loader reads it
+    ASSERT_EQ(csharp<int32_t>("AssetWriteProbe", "SaveMaterial"), 1);
+    const material_parse_result declared = read_material_declarations(written / "materials" / "made.oass");
+    ASSERT_TRUE(declared.success()) << declared.error;
+    ASSERT_EQ(declared.mat->texture_paths.size(), 1u);
+    EXPECT_EQ(declared.mat->texture_paths.begin()->second, "../made.png");
+
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "WriteText"), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetWriteProbe", "Refused"), 1);
+    EXPECT_FALSE(std::filesystem::exists(written / "empty.glb"));
   }
 
   TEST_F(script_asset_tests, a_pass_is_given_a_value_by_a_script_over_its_files_until_cleared) {

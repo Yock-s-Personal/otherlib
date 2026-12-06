@@ -302,6 +302,26 @@ namespace Other
       return true;
     }
 
+    /// writes the points and triangles kept here as a model file (.glb), at a path
+    ///  Assets.WriteBytes writes by: each submesh a part of the model, its texture
+    ///  coordinates as they are here. bones and the submeshes' materials are not written.
+    ///  empty when it was written; otherwise why it was not
+    public string Save(string path)
+    {
+      if (indices.Count == 0)
+      {
+        return "The mesh has no triangles.";
+      }
+      foreach (Index triangle in indices)
+      {
+        if (!Has(triangle))
+        {
+          return "A triangle of the mesh names a point the mesh has not.";
+        }
+      }
+      return Assets.WriteBytes(path, FileEncoders.Glb(Name, vertices, indices, part_firsts));
+    }
+
     private const float kSmallest = 1e-12f;
 
     private bool Has(Index triangle)

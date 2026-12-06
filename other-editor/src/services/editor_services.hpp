@@ -183,6 +183,7 @@ namespace other {
     ///  is no driver, asking for either does nothing
     std::function<void(const std::string_view)> send_playback_command = nullptr;
     std::function<bool()> save_scene = nullptr;
+    std::function<bool(const filepath&)> save_scene_copy = nullptr;
 
     /// one scene of the project as a list of them shows it
     struct scene_listing {

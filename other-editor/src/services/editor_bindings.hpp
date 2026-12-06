@@ -53,6 +53,9 @@ namespace other {
     /// 0 play, 1 pause, 2 stop
     void native_editor_playback_command(int32_t command);
     nbool32 native_editor_scene_save();
+    /// the scene as it is now written to another file, at a path a script's file is
+    ///  written by. false with why in the log
+    nbool32 native_editor_scene_save_copy(const char* path);
 
     /// where the camera of the editor's view is, which way it looks and the point it turns
     ///  round, three floats each. false, and nothing written, when there is no view

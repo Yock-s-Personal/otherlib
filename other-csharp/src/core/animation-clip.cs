@@ -18,6 +18,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<byte*, float, byte*, void*, int, ulong> NativeApply;
     [NativeFunction("AnimationClipRelease")]
     internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
+    [NativeFunction("AnimationClipSave")]
+    internal static delegate* unmanaged[Cdecl]<byte*, float, byte*, void*, int, byte*, byte*> NativeSave;
 
     /// a key as the engine reads it: which of the bones named, which part of it, when, and
     ///  the value, of which a position and a scale leave the last number unused
@@ -136,6 +138,30 @@ namespace Other
         NativeRelease(asset_id);
         asset_id = 0;
       }
+    }
+
+    /// writes the keys kept here as a clip's file (.oanim), at a path Assets.WriteBytes
+    ///  writes by. the engine's clip is not made or changed by it. empty when it was
+    ///  written; otherwise why it was not
+    public string Save(string path)
+    {
+      if (keys.Count == 0)
+      {
+        return "The clip has no keys.";
+      }
+      using var name_utf8 = new Utf8Arg(Name, stackalloc byte[Utf8Arg.StackSize]);
+      using var bones_utf8 = new Utf8Arg(string.Join('\n', bones), stackalloc byte[Utf8Arg.StackSize]);
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      string why;
+      fixed (Key* from = CollectionsMarshal.AsSpan(keys))
+      {
+        why = Utf8Arg.Read(NativeSave(name_utf8.Pointer, Duration, bones_utf8.Pointer, from, keys.Count, path_utf8.Pointer));
+      }
+      if (why.Length == 0)
+      {
+        Assets.Refresh();
+      }
+      return why;
     }
 
     private void Add(string bone, int part, float time, float x, float y, float z, float w)

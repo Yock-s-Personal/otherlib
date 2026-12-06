@@ -49,6 +49,9 @@ namespace other {
     context.save_scene = [this]() -> bool {
       return save_active_scene();
     };
+    context.save_scene_copy = [this](const filepath& file) -> bool {
+      return save_active_scene_copy(file);
+    };
     context.show_folder_dialog = [this]() {
       /// answered on the dialog's own thread, with nothing when it was cancelled
       const auto picked = [](void* userdata, const char* const* filelist, int32_t filter) -> void {
@@ -716,6 +719,29 @@ namespace other {
     }
     CORE_LOG_INFO("Saved scene '{}' to '{}' ({} objects).", s->name, s->source_path->string(), doc.objects.size());
     context.mark_scene_saved();
+    return true;
+  }
+
+  bool editor_driver::save_active_scene_copy(const filepath& file) {
+    PROFILE_SECTION("editor_driver::save_active_scene_copy");
+    scene* s = get_active_scene();
+    if (s == nullptr) {
+      CORE_LOG_WARN("No active scene to save a copy of.");
+      return false;
+    }
+
+    /// as a save does: what is written is the scene with the edit being made in it
+    if (context.edit_tracker.session_active) {
+      context.edit_tracker.idle_frames = editor_context::scene_edit_tracker::kIdleFramesToCommit;
+      context.tick_edit_tracker();
+    }
+
+    const serialization::scene_document doc = prefab_edits::document_to_save(context, *s);
+    if (!serialization::save_scene_document(doc, file)) {
+      CORE_LOG_ERROR("Failed to save a copy of scene '{}' to '{}'.", s->name, file.string());
+      return false;
+    }
+    CORE_LOG_INFO("Saved a copy of scene '{}' to '{}' ({} objects).", s->name, file.string(), doc.objects.size());
     return true;
   }
 

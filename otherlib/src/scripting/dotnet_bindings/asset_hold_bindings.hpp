@@ -30,6 +30,9 @@ namespace other {
     int32_t native_assets_read_file(const char* path);
     /// what was read, written out when the room is its size, and kept no longer
     void native_assets_take_file(uint8_t* out_bytes, int32_t room);
+    /// the bytes written whole as the file a path names (script_assets::write_file). empty
+    ///  when it was written, and otherwise why it was not
+    const char* native_assets_write_file(const char* path, const uint8_t* bytes, int32_t size);
 
     /// the mesh a script made under a name is unloaded; false when there is none
     nbool32 native_mesh_release(const char* name);

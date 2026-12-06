@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -123,6 +124,15 @@ namespace other {
       }
       /// its memory goes with it: a data file may be large
       std::string{}.swap(bytes);
+    }
+
+    const char* native_assets_write_file(const char* path, const uint8_t* bytes, const int32_t size) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_assets_write_file");
+      if (size < 0 || (bytes == nullptr && size > 0)) {
+        return returned_string("No bytes were given to write.");
+      }
+      return returned_string(script_assets::write_file(text_of(path), std::span<const uint8_t>{ bytes, static_cast<size_t>(size) }));
     }
 
     nbool32 native_mesh_release(const char* name) {

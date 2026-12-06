@@ -148,6 +148,14 @@ namespace Other
       }
     }
 
+    /// writes the samples kept here as a sound file (.wav), at a path Assets.WriteBytes
+    ///  writes by. Gain and the loop are the clip's and are not in the file. empty when
+    ///  it was written; otherwise why it was not
+    public string Save(string path)
+    {
+      return Assets.WriteBytes(path, FileEncoders.Wav(samples, Channels, SampleRate));
+    }
+
     private int Offset(int frame, int channel)
     {
       if (frame < 0 || frame >= Frames || channel < 0 || channel >= Channels)

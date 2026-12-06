@@ -48,6 +48,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*, NativeBool32> NativeSetTexture;
     [NativeFunction("MaterialGetTexture")]
     internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeGetTexture;
+    [NativeFunction("MaterialSave")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeSave;
     [NativeFunction("MaterialRelease")]
     internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
     [NativeFunction("MaterialFind")]
@@ -207,6 +209,22 @@ namespace Other
     public bool Release()
     {
       return NativeRelease(handle);
+    }
+
+    /// writes the material as it is now as a material's file (.oass), at a path
+    ///  Assets.WriteBytes writes by. a slot that has a file is written with where that
+    ///  file is from the material's own, as a material's file names its textures. a slot
+    ///  that has a texture a script made has no file to name: save the texture and give
+    ///  the slot its file first. empty when it was written; otherwise why it was not
+    public string Save(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      string why = Utf8Arg.Read(NativeSave(handle, path_utf8.Pointer));
+      if (why.Length == 0)
+      {
+        Assets.Refresh();
+      }
+      return why;
     }
 
     /// a value of a kind said outright: a number, a whole number or a truth is in X

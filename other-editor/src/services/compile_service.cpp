@@ -48,9 +48,9 @@ namespace other {
       const bool another_project = *project_file != shown_project;
       shown_project = *project_file;
       if (another_project) {
+        /// the project's own folder of packages, the one place inside it a compile writes to
         std::error_code ec;
-        const filepath project_folder = std::filesystem::absolute(shown_project, ec).parent_path();
-        default_output = (project_folder.parent_path() / "packages").string();
+        default_output = (std::filesystem::absolute(shown_project, ec).parent_path() / "packages").string();
       }
       refresh();
     }

@@ -80,6 +80,10 @@ namespace other {
         roots.push_back(root);
       }
       roots.push_back(file_system::get_cwd());
+      /// a path written from the folder beside a project, which a project's working folder was
+      for (const filepath& root : fs->project_mount_roots()) {
+        roots.push_back(root.parent_path());
+      }
 
       if (ref<directory> engine = fs->get_mount(file_system::kEngineMount); engine != nullptr) {
         roots.push_back(engine->absolute_path());

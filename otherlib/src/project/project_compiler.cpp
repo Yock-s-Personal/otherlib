@@ -43,7 +43,9 @@ namespace other {
     /// what a project folder holds that a package must not: build output, logs, source control
     /// .other is the editor's own working data for the project: where each graph's nodes
     ///  are drawn, and the fonts kept from being made again
-    constexpr std::array<std::string_view, 5> kSkippedProjectFolders = { "bin", "obj", "logs", ".git", ".other" };
+    /// where a project's packages go when they are made inside it: no part of the project
+    constexpr std::string_view kProjectPackagesFolder = "packages";
+    constexpr std::array<std::string_view, 6> kSkippedProjectFolders = { "bin", "obj", "logs", ".git", ".other", kProjectPackagesFolder };
     constexpr std::array<std::string_view, 22> kReservedFileNames = {
       "CON",
       "PRN",
@@ -651,8 +653,12 @@ namespace other {
 
       std::error_code ec;
       output = std::filesystem::absolute(settings.output_directory, ec).lexically_normal();
-      if (output == project_folder || inside(project_folder, output).has_value()) {
-        return fail(std::format("the output folder '{}' is inside the project, which would put the package in its own copy; choose one outside it", output.string()));
+      /// inside the project only its own folder of packages will do: that one is left out of
+      ///  every package, and of what is found by looking through the project
+      const opt<filepath> within = inside(project_folder, output);
+      if (output == project_folder || (within.has_value() && within->generic_string() != kProjectPackagesFolder)) {
+        return fail(std::format("the output folder '{}' is inside the project, which would put the package in its own copy; choose the project's own '{}' folder or one outside it",
+                                output.string(), kProjectPackagesFolder));
       }
 
       /// each kind has its own folder, so a package of one never lands on another's
@@ -965,7 +971,7 @@ namespace other {
       ///  what each reaches has to come along with it
       for (std::filesystem::recursive_directory_iterator at(project_folder, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && at != end; at.increment(ec)) {
         const std::string folder = at->path().filename().string();
-        if (at->is_directory(ec) && (folder.starts_with(".") || folder == "bin" || folder == "obj")) {
+        if (at->is_directory(ec) && (folder.starts_with(".") || folder == "bin" || folder == "obj" || (at.depth() == 0 && folder == kProjectPackagesFolder))) {
           at.disable_recursion_pending();
           continue;
         }

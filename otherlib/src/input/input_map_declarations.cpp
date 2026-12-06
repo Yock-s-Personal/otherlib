@@ -332,10 +332,10 @@ namespace other {
     ostd::vector<filepath> found;
     std::error_code ec;
     for (std::filesystem::recursive_directory_iterator entry(folder, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && entry != end; entry.increment(ec)) {
-      /// what a build leaves behind is not the project's own
+      /// what a build leaves behind is not the project's own, nor are the packages made inside it
       if (entry->is_directory(ec)) {
         const std::string name = entry->path().filename().string();
-        if (name == "bin" || name == "obj" || (!name.empty() && name.front() == '.')) {
+        if (name == "bin" || name == "obj" || (!name.empty() && name.front() == '.') || (entry.depth() == 0 && name == "packages")) {
           entry.disable_recursion_pending();
         }
         continue;

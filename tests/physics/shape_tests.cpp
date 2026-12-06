@@ -3,11 +3,14 @@
  *  doc-02 shapes & colliders: desc-driven builds reach the backend, every kind collides,
  *  revalidation reconciles settings/shape/scale edits and restored bodies
  **/
+#include "model/model_data.hpp"
+#include "model/model_source.hpp"
 #include "physics/physics_environment.hpp"
 #include "physics_world/physics_body.hpp"
 #include "physics_world/physics_shape.hpp"
 
 #include "object/physics_component.hpp"
+#include "object/render_component.hpp"
 #include "scene/scene.hpp"
 
 #include "other_test.hpp"
@@ -59,6 +62,34 @@ namespace other {
         3, 2, 6, 3, 6, 7, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2,
       };
       // clang-format on
+    }
+
+    /// the same cube as a model an object is drawn with: one node, one submesh
+    static model_data cube_model(float half) {
+      ostd::vector<glm::vec3> positions;
+      ostd::vector<uint32_t> indices;
+      cube_geometry(positions, indices, half);
+
+      model_data data;
+      data.name = "cube";
+      mesh_node& node = data.nodes.emplace_back();
+      node.name = "root";
+      node.local_transform = glm::mat4(1.f);
+      node.sub_meshes.push_back(0);
+      for (const glm::vec3& at : positions) {
+        data.vertices.emplace_back().position = at;
+      }
+      for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        data.indices.push_back({ indices[i], indices[i + 1], indices[i + 2] });
+      }
+      data.bounds = bounding_box{ glm::vec3(-half), glm::vec3(half) };
+
+      submesh& sm = data.submeshes.emplace_back();
+      sm.vert_cnt = static_cast<uint32_t>(data.vertices.size());
+      sm.idx_cnt = static_cast<uint32_t>(indices.size());
+      sm.local_transform = glm::mat4(1.f);
+      sm.bounds = data.bounds;
+      return data;
     }
   };
 
@@ -180,6 +211,42 @@ namespace other {
     /// the hull crate rests its half extent above the y=0 mesh floor
     EXPECT_NEAR(body_y(crate_pc), 0.5f, 0.1f);
     s.stop();
+  }
+
+  /// a script makes its mesh again under its name: the object is drawn with another model
+  TEST_F(physics_shape_tests, a_shape_made_from_the_model_is_made_again_when_the_object_has_another) {
+    for (const bool fitted : { false, true }) {
+      scene s("ModelAgain");
+      model_source lesser{ cube_model(0.5f) };
+      model_source greater{ cube_model(1.5f) };
+
+      scene_object& obj = s.create_object("rock", glm::vec3(0.f, 5.f, 0.f));
+      render_component drawn = {};
+      drawn.obj_model = lesser.produce_model();
+      s.add_component<render_component>(&obj, std::move(drawn));
+      physics_shape_desc from_model;
+      from_model.shape_kind = fitted ? PHYSICS_SHAPE_BOX : PHYSICS_SHAPE_CONVEX_HULL;
+      from_model.fit_render_bounds = fitted;
+      physics_component& pc = add_body(s, obj, physics_body::STATIC, from_model);
+
+      s.play();
+      tick(s, 2);
+      ASSERT_NE(pc.shape, nullptr) << fitted;
+      EXPECT_EQ(pc.shape_model, &lesser) << fitted;
+      /// a hull's box is its points'; a fitted box says only what it was asked for
+      if (!fitted) {
+        EXPECT_NEAR(pc.shape->get_bounding_box().max.x, 0.5f, 1e-2f);
+      }
+
+      s.get_component<render_component>(obj.id)->obj_model = greater.produce_model();
+      tick(s, 2);
+      EXPECT_EQ(pc.shape_model, &greater) << fitted;
+      EXPECT_TRUE(pc.shape->applied == from_model) << fitted;
+      if (!fitted) {
+        EXPECT_NEAR(pc.shape->get_bounding_box().max.x, 1.5f, 1e-2f);
+      }
+      s.stop();
+    }
   }
 
   TEST_F(physics_shape_tests, mesh_on_dynamic_downgrades_to_hull) {

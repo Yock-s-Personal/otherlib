@@ -507,4 +507,20 @@ namespace other {
     EXPECT_EQ(at.s.get_parent(at.arm)->id, at.base);
   }
 
+  TEST_F(script_object_tests, csharp_reads_and_sets_what_the_scene_is_cleared_to_and_reads_whether_it_plays) {
+    arm_scene at;
+    const glm::vec4 began = at.s.get_storage().clear_color;
+    for (int32_t part = 0; part < 4; ++part) {
+      EXPECT_FLOAT_EQ(csharp<float>("ObjectApiProbe", "ClearColour", part), began[part]) << part;
+    }
+    EXPECT_EQ(csharp<int32_t>("ObjectApiProbe", "SetClearColour", 0.1f, 0.2f, 0.3f, 0.4f), 1);
+    EXPECT_EQ(at.s.get_storage().clear_color, glm::vec4(0.1f, 0.2f, 0.3f, 0.4f));
+
+    EXPECT_EQ(csharp<int32_t>("ObjectApiProbe", "Playing"), 0);
+    at.s.play();
+    EXPECT_EQ(csharp<int32_t>("ObjectApiProbe", "Playing"), 1);
+    at.s.stop();
+    EXPECT_EQ(csharp<int32_t>("ObjectApiProbe", "Playing"), 0);
+  }
+
 }  // namespace other

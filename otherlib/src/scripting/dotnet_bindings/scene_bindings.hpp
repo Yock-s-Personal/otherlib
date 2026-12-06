@@ -74,6 +74,12 @@ namespace other {
     ///  another scene becomes the one in use. 0 while there is no scene
     uint64_t native_scene_revision();
     const char* native_scene_get_name();
+    /// what the scene is cleared to before it is drawn, as four numbers: red, green, blue
+    ///  and alpha. black while there is no scene
+    void native_scene_get_clear_color(float* out_color);
+    void native_scene_set_clear_color(float r, float g, float b, float a);
+    /// the scene in use is being played, and not edited
+    nbool32 native_scene_is_playing();
     /// the objects at the top of the scene, in its order
     void native_scene_get_top_ids(natural_t* out_ids, int32_t* out_count, int32_t max_count);
 

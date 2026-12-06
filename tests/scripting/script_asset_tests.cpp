@@ -7,14 +7,20 @@
  * language and read from the others
  **/
 #include <deque>
+#include <fstream>
+#include <iterator>
+#include <numeric>
 
 #include <glm/glm.hpp>
 
 #include "core/fnv.hpp"
 #include "serialization/component_codec.hpp"
 
+#include "gpu_resource/gpu_buffer.hpp"
 #include "gpu_resource/material.hpp"
+#include "gpu_resource/mesh.hpp"
 #include "gpu_resource/texture.hpp"
+#include "model/vertex.hpp"
 
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
@@ -458,6 +464,85 @@ namespace other {
     EXPECT_EQ(csharp<int32_t>("TextureApiProbe", "ReleaseOwn"), 1);
     EXPECT_TRUE(rig->unloaded(own_id));
     EXPECT_EQ(renderer->get_material(own_hash), nullptr);
+  }
+
+  TEST_F(script_asset_tests, a_file_is_read_whole_by_its_path) {
+    std::ifstream file{ rig->folder / "hull.oass", std::ios::binary };
+    const std::string on_disk{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+    ASSERT_FALSE(on_disk.empty());
+    const int32_t sum = std::accumulate(on_disk.begin(), on_disk.end(), int32_t{ 0 }, [](int32_t so_far, char one) -> int32_t { return so_far + static_cast<uint8_t>(one); });
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Read", int32_t{ 0 }, int32_t{ 0 }), static_cast<int32_t>(on_disk.size()));
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Read", int32_t{ 0 }, int32_t{ 1 }), sum);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Read", int32_t{ 0 }, int32_t{ 2 }), 1);
+    /// a path that leads to no file, and the file before it is not what is given for it
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Read", int32_t{ 1 }, int32_t{ 0 }), -1);
+  }
+
+  TEST_F(script_asset_tests, a_hold_is_read_again_from_its_file) {
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Load", int32_t{ 1 }), 1);
+    const natural_t hull = asset_of("hull.oass");
+    ASSERT_TRUE(rig->loaded(hull));
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "HeldRoughness"), 0.35f, 1e-6f);
+
+    /// the file is written again: the material is as it was until the hold is told
+    rig->material("hull", 0.8f);
+    for (int i = 0; i < 20; ++i) {
+      rig->step();
+    }
+    EXPECT_NEAR(csharp<float>("AssetApiProbe", "HeldRoughness"), 0.35f, 1e-6f);
+
+    ASSERT_EQ(csharp<int32_t>("AssetApiProbe", "Reload", int32_t{ 1 }), 1);
+    EXPECT_TRUE(rig->pump([this, hull]() -> bool {
+      return rig->handler->get_asset_state(hull) == asset_state::LOADED && std::abs(csharp<float>("AssetApiProbe", "HeldRoughness") - 0.8f) < 1e-6f;
+    }));
+
+    /// a hold that was let go has nothing to read again
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Release", int32_t{ 1 }), 1);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Reload", int32_t{ 1 }), 0);
+  }
+
+  TEST_F(script_asset_tests, a_mesh_a_script_made_is_let_go_by_its_name) {
+    /// the rig's renderer makes nothing; a mesh is one it is asked for
+    using ::testing::_;
+    mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+    EXPECT_CALL(*api, create_mesh_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> mesh* {
+        static std::deque<mesh> meshes;  /// stable addresses; callers hold the pointer
+        return &meshes.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, create_buffer_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> gpu_buffer* {
+        static std::deque<gpu_buffer> buffers;  /// stable addresses; callers hold the pointer
+        return &buffers.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, destroy_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, destroy_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_buffer_resource(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, set_mesh_vertex_attributes(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, buffer_data(_, _, _, _)).Times(testing::AnyNumber());
+
+    /// as a RenderComponent makes one when it is given a Mesh
+    std::vector<vertex> vertices(3);
+    vertices[1].position = { 1.f, 0.f, 0.f };
+    vertices[2].position = { 0.f, 1.f, 0.f };
+    const std::vector<index> indices = { { .v0 = 0, .v1 = 1, .v2 = 2 } };
+    const natural_t made = rig->handler->add_model_source_asset("probe-mesh", vertices, indices);
+    ASSERT_NE(made, 0u);
+    ASSERT_TRUE(rig->loaded(made));
+    const natural_t hash = rig->handler->get_asset_hash(made);
+    ASSERT_NE(subsystem<renderer_backend>::get()->get_model_source(hash), nullptr);
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ReleaseMesh", int32_t{ 1 }), 0) << "nothing was made under that name";
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ReleaseMesh", int32_t{ 0 }), 1);
+    EXPECT_TRUE(rig->unloaded(made));
+    EXPECT_EQ(subsystem<renderer_backend>::get()->get_model_source(hash), nullptr);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ReleaseMesh", int32_t{ 0 }), 0) << "it was let go already";
   }
 
 }  // namespace other

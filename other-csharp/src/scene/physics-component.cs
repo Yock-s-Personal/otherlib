@@ -11,6 +11,21 @@ namespace Other
     Dynamic = 2,
   }
 
+  /// what a body is hit by
+  /// \note the engine's physics_shape_kind is the same list in the same order
+  public enum PhysicsShapeKind : uint
+  {
+    /// nothing: a point with mass
+    None = 0,
+    Box = 1,
+    Sphere = 2,
+    Capsule = 3,
+    /// made from the object's model
+    ConvexHull = 4,
+    /// the model's own triangles, for what never moves: a body that moves is given a hull
+    TriangleMesh = 5,
+  }
+
   [NativeComponent("physics_component")]
   public class PhysicsComponent : Component
   {
@@ -127,6 +142,24 @@ namespace Other
     public bool OwnCollidesWith { get => GetBool(); set => SetBool(value); }
     [NativeField("settings.collides_with")]
     public uint CollidesWith { get => GetU32(); set => SetU32(value); }
+
+    /// the collider. the scene makes the shape again on the frame after one of these is
+    ///  set. a hull and a mesh are made from the object's model, when it has loaded, and
+    ///  again when the object has another: a mesh a script makes again under its name
+    [NativeField("settings.shape.shape_kind")]
+    public PhysicsShapeKind Shape { get => (PhysicsShapeKind)GetU32(); set => SetU32((uint)value); }
+    /// for a box: half its size along each axis
+    [NativeField("settings.shape.half_extents")]
+    public Vec3 HalfExtents { get => GetVec3(); set => SetVec3(value); }
+    /// for a sphere and a capsule
+    [NativeField("settings.shape.radius")]
+    public float Radius { get => GetF32(); set => SetF32(value); }
+    /// for a capsule: half the length of its straight part, without the round ends
+    [NativeField("settings.shape.half_height")]
+    public float HalfHeight { get => GetF32(); set => SetF32(value); }
+    /// on: a box is the size of the model's bounds, and HalfExtents is not read
+    [NativeField("settings.shape.fit_render_bounds")]
+    public bool FitRenderBounds { get => GetBool(); set => SetBool(value); }
 
     /// the object and its body put at a place in the world, the body woken. it is stopped
     ///  unless it is to keep its speed. false for an object whose body is not there yet

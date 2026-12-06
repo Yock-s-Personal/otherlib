@@ -12,10 +12,14 @@
 namespace other {
 
   struct physics_shape;
+  class model_source;
 
   struct physics_component {
     physics_body* body = nullptr;
     physics_shape* shape = nullptr;
+    /// the model a hull, a mesh or a fitted box was last made from: when the object has
+    ///  another, the shape is made again (scene::revalidate_physics)
+    const model_source* shape_model = nullptr;
 
     physics_body::settings settings;
 

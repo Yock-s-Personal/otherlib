@@ -123,6 +123,22 @@ public static class ObjectApiProbe
   /// whether the crate's behaviour woke where the crate was asked for
   public static int CrateAwokeWhereItWasPut() { return BehaviorProbe.Noted("Crate awake at 4 5 6") ? 1 : 0; }
 
+  /// one part of what the scene is cleared to
+  public static float ClearColour(int part)
+  {
+    Color colour = Scene.ClearColor;
+    return part switch { 0 => colour.R, 1 => colour.G, 2 => colour.B, _ => colour.A };
+  }
+
+  /// 1 when the scene says the colour it was given
+  public static int SetClearColour(float r, float g, float b, float a)
+  {
+    Scene.ClearColor = new Color(r, g, b, a);
+    return Scene.ClearColor == new Color(r, g, b, a) ? 1 : 0;
+  }
+
+  public static int Playing() => Scene.IsPlaying ? 1 : 0;
+
   /// the switch as C# reads it of the Tip: 1 for its own, 2 for it and all above it
   public static int Switch()
   {

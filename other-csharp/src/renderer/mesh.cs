@@ -2,11 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using OtherCsBindings;
 
 namespace Other
 {
   public class Mesh
   {
+    [NativeFunction("MeshRelease")]
+    internal static unsafe delegate* unmanaged[Cdecl]<byte*, NativeBool32> NativeRelease;
+
     private List<Vertex> vertices;
     private List<Index> indices;
 
@@ -36,6 +40,19 @@ namespace Other
 
       vertices = new List<Vertex>();
       indices = new List<Index>();
+    }
+
+    /// what the engine made of the mesh when a RenderComponent was given it is unloaded:
+    ///  an object that still has it is drawn with nothing. what was added here is kept,
+    ///  and giving the mesh to a component makes it again. false when the engine has
+    ///  nothing under the mesh's name
+    public bool Release()
+    {
+      unsafe
+      {
+        using var name_utf8 = new Utf8Arg(Name, stackalloc byte[Utf8Arg.StackSize]);
+        return NativeRelease(name_utf8.Pointer);
+      }
     }
 
     public void AddVertex(float x, float y, float z)

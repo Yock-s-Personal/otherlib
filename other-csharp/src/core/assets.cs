@@ -161,6 +161,10 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<void> NativeRefresh;
     [NativeFunction("AssetsKindName")]
     internal static delegate* unmanaged[Cdecl]<int, byte*> NativeKindName;
+    [NativeFunction("AssetsReadFile")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int> NativeReadFile;
+    [NativeFunction("AssetsTakeFile")]
+    internal static delegate* unmanaged[Cdecl]<byte*, int, void> NativeTakeFile;
 
     /// what a list asks for besides its folder
     private const uint kRecursive = 1;
@@ -352,6 +356,35 @@ namespace Other
     public static string KindName(AssetKind kind)
     {
       return Utf8Arg.Read(NativeKindName((int)kind));
+    }
+
+    /// a whole file of the project's or the engine's, of any kind, found as an asset's
+    ///  path is: as a scene writes it ("test-project://assets/data/heights.bin"), from the
+    ///  project's folder, or by where it is. null, with why in the log, when the path leads
+    ///  to no file. a game has it as an editor does, and a package has the file only when
+    ///  the project's [package] keep names it or a scene does
+    public static byte[]? ReadBytes(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      int size = NativeReadFile(path_utf8.Pointer);
+      if (size < 0)
+      {
+        return null;
+      }
+      byte[] bytes = new byte[size];
+      fixed (byte* into = bytes)
+      {
+        /// an empty one is taken too: the engine keeps what it read until it is
+        NativeTakeFile(into, size);
+      }
+      return bytes;
+    }
+
+    /// the same file as UTF-8 text
+    public static string? ReadText(string path)
+    {
+      byte[]? bytes = ReadBytes(path);
+      return bytes == null ? null : System.Text.Encoding.UTF8.GetString(bytes);
     }
   }
 }

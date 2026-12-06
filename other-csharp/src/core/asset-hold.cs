@@ -13,6 +13,8 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<byte*, int, ulong> NativeLoad;
     [NativeFunction("AssetHoldRelease")]
     internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
+    [NativeFunction("AssetHoldReload")]
+    internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeReload;
     [NativeFunction("AssetHoldState")]
     internal static delegate* unmanaged[Cdecl]<ulong, int> NativeState;
     [NativeFunction("AssetHoldPath")]
@@ -62,6 +64,14 @@ namespace Other
 
     /// as a scene saves it. empty once it is let go and unloaded
     public string Path => Id != 0 ? Utf8Arg.Read(NativePath(Id)) : "";
+
+    /// read again from its file, as an editor does when the file changes. it is not Loaded
+    ///  until the engine is done, which WhenLoaded waits for. false, and nothing is done,
+    ///  for one that is not loaded
+    public bool Reload()
+    {
+      return Id != 0 && NativeReload(Id);
+    }
 
     /// lets go. the asset is unloaded when nothing else holds it, no component has it and
     ///  the project's files do not reach it. a second call does nothing

@@ -573,6 +573,36 @@ namespace other {
     }
   }
 
+  TEST_F(script_physics_tests, a_bodys_collider_is_set_from_csharp_and_its_shape_is_made_again) {
+    boxes_scene at;
+    physics_component& crate = *at.s.try_get_component<physics_component>(at.crate);
+    tick(at.s, 2);
+    ASSERT_NE(crate.shape, nullptr);
+
+    EXPECT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 0 }, static_cast<float>(PHYSICS_SHAPE_SPHERE)), static_cast<float>(PHYSICS_SHAPE_SPHERE));
+    EXPECT_FLOAT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 1 }, 0.75f), 0.75f);
+    EXPECT_FLOAT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 2 }, 0.25f), 0.25f);
+    EXPECT_FLOAT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 4 }, 0.25f), 0.5f);
+    EXPECT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 3 }, 1.f), 1.f);
+    EXPECT_TRUE(crate.settings.shape.fit_render_bounds);
+    /// the crate has no model for a box to be fitted to
+    EXPECT_EQ(csharp<float>("PhysicsProbe", "Collider", int32_t{ 3 }, 0.f), 0.f);
+
+    const physics_shape_desc wanted = {
+      .shape_kind = PHYSICS_SHAPE_SPHERE,
+      .half_extents = { 0.25f, 0.5f, 0.75f },
+      .radius = 0.75f,
+      .half_height = 0.25f,
+      .fit_render_bounds = false,
+    };
+    EXPECT_TRUE(crate.settings.shape == wanted);
+    EXPECT_FALSE(crate.shape->applied == wanted);
+    tick(at.s, 2);
+    ASSERT_NE(crate.shape, nullptr);
+    EXPECT_TRUE(crate.shape->applied == wanted) << "the scene made the shape again";
+    EXPECT_NEAR(crate.shape->get_bounding_box().max.x, 0.75f * crate.shape->applied_scale.x, 1e-4f);
+  }
+
   TEST_F(script_physics_tests, a_weld_is_read_from_csharp) {
     bound_scene made;
     scene& s = made.s;

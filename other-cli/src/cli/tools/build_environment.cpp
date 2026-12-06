@@ -52,7 +52,6 @@ namespace other {
         const std::array output_dirs = {
           root / "build" / "other-editor",
           root / "build" / "other-runtime",
-          root / "build" / "other-server",
           root / "build" / "other-cli",
           root / "build" / "other-cli" / "user",
           root / "build" / "scratch",

@@ -20,8 +20,7 @@ Current: **1.0.0** - the first full release: the editor, the runtime and the SDK
   (`oecli package`), the installer name, and the cmake package config.
 - `other-core/src/core/version.hpp` - regenerated at configure time; exposes
   `OTHER_ENVIRONMENT_VERSION_{MAJOR,MINOR,PATCH,STRING}` to code (oecli, driver boot log).
-- Plugins declare their own `x.x.x` in `OTHER_PLUGIN(...)`; in-tree plugins track the
-  release version.
+- Plugins declare their own `x.x.x` in `OTHER_PLUGIN(...)`.
 
 ## Format and protocol versions (separate axes)
 

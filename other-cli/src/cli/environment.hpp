@@ -13,11 +13,10 @@ namespace other {
   namespace cli {
 
     /// resolved locations of an Other Environment (source tree or installed SDK); tools use
-    ///  these to find the editor, the engine assemblies, and project templates
+    ///  these to find the editor and the engine assemblies
     struct environment_paths {
       filepath root = "";
       filepath editor_config = "";
-      filepath templates_dir = "";
 
       bool in_source_tree = false;
       bool found = false;

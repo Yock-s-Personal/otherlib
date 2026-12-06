@@ -60,7 +60,6 @@ target_include_directories(other_editor
 
 target_link_libraries(other_editor PUBLIC other_editor_services)
 
-add_subdirectory(plugins)
 add_subdirectory(api)
 add_subdirectory(dotnet)
 

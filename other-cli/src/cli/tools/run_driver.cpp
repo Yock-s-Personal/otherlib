@@ -24,7 +24,6 @@ namespace other {
   drivers:
     editor    the Other Environment editor (default)
     runtime   the Other Environment runtime
-    server    the Other Environment server
     scratch   the gl-testing scratch driver
 
   options:
@@ -40,17 +39,13 @@ namespace other {
         std::string_view output_dir = "";
         std::string_view executable = "";
         std::string_view config_file = "";
-        std::vector<std::string> extra_args = {};
       };
 
       const driver_spec* find_driver(std::string_view name) {
-        /// the server resolves its config relative to --cwd, so its config file path
-        ///  stays bare while everything else points into resources/
-        static const std::array<driver_spec, 4> kDrivers = {
+        static const std::array<driver_spec, 3> kDrivers = {
           {
             { .name = "editor", .output_dir = "other-editor", .executable = "other_editor", .config_file = "resources/editor-config.toml" },
             { .name = "runtime", .output_dir = "other-runtime", .executable = "other_runtime", .config_file = "resources/runtime-config.toml" },
-            { .name = "server", .output_dir = "other-server", .executable = "other_server", .config_file = "server-config.toml", .extra_args = { "--cwd", "other-server" } },
             { .name = "scratch", .output_dir = "scratch", .executable = "gl-testing", .config_file = "resources/gl-test-config.toml" },
           }
         };
@@ -108,7 +103,7 @@ namespace other {
 
       const driver_spec* spec = find_driver(driver_name.value_or("editor"));
       if (spec == nullptr) {
-        return tool_result::error(std::format("unknown driver '{}' (expected editor, server, or scratch)\n{}", driver_name.value(), kRunUsage));
+        return tool_result::error(std::format("unknown driver '{}' (expected editor, runtime, or scratch)\n{}", driver_name.value(), kRunUsage));
       }
 
       std::string resolved_config = "";
@@ -124,7 +119,6 @@ namespace other {
       if (verbose) {
         driver_args.push_back("--verbose");
       }
-      driver_args.insert(driver_args.end(), spec->extra_args.begin(), spec->extra_args.end());
       driver_args.insert(driver_args.end(), forwarded.begin(), forwarded.end());
 
       /// drivers resolve engine resources relative to their working directory, so

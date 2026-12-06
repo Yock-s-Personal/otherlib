@@ -297,9 +297,9 @@ namespace {
     EXPECT_NE(captured_out.find("editor-config.toml"), std::string::npos);
 
     EXPECT_FALSE(execute("run bogus --dry-run").success());
-    const tool_result missing = execute("run server --dry-run");
+    const tool_result missing = execute("run runtime --dry-run");
     EXPECT_FALSE(missing.success());
-    EXPECT_NE(missing.message.find("no other_server build found"), std::string::npos);
+    EXPECT_NE(missing.message.find("no other_runtime build found"), std::string::npos);
   }
 
   TEST_F(cli_tool_tests, install_and_package_need_a_configured_build) {

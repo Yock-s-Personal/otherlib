@@ -1,6 +1,0 @@
-[application]
-core-log-level = "trace"
-
-[rendering]
-rendering-backend = "opengl"
-window-size = { width = 1920, height = 1080 }

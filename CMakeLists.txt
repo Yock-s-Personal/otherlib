@@ -55,14 +55,11 @@ set(OTHER_INSTALL_CMAKEDIR "cmake")
 set(OTHER_INSTALL_ASSEMBLIES "dotnet-assemblies")
 set(OTHER_INSTALL_RESOURCES "resources")
 set(OTHER_INSTALL_LUA "lua")
-set(OTHER_INSTALL_PROJECT "project")
-set(OTHER_INSTALL_PROJECT_TEMPLATES "project/templates")
 
-message(STATUS "[INSTALL PATHS]\n  Includedir: ${OTHER_INSTALL_INCLUDEDIR}\n  Libdir: ${OTHER_INSTALL_LIBDIR}\n  Bindir: ${OTHER_INSTALL_BINDIR}\n  CMakeDir: ${OTHER_INSTALL_CMAKEDIR}\n  Assemblies: ${OTHER_INSTALL_ASSEMBLIES}\n  Project: ${OTHER_INSTALL_PROJECT}")
+message(STATUS "[INSTALL PATHS]\n  Includedir: ${OTHER_INSTALL_INCLUDEDIR}\n  Libdir: ${OTHER_INSTALL_LIBDIR}\n  Bindir: ${OTHER_INSTALL_BINDIR}\n  CMakeDir: ${OTHER_INSTALL_CMAKEDIR}\n  Assemblies: ${OTHER_INSTALL_ASSEMBLIES}")
 
 ### projects to build
 option(BUILD_OTHER_TESTS "Build the other tests" OFF)
-option(BUILD_SCRATCH_PROGRAMS "Build scratch-work/development brainstorming programs" OFF)
 ## every build tree produces both cli front ends (oecli dev tools, oecli_user
 ##  project-only); selects which one ships as the SDK's oecli.exe
 option(OTHER_INSTALL_DEV_CLI "Ship the developer oecli (run/build/test/install/package) with the SDK instead of the user cli" OFF)
@@ -70,12 +67,6 @@ if (OTHER_INSTALL_DEV_CLI)
   message(STATUS "SDK cli flavor: developer (source-tree workflow tools included)")
 else()
   message(STATUS "SDK cli flavor: user (project workflow only)")
-endif()
-if (DISALLOW_OTHER_PLUGINS)
-  message(STATUS "Disallowing other plugins")
-  add_compile_definitions("OTHER_DISALLOW_OTHER_PLUGINS")
-else()
-  message(STATUS "Allowing other plugins")
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -252,7 +243,6 @@ add_subdirectory(otherlib)
 
 add_subdirectory(other-editor)
 add_subdirectory(other-runtime)
-add_subdirectory(other-server)
 
 add_subdirectory(script-testing)
 if (BUILD_OTHER_TESTS)
@@ -337,11 +327,6 @@ install(
 install(
   DIRECTORY "${CMAKE_BINARY_DIR}/other-csharp/${ASSEMBLY_CONFIG}/"
   DESTINATION "${OTHER_INSTALL_ASSEMBLIES}"
-)
-
-install(
-  DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/templates/"
-  DESTINATION "${OTHER_INSTALL_PROJECT_TEMPLATES}"
 )
 
 ### install resources (shaders, pipelines, fonts, ui layouts, ...)

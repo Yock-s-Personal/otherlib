@@ -755,7 +755,9 @@ namespace other {
         | aiProcess_LimitBoneWeights       // if more than N (=4) bone weights, discard least influencing bones and renormalise sum to 1
         | aiProcess_ValidateDataStructure  // validation
         | aiProcess_GlobalScale            // e.g. convert cm to m for fbx import (and other formats where cm is native)
-        ;
+        /// assimp hands every format's texture coordinates with v 0 at an image's last row.
+        ///  a texture's first row is at v 0 here, as the game's UI and a script's mesh have it
+        | aiProcess_FlipUVs;
 
       Assimp::Importer importer;
       importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_PRESERVE_PIVOTS, false);

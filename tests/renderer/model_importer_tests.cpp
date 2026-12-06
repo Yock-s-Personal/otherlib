@@ -179,6 +179,40 @@ namespace other {
     std::filesystem::remove(file, ec);
   }
 
+  TEST_F(model_importer_tests, a_texture_coordinate_has_an_images_first_row_at_zero) {
+    /// obj counts v up from an image's last row: the point at the top is given its first
+    const filepath dir = std::filesystem::temp_directory_path() / "other-model-importer-tests";
+    std::filesystem::create_directories(dir);
+    const filepath file = dir / "one-triangle.obj";
+    {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+    }
+    model_import_result written = import(file);
+    ASSERT_TRUE(written.data.has_value()) << written.error;
+    ASSERT_EQ(written.data->vertices.size(), 3u);
+    for (const vertex& point : written.data->vertices) {
+      EXPECT_FLOAT_EQ(point.tex_coord.x, point.position.x);
+      EXPECT_FLOAT_EQ(point.tex_coord.y, 1.f - point.position.y);
+    }
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+
+    /// gltf counts v down from its first row, and the engine's box is written so: the top
+    ///  of the face that looks along +z has v 0
+    model_import_result box = import(filepath{ "resources/meshes/box.glb" });
+    ASSERT_TRUE(box.data.has_value()) << box.error;
+    size_t seen = 0;
+    for (const vertex& point : box.data->vertices) {
+      if (point.normal.z > 0.5f) {
+        EXPECT_FLOAT_EQ(point.tex_coord.y, point.position.y > 0.f ? 0.f : 1.f);
+        EXPECT_FLOAT_EQ(point.tex_coord.x, point.position.x > 0.f ? 1.f : 0.f);
+        ++seen;
+      }
+    }
+    EXPECT_EQ(seen, 4u);
+  }
+
   TEST_F(model_importer_tests, missing_file_errors) {
     model_import_result result = import(filepath{ "tests/resources/models/does-not-exist.fbx" });
     EXPECT_FALSE(result.data.has_value());

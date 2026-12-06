@@ -141,6 +141,7 @@ namespace Other.Editor
     {
       AssetOpeners.Register();
       EngineAssetCreators.Register();
+      EngineAssetActions.Register();
     }
 
     protected override void OnShutdown()
@@ -149,6 +150,7 @@ namespace Other.Editor
       state?.Save();
       AssetOpeners.Remove();
       EngineAssetCreators.Remove();
+      EngineAssetActions.Remove();
     }
 
     protected override void OnRenderBody()

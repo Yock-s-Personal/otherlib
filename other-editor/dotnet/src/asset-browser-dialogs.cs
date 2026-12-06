@@ -102,6 +102,7 @@ namespace Other.Editor
             LoadRecovery.LoadAgain(asset.File);
             details_stale = true;
           }
+          DrawActions(asset);
         }
         UIWidgets.Separator();
         if (UIWidgets.MenuItem("Rename...", "F2", false, writable))
@@ -112,6 +113,53 @@ namespace Other.Editor
       if (UIWidgets.MenuItem(selected.Count > 1 ? $"Delete {selected.Count} Items..." : "Delete...", "Del", false, writable))
       {
         AskDelete(SelectedAssets());
+      }
+    }
+
+    /// what is registered with AssetActions for that file: the editor's own for its kind,
+    ///  and anything a project adds
+    private void DrawActions(Asset asset)
+    {
+      List<AssetAction> actions = AssetActions.For(asset);
+      if (actions.Count > 0)
+      {
+        UIWidgets.Separator();
+        DrawActions(asset, actions, "");
+      }
+    }
+
+    /// the actions whose menu begins with prefix: an item for each that has no '/' after
+    ///  it, and a menu for each name before a further '/', where the first of it is
+    private void DrawActions(Asset asset, List<AssetAction> actions, string prefix)
+    {
+      var menus = new HashSet<string>();
+      foreach (AssetAction action in actions)
+      {
+        if (!action.Menu.StartsWith(prefix, StringComparison.Ordinal))
+        {
+          continue;
+        }
+        string rest = action.Menu.Substring(prefix.Length);
+        int slash = rest.IndexOf('/');
+        if (slash < 0)
+        {
+          if (UIWidgets.MenuItem(rest))
+          {
+            /// what it wrote, if it wrote, is in the database before the folder is next drawn
+            if (Say(action.Run(asset)))
+            {
+              Assets.Refresh();
+            }
+            details_stale = true;
+          }
+          continue;
+        }
+        string menu = rest.Substring(0, slash);
+        if (menus.Add(menu) && UIWidgets.BeginMenu(menu))
+        {
+          DrawActions(asset, actions, prefix + menu + "/");
+          UIWidgets.EndMenu();
+        }
       }
     }
 

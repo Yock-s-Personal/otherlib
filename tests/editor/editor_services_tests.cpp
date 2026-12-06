@@ -394,6 +394,16 @@ namespace other {
     EXPECT_EQ(probe("DeclaredAssetCreatorIsListedAndAsked"), 1);
   }
 
+  TEST_F(editor_services_tests, what_the_menu_of_a_file_can_do_is_listed_for_its_kind_or_ending_run_and_gone_when_disposed) {
+    edited_scene edited;
+    EXPECT_EQ(probe("AssetActionsAreListedRunAndGone"), 1);
+  }
+
+  TEST_F(editor_services_tests, what_an_assembly_declares_can_be_done_to_a_file_is_listed_with_no_call_written) {
+    edited_scene edited;
+    EXPECT_EQ(probe("DeclaredAssetActionIsListedAndRun"), 1);
+  }
+
   TEST_F(editor_services_tests, what_lua_says_can_be_made_is_in_the_one_list_and_goes_with_the_state) {
     edited_scene edited;
     editor_services& services = edited.services;

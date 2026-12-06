@@ -377,6 +377,90 @@ public static class EditorProbe
     if (table.Make("C:/somewhere", "throw", out made).Length == 0) { return 9; }
     return plain.Make("C:/somewhere", "thing", out made).Length == 0 && made == "thing" ? 1 : 10;
   }
+
+  private static int PlaceOf(List<AssetAction> all, AssetAction one)
+  {
+    for (int i = 0; i < all.Count; i++)
+    {
+      if (ReferenceEquals(all[i], one)) { return i; }
+    }
+    return -1;
+  }
+
+  /// what the menu of a file can do: registered for a kind or an ending, listed in order,
+  ///  one of a name, run, and gone when disposed
+  public static int AssetActionsAreListedRunAndGone()
+  {
+    const string kName = "probe.thing";
+    int before = AssetActions.For(AssetKind.Audio, kName).Count;
+    string ran = "";
+    AssetAction late = AssetActions.Register(AssetKind.Audio, "Probe/Late", asset => { ran = "late"; return ""; }, 50);
+    AssetAction early = AssetActions.Register(".thing", "Probe/Early", asset => "refused", -50);
+    AssetAction every = AssetActions.Register("", "Beside", asset => "", 50);
+    AssetAction of_fonts = AssetActions.Register(AssetKind.Font, "Probe/Font", asset => "");
+    AssetAction of_else = AssetActions.Register(".else", "Probe/Else", asset => "");
+
+    List<AssetAction> all = AssetActions.For(AssetKind.Audio, kName);
+    if (all.Count != before + 3) { return 2; }
+    /// by order, and those of one order as they were registered
+    if (PlaceOf(all, early) < 0 || PlaceOf(all, early) > PlaceOf(all, late) || PlaceOf(all, late) > PlaceOf(all, every)) { return 3; }
+    if (late.Menu != "Probe/Late" || late.Label != "Late" || late.Kind != AssetKind.Audio || early.Kind != null || early.Ending != ".thing" || !late.Registered) { return 4; }
+    /// an ending is held whatever the case of its letters, and a kind's own are not another's
+    if (!early.IsFor(AssetKind.Texture, "A.THING") || late.IsFor(AssetKind.Texture, kName) || PlaceOf(AssetActions.For(AssetKind.Font, "a.ttf"), of_fonts) < 0) { return 5; }
+
+    var file = new Asset();
+    if (late.Run(file).Length != 0 || ran != "late") { return 6; }
+    if (early.Run(file) != "refused") { return 7; }
+    /// one that throws is a refusal, and the editor goes on
+    AssetAction thrower = AssetActions.Register("", "Probe/Throws", asset => throw new InvalidOperationException("the probe's own"));
+    if (thrower.Run(file).Length == 0) { return 8; }
+
+    /// a second of a name is the one of that name, for the files both are for
+    AssetAction second = AssetActions.Register("", "Probe/Late", asset => "");
+    all = AssetActions.For(AssetKind.Audio, kName);
+    if (PlaceOf(all, late) >= 0 || PlaceOf(all, second) < 0) { return 9; }
+    second.Dispose();
+    if (second.Registered || PlaceOf(AssetActions.For(AssetKind.Audio, kName), late) < 0) { return 10; }
+
+    late.Dispose();
+    early.Dispose();
+    every.Dispose();
+    of_fonts.Dispose();
+    of_else.Dispose();
+    thrower.Dispose();
+    return AssetActions.For(AssetKind.Audio, kName).Count == before && !late.Registered ? 1 : 11;
+  }
+
+  /// what this assembly declares can be done to a file is in that file's menu with no call
+  ///  written, and what is declared wrongly is not
+  public static int DeclaredAssetActionIsListedAndRun()
+  {
+    AssetAction? roll = null;
+    int rolls = 0;
+    foreach (AssetAction action in AssetActions.For(AssetKind.Other, "table.rolls"))
+    {
+      if (action.Menu == "Probe Declared/Wrong" || action.Menu == "Probe Declared/Scene") { return 2; }
+      if (action.Menu == "Probe Declared/Roll")
+      {
+        roll = action;
+        rolls++;
+      }
+    }
+    if (rolls != 1 || roll == null) { return 3; }
+    if (roll.Label != "Roll" || roll.Kind != null || roll.Ending != ".rolls" || roll.Order != 7 || !roll.Registered) { return 4; }
+
+    /// one that says a kind is for that kind
+    bool on_scenes = false;
+    foreach (AssetAction action in AssetActions.For(AssetKind.Scene, "cave.oscn"))
+    {
+      if (action.Menu == "Probe Declared/Roll" || action.Menu == "Probe Declared/Wrong") { return 5; }
+      on_scenes |= action.Menu == "Probe Declared/Scene" && action.Kind == AssetKind.Scene;
+    }
+    if (!on_scenes) { return 6; }
+
+    DeclaredActions.ran = 0;
+    return roll.Run(new Asset()).Length == 0 && DeclaredActions.ran == 1 ? 1 : 7;
+  }
 }
 
 /// what this assembly declares the editor can make in a folder: found with no call written
@@ -394,6 +478,31 @@ public static class DeclaredCreators
   /// declared but not a method that can be asked: it is passed over with an error
   [AssetCreateMenu("Probe Declared/Wrong")]
   private static void NotOne(string file)
+  {
+  }
+}
+
+/// what this assembly declares the editor can do to a file: found with no call written
+public static class DeclaredActions
+{
+  public static int ran;
+
+  [AssetActionMenu("Probe Declared/Roll", Ending = ".rolls", Order = 7)]
+  private static string Roll(Asset asset)
+  {
+    ran++;
+    return "";
+  }
+
+  [AssetActionMenu("Probe Declared/Scene", Kind = AssetKind.Scene)]
+  private static string OnScene(Asset asset)
+  {
+    return "";
+  }
+
+  /// declared but not a method that can be asked: it is passed over with an error
+  [AssetActionMenu("Probe Declared/Wrong")]
+  private static void NotOne(Asset asset)
   {
   }
 }

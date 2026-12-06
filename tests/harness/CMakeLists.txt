@@ -1,4 +1,4 @@
-## test harness driver: hosts long-running scenarios (soak, fuzz, stress, replay); its own
+## test harness driver: hosts long-running scenarios (soak, stress); its own
 ##  executable because it needs the full driver boot path, which other_tests stubs out
 add_static_driver(other_soak
   src/harness_driver.cpp

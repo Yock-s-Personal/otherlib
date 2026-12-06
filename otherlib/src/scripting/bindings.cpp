@@ -596,7 +596,14 @@ namespace other {
       .bind<bindings::native_time_get_elapsed_time>("TimeGetElapsedTime")
       .bind<bindings::native_time_get_frame_count>("TimeGetFrameCount")
       .bind<bindings::native_frame_stats_value>("FrameStatsValue")
-      .bind<bindings::native_frame_stats_history>("FrameStatsHistory");
+      .bind<bindings::native_frame_stats_history>("FrameStatsHistory")
+      .bind<bindings::native_engine_stats_count>("EngineStatsCount")
+      .bind<bindings::native_engine_stats_name>("EngineStatsName")
+      .bind<bindings::native_engine_stats_kind>("EngineStatsKind")
+      .bind<bindings::native_engine_stats_value>("EngineStatsValue")
+      .bind<bindings::native_engine_stats_find>("EngineStatsFind")
+      .bind<bindings::native_engine_stats_revision>("EngineStatsRevision")
+      .bind<bindings::native_physics_write_profile_chart>("PhysicsWriteProfileChart");
 
     bindings::binding_context{ dn_host }
       /// Driver / Application State.

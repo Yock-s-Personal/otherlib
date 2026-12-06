@@ -271,6 +271,23 @@ namespace {
     EXPECT_NE(captured_out.find("--gtest_output=xml:other_test_results.windows.debug.xml"), std::string::npos);
   }
 
+  TEST_F(cli_tool_tests, test_results_file_is_named_by_the_config) {
+    const filepath root = make_fake_environment_root();
+    ctx.env = locate_environment(root);
+
+    /// the release run's four legs each look for their own
+    for (const auto& [config, named] : { std::pair{ "Release", "release" }, std::pair{ "Profile", "profile" }, std::pair{ "ProfileD", "profiled" } }) {
+      const filepath tests_dir = root / "build" / "tests" / config;
+      std::filesystem::create_directories(tests_dir);
+      write_file(tests_dir / "other_tests.exe", "stub");
+
+      captured_out.clear();
+      const tool_result result = execute(std::format("test --dry-run --config {}", config));
+      ASSERT_TRUE(result.success()) << result.message;
+      EXPECT_NE(captured_out.find(std::format("--gtest_output=xml:other_test_results.windows.{}.xml", named)), std::string::npos) << captured_out;
+    }
+  }
+
   TEST_F(cli_tool_tests, run_dry_run_launches_a_built_driver) {
     ctx.env = locate_environment(make_fake_environment_root({ "Debug" }));
 
@@ -280,9 +297,9 @@ namespace {
     EXPECT_NE(captured_out.find("editor-config.toml"), std::string::npos);
 
     EXPECT_FALSE(execute("run bogus --dry-run").success());
-    const tool_result missing = execute("run server --dry-run");
+    const tool_result missing = execute("run runtime --dry-run");
     EXPECT_FALSE(missing.success());
-    EXPECT_NE(missing.message.find("no other_server build found"), std::string::npos);
+    EXPECT_NE(missing.message.find("no other_runtime build found"), std::string::npos);
   }
 
   TEST_F(cli_tool_tests, install_and_package_need_a_configured_build) {

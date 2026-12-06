@@ -745,7 +745,13 @@ room hall {
       return found != pipeline.parts.end() ? *found : pipeline;
     };
     const asset_node& colour = part("texture", "color_texture");
-    ASSERT_EQ(colour.fields.size(), 4);
+    /// its type, format, size and seed, and its mips and whether they are made; a tag it
+    ///  does not say is null, which is not written
+    ASSERT_EQ(colour.fields.size(), 6);
+    EXPECT_EQ(field_of(colour, "mips")->value.integer, 1);
+    EXPECT_EQ(field_of(colour, "make-mips")->value.integer, 0);
+    EXPECT_EQ(field_of(colour, "tag"), nullptr);
+    EXPECT_EQ(field_of(part("pass", "geometry-pass"), "samples")->value.integer, 1);
     EXPECT_EQ(field_of(colour, "format")->value.text, "rgba16f");
     EXPECT_TRUE(field_of(colour, "size")->value.items.empty());
     EXPECT_EQ(field_of(colour, "seed")->value.kind, ASSET_VALUE_TEXT);
@@ -961,21 +967,21 @@ room hall {
       ADD_FAILURE() << error.span.start.line << ":" << error.span.start.column << ": " << error.final_message;
     }
 
-    /// what default-pipeline.toml holds, counted there by hand
+    /// what the default pipeline holds, counted there by hand
     ASSERT_EQ(units[0].file.declarations.size(), 1);
     const command_declaration& pipeline = units[0].file.declarations[0];
     EXPECT_EQ(pipeline.kind, "pipeline");
     EXPECT_EQ(pipeline.name, "default-instancing");
-    EXPECT_EQ(parts_of(pipeline, "buffer"), 3);
+    EXPECT_EQ(parts_of(pipeline, "buffer"), 4);
     EXPECT_EQ(parts_of(pipeline, "texture"), 20);
     EXPECT_EQ(parts_of(pipeline, "shader"), 17);
-    EXPECT_EQ(parts_of(pipeline, "binding"), 6);
+    EXPECT_EQ(parts_of(pipeline, "binding"), 7);
     EXPECT_EQ(parts_of(pipeline, "param"), 4);
     EXPECT_EQ(parts_of(pipeline, "slot"), 2);
     EXPECT_EQ(parts_of(pipeline, "pass"), 16);
-    EXPECT_EQ(parts_of(pipeline, "read"), 40);
+    EXPECT_EQ(parts_of(pipeline, "read"), 44);
     EXPECT_EQ(parts_of(pipeline, "write"), 26);
-    EXPECT_EQ(parts_of(pipeline, "bind"), 19);
+    EXPECT_EQ(parts_of(pipeline, "bind"), 23);
     EXPECT_EQ(parts_of(pipeline, "set"), 4);
     EXPECT_EQ(parts_of(pipeline, "with"), 5);
     EXPECT_EQ(pipeline.edges.size(), 7);

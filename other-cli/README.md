@@ -7,7 +7,7 @@ environment.
 ```
 oecli create my-game --author "Me"     # scaffold a project in ./my-game
 oecli open my-game                     # launch it in the editor
-oecli run server                       # launch a source-tree driver
+oecli run runtime                      # launch a source-tree driver
 oecli build --tests -c Debug           # build the environment from source
 oecli test -f 'scene*'                 # run (a subset of) the unit suites
 oecli test --soak                      # run the soak harness

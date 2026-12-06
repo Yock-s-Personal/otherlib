@@ -6,8 +6,8 @@ on:
       configuration:
         required: true
         type: string
-      ## extensive tier runs on tag builds/releases: standard tier tests plus soak
-      ##  harness (more integration stages to land later)
+      ## extensive tier runs on tag builds/releases: standard tier tests plus the
+      ##  harness gates (soak, stress)
       extensive:
         required: false
         type: boolean
@@ -42,23 +42,16 @@ jobs:
     ## integration pipeline stages (extensive tier only - tag builds, never PRs);
     ##  GPU-dependent stages may need a self-hosted runner eventually
     - name: Run Soak Harness
+      id: soak
       if: ${{ inputs.extensive }}
       run: python ${{ github.workspace }}/cli.py test --soak -c ${{ inputs.configuration }}
 
-    ## the network gate: a tag cannot deploy unless the peer-mesh scenario passes;
-    ##  its report doubles as the analysis artifact uploaded below
-    - name: Run Network Harness
-      if: ${{ inputs.extensive }}
-      run: python ${{ github.workspace }}/cli.py test --network -c ${{ inputs.configuration }}
-
-    ## parser fuzz gate: malformed input must reject gracefully on every parsing seam
-    - name: Run Fuzz Harness
-      if: ${{ inputs.extensive }}
-      run: python ${{ github.workspace }}/cli.py test --fuzz -c ${{ inputs.configuration }}
-
-    ## frame-load stress gate over the stress-arena scene (also the human tracy target)
+    ## frame-load stress gate over the stress-arena scene (also the human tracy target);
+    ##  it runs whether the gate before it passed or failed, so one run shows every
+    ##  gate's verdict, and the leg fails if any of them did
     - name: Run Stress Harness
-      if: ${{ inputs.extensive }}
+      id: stress
+      if: ${{ !cancelled() && inputs.extensive && (steps.soak.outcome == 'success' || steps.soak.outcome == 'failure') }}
       run: python ${{ github.workspace }}/cli.py test --stress -c ${{ inputs.configuration }}
 
     - name: Upload Harness Reports
@@ -67,9 +60,7 @@ jobs:
       with:
         name: other-harness-reports-${{ inputs.configuration }}
         path: |
-          logs/network-report.json
           logs/soak-report.json
-          logs/fuzz-report.json
           logs/stress-report.json
 
     - name: Check Test Results

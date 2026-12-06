@@ -21,7 +21,7 @@ main-pipeline = "default-instancing"
 # game-ui-report-seconds = 0
 # what a text of the game's UI is drawn in when it names no font
 # game-ui-font = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf"
-pipelines = [ "resources/editor-assets/default-pipeline.toml" ]
+pipelines = [ "resources/editor-assets/default-pipeline.oass" ]
 
 [ui]
 enable = false

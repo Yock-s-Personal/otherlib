@@ -12,6 +12,7 @@
 #include <imgui/backends/imgui_impl_opengl3.h>
 #include <imgui/backends/imgui_impl_sdl3.h>
 
+#include "core/engine_stats.hpp"
 #include "core/enum_formatter.hpp"
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
@@ -234,6 +235,13 @@ namespace other {
 
   void opengl_api::on_begin_frame(scope<window_manager>& window_mgr) {
     PROFILE_SECTION("opengl_api::on_begin_frame");
+    if (frame_timers[0] == 0) {
+      glGenQueries(static_cast<GLsizei>(kFrameTimers), frame_timers.data());
+    }
+    if (!frame_timer_open) {
+      glBeginQuery(GL_TIME_ELAPSED, frame_timers[frame_timer_at]);
+      frame_timer_open = true;
+    }
     glm::vec3 clear_color = get_clear_color();
 
     glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, "Frame");
@@ -244,6 +252,23 @@ namespace other {
   void opengl_api::on_end_frame(scope<window_manager>& window_mgr) {
     PROFILE_SECTION("opengl_api::on_end_frame");
     SDL_GL_MakeCurrent(native_window(), gl_ctx(get_gpu_context()));
+    if (frame_timer_open) {
+      glEndQuery(GL_TIME_ELAPSED);
+      frame_timer_open = false;
+      ++frame_timers_begun;
+      frame_timer_at = (frame_timer_at + 1) % kFrameTimers;
+      /// the oldest, which the next frame takes: left unread when the GPU is not done with it
+      if (frame_timers_begun >= kFrameTimers) {
+        GLint done = 0;
+        glGetQueryObjectiv(frame_timers[frame_timer_at], GL_QUERY_RESULT_AVAILABLE, &done);
+        if (done != 0) {
+          GLuint64 nanoseconds = 0;
+          glGetQueryObjectui64v(frame_timers[frame_timer_at], GL_QUERY_RESULT, &nanoseconds);
+          static const engine_stats::stat_id gpu_time = engine_stats::get().find_or_add("draw.gpu", engine_stats::kind::TIME);
+          engine_stats::get().add_seconds(gpu_time, static_cast<double>(nanoseconds) * 1e-9);
+        }
+      }
+    }
     SDL_GL_SwapWindow(native_window());
     PROFILE_GPU_COLLECT();
     glPopDebugGroup();

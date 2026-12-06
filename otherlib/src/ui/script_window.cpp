@@ -61,6 +61,10 @@ namespace other {
         drawn = draw(window_id);
         last_draw_us = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - started).count();
         ++draws;
+        if (time_stat == engine_stats::kNone) {
+          time_stat = engine_stats::get().find_or_add(std::format("window.{}", name), engine_stats::kind::TIME);
+        }
+        engine_stats::get().add_seconds(time_stat, static_cast<double>(last_draw_us) * 1e-6);
       });
 
       if (drawn && errors.count == 0) {

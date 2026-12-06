@@ -21,6 +21,7 @@
 #include "renderer/renderer_backend.hpp"
 
 #include "driver/driver_mounts.hpp"
+#include "render/pipeline_declarations.hpp"
 
 #include "asset/asset.hpp"
 #include "asset/asset_handler.hpp"
@@ -51,7 +52,9 @@ namespace other {
       EXPECT_CALL(*api, on_shutdown(_)).Times(1);
       subsystem<renderer_backend>::get()->force_set_backend(std::move(api));
 
-      /// a driver's asset system registers these when it starts
+      /// a driver's asset system says how a file of declarations is read, and registers
+      ///  these, when it starts
+      register_declaration_readers();
       for (const asset::type kind : { asset::ANIMATION, asset::MATERIAL, asset::INPUT_MAP, asset::TEXTURE, asset::MODEL_SOURCE, asset::AUDIO }) {
         for (const std::string_view what : { "asset-loaded", "asset-unloaded", "asset-load-failed", "asset-unload-failed" }) {
           events.register_event(get_asset_event_name(kind, what));
@@ -101,10 +104,10 @@ namespace other {
       return file;
     }
 
-    /// a material that says a roughness and a colour, written as <name>.omat
+    /// a material that says a roughness and a colour, written as <name>.oass
     filepath material(const std::string_view name, const float roughness) const {
-      const filepath file = folder / std::format("{}.omat", name);
-      std::ofstream{ file, std::ios::trunc } << std::format("asset-type = \"material\"\nname = \"{}\"\n\n[params]\nbase_color = [0.8, 0.85, 0.9, 1.0]\nroughness = {}\n", name, roughness);
+      const filepath file = folder / std::format("{}.oass", name);
+      std::ofstream{ file, std::ios::trunc } << std::format("material {} {{\n  base_color = [0.8, 0.85, 0.9, 1.0]\n  roughness = {}\n}}\n", name, roughness);
       return file;
     }
 

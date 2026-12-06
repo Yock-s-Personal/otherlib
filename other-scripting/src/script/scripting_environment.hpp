@@ -4,6 +4,7 @@
 #ifndef OTHER_SCRIPTING_SCRIPT_SCRIPTING_ENVIRONMENT_HPP
 #define OTHER_SCRIPTING_SCRIPT_SCRIPTING_ENVIRONMENT_HPP
 
+#include "core/engine_stats.hpp"
 #include "core/memory_pool.hpp"
 #include "core/profiler.hpp"
 #include "core/scope.hpp"
@@ -72,6 +73,22 @@ namespace other {
     ///  and what physics reports to running ones, render to enabled ones. a behaviour is told
     ///  to start before the first thing it hears after it began running
     void call_behaviors(integer_t id, behavior_callback callback, const void* data = nullptr);
+
+    /// while one of these stands, what the behaviours that are called take is timed, C#'s
+    ///  and Lua's apart, and they are counted. the clock is read only where the calls of one
+    ///  language give way to the other's, so a stage of thousands costs two readings
+    class behavior_timing {
+     public:
+      explicit behavior_timing(scripting_environment* env);
+      ~behavior_timing();
+
+      behavior_timing(const behavior_timing&) = delete;
+      behavior_timing& operator=(const behavior_timing&) = delete;
+
+     private:
+      scripting_environment* scripts = nullptr;
+    };
+
     /// whether a behaviour of the object has one of these callbacks (behavior_callback_bit),
     ///  running or not: what is costly to gather is not gathered for an object that has none
     bool hears(integer_t id, uint32_t callbacks);
@@ -132,6 +149,13 @@ namespace other {
     /// every behaviour written as one name is written as the other: one that is there is
     ///  made again under it, with what its fields held. how many there were
     size_t rename_behaviors(const std::string_view from, const std::string_view to);
+    /// which assembly a type name that more than one has means, and "" to give the name
+    ///  back to the rule. what was made from the type that was meant before is made again
+    ///  from the one that is meant now, with what its fields held
+    void choose_script_type(const std::string_view name, const std::string_view assembly);
+    /// every answer at once, as a project has them: a name that is not among them goes
+    ///  back to the rule
+    void set_script_type_choices(std::span<const std::pair<std::string, std::string>> answers);
     /// while a language's runtime is expected and not there, a behaviour nobody has is kept
     ///  by its name and not called an error: a scene may be loaded before its project's Lua
     void expect_behavior_runtime(behavior_language language, bool expected);
@@ -251,6 +275,16 @@ namespace other {
     /// the object as the handle's runtime knows it; null when that runtime has none for it
     void* object_handle(const script_object* parent, behavior_language language) const;
     void bind_object_to_runtime(script_object* obj);
+
+    struct timed_calls {
+      bool on = false;
+      behavior_language language = behavior_language::DOTNET;
+      std::chrono::steady_clock::time_point since;
+      uint64_t calls = 0;
+    };
+    timed_calls timed;
+    /// what has passed since the clock was last read is the language's that was being called
+    void time_language(behavior_language next);
 
     /// the calls below take the behaviour's place in its parent's list and not a reference:
     ///  a callback may add or remove behaviours, which moves the list

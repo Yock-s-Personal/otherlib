@@ -9,6 +9,8 @@
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "renderer/gpu_structs.hpp"
+
 #include "render/animation_graph_declarations.hpp"
 #include "render/material_declarations.hpp"
 #include "vm/command_bus.hpp"
@@ -162,8 +164,7 @@ namespace other {
       return found.has_value() && *found != texture::NUM_FORMATS ? opt<texture::format>{ *found } : std::nullopt;
     }
 
-    /// the engine names a binding for its logs. the declaration names it by its tag, and this
-    ///  is the name the TOML gave the same binding
+    /// the engine names a binding for its logs. the declaration names it by its tag
     std::string binding_label(const std::string_view scope_prefix, const std::string_view tag) {
       return std::format("{}.{}_buffer", scope_prefix, tag);
     }
@@ -205,6 +206,17 @@ namespace other {
         }
         if (const std::string seed = text_of(part, "seed"); !seed.empty()) {
           made.seed_texture_path = seed;
+        }
+
+        const int64_t mips = integer_of(part, "mips", 1);
+        if (mips < 0) {
+          state.fail("{}: mips is how many levels it has, which is 0 for every one or a count; it is {}", label(part, "texture"), mips);
+        } else {
+          made.mip_levels = static_cast<uint32_t>(mips);
+        }
+        made.generate_mips = truth_of(part, "make-mips", false);
+        if (const std::string tag = word_of(part, "tag"); !tag.empty()) {
+          made.tag = resource_tag_from_string(tag);
         }
       }
 
@@ -340,6 +352,11 @@ namespace other {
       pass.executor = { .name = executor };
       /// a compute pass draws into no framebuffer, whatever it says
       pass.create_framebuffer = truth_of(declared, "framebuffer", true) && *type != render_pass::COMPUTE_PASS;
+      if (const int64_t samples = integer_of(declared, "samples", 1); samples < 1) {
+        state.fail("{}: samples is how many a texel of its framebuffer has, which is 1 or more; it is {}", owner, samples);
+      } else {
+        pass.samples = static_cast<uint32_t>(samples);
+      }
 
       if (const std::span<const asset_value> colour = list_of(declared, "clear-color"); !colour.empty()) {
         if (colour.size() < 3 || colour.size() > 4 || !std::ranges::all_of(colour, is_number)) {
@@ -396,6 +413,15 @@ namespace other {
           }
           element_size = derived;
         }
+        if (tag.value() == resource_tag::kBoneTag && scope->scope == binding_scope::PER_DRAW_CALL && element_size != sizeof(gpu::bone_range_buffer)) {
+          /// the engine fills this block, so a size that is not its own is a pipeline written
+          ///  for the block as it was, a draw's whole pose, and nothing would be drawn right
+          state.fail(
+            "binding '{}': its size {} is not the {} the engine fills. The bone block says where each instance of a draw has its pose and no longer holds the pose: give it "
+            "the size {}, and give the pipeline 'buffer palette_buffer storage dynamic palette' and 'binding palette per-frame storage', with 'bind palette' and "
+            "'read palette_buffer' in each pass that binds bone",
+            part.name, element_size, sizeof(gpu::bone_range_buffer), sizeof(gpu::bone_range_buffer));
+        }
         pass.bindings.push_back({
           .name = binding_label(scope->prefix, part.name),
           .tag = tag,
@@ -413,11 +439,17 @@ namespace other {
           state.fail("{} {}s '{}', which is not a texture or a buffer of the pipeline", owner, how, part.name);
           return std::nullopt;
         }
+        const int64_t mip = integer_of(part, "mip", 0);
+        if (mip < 0 || (mip != 0 && !is_texture)) {
+          state.fail("{} {}s '{}' at mip {}: a mip is a level of a texture, the largest being 0", owner, how, part.name, mip);
+          return std::nullopt;
+        }
         return pipeline_resource_reference{
           .resource_name = part.name,
           .type = is_texture ? resource_type::TEXTURE : resource_type::BUFFER,
           .uniform_name = text_of(part, "as"),
           .binding = static_cast<uint32_t>(integer_of(part, "at")),
+          .mip_level = static_cast<uint32_t>(mip),
           .access = access,
         };
       };

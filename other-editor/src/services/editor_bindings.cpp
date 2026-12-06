@@ -248,6 +248,10 @@ namespace other {
       bind<native_editor_prefab_put_back>(host, "EditorPrefabPutBack", refused);
       bind<native_editor_prefab_write>(host, "EditorPrefabWrite", refused);
       bind<native_editor_prefab_cut_loose>(host, "EditorPrefabCutLoose", refused);
+      bind<native_editor_type_names_stamp>(host, "EditorTypeNamesStamp", refused);
+      bind<native_editor_type_names_shared>(host, "EditorTypeNamesShared", refused);
+      bind<native_editor_type_names_kept>(host, "EditorTypeNamesKept", refused);
+      bind<native_editor_type_names_choose>(host, "EditorTypeNamesChoose", refused);
       /// SceneGraph.
       bind<native_editor_graph_revision>(host, "EditorGraphRevision", refused);
       bind<native_editor_graph_has_project>(host, "EditorGraphHasProject", refused);
@@ -305,6 +309,13 @@ namespace other {
       bind<native_project_get_script_failure_details>(host, "EditorProjectGetScriptFailureDetails", refused);
       bind<native_project_script_failure_can_retry>(host, "EditorProjectScriptFailureCanRetry", refused);
       bind<native_project_request_script_rebuild>(host, "EditorProjectRequestScriptRebuild", refused);
+      /// LoadRecovery.
+      bind<native_editor_recovery_read>(host, "EditorRecoveryRead", refused);
+      bind<native_editor_recovery_count>(host, "EditorRecoveryCount", refused);
+      bind<native_editor_recovery_text>(host, "EditorRecoveryText", refused);
+      bind<native_editor_recovery_kind>(host, "EditorRecoveryKind", refused);
+      bind<native_editor_recovery_retry_scene>(host, "EditorRecoveryRetryScene", refused);
+      bind<native_editor_recovery_load_again>(host, "EditorRecoveryLoadAgain", refused);
       return refused;
     }
 

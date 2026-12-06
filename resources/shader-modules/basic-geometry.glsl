@@ -14,13 +14,19 @@ layout (std140) uniform model_buffer {
   mat4 models[MAX_OBJECTS];
 };
 
+/// where each instance's pose is in the frame's palettes: x = its first matrix, y = how many
+///  joints. an instance with none is not posed
 layout (std140) uniform bone_buffer {
-  mat4 bones[MAX_BONES];
-  int use_bones;
+  ivec4 bone_ranges[MAX_OBJECTS];
+};
+
+/// every posed object's bone matrices this frame, one object after another
+layout (std430) readonly buffer palette_buffer {
+  mat4 palettes[];
 };
 
 bool has_bones() {
-  return use_bones == 1;
+  return bone_ranges[gl_InstanceID].y > 0;
 }
 
 flat out int OE_material_index;
@@ -58,15 +64,16 @@ mat4 get_bone_transform() {
     return mat4(1.f);
   }
 
+  ivec2 range = bone_ranges[gl_InstanceID].xy;
   mat4 bone_transform = mat4(0.f);
   bool influenced = false;
 
   for (int i = 0; i < MAX_VERTEX_BONE_INFLUENCE; ++i) {
     int id = int(OE_bone_ids[i]);
-    if (id < 0 || id >= MAX_BONES) {
+    if (id < 0 || id >= range.y) {
       continue;
     }
-    bone_transform += bones[id] * OE_bone_weights[i];
+    bone_transform += palettes[range.x + id] * OE_bone_weights[i];
     influenced = true;
   }
 

@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "core/defines.hpp"
+#include "core/engine_stats.hpp"
 
 #include "dotnet/types.hpp"
 
@@ -53,6 +54,8 @@ namespace other {
 
       natural_t draws = 0;
       float last_draw_us = 0.f;
+      /// what its drawing is timed under, found by its name when it is first drawn
+      engine_stats::stat_id time_stat = engine_stats::kNone;
 
       bool disabled = false;
       std::string reason;

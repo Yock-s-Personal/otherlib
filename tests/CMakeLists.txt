@@ -23,6 +23,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/core/settled_changes_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/exe_adjacent_config_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/frame_statistics_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/engine_stats_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/bounding_box_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/euler_tests.cpp
 
@@ -83,6 +84,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/click_callback_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_description_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scripting/component_fields_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/scripting/type_choice_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/scene/scene_graph_tests.cpp
@@ -104,6 +106,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/debug_and_lifecycle_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/query_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/jolt_profiler_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_environment_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_import_tests.cpp
@@ -163,12 +166,15 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/theme_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/node_editor_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ui/node_layout_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/ui/environment_console_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/project/script_assembly_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/pipeline_collector_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/project_compiler_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/project_file_changes_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_recovery_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_transitions_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/script_type_choices_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_services_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_camera_tests.cpp

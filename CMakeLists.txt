@@ -49,18 +49,17 @@ include(cmake/other_install.cmake)
 set(OTHER_INSTALL_INCLUDEDIR "${CMAKE_INSTALL_INCLUDEDIR}/other")
 set(OTHER_INSTALL_LIBDIR "${CMAKE_INSTALL_LIBDIR}")
 set(OTHER_INSTALL_BINDIR "${CMAKE_INSTALL_BINDIR}")
-set(OTHER_INSTALL_CMAKEDIR "${CMAKE_INSTALL_PREFIX}/cmake")
-set(OTHER_INSTALL_ASSEMBLIES "${CMAKE_INSTALL_PREFIX}/dotnet-assemblies")
-set(OTHER_INSTALL_RESOURCES "${CMAKE_INSTALL_PREFIX}/resources")
-set(OTHER_INSTALL_LUA "${CMAKE_INSTALL_PREFIX}/lua")
-set(OTHER_INSTALL_PROJECT "${CMAKE_INSTALL_PREFIX}/project")
-set(OTHER_INSTALL_PROJECT_TEMPLATES "${CMAKE_INSTALL_PREFIX}/project/templates")
+## every place is inside the prefix, never a whole path: a whole path is written where it
+##  says while a package is made, and is left out of the package
+set(OTHER_INSTALL_CMAKEDIR "cmake")
+set(OTHER_INSTALL_ASSEMBLIES "dotnet-assemblies")
+set(OTHER_INSTALL_RESOURCES "resources")
+set(OTHER_INSTALL_LUA "lua")
 
-message(STATUS "[INSTALL PATHS]\n  Includedir: ${OTHER_INSTALL_INCLUDEDIR}\n  Libdir: ${OTHER_INSTALL_LIBDIR}\n  Bindir: ${OTHER_INSTALL_BINDIR}\n  CMakeDir: ${OTHER_INSTALL_CMAKEDIR}\n  Assemblies: ${OTHER_INSTALL_ASSEMBLIES}\n  Project: ${OTHER_INSTALL_PROJECT}")
+message(STATUS "[INSTALL PATHS]\n  Includedir: ${OTHER_INSTALL_INCLUDEDIR}\n  Libdir: ${OTHER_INSTALL_LIBDIR}\n  Bindir: ${OTHER_INSTALL_BINDIR}\n  CMakeDir: ${OTHER_INSTALL_CMAKEDIR}\n  Assemblies: ${OTHER_INSTALL_ASSEMBLIES}")
 
 ### projects to build
 option(BUILD_OTHER_TESTS "Build the other tests" OFF)
-option(BUILD_SCRATCH_PROGRAMS "Build scratch-work/development brainstorming programs" OFF)
 ## every build tree produces both cli front ends (oecli dev tools, oecli_user
 ##  project-only); selects which one ships as the SDK's oecli.exe
 option(OTHER_INSTALL_DEV_CLI "Ship the developer oecli (run/build/test/install/package) with the SDK instead of the user cli" OFF)
@@ -68,12 +67,6 @@ if (OTHER_INSTALL_DEV_CLI)
   message(STATUS "SDK cli flavor: developer (source-tree workflow tools included)")
 else()
   message(STATUS "SDK cli flavor: user (project workflow only)")
-endif()
-if (DISALLOW_OTHER_PLUGINS)
-  message(STATUS "Disallowing other plugins")
-  add_compile_definitions("OTHER_DISALLOW_OTHER_PLUGINS")
-else()
-  message(STATUS "Allowing other plugins")
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -231,7 +224,7 @@ set(DOTNET_LIBRARIES nethost)
 find_package(Threads REQUIRED)
 
 add_compile_definitions(OTHER_PROJECT_FILE_TOML_FORMAT)
-## toml++ debug asserts abort on hostile text (fuzz gate); force its NDEBUG semantics
+## toml++ debug asserts abort on hostile text; force its NDEBUG semantics
 add_compile_definitions("TOML_ASSERT=static_cast<void>")
 
 add_subdirectory(other-core)
@@ -250,7 +243,6 @@ add_subdirectory(otherlib)
 
 add_subdirectory(other-editor)
 add_subdirectory(other-runtime)
-add_subdirectory(other-server)
 
 add_subdirectory(script-testing)
 if (BUILD_OTHER_TESTS)
@@ -295,6 +287,8 @@ other_install_external_library("sdl3" "${OTHER_EXTERN_DIR}/sdl/lib")
 other_install_external_library("assimp" "${OTHER_EXTERN_DIR}/assimp/lib")
 other_install_external_library("glad" "${OTHER_EXTERN_DIR}/glad/lib")
 other_install_external_library("jolt" "${OTHER_EXTERN_DIR}/jolt/lib")
+## linked into other_physics beside Jolt: a driver built against the SDK needs it to link
+other_install_external_library("box3d" "${OTHER_EXTERN_DIR}/box3d/lib")
 other_install_external_library("sol2" "${OTHER_EXTERN_DIR}/sol2/lib")
 other_install_external_library("tinyxml2" "${OTHER_EXTERN_DIR}/tinyxml2/lib")
 other_install_external_library("xxHash" "${OTHER_EXTERN_DIR}/xxHash/lib")
@@ -315,32 +309,35 @@ install(
   OPTIONAL
 )
 
+## oecli is in bin itself, not in a family's folder, and bin is what is put on PATH: the
+##  libraries it will not start without go beside it
+install(
+  FILES
+    "${OTHER_EXTERN_DIR}/sdl/lib/${DLL_CONFIG}/SDL3.dll"
+    "${OTHER_EXTERN_DIR}/assimp/lib/assimp-vc143-mt.dll"
+    "${OTHER_EXTERN_DIR}/sol2/lib/lua-5.4.4.dll"
+  DESTINATION "${OTHER_INSTALL_BINDIR}"
+)
+
 install(
   FILES "${CMAKE_CURRENT_SOURCE_DIR}/other-csharp-interop/resources/OtherCsBindings.runtimeconfig.json"
   DESTINATION "${OTHER_INSTALL_ASSEMBLIES}"
 )
-
-if (NOT EXISTS "${OTHER_INSTALL_PROJECT}")
-  file(MAKE_DIRECTORY "${OTHER_INSTALL_PROJECT}")
-endif()
 
 install(
   DIRECTORY "${CMAKE_BINARY_DIR}/other-csharp/${ASSEMBLY_CONFIG}/"
   DESTINATION "${OTHER_INSTALL_ASSEMBLIES}"
 )
 
-install(
-  DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/templates/"
-  DESTINATION "${OTHER_INSTALL_PROJECT_TEMPLATES}"
-)
-
-### install resources (shaders, pipelines, boot scripts, fonts, ui layouts, ...)
-## everything under resources/ ships except models (dev-only content)
+### install resources (shaders, pipelines, fonts, ui layouts, ...)
+## everything under resources/ ships except models (dev-only content) and the boot file
+##  that opens this repo's test project in the editor
 set(OTHERLIB_RESOURCES "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 install(
   DIRECTORY "${OTHERLIB_RESOURCES}/"
   DESTINATION "${OTHER_INSTALL_RESOURCES}"
   PATTERN "models" EXCLUDE
+  PATTERN "editor-boot.ocmd" EXCLUDE
   PATTERN "editor-config.toml" EXCLUDE
   PATTERN "editor-config.install.toml" EXCLUDE
 )
@@ -354,7 +351,7 @@ install(
 ##  scripting.other-lua-directory to <prefix>/lua
 install(
   DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/other-lua-interop/"
-  DESTINATION "lua"
+  DESTINATION "${OTHER_INSTALL_LUA}"
   FILES_MATCHING
   PATTERN "*.lua"
 )

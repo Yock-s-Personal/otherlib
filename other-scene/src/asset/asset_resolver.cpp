@@ -297,7 +297,7 @@ namespace other {
       asset::type type = asset::get_type_from_extension(abs.extension().string());
       /// a declaration file is what it declares, as where a scene names one: a material or
       ///  a graph given as a root reaches the files it names
-      if (type == asset::ASSET_DECLARATION && abs.extension() != ".toml") {
+      if (type == asset::ASSET_DECLARATION) {
         const asset::type declared = asset::get_type_from_declaration(abs);
         type = declared != asset::EMPTY ? declared : type;
       }

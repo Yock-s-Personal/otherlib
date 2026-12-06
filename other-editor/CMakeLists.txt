@@ -9,6 +9,7 @@ target_sources(other_editor_services
     src/services/editor_services.cpp
     src/services/editor_bindings.cpp
     src/services/editor_project_bindings.cpp
+    src/services/editor_recovery_bindings.cpp
     src/services/editor_view_bindings.cpp
     src/services/editor_handles_bindings.cpp
     src/services/outside_commands.cpp
@@ -29,6 +30,7 @@ target_sources(other_editor_services
     src/services/editor_animation_graph_bindings.cpp
     src/services/prefab_edits.cpp
     src/services/editor_prefab_bindings.cpp
+    src/services/editor_type_name_bindings.cpp
     src/services/asset_picture.cpp
 )
 target_include_directories(other_editor_services
@@ -58,7 +60,6 @@ target_include_directories(other_editor
 
 target_link_libraries(other_editor PUBLIC other_editor_services)
 
-add_subdirectory(plugins)
 add_subdirectory(api)
 add_subdirectory(dotnet)
 

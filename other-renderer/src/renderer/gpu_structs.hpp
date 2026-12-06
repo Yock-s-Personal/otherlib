@@ -57,11 +57,12 @@ namespace other {
       glm::mat4 model_matrices[kMaxMaterials];
     };
 
-    /// sized by the skeleton joint cap, not the material cap (the two are coincidentally 100)
-    GPU_ALIGN struct bone_matrix_buffer {
-      glm::mat4 bone_matrices[kMaxBones];
-      int use_bones = 0;
+    /// where each instance of a draw has its pose in the frame's palettes: x = its first
+    ///  matrix, y = how many joints. all zero is an instance that is not posed
+    GPU_ALIGN struct bone_range_buffer {
+      glm::ivec4 ranges[kMaxMaterials] = {};
     };
+    static_assert(sizeof(bone_range_buffer) == kMaxMaterials * 16, "the shader's bone_buffer block is one ivec4 an instance");
 
     GPU_ALIGN struct lambertian {
       glm::vec3 albedo;

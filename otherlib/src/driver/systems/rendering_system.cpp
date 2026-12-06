@@ -58,6 +58,7 @@ namespace other {
     void upload_camera_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
+    void upload_palette_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_model_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
     void upload_bone_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
 
@@ -307,7 +308,10 @@ namespace other {
     render_data prepared_data = {};
     if (active_scene != nullptr && drawn_somewhere) {
       PROFILE_SECTION("rendering_system::render--prepare_render_data");
-      prepared_data = active_scene->prepare_render_data(asset_mgr);
+      {
+        OTHER_STAT_TIME("draw.prepare");
+        prepared_data = active_scene->prepare_render_data(asset_mgr);
+      }
       data_ptr = &prepared_data;
 
       if (game_ui_enabled) {
@@ -342,7 +346,10 @@ namespace other {
               .far_plane = game_camera->clip.far_plane,
             };
           }
-          prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
+          {
+            OTHER_STAT_TIME("draw.game-ui");
+            prepared_data.canvases = active_scene->canvases().update(*active_scene, *picture, textures, fonts, seen_from);
+          }
           if (game_ui_report_seconds > 0.0) {
             report_game_ui(active_scene->canvases().counts());
           }
@@ -355,13 +362,17 @@ namespace other {
       renderer_ptr->begin_frame(data_ptr);
       get_driver().on_begin_frame(data_ptr);
 
-      renderer_ptr->render(viewports);
+      {
+        OTHER_STAT_TIME("draw.views");
+        renderer_ptr->render(viewports);
+      }
       get_driver().on_render();
       get_driver().on_debug_render(data_ptr);
 
       const bool ui_enabled = get_driver().get_config_value<bool>("ui.enable", true);
       if (ui_enabled) {
         PROFILE_SECTION("rendering_system::render--ui");
+        OTHER_STAT_TIME("draw.windows");
         renderer_ptr->begin_ui_frame();
         /// ImGui draws the pointer anew each frame, so a hidden one is hidden each frame
         if (game_input::pointer_hidden_now(&get_driver())) {
@@ -372,7 +383,10 @@ namespace other {
         renderer_ptr->end_ui_frame();
       }
 
-      renderer_ptr->end_frame();
+      {
+        OTHER_STAT_TIME("draw.present");
+        renderer_ptr->end_frame();
+      }
     }
   }
 
@@ -696,6 +710,7 @@ namespace other {
     reg.register_per_frame(resource_tag(resource_tag::kCameraTag), &detail::upload_camera_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kLightTag), &detail::upload_light_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kSimulationEnvironmentTag), &detail::upload_simulation_environment_buffer_per_frame);
+    reg.register_per_frame(resource_tag(resource_tag::kPaletteTag), &detail::upload_palette_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kScreenTag), &detail::no_op_upload_per_frame);
     /// no material producer here: material slices pack against the owning pipeline's declared
     ///  layout inside render_pipeline::bind_draw_resources
@@ -1299,6 +1314,16 @@ namespace other {
       r.upload_to_handle(h, &d.simulation_environment, sizeof(gpu::simulation_environment_buffer));
     }
 
+    void upload_palette_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      /// a frame with nothing posed still gives the block a buffer: an upload of nothing is refused
+      static const glm::mat4 kNoPose{ 1.f };
+      if (d.palettes.empty()) {
+        r.upload_to_handle(h, &kNoPose, sizeof(glm::mat4));
+        return;
+      }
+      r.upload_to_handle(h, d.palettes.data(), d.palettes.size() * sizeof(glm::mat4));
+    }
+
     void upload_model_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
       OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
       OTHER_ASSERT(data.size() == sizeof(gpu::model_matrix_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::model_matrix_buffer));
@@ -1310,10 +1335,10 @@ namespace other {
 
     void upload_bone_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
       OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
-      OTHER_ASSERT(data.size() == sizeof(gpu::bone_matrix_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::bone_matrix_buffer));
+      OTHER_ASSERT(data.size() == sizeof(gpu::bone_range_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::bone_range_buffer));
 
       const auto& bones = d.bone_buffers[draw_idx];
-      std::span bytes{ reinterpret_cast<const uint8_t*>(&bones), sizeof(gpu::bone_matrix_buffer) };
+      std::span bytes{ reinterpret_cast<const uint8_t*>(&bones), sizeof(gpu::bone_range_buffer) };
       std::ranges::copy(bytes, data.begin());
     }
 

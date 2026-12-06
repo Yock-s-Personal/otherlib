@@ -39,6 +39,10 @@ jobs:
   package:
     needs: extensive-tests
     runs-on: Other-Environment-Tester
+    ## attaching the packages to the tag's release writes to the repository, and the
+    ##  workflow's token may only read unless it is given more here
+    permissions:
+      contents: write
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -54,8 +58,14 @@ jobs:
     - name: Build
       run: python ${{ github.workspace }}/cli.py build -c Release
 
-    - name: Package installer and sdk zip
-      run: python ${{ github.workspace }}/cli.py package -c Release -G "NSIS;ZIP"
+    - name: Package sdk zip
+      run: python ${{ github.workspace }}/cli.py package -c Release -G ZIP
+
+    ## the installer needs makensis on the runner and has not been made by a run yet: if it
+    ##  cannot be made the step is marked and the zip is still uploaded and attached
+    - name: Package installer
+      continue-on-error: true
+      run: python ${{ github.workspace }}/cli.py package -c Release -G NSIS
 
     - name: Upload Packages
       uses: actions/upload-artifact@v4

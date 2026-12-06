@@ -27,6 +27,7 @@ target_sources(OtherCsBindings PRIVATE
 
   ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/memory.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/type-interface.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/script-types.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/managed-object.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/native-function-manager.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/interop/other-host.cs

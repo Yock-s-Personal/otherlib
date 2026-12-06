@@ -16,7 +16,6 @@ set(OTHERLIB_EXTERN_INCLUDE_DIRS
   "${OTHERLIB_INCLUDE_DIR}/extern/glad"
   "${OTHERLIB_INCLUDE_DIR}/extern/assimp"
   "${OTHERLIB_INCLUDE_DIR}/extern/stb"
-  "${OTHERLIB_INCLUDE_DIR}/extern/mio"
   "${OTHERLIB_INCLUDE_DIR}/extern/dotnet"
   "${OTHERLIB_INCLUDE_DIR}/extern/entt"
   "${OTHERLIB_INCLUDE_DIR}/extern/sdl"

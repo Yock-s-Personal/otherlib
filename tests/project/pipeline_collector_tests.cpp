@@ -46,17 +46,11 @@ namespace other {
       return resolve_asset_path(kDefaultProjectPipeline).resolved;
     }
 
-    /// the engine's pipeline as it was written before it was a declaration
-    static filepath toml_pipeline() {
-      return resolve_asset_path("engine://resources/editor-assets/default-pipeline.toml").resolved;
-    }
-
-    /// the engine's default pipeline under another name, with changes made to its text: the
-    ///  declaration when the path is a .oass, the TOML one otherwise. a pipeline has a lot
-    ///  that must be right; this keeps all of it and alters only what a test is about
+    /// the engine's default pipeline under another name, with changes made to its text. a
+    ///  pipeline has a lot that must be right; this keeps all of it and alters only what a
+    ///  test is about
     void write_pipeline(const filepath& path, const std::string_view name, std::initializer_list<std::pair<std::string_view, std::string_view>> changes = {}) {
-      const bool declared = path.extension() == ".oass";
-      std::ifstream in(declared ? default_pipeline() : toml_pipeline(), std::ios::binary);
+      std::ifstream in(default_pipeline(), std::ios::binary);
       ASSERT_TRUE(in.is_open());
       std::stringstream buffer;
       buffer << in.rdbuf();
@@ -67,11 +61,7 @@ namespace other {
         ASSERT_NE(at, std::string::npos) << old_text;
         text.replace(at, old_text.size(), new_text);
       };
-      if (declared) {
-        replace("pipeline default-instancing", std::format("pipeline {}", name));
-      } else {
-        replace("name = \"default-instancing\"", std::format("name = \"{}\"", name));
-      }
+      replace("pipeline default-instancing", std::format("pipeline {}", name));
       for (const auto& [old_text, new_text] : changes) {
         replace(old_text, new_text);
       }
@@ -114,11 +104,11 @@ namespace other {
   }
 
   TEST_F(pipeline_collector_tests, the_rendering_table_is_read_as_it_is_written) {
-    write("game.toml", "[rendering]\nmain-pipeline = \"mine\"\npipelines = [ \"assets/pipelines/mine.toml\", \"engine://resources/editor-assets/default-pipeline.toml\" ]\n");
+    write("game.toml", "[rendering]\nmain-pipeline = \"mine\"\npipelines = [ \"assets/pipelines/mine.oass\", \"engine://resources/editor-assets/default-pipeline.oass\" ]\n");
 
     const opt<project_rendering_settings> settings = read_project_rendering_settings(project_file);
     ASSERT_TRUE(settings.has_value());
-    EXPECT_EQ(settings->pipelines, (ostd::vector<std::string>{ "assets/pipelines/mine.toml", "engine://resources/editor-assets/default-pipeline.toml" }));
+    EXPECT_EQ(settings->pipelines, (ostd::vector<std::string>{ "assets/pipelines/mine.oass", "engine://resources/editor-assets/default-pipeline.oass" }));
     EXPECT_EQ(settings->main_pipeline, "mine");
   }
 
@@ -129,11 +119,12 @@ namespace other {
   }
 
   TEST_F(pipeline_collector_tests, an_entry_is_found_the_way_any_asset_path_is) {
-    /// beside the project file, through a mount, from the working directory, and not at all
+    /// beside the project file, through a mount, from the working directory, and not at all.
+    ///  a file is only found here, not read: the third is one that is there
     write("game.toml",
-          "[rendering]\npipelines = [ \"assets/pipelines/mine.toml\", \"engine://resources/editor-assets/default-pipeline.toml\", "
-          "\"resources/editor-assets/test-pipeline.toml\", \"assets/pipelines/gone.toml\" ]\n");
-    write_pipeline("assets/pipelines/mine.toml", "mine");
+          "[rendering]\npipelines = [ \"assets/pipelines/mine.oass\", \"engine://resources/editor-assets/default-pipeline.oass\", "
+          "\"resources/ocmd/kinds.oass\", \"assets/pipelines/gone.oass\" ]\n");
+    write_pipeline("assets/pipelines/mine.oass", "mine");
 
     const opt<project_rendering_settings> settings = read_project_rendering_settings(project_file);
     ASSERT_TRUE(settings.has_value());
@@ -141,15 +132,17 @@ namespace other {
     const ostd::vector<filepath> files = project_pipeline_files(*settings, errors);
 
     ASSERT_EQ(files.size(), 3);
-    EXPECT_EQ(files[0], (project_folder / "assets/pipelines/mine.toml").lexically_normal());
-    EXPECT_EQ(files[1], (std::filesystem::current_path() / "resources/editor-assets/default-pipeline.toml").lexically_normal());
-    EXPECT_EQ(files[2], (std::filesystem::current_path() / "resources/editor-assets/test-pipeline.toml").lexically_normal());
+    EXPECT_EQ(files[0], (project_folder / "assets/pipelines/mine.oass").lexically_normal());
+    EXPECT_EQ(files[1], (std::filesystem::current_path() / "resources/editor-assets/default-pipeline.oass").lexically_normal());
+    EXPECT_EQ(files[2], (std::filesystem::current_path() / "resources/ocmd/kinds.oass").lexically_normal());
     ASSERT_EQ(errors.size(), 1);
-    EXPECT_TRUE(any_holds(errors, "'assets/pipelines/gone.toml' in 'game.toml' does not exist"));
+    EXPECT_TRUE(any_holds(errors, "'assets/pipelines/gone.oass' in 'game.toml' does not exist"));
   }
 
   TEST_F(pipeline_collector_tests, the_engine_default_collects_with_every_file_it_needs) {
+    /// a declaration, and so is what a project gets when it lists none
     const filepath root = default_pipeline();
+    EXPECT_EQ(root.extension(), ".oass");
     const pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
     ASSERT_TRUE(collection.success) << (collection.errors.empty() ? "" : collection.errors.front());
     ASSERT_EQ(collection.pipelines.size(), 1);
@@ -173,7 +166,7 @@ namespace other {
   }
 
   TEST_F(pipeline_collector_tests, a_projects_own_pipeline_collects_its_shaders_their_includes_and_its_seeds) {
-    write_pipeline("assets/pipelines/mine.toml", "mine",
+    write_pipeline("assets/pipelines/mine.oass", "mine",
                    {
                      { "engine://resources/basic-tonemap.frag", "shaders/tonemap.frag" },
                      { "engine://resources/smaa-search-tex.bin", "textures/search.bin" },
@@ -186,13 +179,14 @@ namespace other {
     write("assets/pipelines/shaders/parts/unused.glsl", "");
     write("assets/pipelines/textures/search.bin", "seed");
 
-    const filepath root = project_folder / "assets/pipelines/mine.toml";
+    const filepath root = project_folder / "assets/pipelines/mine.oass";
     const pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
     ASSERT_TRUE(collection.success) << (collection.errors.empty() ? "" : collection.errors.front());
     ASSERT_EQ(collection.pipelines.size(), 1);
 
     const collected_pipeline& pipeline = collection.pipelines.front();
     EXPECT_EQ(pipeline.name, "mine");
+    EXPECT_TRUE(std::filesystem::equivalent(pipeline.source, root)) << pipeline.source.string();
     const filepath shaders = project_folder / "assets/pipelines/shaders";
     EXPECT_TRUE(lists(pipeline.files, shaders / "tonemap.frag"));
     EXPECT_TRUE(lists(pipeline.files, shaders / "parts/curve.glsl"));
@@ -202,86 +196,41 @@ namespace other {
     /// what was replaced is not collected, and the engine's other shaders still are
     EXPECT_FALSE(lists(pipeline.files, environment_root() / "resources/basic-tonemap.frag"));
     EXPECT_TRUE(lists(pipeline.files, environment_root() / "resources/basic-shading.frag"));
-  }
-
-  TEST_F(pipeline_collector_tests, a_pipeline_written_as_a_declaration_collects_as_a_toml_one_does) {
-    /// the engine's default is one, and so is what a project gets when it lists none
-    EXPECT_EQ(default_pipeline().extension(), ".oass");
-
-    write_pipeline("assets/pipelines/mine.oass", "mine",
-                   {
-                     { "engine://resources/basic-tonemap.frag", "shaders/tonemap.frag" },
-                     { "engine://resources/smaa-search-tex.bin", "textures/search.bin" },
-                   });
-    write("assets/pipelines/shaders/tonemap.frag", "#include \"parts/curve.glsl\"\nvoid main() {}\n");
-    write("assets/pipelines/shaders/parts/curve.glsl", "");
-    write("assets/pipelines/textures/search.bin", "seed");
-
-    const filepath root = project_folder / "assets/pipelines/mine.oass";
-    const pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
-    ASSERT_TRUE(collection.success) << (collection.errors.empty() ? "" : collection.errors.front());
-    ASSERT_EQ(collection.pipelines.size(), 1);
-
-    const collected_pipeline& pipeline = collection.pipelines.front();
-    EXPECT_EQ(pipeline.name, "mine");
-    EXPECT_TRUE(std::filesystem::equivalent(pipeline.source, root)) << pipeline.source.string();
-    /// its own shader with what that includes, its own seed, and the engine's for the rest
-    EXPECT_TRUE(lists(pipeline.files, project_folder / "assets/pipelines/shaders/tonemap.frag"));
-    EXPECT_TRUE(lists(pipeline.files, project_folder / "assets/pipelines/shaders/parts/curve.glsl"));
-    EXPECT_TRUE(lists(pipeline.files, project_folder / "assets/pipelines/textures/search.bin"));
-    EXPECT_FALSE(lists(pipeline.files, environment_root() / "resources/basic-tonemap.frag"));
-    EXPECT_TRUE(lists(pipeline.files, environment_root() / "resources/basic-shading.frag"));
     EXPECT_TRUE(lists(pipeline.files, environment_root() / "resources/smaa-area-tex.bin"));
-
-    /// a file it names and does not have is said as it is for a TOML one
-    write_pipeline("assets/pipelines/no-shader.oass", "no-shader", { { "engine://resources/basic-tonemap.frag", "shaders/gone.frag" } });
-    const filepath no_shader = project_folder / "assets/pipelines/no-shader.oass";
-    const pipeline_collection missing = collect_pipelines(std::span{ &no_shader, 1 });
-    EXPECT_FALSE(missing.success);
-    EXPECT_TRUE(any_holds(missing.errors, "pipeline 'no-shader'"));
-    EXPECT_TRUE(any_holds(missing.errors, "'shaders/gone.frag' was not found"));
-
-    /// and both kinds of file are collected together, in the order given
-    write_pipeline("assets/pipelines/old.toml", "old");
-    const filepath both[] = { root, project_folder / "assets/pipelines/old.toml" };
-    const pipeline_collection together = collect_pipelines(both);
-    ASSERT_TRUE(together.success) << (together.errors.empty() ? "" : together.errors.front());
-    EXPECT_EQ(names_of(together.pipelines), (ostd::vector<std::string>{ "mine", "old" }));
   }
 
   TEST_F(pipeline_collector_tests, a_file_a_pipeline_needs_and_does_not_have_is_an_error) {
-    write_pipeline("assets/pipelines/no-shader.toml", "no-shader", { { "engine://resources/basic-tonemap.frag", "shaders/gone.frag" } });
-    write_pipeline("assets/pipelines/no-include.toml", "no-include", { { "engine://resources/basic-tonemap.frag", "shaders/tonemap.frag" } });
-    write_pipeline("assets/pipelines/no-seed.toml", "no-seed", { { "engine://resources/smaa-search-tex.bin", "textures/gone.bin" } });
+    write_pipeline("assets/pipelines/no-shader.oass", "no-shader", { { "engine://resources/basic-tonemap.frag", "shaders/gone.frag" } });
+    write_pipeline("assets/pipelines/no-include.oass", "no-include", { { "engine://resources/basic-tonemap.frag", "shaders/tonemap.frag" } });
+    write_pipeline("assets/pipelines/no-seed.oass", "no-seed", { { "engine://resources/smaa-search-tex.bin", "textures/gone.bin" } });
     write("assets/pipelines/shaders/tonemap.frag", "#include \"parts/gone.glsl\"\n");
 
-    filepath root = project_folder / "assets/pipelines/no-shader.toml";
+    filepath root = project_folder / "assets/pipelines/no-shader.oass";
     pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
     EXPECT_FALSE(collection.success);
     EXPECT_TRUE(collection.pipelines.empty());
     EXPECT_TRUE(any_holds(collection.errors, "pipeline 'no-shader': shader 'tonemap_pass_shader' file 'shaders/gone.frag' was not found"));
 
-    root = project_folder / "assets/pipelines/no-include.toml";
+    root = project_folder / "assets/pipelines/no-include.oass";
     collection = collect_pipelines(std::span{ &root, 1 });
     EXPECT_FALSE(collection.success);
     EXPECT_TRUE(any_holds(collection.errors, "pipeline 'no-include': 'tonemap.frag' includes 'parts/gone.glsl'"));
 
-    root = project_folder / "assets/pipelines/no-seed.toml";
+    root = project_folder / "assets/pipelines/no-seed.oass";
     collection = collect_pipelines(std::span{ &root, 1 });
     EXPECT_FALSE(collection.success);
     EXPECT_TRUE(any_holds(collection.errors, "pipeline 'no-seed': seed for texture 'smaa_search_texture' 'textures/gone.bin' was not found"));
   }
 
   TEST_F(pipeline_collector_tests, what_is_not_a_pipeline_is_an_error_and_not_an_assert) {
-    write("assets/pipelines/scene.toml", "asset-type = \"scene\"\nname = \"x\"\nversion = 1\n");
-    write("assets/pipelines/nameless.toml", "asset-type = \"rendering-pipeline\"\nversion = 1\n");
-    write("assets/pipelines/broken.toml", "asset-type = ");
-    write("assets/pipelines/pipeline.txt", "asset-type = \"rendering-pipeline\"\n");
-    /// a declaration that does not end, and one that declares no pipeline
+    write("assets/pipelines/pipeline.txt", "pipeline text { }\n");
+    /// a declaration that does not end, one that declares nothing, and one of another kind
     write("assets/pipelines/broken.oass", "pipeline broken {");
     write("assets/pipelines/empty.oass", "");
+    write("assets/pipelines/material.oass", "material gold { roughness = 0.3 }\n");
+    write("assets/pipelines/no-passes.oass", "pipeline bare { }\n");
 
-    for (const std::string_view name : { "scene.toml", "nameless.toml", "broken.toml", "pipeline.txt", "missing.toml", "broken.oass", "empty.oass" }) {
+    for (const std::string_view name : { "pipeline.txt", "missing.oass", "broken.oass", "empty.oass", "material.oass", "no-passes.oass" }) {
       const filepath root = project_folder / "assets/pipelines" / name;
       const pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
       EXPECT_FALSE(collection.success) << name;
@@ -289,26 +238,47 @@ namespace other {
     }
   }
 
-  TEST_F(pipeline_collector_tests, two_pipelines_of_one_name_are_an_error_and_one_file_listed_twice_is_not) {
-    write_pipeline("assets/pipelines/one.toml", "same");
-    write_pipeline("assets/pipelines/two.toml", "same");
+  TEST_F(pipeline_collector_tests, a_pipeline_written_as_toml_is_refused_and_told_what_to_be) {
+    /// what a pipeline once was, and the declaration's own text under that name
+    write("assets/pipelines/old.toml", "asset-type = \"rendering-pipeline\"\nname = \"old\"\nversion = 1\n");
+    write_pipeline("assets/pipelines/declared.toml", "declared");
 
-    const filepath one = project_folder / "assets/pipelines/one.toml";
-    const filepath two = project_folder / "assets/pipelines/two.toml";
+    for (const std::string_view name : { "old.toml", "declared.toml" }) {
+      const filepath root = project_folder / "assets/pipelines" / name;
+      const pipeline_collection collection = collect_pipelines(std::span{ &root, 1 });
+      EXPECT_FALSE(collection.success) << name;
+      EXPECT_TRUE(collection.pipelines.empty()) << name;
+      ASSERT_EQ(collection.errors.size(), 1) << name;
+      EXPECT_TRUE(collection.errors.front().contains(name)) << collection.errors.front();
+      EXPECT_TRUE(collection.errors.front().contains("write it as a file of declarations (.oass)")) << collection.errors.front();
+    }
+
+    /// and it refuses the ones beside it too, as any that cannot be read does
+    write_pipeline("assets/pipelines/mine.oass", "mine");
+    const filepath both[] = { project_folder / "assets/pipelines/mine.oass", project_folder / "assets/pipelines/old.toml" };
+    EXPECT_FALSE(collect_pipelines(both).success);
+  }
+
+  TEST_F(pipeline_collector_tests, two_pipelines_of_one_name_are_an_error_and_one_file_listed_twice_is_not) {
+    write_pipeline("assets/pipelines/one.oass", "same");
+    write_pipeline("assets/pipelines/two.oass", "same");
+
+    const filepath one = project_folder / "assets/pipelines/one.oass";
+    const filepath two = project_folder / "assets/pipelines/two.oass";
     const filepath clash[] = { one, two };
     const pipeline_collection clashing = collect_pipelines(clash);
     EXPECT_FALSE(clashing.success);
     EXPECT_TRUE(any_holds(clashing.errors, "two pipelines are named 'same'"));
 
-    const filepath twice[] = { one, project_folder / "assets/pipelines/../pipelines/one.toml" };
+    const filepath twice[] = { one, project_folder / "assets/pipelines/../pipelines/one.oass" };
     const pipeline_collection listed_twice = collect_pipelines(twice);
     EXPECT_TRUE(listed_twice.success);
     EXPECT_EQ(listed_twice.pipelines.size(), 1);
   }
 
   TEST_F(pipeline_collector_tests, several_pipelines_keep_the_order_they_were_given_in) {
-    write_pipeline("assets/pipelines/b.toml", "second");
-    const filepath roots[] = { default_pipeline(), project_folder / "assets/pipelines/b.toml" };
+    write_pipeline("assets/pipelines/b.oass", "second");
+    const filepath roots[] = { default_pipeline(), project_folder / "assets/pipelines/b.oass" };
     const pipeline_collection collection = collect_pipelines(roots);
     ASSERT_TRUE(collection.success);
     EXPECT_EQ(names_of(collection.pipelines), (ostd::vector<std::string>{ "default-instancing", "second" }));

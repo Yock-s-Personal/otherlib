@@ -1,5 +1,5 @@
 [driver]
-boot-file = "${other-directory}/resources/editor-assets/editor-boot.oasm"
+# no boot file: the project to open is given to the editor when it is started
 # vm-debug-mode = true
 plugins = []
 
@@ -42,10 +42,12 @@ watch-assets = true
 # game-ui-font = "engine://resources/fonts/BlexMonoNerdFont-Regular.ttf"
 ui-layout-ini = "${other-directory}/resources/ui/editor-layout.ini"
 imgui-font = "${other-directory}/resources/fonts/BlexMonoNerdFont-Regular.ttf"
-pipelines = [ "${other-directory}/resources/editor-assets/default-pipeline.toml" ]
+pipelines = [ "${other-directory}/resources/editor-assets/default-pipeline.oass" ]
 
 [ui]
 enable-environment-menu-bar = true
+# colours, spacing and fonts of the UI. a driver that names none looks as ImGui does
+theme = "${other-directory}/resources/editor-assets/theme.toml"
 
 [editor]
 # the camera of the Scene View: metres a second while flying, and degrees for each pixel

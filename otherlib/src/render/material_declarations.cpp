@@ -23,8 +23,7 @@ namespace other {
       return value.kind == ASSET_VALUE_INTEGER || value.kind == ASSET_VALUE_DECIMAL;
     }
 
-    /// as the TOML reader takes a value: a float, a whole number, true or false, or two to
-    ///  four numbers
+    /// a float, a whole number, true or false, or two to four numbers
     opt<material_value> value_from(const asset_value& given) {
       switch (given.kind) {
         case ASSET_VALUE_DECIMAL: return material_value::from(static_cast<float>(given.decimal));
@@ -130,13 +129,8 @@ namespace other {
     return text + "}\n";
   }
 
-  std::string material_file_text(const filepath& path, const material& mat, std::span<const std::string> first) {
-    const filepath extension = path.extension();
-    return extension == ".omat" || extension == ".toml" ? material_toml_text(mat, first) : material_declaration_text(mat, first);
-  }
-
   std::string write_material_file(const filepath& path, const material& mat, std::span<const std::string> first) {
-    const std::string text = material_file_text(path, mat, first);
+    const std::string text = material_declaration_text(mat, first);
     std::ofstream file{ path, std::ios::binary | std::ios::trunc };
     if (!file.is_open()) {
       return std::format("'{}' could not be opened to be written.", path.generic_string());

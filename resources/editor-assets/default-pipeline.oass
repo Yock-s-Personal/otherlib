@@ -1,5 +1,4 @@
-# the default pipeline. what the engine reads from this is what it reads from
-# default-pipeline.toml beside it, which a test holds it to field for field.
+# the default pipeline.
 # a pipeline is declared in the engine's own kinds (resources/ocmd/kinds.oass), which are
 # in every build that needs them without a 'use'
 
@@ -16,6 +15,8 @@ pipeline default-instancing {
   buffer camera_buffer                 uniform dynamic camera
   buffer light_buffer                  storage dynamic light
   buffer simulation_environment_buffer uniform dynamic simulation_environment
+  # every posed object's bone matrices for the frame; as large as the frame needs
+  buffer palette_buffer                storage dynamic palette
 
   # basic gbuffer
   texture color_texture    flat rgba16f
@@ -130,13 +131,15 @@ pipeline default-instancing {
   }
 
   # the per-draw ones are rings: one element for each draw, and no buffer of the pipeline's.
-  # material has no size: it is worked out from the material layout
+  # material has no size: it is worked out from the material layout. bone says where each
+  # instance of a draw has its pose in palette, so a pass that binds bone reads palette_buffer
   binding material               per-draw  storage
   binding model                  per-draw  uniform 6400
-  binding bone                   per-draw  uniform 6416
+  binding bone                   per-draw  uniform 1600
   binding camera                 per-frame uniform 208
   binding light                  per-frame storage 4800
   binding simulation_environment per-frame uniform 128
+  binding palette                per-frame storage
 
   # a buffer reaches a shader's block only through a 'read' (or, for the per-draw rings,
   # through a 'bind'): a per-frame 'bind' fills the buffer and attaches nothing. a block left
@@ -162,7 +165,9 @@ pipeline default-instancing {
     bind bone     { at = 1 }
     bind material { at = 2 }
     bind camera   { at = 3 }
+    bind palette  { at = 4 }
     read  camera_buffer    { at = 3 }
+    read  palette_buffer   { at = 4 }
     write color_texture    { attach = color }
     write normal_texture   { attach = color }
     write position_texture { attach = color }
@@ -180,10 +185,12 @@ pipeline default-instancing {
     bind light { at = 1 }
     # depth-only passes need the bone ring too or skinned meshes shadow/occlude in bind pose
     bind bone  { at = 2 }
+    bind palette { at = 5 }
     read  voxel_texture                 { as = "OE_voxel_tex"  at = 0 }
     read  simulation_environment_buffer { at = 3 }
     read  camera_buffer                 { at = 4 }
     read  light_buffer                  { at = 1 }
+    read  palette_buffer                { at = 5 }
     write voxel_texture                 { attach = color  as = "OE_voxel_tex"  at = 0 }
   }
 
@@ -194,9 +201,11 @@ pipeline default-instancing {
     size = [4096, 4096]
     bind model { at = 0 }
     bind bone  { at = 1 }
+    bind palette { at = 4 }
     read  camera_buffer                 { at = 2 }
     read  simulation_environment_buffer { at = 3 }
     read  light_buffer                  { at = 0 }
+    read  palette_buffer                { at = 4 }
     write ambient_shadow_map            { attach = depth }
   }
 
@@ -282,9 +291,11 @@ pipeline default-instancing {
     bind camera                 { at = 3 }
     bind light                  { at = 4 }
     bind simulation_environment { at = 5 }
+    bind palette                { at = 6 }
     read  camera_buffer                 { at = 3 }
     read  light_buffer                  { at = 4 }
     read  simulation_environment_buffer { at = 5 }
+    read  palette_buffer                { at = 6 }
     read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
     read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
     read  environment_map    { as = "OE_env_cubemap"  at = 2 }

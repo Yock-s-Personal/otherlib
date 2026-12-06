@@ -76,7 +76,7 @@ namespace other {
     prebuilt_assembly.clear();
     project_file_notice.reset();
     asked_scenes.clear();
-    failed_scenes.clear();
+    dropped_scenes.clear();
     script_resolve_root.clear();
 
     /// the project root mount anchors every canonical virtual path (=> stable_id) the
@@ -228,6 +228,15 @@ namespace other {
     }
 
     system->unload_plugins();
+
+    /// the answers were the project's. its assembly is gone, so nothing is made again
+    if (!subsystem<scripting_environment>::inert && subsystem<scripting_environment>::get() != nullptr) {
+      type_cache* types = subsystem<scripting_environment>::get()->get_dotnet_host().get_type_cache();
+      for (const script_type_choice& choice : type_choices) {
+        types->set_choice(choice.name, {});
+      }
+    }
+    type_choices.clear();
 
     /// the layers were the project's
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
@@ -412,6 +421,9 @@ namespace other {
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
     input_maps_listed = read_project_input_maps(table);
+    /// which assembly a type name means is taken as the file has it now: what was made
+    ///  from the other is made again
+    take_script_type_choices(table);
     /// and its physics layers, which every body is given again
     if (auto* physics = subsystem<physics_environment>::get(); physics != nullptr) {
       physics->set_layers(read_project_physics_layers(table));
@@ -466,7 +478,7 @@ namespace other {
         }
       }
       std::erase(asked_scenes, gone.name);
-      std::erase(failed_scenes, gone.name);
+      std::erase_if(dropped_scenes, [&gone](const dropped_scene& dropped) -> bool { return dropped.name == gone.name; });
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is no longer one of the project's.", gone.name);
     }
     if (starting_scene_id != 0 && !has_scene_id(starting_scene_id)) {
@@ -486,7 +498,9 @@ namespace other {
       renamed(entry.name);
     }
     std::ranges::for_each(asked_scenes, renamed);
-    std::ranges::for_each(failed_scenes, renamed);
+    for (dropped_scene& dropped : dropped_scenes) {
+      renamed(dropped.name);
+    }
     for (const auto& [was, is] : change->renamed) {
       CORE_LOG_INFO("[PROJECT] The project file changed on disk: the scene '{}' is now '{}'.", was, is);
     }
@@ -496,8 +510,8 @@ namespace other {
       std::error_code ec;
       if (!std::filesystem::is_regular_file(file, ec)) {
         CORE_LOG_ERROR("[PROJECT] The project file changed on disk: its new scene '{}' is not loaded, since there is no file '{}'.", added.name, added.path);
-        load_errors.push_back({ .subject = added.name, .message = std::format("there is no file '{}'", added.path) });
-        failed_scenes.push_back(added.name);
+        load_errors.push_back({ .subject = added.name, .message = std::format("there is no file '{}'", added.path), .kind = load_error_kind::SCENE });
+        dropped_scenes.push_back({ .name = added.name, .path = file });
         continue;
       }
 
@@ -557,23 +571,84 @@ namespace other {
     CORE_LOG_DEBUG(" - scene removed. all_scenes_unloaded: {}", all_scenes_unloaded);
   }
 
+  bool drop_project_scene(project_scene_lists lists, natural_t scene_id, const std::string_view reason) {
+    const auto dropped = std::ranges::find(lists.scenes, scene_id, &project::scene::scene_id);
+    if (dropped == lists.scenes.end()) {
+      return false;
+    }
+
+    CORE_LOG_ERROR("[PROJECT] Dropping scene '{}' ({}): {}", dropped->name, dropped->path.string(), reason);
+    lists.errors.push_back({ .subject = dropped->name, .message = std::string{ reason }, .kind = load_error_kind::SCENE });
+
+    if (lists.starting_scene_id == scene_id) {
+      CORE_LOG_ERROR("[PROJECT] Starting scene '{}' was dropped; no scene will be activated.", dropped->name);
+      lists.starting_scene_id = 0;
+    }
+
+    lists.dropped.push_back({ .name = dropped->name, .path = dropped->path });
+    lists.scenes.erase(dropped);
+    return true;
+  }
+
+  std::string retry_project_scene(project_scene_lists lists, const std::string_view name, std::span<const project_scene_name> listed, const std::string_view starting_scene) {
+    /// a name handed in from the list it is about to leave is copied first
+    const std::string scene_name{ name };
+    const auto dropped = std::ranges::find(lists.dropped, scene_name, &dropped_scene::name);
+    if (dropped == lists.dropped.end()) {
+      return std::format("the project dropped no scene '{}'", scene_name);
+    }
+
+    const auto its_error = [&scene_name](const load_error& said) -> bool {
+      return said.kind == load_error_kind::SCENE && said.subject == scene_name;
+    };
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(dropped->path, ec) || !serialization::is_scene_file_extension(dropped->path.extension().string())) {
+      /// still dropped, and what is said of it is what is wrong now
+      std::string why = std::format("there is no scene document '{}'", dropped->path.generic_string());
+      std::erase_if(lists.errors, its_error);
+      lists.errors.push_back({ .subject = scene_name, .message = why, .kind = load_error_kind::SCENE });
+      return why;
+    }
+
+    project::scene back = { .name = scene_name, .path = dropped->path, .scene_id = FNV(dropped->path.filename().stem().string()) };
+    /// a file that is loaded under another of the project's names is loaded for this one
+    if (const auto same = std::ranges::find(lists.scenes, back.scene_id, &project::scene::scene_id); same != lists.scenes.end()) {
+      back.scene_loaded = same->scene_loaded;
+      back.load_state = same->load_state;
+    }
+    if (lists.starting_scene_id == 0 && !starting_scene.empty() && starting_scene == scene_name) {
+      lists.starting_scene_id = back.scene_id;
+    }
+    lists.scenes.push_back(std::move(back));
+    /// in the order the file lists them, which is the order everything else goes by
+    const auto place = [&listed](const project::scene& entry) -> size_t {
+      return static_cast<size_t>(std::ranges::find(listed, entry.name, &project_scene_name::name) - listed.begin());
+    };
+    std::ranges::stable_sort(lists.scenes, [&place](const project::scene& a, const project::scene& b) -> bool { return place(a) < place(b); });
+
+    std::erase_if(lists.errors, its_error);
+    lists.dropped.erase(dropped);
+    return {};
+  }
+
   void project::drop_scene(natural_t scene_id, const std::string_view reason) {
-    auto it = std::ranges::find(scenes_in_project, scene_id, &scene::scene_id);
-    if (it == scenes_in_project.end()) {
-      return;
+    if (drop_project_scene({ .scenes = scenes_in_project, .dropped = dropped_scenes, .errors = load_errors, .starting_scene_id = starting_scene_id }, scene_id, reason)) {
+      recount_scenes();
     }
+  }
 
-    CORE_LOG_ERROR("[PROJECT] Dropping scene '{}' ({}): {}", it->name, it->path.string(), reason);
-    load_errors.push_back({ .subject = it->name, .message = std::string{ reason } });
-
-    if (starting_scene_id == scene_id) {
-      CORE_LOG_ERROR("[PROJECT] Starting scene '{}' was dropped; no scene will be activated.", it->name);
-      starting_scene_id = 0;
+  std::string project::retry_scene(const std::string_view name) {
+    PROFILE_SECTION("project::retry_scene");
+    const std::string scene_name{ name };
+    std::string why = retry_project_scene({ .scenes = scenes_in_project, .dropped = dropped_scenes, .errors = load_errors, .starting_scene_id = starting_scene_id }, scene_name, scene_names_read,
+                                          graph_description.starting_scene);
+    if (!why.empty()) {
+      CORE_LOG_ERROR("[PROJECT] The scene '{}' was not tried again: {}.", scene_name, why);
+      return why;
     }
-
-    failed_scenes.push_back(it->name);
-    scenes_in_project.erase(it);
+    CORE_LOG_INFO("[PROJECT] The scene '{}' is one of the project's again, and is loaded when it is wanted.", scene_name);
     recount_scenes();
+    return why;
   }
 
   void project::recount_scenes() {
@@ -638,7 +713,7 @@ namespace other {
     if (found != scenes_in_project.end()) {
       return found->load_state;
     }
-    return std::ranges::contains(failed_scenes, name) ? scene_load_state::FAILED : scene_load_state::UNKNOWN;
+    return std::ranges::contains(dropped_scenes, name, &dropped_scene::name) ? scene_load_state::FAILED : scene_load_state::UNKNOWN;
   }
 
   void project::set_scene_load_state(natural_t scene_id, scene_load_state load_state) {
@@ -668,7 +743,7 @@ namespace other {
     const bool prebuilt = !prebuilt_assembly.empty();
     const std::string subject = prebuilt ? prebuilt_assembly.string() : project_scripts.csproject_path.string();
     CORE_LOG_ERROR("[PROJECT] Dropping script project '{}': {}", subject, reason);
-    load_errors.push_back({ .subject = subject, .message = std::string{ reason } });
+    load_errors.push_back({ .subject = subject, .message = std::string{ reason }, .kind = load_error_kind::SCRIPT_PROJECT });
     script_project_failure = script_failure{
       .csproj_path = project_scripts.csproject_path,
       .reason = std::string{ reason },
@@ -703,7 +778,7 @@ namespace other {
 
     /// the load error a drop left behind is resolved too
     const std::string subject = script_project_failure->csproj_path.string();
-    std::erase_if(load_errors, [&subject](const load_error& e) -> bool { return e.subject == subject; });
+    std::erase_if(load_errors, [&subject](const load_error& e) -> bool { return e.kind == load_error_kind::SCRIPT_PROJECT && e.subject == subject; });
 
     project_scripts.csproject_path = script_project_failure->csproj_path;
     has_script_project = !project_scripts.csproject_path.empty();
@@ -948,11 +1023,31 @@ namespace other {
     return folders;
   }
 
+  void project::take_script_type_choices(const toml::table& table) {
+    PROFILE_SECTION("project::take_script_type_choices");
+    ostd::vector<std::string> problems;
+    type_choices = read_script_type_choices(table, &problems);
+    for (const std::string& problem : problems) {
+      CORE_LOG_WARN("[PROJECT] In the project file, {}.", problem);
+    }
+    if (subsystem<scripting_environment>::inert || subsystem<scripting_environment>::get() == nullptr) {
+      return;
+    }
+
+    ostd::vector<std::pair<std::string, std::string>> answers;
+    for (const script_type_choice& choice : type_choices) {
+      answers.emplace_back(choice.name, choice.assembly);
+    }
+    subsystem<scripting_environment>::get()->set_script_type_choices(answers);
+  }
+
   bool project::process_scripting_sections(const toml::table& table, driver_kernel* kernel) {
     PROFILE_SECTION("project::process_scripting_sections");
     lua_files = read_project_lua_files(table);
     lua_behavior_folders = read_project_lua_behavior_folders(table);
     input_maps_listed = read_project_input_maps(table);
+    /// before any script assembly of the project is loaded, so a name means its type from the first
+    take_script_type_choices(table);
     CORE_LOG_DEBUG("The project names {} Lua file(s) and {} folder(s) of Lua behaviors", lua_files.size(), lua_behavior_folders.size());
     /// a scene may be loaded before the project's Lua has run: a behaviour nobody has
     ///  yet is then kept by its name
@@ -1098,10 +1193,10 @@ namespace other {
     PROFILE_SECTION("project::read_graph_description");
     scene_graph_reading reading = read_scene_graph(table);
     /// read again for a file that changed: what was wrong before is said afresh
-    std::erase_if(load_errors, [](const load_error& said) -> bool { return said.subject == "scene graph"; });
+    std::erase_if(load_errors, [](const load_error& said) -> bool { return said.kind == load_error_kind::SCENE_GRAPH; });
     for (const std::string& problem : reading.problems) {
       CORE_LOG_ERROR("[PROJECT] The scene graph: {}.", problem);
-      load_errors.push_back({ .subject = "scene graph", .message = problem });
+      load_errors.push_back({ .subject = "scene graph", .message = problem, .kind = load_error_kind::SCENE_GRAPH });
     }
     for (const std::string& note : reading.notes) {
       CORE_LOG_WARN("[PROJECT] The scene graph: {}.", note);

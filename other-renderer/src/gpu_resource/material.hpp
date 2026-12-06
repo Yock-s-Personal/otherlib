@@ -66,13 +66,10 @@ namespace other {
     bool success() const { return mat.has_value(); }
   };
 
-  /// pure toml parse, engine-free (no subsystems); texture slot paths come back verbatim -
-  ///  resolving them against the file's directory is the loader's job
-  material_parse_result parse_material_toml(const filepath& path);
-
-  /// a material from its file, whatever the file is: TOML when it is named .omat or .toml,
-  ///  and any other a file of declarations, read by what set_material_declarations_reader
-  ///  was given. safe on any thread, as the TOML reader is
+  /// a material from its file: a file of declarations, read by what
+  ///  set_material_declarations_reader was given. texture slot paths come back as written:
+  ///  resolving them against the file's directory is the loader's job. a .omat or a .toml
+  ///  is the TOML a material once was, and is refused
   material_parse_result read_material_file(const filepath& path);
 
   /// the same parameters with the same values, and the same textures by their paths:
@@ -88,11 +85,6 @@ namespace other {
   ostd::vector<std::string> material_param_order(const material& mat, std::span<const std::string> first = {});
   /// its texture slots that have a path, by name. a slot whose name was not kept is left out
   ostd::vector<std::string> material_texture_order(const material& mat);
-
-  /// the material as a .omat file: what parse_material_toml reads back as the same
-  ///  material. first is the order a pipeline's layout has the parameters in. comments
-  ///  the file had are not kept: a material holds none
-  std::string material_toml_text(const material& mat, std::span<const std::string> first = {});
 
   using material_declarations_reader = material_parse_result (*)(const filepath& path);
   /// the renderer cannot read a file of declarations itself: the command language is above

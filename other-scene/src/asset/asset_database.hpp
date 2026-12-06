@@ -42,13 +42,13 @@ namespace other {
     bool folder = false;
     /// EMPTY for a folder, and for a file of no kind the engine knows
     asset::type kind = asset::EMPTY;
-    /// under its root, with forward slashes: "assets/materials/gold.omat"
+    /// under its root, with forward slashes: "assets/materials/gold.oass"
     std::string path = "";
     uintmax_t size = 0;
     /// when it was last written, as the file system counts it. only to tell a change by
     int64_t modified = 0;
 
-    /// its last part: "gold.omat"
+    /// its last part: "gold.oass"
     std::string_view name() const;
     /// the folder it is in, under its root. empty at the top
     std::string_view parent() const;
@@ -124,9 +124,9 @@ namespace other {
     ostd::vector<const asset_entry*> list(const asset_query& query) const;
 
     filepath file_of(const asset_entry& entry) const;
-    /// as a scene writes it: "test-project://assets/materials/gold.omat"
+    /// as a scene writes it: "test-project://assets/materials/gold.oass"
     std::string written(const asset_entry& entry) const;
-    /// under its mount: "test-project/assets/materials/gold.omat"
+    /// under its mount: "test-project/assets/materials/gold.oass"
     std::string mount_path(const asset_entry& entry) const;
 
     /// how a file is asked what it refers to. unset, nothing refers to anything

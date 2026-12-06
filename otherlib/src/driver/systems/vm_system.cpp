@@ -3,6 +3,8 @@
  **/
 #include "driver/systems/vm_system.hpp"
 
+#include "core/engine_stats.hpp"
+
 #include "driver/driver.hpp"
 #include "scripting/script_waits.hpp"
 #include "vm/builtin_command_devices.hpp"
@@ -92,6 +94,7 @@ namespace other {
     {
       PROFILE_SECTION("vm_system::tick--execute_instructions");
       const uint32_t executed = vm::run_frame(&core_device, instruction_budget);
+      OTHER_STAT_COUNT("vm.instructions", executed);
       if (executed > 0 && vm::has_flag(&core_device, other_command_device::VM_ERROR)) {
         CORE_LOG_ERROR("VM encountered an error");
       }

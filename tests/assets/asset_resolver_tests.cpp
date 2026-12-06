@@ -14,6 +14,8 @@
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
 
+#include "render/pipeline_declarations.hpp"
+
 #include "asset/asset_resolver.hpp"
 #include "other_test.hpp"
 
@@ -415,58 +417,56 @@ namespace other {
    protected:
     void SetUp() override {
       asset_resolver_tests::SetUp();
+      /// a material is a file of declarations
+      register_declaration_readers();
       std::filesystem::create_directories(proj_root / "materials");
       std::filesystem::create_directories(proj_root / "textures");
       std::filesystem::create_directories(proj_root / "scenes");
       write_file(proj_root / "textures" / "hull.png", "not a real png");
-      write_file(omat_path(), omat_toml("../textures/hull.png"));
+      write_file(material_path(), material_text("../textures/hull.png"));
     }
 
-    filepath omat_path() const { return proj_root / "materials" / "hull.omat"; }
+    filepath material_path() const { return proj_root / "materials" / "hull.oass"; }
 
-    static std::string omat_toml(const std::string_view texture_uri) {
+    static std::string material_text(const std::string_view texture_uri) {
       return std::format(
-        "asset-type = \"material\"\n"
-        "name = \"hull\"\n"
-        "\n"
-        "[params]\n"
-        "base_color = [0.8, 0.85, 0.9, 1.0]\n"
-        "roughness = 0.35\n"
-        "\n"
-        "[textures]\n"
-        "base_color = \"{}\"\n",
+        "material hull {{\n"
+        "  base_color = [0.8, 0.85, 0.9, 1.0]\n"
+        "  roughness = 0.35\n"
+        "  map base_color \"{}\"\n"
+        "}}\n",
         texture_uri);
     }
   };
 
   TEST_F(material_manifest_tests, material_declares_texture_edge) {
     asset_resolver resolver;
-    const std::array roots{ omat_path() };
+    const std::array roots{ material_path() };
     dependency_snapshot snap = resolver.resolve(roots);
 
     ASSERT_EQ(snap.nodes.size(), 2u);
-    const dependency_snapshot::node* material_node = snap.find(stable_of(omat_path()));
+    const dependency_snapshot::node* material_node = snap.find(stable_of(material_path()));
     const dependency_snapshot::node* texture_node = snap.find(stable_of(proj_root / "textures" / "hull.png"));
     ASSERT_NE(material_node, nullptr);
     ASSERT_NE(texture_node, nullptr);
     EXPECT_EQ(material_node->type, asset::MATERIAL);
     EXPECT_EQ(texture_node->type, asset::TEXTURE);
 
-    /// leaves first: [hull.png] -> [hull.omat]
+    /// leaves first: [hull.png] -> [hull.oass]
     ASSERT_EQ(snap.topo_layers.size(), 2u);
-    EXPECT_EQ(snap.nodes[snap.topo_layers[1][0]].stable_id, stable_of(omat_path()));
+    EXPECT_EQ(snap.nodes[snap.topo_layers[1][0]].stable_id, stable_of(material_path()));
   }
 
   TEST_F(material_manifest_tests, missing_texture_ref_skips_edge) {
-    write_file(omat_path(), omat_toml("../textures/does-not-exist.png"));
+    write_file(material_path(), material_text("../textures/does-not-exist.png"));
 
     asset_resolver resolver;
-    const std::array roots{ omat_path() };
+    const std::array roots{ material_path() };
     dependency_snapshot snap = resolver.resolve(roots);
 
     /// dangling texture refs are data errors: warn + skip, the material still resolves
     EXPECT_EQ(snap.nodes.size(), 1u);
-    EXPECT_NE(snap.find(stable_of(omat_path())), nullptr);
+    EXPECT_NE(snap.find(stable_of(material_path())), nullptr);
   }
 
   TEST_F(material_manifest_tests, scene_material_texture_chain_resolves_in_layers) {
@@ -481,7 +481,7 @@ namespace other {
                                   "\n"
                                   "[objects.components.render]\n"
                                   "material_asset_id = \"{}\"\n",
-                                  omat_path().generic_string()));
+                                  material_path().generic_string()));
 
     asset_resolver resolver;
     const std::array roots{ scene };
@@ -492,7 +492,7 @@ namespace other {
     ASSERT_EQ(snap.nodes.size(), 3u);
     ASSERT_EQ(snap.topo_layers.size(), 3u);
     EXPECT_EQ(snap.nodes[snap.topo_layers[0][0]].stable_id, stable_of(proj_root / "textures" / "hull.png"));
-    EXPECT_EQ(snap.nodes[snap.topo_layers[1][0]].stable_id, stable_of(omat_path()));
+    EXPECT_EQ(snap.nodes[snap.topo_layers[1][0]].stable_id, stable_of(material_path()));
     EXPECT_EQ(snap.nodes[snap.topo_layers[2][0]].stable_id, stable_of(scene));
   }
 

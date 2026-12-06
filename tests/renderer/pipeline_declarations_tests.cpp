@@ -130,35 +130,137 @@ namespace other {
     filepath sandbox;
   };
 
-  TEST_F(pipeline_declarations_tests, the_default_pipeline_declared_is_the_default_pipeline_of_the_toml) {
-    const pipeline_definition from_toml = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.toml");
+  TEST_F(pipeline_declarations_tests, the_default_pipeline_is_read_whole) {
     /// through the renderer's own reader, as the asset handler reads it
     const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
-    ASSERT_EQ(from_toml.name, "default-instancing");
-    ASSERT_FALSE(declared.name.empty());
-
-    const ostd::vector<std::string> expected = lines_of(from_toml);
-    const ostd::vector<std::string> found = lines_of(declared);
-    for (size_t i = 0; i < std::min(expected.size(), found.size()); ++i) {
-      EXPECT_EQ(found[i], expected[i]) << "line " << i;
-    }
-    EXPECT_EQ(found.size(), expected.size());
-    /// enough was held for the comparison to mean something
-    EXPECT_GT(expected.size(), 150);
-
-    /// each is found against its own file, and both files are in one folder
+    ASSERT_EQ(declared.name, "default-instancing");
     EXPECT_EQ(declared.source_path.filename(), "default-pipeline.oass");
-    EXPECT_EQ(declared.source_path.parent_path(), from_toml.source_path.parent_path());
     EXPECT_TRUE(validate_pipeline_definition(declared).valid);
+
+    EXPECT_EQ(declared.version, 1u);
+    EXPECT_EQ(declared.display_texture_name, "smaa_texture");
+    EXPECT_EQ(declared.buffers.size(), 4u);
+    EXPECT_EQ(declared.textures.size(), 20u);
+    EXPECT_EQ(declared.shaders.size(), 17u);
+    EXPECT_EQ(declared.passes.size(), 16u);
+    EXPECT_EQ(declared.required_tags.size(), 4u);
+    ASSERT_TRUE(declared.materials.has_value());
+    EXPECT_EQ(declared.materials->params.size(), 4u);
+    EXPECT_EQ(declared.materials->texture_slots.size(), 2u);
+    /// every part of it came to something: none was dropped on the way
+    EXPECT_GT(lines_of(declared).size(), 150);
+
+    /// what it leaves unsaid is what the renderer has for it
+    for (const pipeline_texture_definition& texture : declared.textures) {
+      EXPECT_EQ(texture.mip_levels, 1u) << texture.name;
+      EXPECT_FALSE(texture.generate_mips) << texture.name;
+      EXPECT_EQ(texture.tag, resource_tag::none()) << texture.name;
+    }
+    for (const pipeline_pass_definition& pass : declared.passes) {
+      EXPECT_EQ(pass.samples, 1u) << pass.name;
+      for (const pipeline_resource_reference& input : pass.inputs) {
+        EXPECT_EQ(input.mip_level, 0u) << pass.name << " reads " << input.resource_name;
+      }
+      for (const pipeline_resource_reference& output : pass.outputs) {
+        EXPECT_EQ(output.mip_level, 0u) << pass.name << " writes " << output.resource_name;
+      }
+    }
+
+    /// two reads of the one file are the one definition
+    const pipeline_definition again = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    EXPECT_EQ(lines_of(again), lines_of(declared));
+  }
+
+  TEST_F(pipeline_declarations_tests, a_texture_says_how_many_mips_it_has) {
+    const opt<pipeline_definition> every = read_pipeline_declarations(changed("every.oass", "seed = \"engine://resources/smaa-search-tex.bin\"", "seed = \"engine://resources/smaa-search-tex.bin\"  mips = 0"));
+    ASSERT_TRUE(every.has_value());
+    const auto search = std::ranges::find(every->textures, "smaa_search_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(search, every->textures.end());
+    EXPECT_EQ(search->mip_levels, 0u);
+    EXPECT_FALSE(search->generate_mips);
+    /// and no other texture got them
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 19);
+
+    const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
+    ASSERT_TRUE(four.has_value());
+    const auto shaded = std::ranges::find(four->textures, "shaded_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(shaded, four->textures.end());
+    EXPECT_EQ(shaded->mip_levels, 4u);
+    EXPECT_TRUE(shaded->use_window_size);
+
+    EXPECT_FALSE(read_pipeline_declarations(changed("fewer.oass", "seed = \"engine://resources/smaa-search-tex.bin\"", "seed = \"engine://resources/smaa-search-tex.bin\"  mips = -1")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("worded.oass", "seed = \"engine://resources/smaa-search-tex.bin\"", "seed = \"engine://resources/smaa-search-tex.bin\"  mips = \"all\"")).has_value());
+  }
+
+  TEST_F(pipeline_declarations_tests, a_texture_says_whether_its_mips_are_made) {
+    const opt<pipeline_definition> made = read_pipeline_declarations(changed("made.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  make-mips = true"));
+    ASSERT_TRUE(made.has_value());
+    const auto area = std::ranges::find(made->textures, "smaa_area_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(area, made->textures.end());
+    EXPECT_TRUE(area->generate_mips);
+    EXPECT_EQ(area->mip_levels, 1u);
+    EXPECT_EQ(std::ranges::count(made->textures, true, &pipeline_texture_definition::generate_mips), 1);
+
+    const opt<pipeline_definition> said_not = read_pipeline_declarations(changed("not.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  make-mips = false"));
+    ASSERT_TRUE(said_not.has_value());
+    EXPECT_EQ(std::ranges::count(said_not->textures, true, &pipeline_texture_definition::generate_mips), 0);
+  }
+
+  TEST_F(pipeline_declarations_tests, a_texture_says_its_tag) {
+    const opt<pipeline_definition> tagged = read_pipeline_declarations(changed("tagged.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  tag = shadow_atlas"));
+    ASSERT_TRUE(tagged.has_value());
+    const auto area = std::ranges::find(tagged->textures, "smaa_area_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(area, tagged->textures.end());
+    EXPECT_EQ(area->tag, resource_tag_from_string("shadow_atlas"));
+    EXPECT_NE(area->tag, resource_tag::none());
+    /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
+    EXPECT_EQ(tagged->required_tags.size(), 4u);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 19);
+  }
+
+  TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
+    const opt<pipeline_definition> sampled = read_pipeline_declarations(changed("sampled.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 4"));
+    ASSERT_TRUE(sampled.has_value());
+    const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
+    ASSERT_NE(shadows, sampled->passes.end());
+    EXPECT_EQ(shadows->samples, 4u);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 15);
+
+    EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());
+  }
+
+  TEST_F(pipeline_declarations_tests, a_read_and_a_write_say_which_mip) {
+    const opt<pipeline_definition> read_at = read_pipeline_declarations(changed("read.oass", "read  tonemapped_texture { as = \"OE_color\"  at = 0 }", "read  tonemapped_texture { as = \"OE_color\"  at = 0  mip = 2 }"));
+    ASSERT_TRUE(read_at.has_value());
+    const auto edges = std::ranges::find(read_at->passes, "smaa-edges", &pipeline_pass_definition::name);
+    ASSERT_NE(edges, read_at->passes.end());
+    ASSERT_EQ(edges->inputs.size(), 1u);
+    EXPECT_EQ(edges->inputs.front().mip_level, 2u);
+    ASSERT_EQ(edges->outputs.size(), 1u);
+    EXPECT_EQ(edges->outputs.front().mip_level, 0u);
+
+    const opt<pipeline_definition> written_at = read_pipeline_declarations(changed("write.oass", "write smaa_edge_texture  { attach = color }", "write smaa_edge_texture  { attach = color  mip = 1 }"));
+    ASSERT_TRUE(written_at.has_value());
+    const auto written = std::ranges::find(written_at->passes, "smaa-edges", &pipeline_pass_definition::name);
+    ASSERT_NE(written, written_at->passes.end());
+    ASSERT_EQ(written->outputs.size(), 1u);
+    EXPECT_EQ(written->outputs.front().mip_level, 1u);
+    EXPECT_EQ(written->outputs.front().attachment, framebuffer::COLOR);
+    EXPECT_EQ(written->inputs.front().mip_level, 0u);
+
+    /// a buffer has no levels
+    EXPECT_FALSE(read_pipeline_declarations(changed("buffer.oass", "read  camera_buffer    { at = 3 }", "read  camera_buffer    { at = 3  mip = 1 }")).has_value());
   }
 
   TEST_F(pipeline_declarations_tests, the_asset_handler_is_told_what_a_file_of_declarations_declares) {
     EXPECT_EQ(asset::get_type_from_extension(".oass"), asset::ASSET_DECLARATION);
     EXPECT_EQ(asset::get_type_from_declaration("resources/editor-assets/default-pipeline.oass"), asset::RENDERING_PIPELINE);
     EXPECT_EQ(asset::get_name_from_declaration("resources/editor-assets/default-pipeline.oass"), "default-instancing");
-    /// a TOML declaration is told as it was
-    EXPECT_EQ(asset::get_type_from_declaration("resources/editor-assets/default-pipeline.toml"), asset::RENDERING_PIPELINE);
-    EXPECT_EQ(asset::get_name_from_declaration("resources/editor-assets/default-pipeline.toml"), "default-instancing");
+    /// a .toml is no asset by its ending: the TOML a pipeline once was is not looked into
+    EXPECT_EQ(asset::get_type_from_extension(".toml"), asset::EMPTY);
+    EXPECT_EQ(asset::get_type_from_extension(".omat"), asset::EMPTY);
+    EXPECT_EQ(asset::get_type_of_file(write_file("old.toml", "asset-type = \"rendering-pipeline\"\nname = \"old\"\n")), asset::EMPTY);
 
     const opt<asset::declared> described = describe_declarations("resources/editor-assets/default-pipeline.oass");
     ASSERT_TRUE(described.has_value());
@@ -183,6 +285,8 @@ namespace other {
     EXPECT_FALSE(read_pipeline_declarations(changed("uniform.oass", "set OE_gamma 2.2", "set OE_gamma \"bright\"")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("default.oass", "param roughness      { type = float  default = 1.0 }", "param roughness      { type = float  default = [1.0, 2.0] }")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("clear-color.oass", "clear-color = [0.0, 0.0, 0.0, 0.0]", "clear-color = [0.0, 0.0]")).has_value());
+    /// the bone block as it was, a draw's whole pose: the engine no longer fills that
+    EXPECT_FALSE(read_pipeline_declarations(changed("old-bone.oass", "binding bone                   per-draw  uniform 1600", "binding bone                   per-draw  uniform 6416")).has_value());
     /// and through the renderer's reader a refusal is a definition with no name
     const pipeline_definition refused = read_pipeline_definition_from_file(changed("refused.oass", "with voxel_dim 128", "with voxel_size 128"));
     EXPECT_TRUE(refused.name.empty());
@@ -211,14 +315,23 @@ namespace other {
     EXPECT_FALSE(pipeline_from_footprint(empty, "empty.oass").has_value());
   }
 
-  TEST_F(pipeline_declarations_tests, with_no_reader_a_file_of_declarations_is_refused_and_toml_is_read) {
+  TEST_F(pipeline_declarations_tests, with_no_reader_a_file_of_declarations_is_refused) {
     set_pipeline_declarations_reader(nullptr);
     asset::set_declaration_describer(nullptr);
     EXPECT_TRUE(read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass").name.empty());
     EXPECT_EQ(asset::get_type_from_declaration("resources/editor-assets/default-pipeline.oass"), asset::EMPTY);
-    EXPECT_EQ(read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.toml").name, "default-instancing");
     register_declaration_readers();
     EXPECT_EQ(read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass").name, "default-instancing");
+  }
+
+  TEST_F(pipeline_declarations_tests, a_pipeline_written_as_toml_is_refused) {
+    /// what a pipeline once was, and the declaration's own text under that name
+    const filepath old = write_file("old-pipeline.toml", "asset-type = \"rendering-pipeline\"\nname = \"old\"\nversion = 1\n");
+    const pipeline_definition refused = read_pipeline_definition_from_file(old);
+    EXPECT_TRUE(refused.name.empty());
+    EXPECT_TRUE(refused.passes.empty());
+    const pipeline_definition named_toml = read_pipeline_definition_from_file(changed("declared.toml", "set OE_exposure 0.6", "set OE_exposure 0.6"));
+    EXPECT_TRUE(named_toml.name.empty());
   }
 
 }  // namespace other

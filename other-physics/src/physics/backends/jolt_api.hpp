@@ -20,6 +20,8 @@ namespace other {
 
   /// per-world backend state (system + listener + this world's body map); defined in the .cpp
   struct jolt_world;
+  /// jolt's own profiler and what is read out of it; defined in the .cpp
+  struct jolt_profile;
 
   class jolt_api : public physics_api {
    public:
@@ -85,9 +87,14 @@ namespace other {
     void add_impulse(natural_t world_id, physics_world* world, physics_body* body, const glm::vec3& impulse) override;
     void add_torque(natural_t world_id, physics_world* world, physics_body* body, const glm::vec3& torque) override;
 
+    /// jolt's chart, profile_chart_jolt.html, of the step after this
+    bool write_profile_chart() override;
+
    private:
     JPH::TempAllocator* temp_allocator = nullptr;
     JPH::JobSystemThreadPool* job_system = nullptr;
+    /// there only when physics.jolt-profiler is set
+    jolt_profile* profile = nullptr;
 
     /// what each of jolt's layer numbers stands for; the three filters below read it
     jolt_layer_table* layer_table = nullptr;

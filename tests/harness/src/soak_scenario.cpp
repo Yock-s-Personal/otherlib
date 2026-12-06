@@ -23,6 +23,8 @@ namespace other {
     scene_cycle = config.get_value<ostd::vector<std::string>>("harness.soak.scene-cycle", {});
     max_live_allocation_growth = config.get_value<size_t>("harness.soak.max-live-allocation-growth", max_live_allocation_growth);
     max_used_memory_growth_bytes = config.get_value<size_t>("harness.soak.max-used-memory-growth-bytes", max_used_memory_growth_bytes);
+    max_private_bytes_growth = config.get_value<size_t>("harness.soak.max-private-bytes-growth", max_private_bytes_growth);
+    private_bytes_window_seconds = config.get_value<double>("harness.soak.private-bytes-window-seconds", private_bytes_window_seconds);
     report_path = config.get_value<std::string>("harness.soak.report-path", report_path);
 
     if (warmup_seconds >= duration_seconds) {
@@ -54,7 +56,7 @@ namespace other {
     double elapsed = elapsed_now();
 
     if (elapsed >= next_sample_at) {
-      take_sample(elapsed);
+      take_sample(host, elapsed);
       next_sample_at += sample_interval_seconds;
     }
 
@@ -65,7 +67,7 @@ namespace other {
 
     if (elapsed >= duration_seconds) {
       CORE_LOG_INFO("[SOAK] duration reached after {} frames, shutting down", frame_index);
-      take_sample(elapsed);
+      take_sample(host, elapsed);
       finishing = true;
       return false;
     }
@@ -79,7 +81,10 @@ namespace other {
     CORE_LOG_INFO("[SOAK] scene activated: {:#x} (activation #{})", scene_id, scenes_activated);
   }
 
-  void soak_scenario::take_sample(double elapsed) {
+  void soak_scenario::take_sample(driver& host, double elapsed) {
+    /// the Console keeps the last lines logged whether its window is drawn or not, each
+    ///  an allocation or more: emptied here, a line logged is not counted as growth
+    host.get_event_system()->trigger_event("console.clear");
     memory_sample sample = take_memory_sample(elapsed, frame_index);
     samples.push_back(sample);
     CORE_LOG_INFO("[SOAK] t={:.1f}s frame={} | arena live={} used={} KiB | process ws={} MiB",
@@ -119,9 +124,12 @@ namespace other {
     std::string verdict_reason;
     int64_t live_growth = 0;
     int64_t used_growth = 0;
+    const opt<int64_t> private_growth = private_bytes_growth(samples, warmup_seconds, private_bytes_window_seconds);
 
     if (samples.size() < 2 || baseline == nullptr || baseline == &samples.back()) {
       verdict_reason = "insufficient samples after warmup; run longer or lower warmup-seconds";
+    } else if (!private_growth.has_value()) {
+      verdict_reason = std::format("too short to judge private bytes: two windows of {}s are needed after warmup", private_bytes_window_seconds);
     } else {
       const memory_sample& final_sample = samples.back();
       live_growth = static_cast<int64_t>(final_sample.arena_live_allocations) - static_cast<int64_t>(baseline->arena_live_allocations);
@@ -129,9 +137,10 @@ namespace other {
 
       bool live_ok = live_growth <= static_cast<int64_t>(max_live_allocation_growth);
       bool used_ok = used_growth <= static_cast<int64_t>(max_used_memory_growth_bytes);
-      pass = live_ok && used_ok;
-      verdict_reason = std::format("post-warmup growth: {} live allocations (max {}), {} bytes used (max {})",
-                                   live_growth, max_live_allocation_growth, used_growth, max_used_memory_growth_bytes);
+      bool private_ok = *private_growth <= static_cast<int64_t>(max_private_bytes_growth);
+      pass = live_ok && used_ok && private_ok;
+      verdict_reason = std::format("post-warmup growth: {} live allocations (max {}), {} bytes used (max {}), {} private bytes (max {})",
+                                   live_growth, max_live_allocation_growth, used_growth, max_used_memory_growth_bytes, *private_growth, max_private_bytes_growth);
     }
 
     json::json report;
@@ -145,11 +154,14 @@ namespace other {
       { "scene-cycle-seconds", scene_cycle_seconds },
       { "max-live-allocation-growth", max_live_allocation_growth },
       { "max-used-memory-growth-bytes", max_used_memory_growth_bytes },
+      { "max-private-bytes-growth", max_private_bytes_growth },
+      { "private-bytes-window-seconds", private_bytes_window_seconds },
     };
     report["frames"] = frame_index;
     report["scene-activations"] = scenes_activated;
     report["live-allocation-growth"] = live_growth;
     report["used-memory-growth-bytes"] = used_growth;
+    report["private-bytes-growth"] = private_growth.value_or(0);
 
     auto sample_to_json = [](const memory_sample& sample) {
       return json::json{

@@ -13,9 +13,9 @@
 
 namespace other {
 
-  /// the pipeline a footprint holds, as the renderer takes one: the definition the TOML reader
-  ///  fills. empty, with why in the log, when the footprint is not a pipeline the renderer can
-  ///  take. source is the file it was declared in, which its shaders are found against
+  /// the pipeline a footprint holds, as the renderer takes one. empty, with why in the log,
+  ///  when the footprint is not a pipeline the renderer can take. source is the file it was
+  ///  declared in, which its shaders are found against
   opt<pipeline_definition> pipeline_from_footprint(const footprint_node& footprint, const filepath& source);
 
   /// the pipeline a file of declarations declares, compiled as it is read: held to its

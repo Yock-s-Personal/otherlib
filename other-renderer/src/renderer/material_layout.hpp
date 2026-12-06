@@ -13,7 +13,7 @@
 
 namespace other {
 
-  /// material block layout a render pipeline declares in its TOML ([materials.layout]); pipeline
+  /// material block layout a render pipeline declares (its material-layout); pipeline
   ///  owns the GLSL/ABI, so offsets + element size are computed std430 here, not hand-maintained
   struct material_layout {
     struct param {

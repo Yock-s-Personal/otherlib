@@ -17,7 +17,7 @@ j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
 model_asset_id = "engine://resources/models/floor.fbx"
-material_asset_id = "test-project://assets/materials/floor.omat"
+material_asset_id = "test-project://assets/materials/floor.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
 [objects.components.physics]
@@ -55,7 +55,7 @@ j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
 model_asset_id = "engine://resources/models/spinning-torus.fbx"
-material_asset_id = "test-project://assets/materials/gold.omat"
+material_asset_id = "test-project://assets/materials/gold.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
 [objects.components.physics]
@@ -93,7 +93,7 @@ j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
 model_asset_id = "engine://resources/models/spinning-torus.fbx"
-material_asset_id = "test-project://assets/materials/glass.omat"
+material_asset_id = "test-project://assets/materials/glass.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
 [objects.components.physics]
@@ -134,7 +134,7 @@ behaviors = [ "TestBehavior" ]
 rotation_speed = 90.0
 [objects.components.render]
 model_asset_id = "engine://resources/models/Rumba-Dancing.fbx"
-material_asset_id = "test-project://assets/materials/donut.omat"
+material_asset_id = "test-project://assets/materials/donut.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
 [objects.components.animation]

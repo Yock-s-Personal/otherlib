@@ -307,6 +307,14 @@ namespace other {
     }
   }
 
+  bool asset_system::load_again(const filepath& path) {
+    OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
+    PROFILE_SECTION("asset_system::load_again");
+    const bool begun = asset_mgr->load_again(path);
+    push_watch_filters();
+    return begun;
+  }
+
   void asset_system::push_watch_filters() {
     OTHER_ASSERT(asset_mgr != nullptr, "Asset manager is not initialized in driver.");
     auto* fs = subsystem<file_system>::get();

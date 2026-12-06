@@ -15,6 +15,7 @@
 
 #include "project/project_file_changes.hpp"
 #include "project/scene_transitions.hpp"
+#include "project/script_type_choices.hpp"
 #include "tools/project_tool.hpp"
 
 namespace other {
@@ -46,10 +47,25 @@ namespace other {
   ///  default, for a file that names none
   physics_layers read_project_physics_layers(const toml::table& project_file);
 
+  /// what a load error is about, which is what says whether it can be tried again
+  enum class load_error_kind : uint8_t {
+    SCENE = 0,
+    SCRIPT_PROJECT,
+    SCENE_GRAPH,
+  };
+
   struct load_error {
     /// scene name, csproj path or assembly path
     std::string subject;
     std::string message;
+    load_error_kind kind = load_error_kind::SCENE;
+  };
+
+  /// a scene a project dropped because it could not be loaded, with what trying it again
+  ///  needs
+  struct dropped_scene {
+    std::string name;
+    filepath path;
   };
 
   /// why the C# project is not running its current sources; kept until a build gets through
@@ -149,6 +165,11 @@ namespace other {
     void remove_loaded_scene(natural_t scene_id);
 
     void drop_scene(natural_t scene_id, const std::string_view reason);
+    /// tries a scene that was dropped again: it is one of the project's scenes again, not
+    ///  loaded, and is loaded when it is wanted as any other is. empty when it was put
+    ///  back; otherwise why not, which is what its load error says from then on
+    std::string retry_scene(const std::string_view name);
+    inline std::span<const dropped_scene> get_dropped_scenes() const { return dropped_scenes; }
     void drop_script_project(const std::string_view reason, const std::string_view details = {}, bool can_retry = true);
     /// a build failed without dropping anything: whatever assembly is mounted stays mounted
     void record_script_failure(const std::string_view reason, const std::string_view details);
@@ -218,6 +239,10 @@ namespace other {
 
     inline std::span<const load_error> get_load_errors() const { return load_errors; }
 
+    /// the answers the project file has for the type names more than one script assembly
+    ///  has, by name. they are given to the scripting environment as they are read
+    inline std::span<const script_type_choice> get_script_type_choices() const { return type_choices; }
+
    private:
     struct project_args {
       std::string name;
@@ -250,8 +275,8 @@ namespace other {
     bool load_every_scene = false;
     /// scenes a script asked for, by name: kept while an edge leads to each from the active scene
     ostd::vector<std::string> asked_scenes;
-    /// scenes that were dropped because they could not be loaded, by name
-    ostd::vector<std::string> failed_scenes;
+    /// scenes that were dropped because they could not be loaded
+    ostd::vector<dropped_scene> dropped_scenes;
     /// the project file's list of scenes as this project has it: what was read at load,
     ///  with the names that were taken from the file since
     ostd::vector<project_scene_name> scene_names_read;
@@ -279,6 +304,10 @@ namespace other {
     opt<file_notice> project_file_notice;
 
     void clear_script_failure();
+
+    ostd::vector<script_type_choice> type_choices;
+    /// reads the file's answers and has the scripting environment mean those types
+    void take_script_type_choices(const toml::table& table);
 
     void attach_project_dll(const filepath& dll_path);
     void attach_project_cs_file(const filepath& cs_file);
@@ -323,6 +352,24 @@ namespace other {
 
   //   std::string license = "MIT";
   // };
+
+  /// the lists of a project that a scene is in or out of as it is dropped and tried again
+  struct project_scene_lists {
+    ostd::vector<project::scene>& scenes;
+    ostd::vector<dropped_scene>& dropped;
+    ostd::vector<load_error>& errors;
+    natural_t& starting_scene_id;
+  };
+
+  /// takes a scene that could not be loaded out of a project's scenes, says why among its
+  ///  load errors and keeps what trying it again needs. false when there is no such scene
+  bool drop_project_scene(project_scene_lists lists, natural_t scene_id, const std::string_view reason);
+
+  /// puts a dropped scene back among a project's scenes as one that is not loaded, where
+  ///  the project file's rows have it, and takes its load error away. it is the starting
+  ///  scene again when the file names it and the project has none. a scene whose file is
+  ///  still not there stays dropped. empty when it was put back; otherwise why not
+  std::string retry_project_scene(project_scene_lists lists, const std::string_view name, std::span<const project_scene_name> listed, const std::string_view starting_scene);
 
 }  // namespace other
 

@@ -9,6 +9,7 @@
 #include <ranges>
 
 #include "core/defines.hpp"
+#include "core/engine_stats.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 #include "math/matrix.hpp"
@@ -638,12 +639,16 @@ namespace other {
     ++fixed_steps;
 
     if (storage->physics != nullptr) {
-      walk_characters(delta_time);         /// what walks goes its step, and its entity with it
-      push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
-      hear_contacts();
-      storage->physics->step_simulation(delta_time);  /// exactly one fixed step
-      step_contacts.clear();
-      storage->physics->drain_contacts(step_contacts);
+      {
+        OTHER_STAT_TIME("scene.physics");
+        walk_characters(delta_time);         /// what walks goes its step, and its entity with it
+        push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
+        hear_contacts();
+        storage->physics->step_simulation(delta_time);  /// exactly one fixed step
+        step_contacts.clear();
+        storage->physics->drain_contacts(step_contacts);
+      }
+      OTHER_STAT_COUNT("physics.steps", 1);
       PROFILE_PLOT_VALUE("contacts a step", step_contacts.size());
       dispatch_contact_events(step_contacts);  /// scripts hear contacts before their FixedUpdate
       check_joint_breaks(delta_time);
@@ -658,12 +663,14 @@ namespace other {
       /// by its place and by its id: a behaviour may make an object or let one go, and one
       ///  that is gone is not there to be told
       auto* scripts = subsystem<scripting_environment>::get();
+      const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.fixed_update.size(); ++i) {
         scripts->call_behaviors(listeners.fixed_update[i], behavior_callback::FIXED_UPDATE);
       }
     }
 
     if (sol::protected_function on_fixed_update_fn = (*storage->sandbox)["OnSceneFixedUpdate"]; on_fixed_update_fn.valid()) {
+      OTHER_STAT_TIME("scene.scripts-lua");
       sol::protected_function_result result = on_fixed_update_fn(delta_time);
       if (!result.valid()) {
         CORE_LOG_ERROR("Failed to execute 'OnFixedUpdate' for scene [{}:{}]", id, name);
@@ -1426,12 +1433,14 @@ namespace other {
     {
       PROFILE_SECTION("scene::update--behaviors");
       auto* scripts = subsystem<scripting_environment>::get();
+      const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.update.size(); ++i) {
         scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE);
       }
     }
 
     if ((*storage->sandbox)["OnSceneUpdate"].valid()) {
+      OTHER_STAT_TIME("scene.scripts-lua");
       sol::protected_function on_update_fn = (*storage->sandbox)["OnSceneUpdate"];
       sol::protected_function_result result = on_update_fn(delta_time);
       if (!result.valid()) {
@@ -1443,6 +1452,7 @@ namespace other {
 
     /// after the script view and the lua scene hook: every script surface that drives
     ///  animation state ran this frame before sampling
+    OTHER_STAT_TIME("scene.animation");
     ended_animations.clear();
     changed_animation_states.clear();
     /// a player a script began before this tick has entered its first state already
@@ -1508,11 +1518,15 @@ namespace other {
       find_stage_listeners();
     }
     auto* scripts = subsystem<scripting_environment>::get();
-    for (size_t i = 0; i < listeners.late_update.size(); ++i) {
-      scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE);
+    {
+      const scripting_environment::behavior_timing behaviors_timed{ scripts };
+      for (size_t i = 0; i < listeners.late_update.size(); ++i) {
+        scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE);
+      }
     }
 
     if ((*storage->sandbox)["OnSceneLateUpdate"].valid()) {
+      OTHER_STAT_TIME("scene.scripts-lua");
       sol::protected_function on_late_update_fn = (*storage->sandbox)["OnSceneLateUpdate"];
       sol::protected_function_result result = on_late_update_fn(delta_time);
       if (!result.valid()) {
@@ -1532,18 +1546,22 @@ namespace other {
       find_stage_listeners();
     }
     auto* scripts = subsystem<scripting_environment>::get();
-    for (size_t i = 0; i < listeners.render.size(); ++i) {
-      /// this hook reaches a behaviour that is not running, and one switched off draws nothing
-      const scene_object* object = find_object(listeners.render[i].object_id);
-      if (object == nullptr || !object->active_in_scene) {
-        continue;
+    {
+      const scripting_environment::behavior_timing behaviors_timed{ scripts };
+      for (size_t i = 0; i < listeners.render.size(); ++i) {
+        /// this hook reaches a behaviour that is not running, and one switched off draws nothing
+        const scene_object* object = find_object(listeners.render[i].object_id);
+        if (object == nullptr || !object->active_in_scene) {
+          continue;
+        }
+        scripts->call_behaviors(listeners.render[i].script_object_id, behavior_callback::RENDER);
       }
-      scripts->call_behaviors(listeners.render[i].script_object_id, behavior_callback::RENDER);
     }
     /// the frame's last stage: the next frame finds them again
     listeners.found = false;
 
     if (sol::protected_function on_render_fn = (*storage->sandbox)["OnSceneRender"]; on_render_fn.valid()) {
+      OTHER_STAT_TIME("scene.scripts-lua");
       sol::protected_function_result result = on_render_fn(delta_time);
       if (!result.valid()) {
         CORE_LOG_ERROR("Failed to execute 'OnSceneRender' for scene [{}:{}]", id, name);
@@ -2412,6 +2430,8 @@ namespace other {
         const auto& sm_idxs = draw_model->submesh_indices;
         /// where the object is, once for all its submeshes
         const glm::mat4 world_transform = get_world_transform(handle.id);
+        /// where its pose is in the frame's palettes, once it has been put there
+        glm::ivec4 bone_range{ 0 };
         for (const auto& sm_idx : sm_idxs) {
           mesh_key key = {
             .model_source_handle = draw_model->source->get_mesh_handle(),
@@ -2446,7 +2466,7 @@ namespace other {
             data.draw_materials.emplace_back() = draw_material;
             data.draw_tints.emplace_back() = draw_instance_tints{};
             data.model_buffers.emplace_back() = gpu::model_matrix_buffer{};
-            data.bone_buffers.emplace_back() = gpu::bone_matrix_buffer{};
+            data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
 
             if (it == data.mesh_indices.end()) {
               auto [itr, inserted] = data.mesh_indices.insert({ key, draw_index });
@@ -2478,13 +2498,17 @@ namespace other {
           data.draw_tints[mesh_index].tints[index] = render.tint;
           data.model_buffers[mesh_index].model_matrices[index] = world_transform;
 
-          /// instances sharing one draw share one palette (per-draw buffer); the tick
-          ///  recomputes it every frame, so no clear. unrigged draws keep use_bones = 0
+          /// each instance has its own pose: the object's matrices go into the frame's palettes
+          ///  once, at its first rigged submesh, and every instance of it says where they are.
+          ///  an instance with none keeps its zeros and is drawn as it was modelled
           if (sm.rigged && !draw_model->bone_matrices.empty()) {
-            gpu::bone_matrix_buffer& bone_buff = data.bone_buffers[mesh_index];
-            const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
-            std::copy_n(draw_model->bone_matrices.begin(), bone_count, bone_buff.bone_matrices);
-            bone_buff.use_bones = 1;
+            if (bone_range.y == 0) {
+              const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
+              bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
+              const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
+              data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+            }
+            data.bone_buffers[mesh_index].ranges[index] = bone_range;
           }
         }
       });

@@ -425,6 +425,32 @@ namespace other {
     const char* native_editor_prefab_write(natural_t object, const char* component, const char* field);
     void native_editor_prefab_cut_loose(natural_t object);
 
+    /// what could not be loaded and can be tried again. read copies it and answers a
+    ///  number that goes up when it is not what it was; count, text and kind then answer
+    ///  from what was read. list: 0 the project's load errors (their kind is what they
+    ///  are about), 1 the scenes it dropped, 2 the assets whose last load failed. field:
+    ///  0 a name, 1 a path, 2 what was said
+    uint64_t native_editor_recovery_read();
+    int32_t native_editor_recovery_count(int32_t list);
+    const char* native_editor_recovery_text(int32_t list, int32_t index, int32_t field);
+    int32_t native_editor_recovery_kind(int32_t list, int32_t index);
+    /// empty when the scene is one of the project's again, otherwise why it is not
+    const char* native_editor_recovery_retry_scene(const char* name);
+    /// false when there is nothing of that file to load again
+    nbool32 native_editor_recovery_load_again(const char* path);
+
+    /// Type names: the names of a listed kind that more than one loaded script assembly
+    ///  has a type of. a line for each: the name, its kind, the assembly its answer
+    ///  names or nothing, and then each assembly that has it, the rule's first, with whose
+    ///  it is (0 the project's, 1 the editor's, 2 the engine's), with a tab between
+    uint64_t native_editor_type_names_stamp();
+    const char* native_editor_type_names_shared();
+    /// the answers the project file has: a line for each, the name and the assembly
+    const char* native_editor_type_names_kept();
+    /// writes the answer into the project file, which is read again at once; no assembly
+    ///  takes the answer away. nothing when it was done, and otherwise why it was not
+    const char* native_editor_type_names_choose(const char* name, const char* assembly);
+
     /// fn is a void (*)(), called once a frame while the UI is drawn: where the C# side
     ///  checks its commands' keys. null for none
     void native_editor_set_frame_function(void* fn);

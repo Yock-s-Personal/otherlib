@@ -32,6 +32,15 @@ namespace other {
       return exe_dir;
     }
 
+    /// lays down what an installed SDK is recognised by; the folder its programs are in
+    static filepath make_sdk(const filepath& root) {
+      std::filesystem::create_directories(root / "bin" / "release");
+      std::filesystem::create_directories(root / "cmake");
+      std::ofstream marker(root / "cmake" / "otherlib-config.cmake");
+      marker.close();
+      return root / "bin" / "release";
+    }
+
     filepath sandbox;
   };
 
@@ -88,6 +97,24 @@ namespace other {
     /// relative, so no ancestor is named 'build' wherever the temp folder lives
     const filepath exe_dir = filepath{ "other-sdk" } / "bin" / "release";
     EXPECT_EQ(environment_root_for(exe_dir), get_other_environment_install_folder());
+  }
+
+  TEST_F(path_helpers_tests, root_for_installed_build_is_where_it_was_put) {
+    const filepath root = sandbox / "Other Environment 1.0.0";
+    EXPECT_EQ(environment_root_for(make_sdk(root)), root);
+  }
+
+  /// an SDK unpacked into <somewhere>/build/<name> must not classify as a dev build
+  TEST_F(path_helpers_tests, root_for_installed_build_wins_under_build_ancestor) {
+    const filepath root = sandbox / "build" / "sdk";
+    EXPECT_EQ(environment_root_for(make_sdk(root)), root);
+  }
+
+  /// the cmake package alone does not make an SDK of a folder: its programs are in bin/<family>
+  TEST_F(path_helpers_tests, root_for_program_outside_bin_is_not_an_sdk) {
+    const filepath root = sandbox / "sdk";
+    make_sdk(root);
+    EXPECT_NE(environment_root_for(root / "tools" / "release"), root);
   }
 
   TEST_F(path_helpers_tests, root_for_empty_exe_dir_is_install_folder) {

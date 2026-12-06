@@ -140,6 +140,7 @@ namespace other {
 
     if (get_driver().current_driver_state() == driver_state::DRIVER_STATE_RUNNING && loaded_project->is_loaded()) {
       drop_failed_scenes(kernel);
+      activate_returning_starting_scene(kernel);
     }
 
     /// hard failures only (unparseable project file): soft ones drop their item and the load
@@ -410,6 +411,47 @@ namespace other {
     failed_scene_assets.clear();
   }
 
+  std::string project_system::retry_scene(const std::string_view name) {
+    PROFILE_SECTION("project_system::retry_scene");
+    if (loaded_project == nullptr || !loaded_project->is_loaded()) {
+      return "no project is open, or it is still being loaded";
+    }
+
+    const bool had_starting_scene = loaded_project->get_starting_scene_id() != 0;
+    std::string why = loaded_project->retry_scene(name);
+    if (!why.empty()) {
+      return why;
+    }
+    if (!had_starting_scene) {
+      returning_starting_scene = loaded_project->get_starting_scene_id();
+    }
+    /// it is loaded as any scene that is wanted and not loaded is
+    auto& kernel = get_driver().get_kernel();
+    if (kernel.has_core_system<scene_system>()) {
+      kernel.get_core_system<scene_system>().scene_graph_changed();
+    }
+    return why;
+  }
+
+  void project_system::activate_returning_starting_scene(driver_kernel* kernel) {
+    if (returning_starting_scene == 0) {
+      return;
+    }
+    /// dropped again, or another scene was made active meanwhile: there is nothing to do
+    const natural_t id = returning_starting_scene;
+    if (!kernel->has_core_system<scene_system>() || loaded_project->get_starting_scene_id() != id || kernel->get_core_system<scene_system>().active_scene_id() != 0) {
+      returning_starting_scene = 0;
+      return;
+    }
+    const std::span<const project::scene> scenes = std::as_const(*loaded_project).get_scenes();
+    const auto entry = std::ranges::find(scenes, id, &project::scene::scene_id);
+    if (entry == scenes.end() || entry->load_state != scene_load_state::LOADED) {
+      return;
+    }
+    returning_starting_scene = 0;
+    kernel->get_core_system<scene_system>().set_scene_to_active(id);
+  }
+
   void project_system::load_project(driver_kernel* kernel, const filepath& project_file) {
     OTHER_ASSERT(kernel != nullptr, "Kernel pointer is null in project system load_project.");
     OTHER_ASSERT(loaded_project != nullptr, "No project loaded in project system.");
@@ -424,6 +466,7 @@ namespace other {
 
     CORE_LOG_DEBUG("Begin project load: {}", project_file.string());
     failed_scene_assets.clear();
+    returning_starting_scene = 0;
     /// before anything of the project is loaded: a font made from its file is kept in
     ///  the project's own folder, so that it is made once on a machine. a packaged game
     ///  has its fonts baked, and writes nothing into its own folder
@@ -458,6 +501,10 @@ namespace other {
     /// what its scripts changed and did not save is saved while its folder is still known
     script_storage::end_play();
     script_storage::set_folder({});
+    /// what could not be loaded was this project's to try again
+    if (kernel->has_core_system<asset_system>()) {
+      kernel->get_core_system<asset_system>().get_asset_manager()->forget_failed_loads();
+    }
     loaded_project->unload();
     if (!subsystem<renderer_backend>::inert) {
       subsystem<renderer_backend>::get()->set_kept_fonts_folder({});

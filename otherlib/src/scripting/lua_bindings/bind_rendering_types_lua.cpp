@@ -31,7 +31,7 @@ namespace other {
     lua_state.new_usertype<render_component_lua_proxy>(
       "__native_render_component",
       sol::constructors<render_component_lua_proxy()>(),
-      /// materials are assets: scripts assign a .omat path ("" clears back to the model's
+      /// materials are assets: scripts assign a material file's path ("" clears back to the model's
       ///  imported materials); parameter poking is a material-asset edit, not a component edit
       "SetMaterial",
       [](render_component_lua_proxy& self, const std::string& path) {

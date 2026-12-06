@@ -11,9 +11,9 @@
 
 namespace other {
 
-  /// the material a footprint holds, as the engine holds one: the values the TOML reader
-  ///  fills, and no more. a parameter the declaration leaves unsaid is not in it, so the
-  ///  pipeline's material layout decides it, as for a .omat. a texture's path is as written.
+  /// the material a footprint holds, as the engine holds one. a parameter the declaration
+  ///  leaves unsaid is not in it, so the pipeline's material layout decides it. a texture's
+  ///  path is as written.
   ///  source names the file in what is said about it
   material_parse_result material_from_footprint(const footprint_node& footprint, const filepath& source);
 
@@ -25,10 +25,8 @@ namespace other {
   ///  as the same material. first is the order a pipeline's layout has the parameters in
   std::string material_declaration_text(const material& mat, std::span<const std::string> first = {});
 
-  /// the material as the file of that name holds one: TOML for a .omat or a .toml, and a
-  ///  declaration for any other
-  std::string material_file_text(const filepath& path, const material& mat, std::span<const std::string> first = {});
-  /// writes it. empty when it was written, and otherwise why it was not
+  /// writes it as a file of declarations, whatever the file is named. empty when it was
+  ///  written, and otherwise why it was not
   std::string write_material_file(const filepath& path, const material& mat, std::span<const std::string> first = {});
 
 }  // namespace other

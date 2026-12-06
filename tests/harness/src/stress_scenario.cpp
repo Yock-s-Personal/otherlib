@@ -61,6 +61,8 @@ namespace other {
     frame_budget_ms = config.get_value<double>("harness.stress.frame-budget-ms", frame_budget_ms);
     max_live_allocation_growth = config.get_value<size_t>("harness.stress.max-live-allocation-growth", max_live_allocation_growth);
     max_used_memory_growth_bytes = config.get_value<size_t>("harness.stress.max-used-memory-growth-bytes", max_used_memory_growth_bytes);
+    max_private_bytes_growth = config.get_value<size_t>("harness.stress.max-private-bytes-growth", max_private_bytes_growth);
+    private_bytes_window_seconds = config.get_value<double>("harness.stress.private-bytes-window-seconds", private_bytes_window_seconds);
     report_path = config.get_value<std::string>("harness.stress.report-path", report_path);
 
     CORE_LOG_INFO("[STRESS] scene '{}' | duration {}s | warmup {}s | stall gate {}s | p95 budget {}ms",
@@ -149,11 +151,15 @@ namespace other {
       }
     }
     if (elapsed >= next_sample_at) {
+      /// as the soak does: the lines the Console keeps are not growth. a slow build warns
+      ///  of dropped simulation time many times a run, and each warning is a line
+      host.get_event_system()->trigger_event("console.clear");
       samples.push_back(take_memory_sample(elapsed, frame_index));
       next_sample_at += sample_interval_seconds;
     }
     if (elapsed >= duration_seconds) {
       CORE_LOG_INFO("[STRESS] duration reached after {} frames", frame_index);
+      host.get_event_system()->trigger_event("console.clear");
       samples.push_back(take_memory_sample(elapsed, frame_index));
       finishing = true;
       return false;
@@ -192,11 +198,13 @@ namespace other {
       memory_ok = live_growth <= static_cast<int64_t>(max_live_allocation_growth) &&
         used_growth <= static_cast<int64_t>(max_used_memory_growth_bytes);
     }
+    const opt<int64_t> private_growth = private_bytes_growth(samples, warmup_seconds, private_bytes_window_seconds);
+    const bool private_ok = private_growth.has_value() && *private_growth <= static_cast<int64_t>(max_private_bytes_growth);
 
     const bool completed = measuring && frames > 0;
     const bool stall_ok = max_ms <= max_frame_stall_seconds * 1000.0;
     const bool budget_ok = frame_budget_ms <= 0.0 || p95 <= frame_budget_ms;
-    const bool pass = completed && stall_ok && budget_ok && memory_ok;
+    const bool pass = completed && stall_ok && budget_ok && memory_ok && private_ok;
 
     std::string reason;
     if (!failure.empty()) {
@@ -204,9 +212,10 @@ namespace other {
     } else if (!completed) {
       reason = "stress scene never activated or produced no frames";
     } else {
-      reason = std::format("{} frames | avg {:.2f}ms p95 {:.2f}ms max {:.2f}ms | growth {} live / {} bytes{}{}",
-                           frames, avg_ms, p95, max_ms, live_growth, used_growth,
-                           stall_ok ? "" : " | FRAME STALL", budget_ok ? "" : " | OVER BUDGET");
+      reason = std::format("{} frames | avg {:.2f}ms p95 {:.2f}ms max {:.2f}ms | growth {} live / {} bytes / {} private{}{}{}",
+                           frames, avg_ms, p95, max_ms, live_growth, used_growth, private_growth.value_or(0),
+                           stall_ok ? "" : " | FRAME STALL", budget_ok ? "" : " | OVER BUDGET",
+                           private_growth.has_value() ? "" : " | TOO SHORT TO JUDGE PRIVATE BYTES");
     }
 
     json::json report;
@@ -231,6 +240,8 @@ namespace other {
       { "frame-budget-ms", frame_budget_ms },
       { "max-live-allocation-growth", max_live_allocation_growth },
       { "max-used-memory-growth-bytes", max_used_memory_growth_bytes },
+      { "max-private-bytes-growth", max_private_bytes_growth },
+      { "private-bytes-window-seconds", private_bytes_window_seconds },
     };
     report["frames"] = frames;
     report["frame-times-ms"] = { { "avg", avg_ms }, { "p50", p50 }, { "p95", p95 }, { "p99", p99 }, { "max", max_ms } };
@@ -242,6 +253,7 @@ namespace other {
     }
     report["live-allocation-growth"] = live_growth;
     report["used-memory-growth-bytes"] = used_growth;
+    report["private-bytes-growth"] = private_growth.value_or(0);
     for (const auto& sample : samples) {
       report["memory-samples"].push_back({
         { "t", sample.elapsed_seconds },
@@ -249,6 +261,7 @@ namespace other {
         { "arena-live-allocations", sample.arena_live_allocations },
         { "arena-used-memory", sample.arena_used_memory },
         { "process-working-set", sample.process_working_set },
+        { "process-private-bytes", sample.process_private_bytes },
       });
     }
 

@@ -35,7 +35,7 @@ namespace other {
     void native_render_component_fetch_mesh(natural_t object_id, float* out_vertex_data, int32_t* out_num_vertices, int32_t* out_index_data, int32_t* out_num_indices);
     void native_render_component_upload_mesh(natural_t object_id, const char* name, const float* vertex_data, const int32_t* vertex_count, const int32_t* index_data, const int32_t* index_count);
 
-    /// materials are assets now: scripts assign a .omat path, parameter poking is a
+    /// materials are assets now: scripts assign a material file's path, parameter poking is a
     ///  material-asset edit (deferred with the material editor)
     const char* native_render_component_get_material_path(natural_t object_id);
     void native_render_component_set_material_path(natural_t object_id, const char* path);

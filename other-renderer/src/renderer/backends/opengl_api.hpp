@@ -123,6 +123,14 @@ namespace other {
     uint32_t storage_buffer_offset_alignment() const override;
 
    private:
+    /// the GPU's time for a frame's drawing: a query a frame, read some frames on, when
+    ///  asking for it does not make the frame wait
+    constexpr static size_t kFrameTimers = 4;
+    std::array<uint32_t, kFrameTimers> frame_timers = {};
+    size_t frame_timer_at = 0;
+    uint64_t frame_timers_begun = 0;
+    bool frame_timer_open = false;
+
     ostd::map<natural_t, uint32_t> gpu_resources;
     ostd::map<natural_t, resource_type> resource_types;
     ostd::map<natural_t, ostd::vector<uint32_t>> in_process_resources;

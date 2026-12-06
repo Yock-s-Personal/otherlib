@@ -85,7 +85,7 @@ namespace other {
       gpu::model_matrix_buffer matrices = {};
       matrices.model_matrices[0] = placed;
       data.model_buffers.emplace_back() = matrices;
-      data.bone_buffers.emplace_back() = gpu::bone_matrix_buffer{};
+      data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
       data.mesh_indices.insert({ key, index });
     }
 

@@ -8,7 +8,7 @@
 
 namespace other {
 
-  /// bone_matrix_buffer and the MAX_BONES shader define both derive from this
+  /// the most joints a skeleton keeps; the MAX_BONES shader define derives from this
   constexpr inline size_t kMaxBones = 100;
 
 }  // namespace other

@@ -24,6 +24,7 @@ target_sources(OtherEditor PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/project-scenes.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene-graph.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/project-scripts.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/load-recovery.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/compile.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/dialogs.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/projects.cs
@@ -36,5 +37,6 @@ target_sources(OtherEditor PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/material-edit.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/animation-graph-edit.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/prefabs.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/type-names.cs
 )
 target_link_libraries(OtherEditor PUBLIC OtherCs OtherCsBindings)

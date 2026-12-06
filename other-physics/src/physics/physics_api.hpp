@@ -146,6 +146,10 @@ namespace other {
     void initialize(const config_table& configuration);
     void shutdown();
 
+    /// the backend's own profiler writes its chart into the working folder after the next
+    ///  step. false when the backend has none or it is off
+    virtual bool write_profile_chart() { return false; }
+
     virtual physics_render_debug_data get_debug_render_data(natural_t id, const physics_world* world) const = 0;
 
     virtual void initialize_world(natural_t id, physics_world* world, const physics_world_config& config) = 0;

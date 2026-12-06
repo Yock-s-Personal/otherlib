@@ -45,4 +45,8 @@ max-frame-stall-seconds = 5.0
 frame-budget-ms = 0.0
 max-live-allocation-growth = 256
 max-used-memory-growth-bytes = 4194304
+## as the soak's: the most private bytes in the last window less the most in the first
+##  after warmup. measured under 2 MiB here in Debug and in Release
+max-private-bytes-growth = 16777216
+private-bytes-window-seconds = 20.0
 report-path = "logs/stress-report.json"

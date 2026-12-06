@@ -1,7 +1,0 @@
-[application]
-core-log-level = "info"
-core-log-file = "${project-folder}/logs/${project-name}.log"
-
-[rendering]
-rendering-backend = "opengl"
-window-size = { width = 1920, height = 1080 }

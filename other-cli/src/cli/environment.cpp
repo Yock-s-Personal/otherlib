@@ -80,12 +80,6 @@ namespace other {
         env.in_source_tree = is_source_tree_root(root);
         env.editor_config = root / "resources" / "editor-config.toml";
 
-        if (env.in_source_tree) {
-          env.templates_dir = root / "templates";
-        } else {
-          env.templates_dir = root / "project" / "templates";
-        }
-
         return env;
       }
 

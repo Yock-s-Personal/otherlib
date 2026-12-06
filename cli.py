@@ -91,7 +91,7 @@ def bootstrap(cfg, with_tests=False, regen=False, user=False):
   return oecli_path(cfg, user)
 
 
-LEDGER_UNCAPPED = ("other-editor", "other-cli", "other-server",
+LEDGER_UNCAPPED = ("other-editor", "other-cli",
                    "other-csharp", "other-csharp-interop", "other-lua-interop")
 LEDGER_EXTENSIONS = (".cpp", ".hpp", ".h", ".inl")
 

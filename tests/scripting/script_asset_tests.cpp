@@ -25,7 +25,7 @@ namespace other {
   namespace {
 
     constexpr std::string_view kWalk = "heldassets://walk.oanim";
-    constexpr std::string_view kHull = "heldassets://hull.omat";
+    constexpr std::string_view kHull = "heldassets://hull.oass";
 
     constexpr std::string_view kLuaNames =
       "local a, m, o, T, K = Other:Assets(), Other:Material(), Other:Object(), Other:Tell(), Other.Enums.AssetKind\n"
@@ -35,7 +35,7 @@ namespace other {
     constexpr std::string_view kProgramNames =
       "let walker = object.with_tag_at(\"walker\", 0)\n"
       "let walk = asset.id(\"heldassets://walk.oanim\")\n"
-      "let hull = asset.id(\"heldassets://hull.omat\")\n";
+      "let hull = asset.id(\"heldassets://hull.oass\")\n";
 
     bool has(const std::string& text, const std::string_view part) {
       return text.find(part) != std::string::npos;
@@ -300,7 +300,7 @@ namespace other {
     scene.material() = hull;
 
     /// as the file has it, by each
-    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nT:Flag(hull == a:Id('heldassets://hull.omat'))\nT:Number(m:Number(hull, 'roughness'))\nT:Flag(m:Has(hull, 'roughness'))\nT:Flag(m:Has(hull, 'shine'))\n"),
+    EXPECT_EQ(lua_says("local hull = m:Of(walker)\nT:Flag(hull == a:Id('heldassets://hull.oass'))\nT:Number(m:Number(hull, 'roughness'))\nT:Flag(m:Has(hull, 'roughness'))\nT:Flag(m:Has(hull, 'shine'))\n"),
               (told{ "true", "0.3500", "true", "false" }));
     EXPECT_EQ(program_says("tell flag (material.of(walker) == hull)\ntell number material.number(hull, \"roughness\")\ntell flag material.has(hull, \"roughness\")\ntell flag material.has(hull, \"shine\")\n"),
               (told{ "true", "0.3500", "true", "false" }));

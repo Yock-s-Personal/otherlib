@@ -45,6 +45,20 @@ namespace other {
     /// the lengths of the last frames in milliseconds, oldest first. how many were written
     int32_t native_frame_stats_history(float* out_ms, int32_t capacity);
 
+    /// the engine's own numbers (engine_stats) by their place in its table: how many there
+    ///  are, and each one's name, what it is (engine_stats::kind) and what it is now
+    int32_t native_engine_stats_count();
+    const char* native_engine_stats_name(int32_t index);
+    int32_t native_engine_stats_kind(int32_t index);
+    double native_engine_stats_value(int32_t index);
+    /// the place of the number of that name; -1 when there is none
+    int32_t native_engine_stats_find(const char* name);
+    /// another number each time they are made again, about twice a second
+    natural_t native_engine_stats_revision();
+    /// the physics backend's own profiler is asked for its chart, which it writes into the
+    ///  working folder after the next step. false when it is off (physics.jolt-profiler)
+    nbool32 native_physics_write_profile_chart();
+
     float native_time_get_delta_time();
     float native_time_get_unscaled_delta_time();
     float native_time_get_fixed_step();

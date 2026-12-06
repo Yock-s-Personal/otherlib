@@ -6,9 +6,12 @@ docs*/
 other_test_results.*.xml
 bin/
 obj/
+.claude/
 
 # don't commit packaged projects made during testing
 packages
+# the cache the stress harness writes into its own project
+tests/harness/stress-project/.other/
 
 #only for local testing linux builds
 dockerfile

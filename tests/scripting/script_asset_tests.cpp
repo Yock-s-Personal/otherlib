@@ -668,4 +668,116 @@ namespace other {
     EXPECT_EQ(env->get_clip(hash), nullptr);
   }
 
+  /// a rigged model's bones found, read and held by a script, and a clip the script made
+  ///  of keys played on it in the frame it was made, made again with other bones, let go
+  TEST_F(script_asset_tests, a_script_holds_a_bone_and_plays_a_clip_it_made_of_keys) {
+    using ::testing::_;
+    mock_rendering_api* api = static_cast<mock_rendering_api*>(subsystem<renderer_backend>::get()->api().get());
+    EXPECT_CALL(*api, create_mesh_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> mesh* {
+        static std::deque<mesh> meshes;  /// stable addresses; callers hold the pointer
+        return &meshes.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, create_buffer_resource(_, _))
+      .Times(testing::AnyNumber())
+      .WillRepeatedly(testing::Invoke([](const resource_handle& handle, resource_type) -> gpu_buffer* {
+        static std::deque<gpu_buffer> buffers;  /// stable addresses; callers hold the pointer
+        return &buffers.emplace_back(handle);
+      }));
+    EXPECT_CALL(*api, destroy_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_mesh_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, destroy_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, bind_buffer_resource(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, unbind_buffer_resource(_)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, set_mesh_vertex_attributes(_, _)).Times(testing::AnyNumber());
+    EXPECT_CALL(*api, buffer_data(_, _, _, _)).Times(testing::AnyNumber());
+
+    const natural_t model = rig->handler->load_asset(filepath{ "tests/resources/models/bone-test-2-1.glb" });
+    ASSERT_NE(model, 0u);
+    ASSERT_TRUE(rig->loaded(model));
+
+    bound_scene bound;
+    scene& s = bound.s;
+    scene_object& made = s.create_object("Walker");
+    const natural_t walker = made.id;
+    {
+      render_component render = {};
+      render.model_asset_id = model;
+      s.add_component<render_component>(&made, std::move(render));
+      s.add_component<animation_component>(&made);
+    }
+    /// the model is the object's once it has been drawn
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 0 }), 0);
+    s.prepare_render_data(rig->handler);
+    s.play();
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 0 }), 2);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 1 }), 0) << "the number is the step that was not as it should be";
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "BoneParentOf", int32_t{ 1 }), s.try_get_component<render_component>(walker)->obj_model.source->source_data().skel.joints[1].parent);
+    /// a bone's place in the world goes with its object
+    s.set_transform(walker, transform{ { 3.f, 0.f, 0.f } });
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "Bones", int32_t{ 2 }), 0);
+    s.set_transform(walker, transform{ { 0.f, 0.f, 0.f } });
+
+    /// held with no clip: the pose made next has it
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "HoldBone", int32_t{ 0 }), 0);
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "HoldBone", int32_t{ 1 }), 0);
+    animation_component* animation = s.try_get_component<animation_component>(walker);
+    ASSERT_NE(animation, nullptr);
+    EXPECT_TRUE(animation->held_joints.empty());
+
+    /// a clip of keys, the object's in the call that made it
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeys"), 0) << "the number is the step that was not as it should be";
+    const asset* clip_asset = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::ANIMATION, "probe-wave") });
+    ASSERT_NE(clip_asset, nullptr);
+    const natural_t id = clip_asset->id;
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    EXPECT_EQ(animation->animation_asset_id, id);
+    {
+      const animation_clip* clip = subsystem<renderer_backend>::get()->get_animation(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->name, "probe-wave");
+      EXPECT_FLOAT_EQ(clip->duration, 1.f);
+      ASSERT_EQ(clip->joint_tracks.size(), 1u);
+      /// added last first, and kept in time's order
+      ASSERT_EQ(clip->joint_tracks[0].rotation_keyframes.size(), 2u);
+      EXPECT_FLOAT_EQ(clip->joint_tracks[0].rotation_keyframes[0].t, 0.f);
+      EXPECT_FLOAT_EQ(clip->joint_tracks[0].rotation_keyframes[1].t, 1.f);
+    }
+    /// played before its asset has been through a load
+    s.update(0.5, rig->handler);
+    ASSERT_NE(animation->clip, nullptr);
+    EXPECT_EQ(animation->clip->name, "probe-wave");
+    EXPECT_FLOAT_EQ(animation->time, 0.5f);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipPose", int32_t{ 45 }), 0);
+    ASSERT_TRUE(rig->loaded(id));
+
+    /// made again with two bones where it had one: the same asset, and the object goes on with it
+    animation->playing = false;
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeysAgain"), 1);
+    {
+      const animation_clip* clip = subsystem<renderer_backend>::get()->get_animation(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->joint_tracks.size(), 2u);
+      EXPECT_FLOAT_EQ(clip->duration, 2.f);
+    }
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipPose", int32_t{ 30 }), 0);
+    ASSERT_EQ(animation->working_pose.size(), 2u);
+    EXPECT_NEAR(animation->working_pose.positions[0].y, 2.f, 1e-4f);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
+
+    /// taken off the object and let go by the script: the renderer has it no more
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipOfKeysRelease"), 1);
+    EXPECT_EQ(animation->animation_asset_id, 0u);
+    EXPECT_TRUE(rig->unloaded(id));
+    EXPECT_EQ(subsystem<renderer_backend>::get()->get_animation(hash), nullptr);
+    s.update(0.1, rig->handler);
+    EXPECT_EQ(animation->clip, nullptr);
+    s.stop();
+  }
+
 }  // namespace other

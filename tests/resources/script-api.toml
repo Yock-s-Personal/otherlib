@@ -34,6 +34,8 @@ data = "what a row's answer is given as in C#; a program is given its parts by r
 mesh-data = "a mesh built by a script; no device has rows for it"
 texture-data = "a texture built by a script; no device has rows for it"
 audio-data = "a sound built by a script from samples; no device has rows for it"
+animation-data = "an animation clip built by a script from keys; no device has rows for it"
+bone-pose = "a model's bones found, read and held by a script; no device has rows for them"
 asset-database = "the project's assets as the editor lists and moves them; the 'asset' device is about loading and has no rows for it"
 lua-bridge = "how Lua's own files reach the engine; not for a game's script"
 lua-helper = "a helper of Lua's own files"
@@ -63,13 +65,24 @@ time = "AnimationComponent.Time"
 trigger = "AnimationComponent.Trigger"
 
 [device.animation.csharp-only]
+AnimationComponent.BoneCount = "@bone-pose"
+AnimationComponent.BoneName = "@bone-pose"
+AnimationComponent.BoneParent = "@bone-pose"
+AnimationComponent.ClearBone = "@bone-pose"
+AnimationComponent.ClearBones = "@bone-pose"
 AnimationComponent.Clip = "@component-field"
 AnimationComponent.ClipAsset = "@component-field"
 AnimationComponent.EmbeddedClip = "@no-row"
+AnimationComponent.FindBone = "@bone-pose"
+AnimationComponent.GetBoneLocal = "@bone-pose"
+AnimationComponent.GetBoneWorld = "@bone-pose"
 AnimationComponent.Graph = "@component-field"
 AnimationComponent.GraphAsset = "@component-field"
 AnimationComponent.Looping = "@component-field"
+AnimationComponent.SetBoneLocal = "@bone-pose"
+AnimationComponent.SetBoneRotation = "@bone-pose"
 AnimationComponent.Speed = "@component-field"
+AnimationComponent.UseClip = "@animation-data"
 
 [device.asset]
 csharp = ["AssetHold"]
@@ -682,6 +695,7 @@ Window.InEditor = "@no-row"
 
 [csharp-types]
 ActionKind = "@enum"
+AnimationClip = "@animation-data"
 Asset = "@asset-database"
 AssetKind = "@enum"
 AssetListing = "@enum"

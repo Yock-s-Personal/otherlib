@@ -427,8 +427,15 @@ namespace other {
   void renderer_backend::add_animation(natural_t handle, animation_clip clip) {
     OTHER_ASSERT(animation_assets.find(handle) == animation_assets.end(), "Animation clip with handle {} already exists.", handle);
 
+    clip.serial = ++animation_serial;
     animation_assets[handle] = std::move(clip);
     CORE_LOG_DEBUG("Added animation clip with handle: {}", handle);
+  }
+
+  void renderer_backend::replace_animation(natural_t handle, animation_clip clip) {
+    clip.serial = ++animation_serial;
+    animation_assets.insert_or_assign(handle, std::move(clip));
+    CORE_LOG_DEBUG("Replaced animation clip with handle: {}", handle);
   }
 
   const animation_clip* renderer_backend::get_animation(natural_t handle) const {

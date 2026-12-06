@@ -33,6 +33,7 @@ namespace other {
   struct pipeline_definition;
   struct material;
   struct audio_clip;
+  struct animation_clip;
 
   class scene;
 
@@ -144,6 +145,10 @@ namespace other {
     ///  under its name it is the same asset, and what plays the one before is stopped: a
     ///  voice reads its clip's own samples. 0 where no audio runs. main thread only
     natural_t add_audio_asset(const std::string& name, audio_clip&& clip);
+    /// an animation clip a script made from keys. the renderer has it when this returns.
+    ///  made again under its name it is the same asset with the keys given, and what plays
+    ///  it goes on with them. 0 with no renderer to hold it. main thread only
+    natural_t add_animation_asset(const std::string& name, animation_clip&& clip);
     /// the path an asset made in memory under that name is held by, made or not
     std::string memory_asset_path(asset::type kind, const std::string_view name) const;
     natural_t add_scene_asset(scene* scene_ptr, opt<filepath> scene_path = std::nullopt);

@@ -56,6 +56,38 @@ namespace other {
     for (size_t t = 0; t < clip.joint_tracks.size(); ++t) {
       joint_of_track[t] = skel.find_joint(clip.joint_tracks[t].joint_name_hash);
     }
+    clip_serial = clip.serial;
+  }
+
+  void apply_joint_holds(const skeleton& skel, const std::span<const joint_hold> held, pose& p) {
+    OTHER_ASSERT(p.size() == skel.joints.size(), "pose has {} joints, skeleton '{}' has {}", p.size(), skel.name, skel.joints.size());
+    for (const joint_hold& hold : held) {
+      const int16_t joint = skel.find_joint(hold.joint_name_hash);
+      if (joint < 0) {
+        continue;
+      }
+      const float weight = std::clamp(hold.weight, 0.f, 1.f);
+      if (hold.position_held) {
+        p.positions[joint] = glm::mix(p.positions[joint], hold.position, weight);
+      }
+      if (hold.rotation_held) {
+        p.rotations[joint] = glm::normalize(glm::slerp(p.rotations[joint], hold.rotation, weight));
+      }
+      if (hold.scale_held) {
+        p.scales[joint] = glm::mix(p.scales[joint], hold.scale, weight);
+      }
+    }
+  }
+
+  glm::mat4 joint_model_transform(const skeleton& skel, const pose& p, const size_t joint) {
+    OTHER_ASSERT(p.size() == skel.joints.size(), "pose has {} joints, skeleton '{}' has {}", p.size(), skel.name, skel.joints.size());
+    OTHER_ASSERT(joint < skel.joints.size(), "joint {} is not one of the {} of skeleton '{}'", joint, skel.joints.size(), skel.name);
+    /// up the chain: a parent is always before its child, so this ends
+    glm::mat4 in_model = compose_mat4(p.positions[joint], p.rotations[joint], p.scales[joint]);
+    for (int16_t parent = skel.joints[joint].parent; parent >= 0; parent = skel.joints[parent].parent) {
+      in_model = multiply_affine(compose_mat4(p.positions[parent], p.rotations[parent], p.scales[parent]), in_model);
+    }
+    return multiply_affine(skel.root_transform, in_model);
   }
 
   void sample_clip(const animation_clip& clip, const clip_binding& binding, float time, pose& out) {

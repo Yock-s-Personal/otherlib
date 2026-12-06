@@ -284,4 +284,135 @@ public static class AssetApiProbe
     tone.Release();
     return had && !tone.Applied ? 1 : 0;
   }
+
+  private static AnimationClip wave;
+  private static Vec3 bone_was;
+
+  private static bool Same(Quaternion a, Quaternion b) => MathF.Abs(a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W) > 0.9999f;
+
+  /// the Walker's bones as a script finds them. step 0 is how many it has. step 1 is 0
+  ///  when each name, parent and place is as it should be, or the first that is not. step
+  ///  2 is 0 when the second bone is where it was, three along x, as its object is
+  public static int Bones(int step)
+  {
+    AnimationComponent animation = Walker.GetComponent<AnimationComponent>();
+    if (step == 0)
+    {
+      return animation.BoneCount;
+    }
+    if (step == 2)
+    {
+      return animation.GetBoneWorld(1, out Vec3 now, out _, out _) && Near(now, bone_was + new Vec3(3f, 0f, 0f)) ? 0 : 1;
+    }
+    string first = animation.BoneName(0);
+    string second = animation.BoneName(1);
+    if (first == "" || second == "" || first == second || animation.BoneName(2) != "" || animation.BoneName(-1) != "")
+    {
+      return 1;
+    }
+    if (animation.FindBone(first) != 0 || animation.FindBone(second) != 1 || animation.FindBone("no such bone") != -1)
+    {
+      return 2;
+    }
+    /// a bone hangs from one before it, and the first from none
+    if (animation.BoneParent(0) != -1 || animation.BoneParent(1) >= 1 || animation.BoneParent(5) != -1 || animation.BoneParent(-1) != -1)
+    {
+      return 3;
+    }
+    if (!animation.GetBoneLocal(1, out Vec3 position, out Quaternion rotation, out Vec3 scale) || animation.GetBoneLocal(2, out _, out _, out _))
+    {
+      return 4;
+    }
+    /// a rotation that turns, and a size that is one
+    if (!Near(rotation.Length(), 1f) || scale.Length() < 0.1f)
+    {
+      return 5;
+    }
+    return animation.GetBoneWorld(1, out bone_was, out _, out _) && !animation.GetBoneWorld(2, out _, out _, out _) ? 0 : 6;
+  }
+
+  /// the bone one of the Walker's hangs from
+  public static int BoneParentOf(int bone) => Walker.GetComponent<AnimationComponent>().BoneParent(bone);
+
+  /// step 0: the Walker's second bone held at a quarter turn; 0 when it was, and what is
+  ///  no bone was not. step 1: 0 when the pose made since has the turn, and the bone is
+  ///  let go once and not twice
+  public static int HoldBone(int step)
+  {
+    AnimationComponent animation = Walker.GetComponent<AnimationComponent>();
+    Quaternion turn = Quaternion.FromEuler(90f, 0f, 0f);
+    if (step == 0)
+    {
+      if (animation.SetBoneRotation(2, turn) || animation.SetBoneRotation(-1, turn) || animation.ClearBone(1))
+      {
+        return 1;
+      }
+      return animation.SetBoneRotation(1, turn) ? 0 : 2;
+    }
+    if (!animation.GetBoneLocal(1, out _, out Quaternion now, out _) || !Same(now, turn))
+    {
+      return 1;
+    }
+    return animation.ClearBone(1) && !animation.ClearBone(1) ? 0 : 2;
+  }
+
+  /// a clip of the second bone's quarter turn over a second, made and given to the Walker,
+  ///  which applies it. 0 when all of it is as it should be, and otherwise the step that
+  ///  is not
+  public static int ClipOfKeys()
+  {
+    AnimationComponent animation = Walker.GetComponent<AnimationComponent>();
+    wave = new AnimationClip("probe-wave");
+    /// with no key there is nothing to apply
+    if (wave.Applied || wave.Apply())
+    {
+      return 1;
+    }
+    /// the last key first
+    string bone = animation.BoneName(1);
+    wave.AddRotationKey(bone, 1f, Quaternion.FromEuler(90f, 0f, 0f));
+    wave.AddRotationKey(bone, 0f, Quaternion.Identity);
+    if (wave.KeyCount != 2 || !Near(wave.Length, 1f) || !wave.Path.EndsWith("probe-wave.animclip"))
+    {
+      return 2;
+    }
+    animation.UseClip(wave);
+    if (!wave.Applied || wave.AssetId == 0 || !animation.Clip.EndsWith("probe-wave.animclip"))
+    {
+      return 3;
+    }
+    animation.Looping = false;
+    animation.Play();
+    /// the engine has it within the call
+    return Near(animation.Length, 1f) ? 0 : 4;
+  }
+
+  /// 0 when the Walker's second bone is turned that many degrees, as its clip has it
+  public static int ClipPose(int degrees)
+  {
+    AnimationComponent animation = Walker.GetComponent<AnimationComponent>();
+    return animation.GetBoneLocal(1, out _, out Quaternion now, out _) && Same(now, Quaternion.FromEuler(degrees, 0f, 0f)) ? 0 : 1;
+  }
+
+  /// the clip made again with both bones in it, and twice as long. 1 when it is the asset
+  ///  it was
+  public static int ClipOfKeysAgain()
+  {
+    AnimationComponent animation = Walker.GetComponent<AnimationComponent>();
+    ulong was = wave.AssetId;
+    wave.Clear();
+    wave.AddRotationKey(animation.BoneName(1), 0f, Quaternion.FromEuler(30f, 0f, 0f));
+    wave.AddPositionKey(animation.BoneName(0), 0f, new Vec3(0f, 2f, 0f));
+    wave.Duration = 2f;
+    return wave.Apply() && wave.AssetId == was && Near(animation.Length, 2f) ? 1 : 0;
+  }
+
+  /// 1 when the engine had it, the Walker has it no more and it is the script's no more
+  public static int ClipOfKeysRelease()
+  {
+    Walker.GetComponent<AnimationComponent>().UseClip(null);
+    bool had = wave.Applied;
+    wave.Release();
+    return had && !wave.Applied ? 1 : 0;
+  }
 }

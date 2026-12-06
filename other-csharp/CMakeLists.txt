@@ -43,6 +43,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/script-values.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/events.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/input.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/core/animation-clip.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/audio-clip.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/core/time.cs

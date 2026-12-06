@@ -33,6 +33,9 @@ namespace other {
     std::string name;
     float duration = 0.f;  /// seconds
     ostd::vector<joint_track> joint_tracks;
+    /// which registration with the renderer this is; 0 for a clip inside a model. a clip
+    ///  put under its name again is another, though it may be at the address of the first
+    uint64_t serial = 0;
   };
 
 }  // namespace other

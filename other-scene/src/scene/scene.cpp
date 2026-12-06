@@ -1280,6 +1280,20 @@ namespace other {
 
   namespace {
 
+    /// a model with no clip to play is posed by what a script holds of it, and stands in
+    ///  its bind pose again once that is let go
+    void pose_held_joints(animation_component& anim, render_component& render, const skeleton& skel) {
+      if (anim.held_joints.empty() && !anim.held_posed) {
+        return;
+      }
+      anim.working_pose.reset_to_bind(skel);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
+
+      render.obj_model.bone_matrices.resize(skel.joints.size());
+      build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
+    }
+
     /// resolves the component's clip, advances its clock, samples the working pose, builds the
     ///  model's palette; runs after every script surface so state set this frame lands in this frame's pose.
     ///  true when a clip that does not loop came to its end in this tick
@@ -1304,9 +1318,9 @@ namespace other {
 
       const animation_clip* resolved = nullptr;
       if (anim.animation_asset_id != 0) {
-        /// standalone .oanim through the backend registry
-        /// not-yet-loaded stays in bind pose
-        if (asset_handler->asset_loaded(anim.animation_asset_id)) {
+        /// standalone .oanim through the backend registry, which has it once it is loaded
+        ///  and stays in bind pose until then. one a script made it has as soon as it is made
+        if (asset_handler->asset_exists(anim.animation_asset_id)) {
           resolved = subsystem<renderer_backend>::get()->get_animation(asset_handler->get_asset_hash(anim.animation_asset_id));
         }
       } else if (!anim.clip_name.empty()) {
@@ -1317,10 +1331,11 @@ namespace other {
       if (resolved == nullptr) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
+        pose_held_joints(anim, render, skel);
         return false;
       }
 
-      if (anim.clip != resolved || anim.bound_skeleton != &skel) {
+      if (anim.clip != resolved || anim.bound_skeleton != &skel || !anim.binding.built_for(*resolved)) {
         /// first sight of this clip, or a hot reload swapped the clip/model underneath
         anim.clip = resolved;
         anim.bound_skeleton = &skel;
@@ -1351,6 +1366,8 @@ namespace other {
 
       anim.working_pose.reset_to_bind(skel);
       sample_clip(*anim.clip, anim.binding, anim.time, anim.working_pose);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
 
       render.obj_model.bone_matrices.resize(skel.joints.size());
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
@@ -1405,6 +1422,8 @@ namespace other {
         return backend != nullptr ? backend->get_animation(clip.asset) : nullptr;
       };
       anim.player.advance(static_cast<float>(delta_time), skel, find, anim.working_pose, told);
+      apply_joint_holds(skel, anim.held_joints, anim.working_pose);
+      anim.held_posed = !anim.held_joints.empty();
 
       render.obj_model.bone_matrices.resize(skel.joints.size());
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });

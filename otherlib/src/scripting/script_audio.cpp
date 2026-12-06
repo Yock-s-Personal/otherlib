@@ -3,9 +3,11 @@
  **/
 #include "scripting/script_audio.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "core/profiler.hpp"
+#include "math/matrix.hpp"
 
 #include "model/animation_clip.hpp"
 #include "model/model_source.hpp"
@@ -233,7 +235,7 @@ namespace other {
       ///  found here the same way
       if (animation->animation_asset_id != 0) {
         const asset_handler* assets = script_assets::handler();
-        if (assets == nullptr || !assets->asset_loaded(animation->animation_asset_id) || subsystem<renderer_backend>::inert) {
+        if (assets == nullptr || !assets->asset_exists(animation->animation_asset_id) || subsystem<renderer_backend>::inert) {
           return 0.f;
         }
         const animation_clip* clip = subsystem<renderer_backend>::get()->get_animation(assets->get_asset_hash(animation->animation_asset_id));
@@ -271,6 +273,88 @@ namespace other {
     bool go_to(const natural_t object, const std::string_view state, const float seconds) {
       graph_player* player = graph_of(object);
       return player != nullptr && player->go_to(state, seconds);
+    }
+
+    const skeleton* skeleton_of(const natural_t object) {
+      if (animation_of(object) == nullptr) {
+        return nullptr;
+      }
+      const render_component* render = abi::oe_scene_or_none()->try_get_component<render_component>(object);
+      if (render == nullptr || render->obj_model.source == nullptr) {
+        return nullptr;
+      }
+      const skeleton& skel = render->obj_model.source->source_data().skel;
+      return skel.empty() ? nullptr : &skel;
+    }
+
+    bool bone_place(const natural_t object, const int32_t bone, const bool in_world, glm::vec3& position, glm::quat& rotation, glm::vec3& scale) {
+      const skeleton* skel = skeleton_of(object);
+      if (skel == nullptr || bone < 0 || static_cast<size_t>(bone) >= skel->joints.size()) {
+        return false;
+      }
+      /// no tick has posed this model yet: it stands as it was made
+      pose bind;
+      const pose* posed = &animation_of(object)->working_pose;
+      if (posed->size() != skel->joints.size()) {
+        bind.reset_to_bind(*skel);
+        posed = &bind;
+      }
+      if (!in_world) {
+        position = posed->positions[bone];
+        rotation = posed->rotations[bone];
+        scale = posed->scales[bone];
+        return true;
+      }
+      /// a model is drawn by its object's transform alone
+      const glm::mat4 world = multiply_affine(abi::oe_scene_or_none()->get_world_transform(object), joint_model_transform(*skel, *posed, static_cast<size_t>(bone)));
+      decompose_mat4(world, position, rotation, scale);
+      return true;
+    }
+
+    bool hold_bone(const natural_t object, const int32_t bone, const joint_hold& held) {
+      const skeleton* skel = skeleton_of(object);
+      if (skel == nullptr || bone < 0 || static_cast<size_t>(bone) >= skel->joints.size()) {
+        return false;
+      }
+      ostd::vector<joint_hold>& holds = animation_of(object)->held_joints;
+      const natural_t joint = skel->joints[bone].name_hash;
+      auto kept = std::ranges::find(holds, joint, &joint_hold::joint_name_hash);
+      if (kept == holds.end()) {
+        holds.push_back({ .joint_name_hash = joint });
+        kept = holds.end() - 1;
+      }
+      if (held.position_held) {
+        kept->position_held = true;
+        kept->position = held.position;
+      }
+      if (held.rotation_held) {
+        kept->rotation_held = true;
+        kept->rotation = held.rotation;
+      }
+      if (held.scale_held) {
+        kept->scale_held = true;
+        kept->scale = held.scale;
+      }
+      kept->weight = held.weight;
+      return true;
+    }
+
+    bool release_bone(const natural_t object, const int32_t bone) {
+      animation_component* animation = animation_of(object);
+      if (animation == nullptr) {
+        return false;
+      }
+      if (bone < 0) {
+        const bool any = !animation->held_joints.empty();
+        animation->held_joints.clear();
+        return any;
+      }
+      const skeleton* skel = skeleton_of(object);
+      if (skel == nullptr || static_cast<size_t>(bone) >= skel->joints.size()) {
+        return false;
+      }
+      const natural_t joint = skel->joints[bone].name_hash;
+      return std::erase_if(animation->held_joints, [joint](const joint_hold& held) -> bool { return held.joint_name_hash == joint; }) > 0;
     }
 
   }  // namespace script_animation

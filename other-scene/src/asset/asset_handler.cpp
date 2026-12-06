@@ -419,6 +419,25 @@ namespace other {
     return add_memory_asset(asset::type::AUDIO, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::AUDIO));
   }
 
+  natural_t asset_handler::add_animation_asset(const std::string& name, animation_clip&& clip) {
+    PROFILE_SECTION("asset_handler::add_animation_asset");
+    renderer_backend* renderer = subsystem<renderer_backend>::inert ? nullptr : subsystem<renderer_backend>::get();
+    if (name.empty() || renderer == nullptr || clip.joint_tracks.empty()) {
+      const std::string_view why = name.empty() ? "it has no name" : (renderer == nullptr ? "there is no renderer to hold it" : "it has no keys");
+      CORE_LOG_ERROR("Animation clip '{}' is not made: {}.", name, why);
+      return 0;
+    }
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::ANIMATION), name));
+
+    /// only keys, and nothing to wait for: the renderer has it before the asset is loaded
+    clip.name = name;
+    renderer->replace_animation(FNV(memory_asset_path(asset::type::ANIMATION, name)), std::move(clip));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::ANIMATION, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::ANIMATION));
+  }
+
   std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {
     return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, asset::memory_path_ending(kind));
   }

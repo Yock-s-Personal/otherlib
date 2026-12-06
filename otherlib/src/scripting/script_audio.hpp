@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "core/defines.hpp"
 
@@ -75,6 +76,8 @@ namespace other {
   }  // namespace script_audio
 
   class graph_player;
+  struct skeleton;
+  struct joint_hold;
 
   namespace script_animation {
 
@@ -100,6 +103,18 @@ namespace other {
     /// to a state by its name over some seconds, whatever its transitions say. false with
     ///  no graph running or no state of that name
     bool go_to(natural_t object, std::string_view state, float seconds);
+
+    /// the joints of the object's model. null for an object with no animation, and while
+    ///  its model is not there or has none
+    const skeleton* skeleton_of(natural_t object);
+    /// where a joint is, in its parent's space or in the world: the pose of the last tick,
+    ///  and the model's own before any. false for what is no joint of the object
+    bool bone_place(natural_t object, int32_t bone, bool in_world, glm::vec3& position, glm::quat& rotation, glm::vec3& scale);
+    /// the parts the hold names are put over the joint's clip or graph from the next tick
+    ///  until it is let go; a part held before and not named now stays held
+    bool hold_bone(natural_t object, int32_t bone, const joint_hold& held);
+    /// one joint let go, or all of them with a bone below 0. false when none was held
+    bool release_bone(natural_t object, int32_t bone);
 
   }  // namespace script_animation
 

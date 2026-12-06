@@ -101,6 +101,9 @@ namespace other {
     /// standalone animation clips keyed by asset path hash, immutable after registration (playback
     ///  state lives with the player); same refresh contract as materials - embedded clips stay on model_source
     void add_animation(natural_t handle, animation_clip clip);
+    /// the clip under the handle is given other contents where it is, or added if there is
+    ///  none: what plays it has a clip at every moment, and binds it again by its serial
+    void replace_animation(natural_t handle, animation_clip clip);
     const animation_clip* get_animation(natural_t handle) const;
     void remove_animation(natural_t handle);
 
@@ -131,6 +134,7 @@ namespace other {
     ostd::map<natural_t, material> material_assets;
     ostd::map<natural_t, uint32_t> material_revisions;  //< high-water marks, survive remove_material
     ostd::map<natural_t, animation_clip> animation_assets;
+    uint64_t animation_serial = 0;
     ostd::map<natural_t, animation_graph> animation_graphs;
     uint64_t animation_graph_serial = 0;
     uint64_t resource_changes = 1;

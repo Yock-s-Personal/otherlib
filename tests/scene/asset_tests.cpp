@@ -1967,6 +1967,109 @@ worker_count = {}
     handler = nullptr;
   }
 
+  /// a joint that is held is put over its clip by the hold's weight, poses a model that
+  ///  has no clip, and the model stands as it was made once the joint is let go
+  TEST_F(animation_draw_tests, a_held_joint_is_put_over_its_clip_and_poses_a_model_with_none) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const natural_t rig_id = handler->load_asset(filepath{ "tests/resources/models/bone-test-2-1.glb" });
+    ASSERT_NE(rig_id, 0);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(rig_id); });
+
+    scene s("Held Joint Scene");
+    scene_object& dancer = s.create_object("Dancer");
+    const natural_t dancer_id = dancer.id;
+    {
+      render_component render = {};
+      render.model_asset_id = rig_id;
+      s.add_component<render_component>(&dancer, std::move(render));
+
+      animation_component anim = {};
+      anim.clip_name = "ArmatureAction";
+      anim.time = 0.4f;
+      s.add_component<animation_component>(&dancer, std::move(anim));
+    }
+    s.prepare_render_data(handler);
+    s.play();
+    s.update(0.1, handler);
+
+    render_component* render = s.try_get_component<render_component>(dancer_id);
+    animation_component* anim = s.try_get_component<animation_component>(dancer_id);
+    ASSERT_NE(render, nullptr);
+    ASSERT_NE(anim, nullptr);
+    ASSERT_NE(anim->clip, nullptr);
+    const skeleton& skel = render->obj_model.source->source_data().skel;
+    ASSERT_EQ(skel.joints.size(), 2u);
+
+    const auto alike = [](const glm::quat& a, const glm::quat& b) -> bool {
+      return glm::abs(glm::dot(a, b)) > 0.9999f;
+    };
+    const auto expect_matrices_alike = [](const glm::mat4& a, const glm::mat4& b) {
+      for (glm::length_t column = 0; column < 4; ++column) {
+        for (glm::length_t row = 0; row < 4; ++row) {
+          EXPECT_NEAR(a[column][row], b[column][row], 1e-4f) << "column " << column << ", row " << row;
+        }
+      }
+    };
+
+    /// the clock stands, so the clip gives the same pose each tick
+    anim->playing = false;
+    s.update(0.1, handler);
+    const glm::quat clips = anim->working_pose.rotations[1];
+    const glm::vec3 placed = anim->working_pose.positions[1];
+
+    /// a quarter turn, all of it the hold's
+    const glm::quat held = glm::angleAxis(glm::radians(90.f), glm::vec3{ 1.f, 0.f, 0.f });
+    ASSERT_FALSE(alike(clips, held));
+    anim->held_joints.push_back({ .joint_name_hash = skel.joints[1].name_hash, .rotation_held = true, .rotation = held });
+    s.update(0.1, handler);
+    EXPECT_TRUE(alike(anim->working_pose.rotations[1], held));
+    EXPECT_EQ(anim->working_pose.positions[1], placed) << "only its turn is held";
+    /// what is drawn is the pose with the hold in it, and a joint's place in the model is the same sum
+    ASSERT_EQ(render->obj_model.bone_matrices.size(), 2u);
+    expect_matrices_alike(render->obj_model.bone_matrices[1], joint_model_transform(skel, anim->working_pose, 1) * skel.joints[1].inverse_bind);
+
+    /// half the hold's
+    anim->held_joints[0].weight = 0.5f;
+    s.update(0.1, handler);
+    EXPECT_TRUE(alike(anim->working_pose.rotations[1], glm::normalize(glm::slerp(clips, held, 0.5f))));
+
+    /// a joint the model has not is passed over
+    anim->held_joints.push_back({ .joint_name_hash = FNV("no such joint"), .rotation_held = true, .rotation = held });
+    s.update(0.1, handler);
+
+    /// let go, it is the clip's again
+    anim->held_joints.clear();
+    s.update(0.1, handler);
+    EXPECT_TRUE(alike(anim->working_pose.rotations[1], clips));
+
+    /// with no clip the model is posed by the hold alone
+    anim->clip_name.clear();
+    anim->held_joints.push_back({ .joint_name_hash = skel.joints[1].name_hash, .rotation_held = true, .rotation = held });
+    s.update(0.1, handler);
+    EXPECT_EQ(anim->clip, nullptr);
+    EXPECT_TRUE(alike(anim->working_pose.rotations[1], held));
+    EXPECT_TRUE(alike(anim->working_pose.rotations[0], skel.joints[0].bind_rotation));
+    expect_matrices_alike(render->obj_model.bone_matrices[1], joint_model_transform(skel, anim->working_pose, 1) * skel.joints[1].inverse_bind);
+
+    /// and stands as it was made once that is let go: no matrix moves anything
+    anim->held_joints.clear();
+    s.update(0.1, handler);
+    EXPECT_FALSE(anim->held_posed);
+    expect_matrices_alike(render->obj_model.bone_matrices[0], glm::mat4{ 1.f });
+    expect_matrices_alike(render->obj_model.bone_matrices[1], glm::mat4{ 1.f });
+
+    handler = nullptr;
+  }
+
   /// a clip that does not loop stops at its end in the pose it ended in, and is told once
   TEST_F(animation_draw_tests, a_clip_that_does_not_loop_stops_at_its_end_and_is_told_once) {
     dtor ___destructor_guard;

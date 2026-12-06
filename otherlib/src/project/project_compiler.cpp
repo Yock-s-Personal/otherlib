@@ -459,14 +459,17 @@ namespace other {
       }
 
       /// a path written in the project file: through its mount when it names one, and
-      ///  otherwise from the folder the project's paths are written from. empty when a
-      ///  mount path leads nowhere
+      ///  otherwise where the project finds it. a file that is nowhere is said from the
+      ///  folder beside the project; empty when a mount path leads nowhere
       filepath project_path(const std::string_view written) const {
         const std::string text = perform_tag_replacement(written);
         if (text.contains(file_system::kPathSeparator)) {
           return resolve_asset_path(text, project_file).resolved;
         }
         const filepath as_written{ text };
+        if (const opt<filepath> found = project::find_named_file(project_folder, as_written); found.has_value()) {
+          return *found;
+        }
         return as_written.is_absolute() ? as_written : (base / as_written).lexically_normal();
       }
 

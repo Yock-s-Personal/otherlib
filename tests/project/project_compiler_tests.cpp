@@ -832,6 +832,30 @@ namespace other {
     EXPECT_EQ(read(project_folder / "game.toml"), kProject);
   }
 
+  /// what an editor started inside the project's folder reads, a compile reads too
+  TEST_F(project_compiler_tests, a_project_written_from_its_own_folder_is_packaged_as_one_written_from_beside_it) {
+    std::string text{ kProject };
+    const std::string_view from_beside = "\"game/";
+    for (size_t at = text.find(from_beside); at != std::string::npos; at = text.find(from_beside, at)) {
+      text.erase(at + 1, from_beside.size() - 1);
+    }
+    ASSERT_TRUE(text.contains("path = \"assets/scenes/main.oscn\""));
+    ASSERT_TRUE(text.contains("projectrc-path = \"project.lua\""));
+    write("game/game.toml", text);
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+    for (const std::string_view scene : { "main", "second" }) {
+      EXPECT_TRUE(std::filesystem::exists(game / "assets/scenes" / std::format("{}.oscnb", scene))) << scene;
+    }
+    /// the package's file is written as the project's is, and the game finds it the same way
+    const std::string packaged = read(game / "game.toml");
+    EXPECT_TRUE(packaged.contains("  { name = \"Main\", path = \"assets/scenes/main.oscnb\" },\n"));
+    EXPECT_TRUE(packaged.contains("projectrc-path = \"project.lua\""));
+    EXPECT_TRUE(std::filesystem::exists(game / "project.lua"));
+  }
+
   TEST_F(project_compiler_tests, a_scene_that_cannot_be_read_stops_the_compile_before_it_starts) {
     write("game/assets/scenes/second.oscn", "[scene\nthis is not a scene");
     const compile_report report = compile(settings());

@@ -57,7 +57,7 @@ graph = [
 )__";
 
       /// a project's paths are written from the folder that holds its folder, as its working
-      ///  directory is: that is where the environment reads them from
+      ///  directory is: the environment finds them from there or from the project's own folder
       constexpr std::string_view kCsProjectLine = "cs_project = \"${project-name}/${csproj-name}.csproj\"\n";
 
       constexpr std::string_view kProjectRcTemplate =

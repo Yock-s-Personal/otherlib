@@ -172,6 +172,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/project/pipeline_collector_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/project_compiler_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/project_file_changes_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project/project_paths_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_recovery_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/scene_transitions_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project/script_type_choices_tests.cpp

@@ -2,7 +2,8 @@
  * \file tests/harness/src/soak_scenario.hpp
  *
  * long-running memory soak: runs a real project (optionally cycling scenes for load/unload
- *  churn), samples arena + process counters on an interval, fails if memory grows after warmup
+ *  churn), samples arena + process counters on an interval, fails if the arena or the
+ *  process's private bytes grow after warmup
  **/
 #ifndef OTHER_TESTS_HARNESS_SOAK_SCENARIO_HPP
 #define OTHER_TESTS_HARNESS_SOAK_SCENARIO_HPP
@@ -33,6 +34,10 @@ namespace other {
     ostd::vector<std::string> scene_cycle;
     size_t max_live_allocation_growth = 128;
     size_t max_used_memory_growth_bytes = 1024 * 1024;
+    /// what the process holds outside the arena too (.NET, a std::string, a driver's own).
+    ///  the window is one whole round of the scene cycle or more (private_bytes_growth)
+    size_t max_private_bytes_growth = 16 * 1024 * 1024;
+    double private_bytes_window_seconds = 30.0;
     std::string report_path = "logs/soak-report.json";
 
     /// run state

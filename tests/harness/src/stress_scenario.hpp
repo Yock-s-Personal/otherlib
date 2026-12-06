@@ -34,6 +34,9 @@ namespace other {
     double frame_budget_ms = 0.0;          /// optional p95 gate; 0 = report only
     size_t max_live_allocation_growth = 256;
     size_t max_used_memory_growth_bytes = 4 * 1024 * 1024;
+    /// as the soak's (private_bytes_growth)
+    size_t max_private_bytes_growth = 16 * 1024 * 1024;
+    double private_bytes_window_seconds = 20.0;
     std::string report_path = "logs/stress-report.json";
 
     /// run state

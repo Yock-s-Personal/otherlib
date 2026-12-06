@@ -27,6 +27,20 @@ namespace other {
       return {};
     }
 
+    static filepath environment_installed_root(const filepath& exe_dir) {
+      /// an installed SDK keeps its programs in <root>/bin/<family> and its cmake package in
+      ///  <root>/cmake: found by that, it works from wherever it was unpacked or installed
+      if (exe_dir.parent_path().filename() != "bin") {
+        return {};
+      }
+      const filepath root = exe_dir.parent_path().parent_path();
+      std::error_code ec;
+      if (root.empty() || !std::filesystem::is_regular_file(root / "cmake" / "otherlib-config.cmake", ec)) {
+        return {};
+      }
+      return root;
+    }
+
     static opt<filepath> resolve_mount_qualified(const std::string_view expanded) {
       const size_t sep = expanded.find(file_system::kPathSeparator);
       if (sep == std::string_view::npos) {
@@ -247,7 +261,7 @@ namespace other {
   }
 
   bool is_environment_owned(const filepath& abs) {
-    static const std::array<filepath, 2> roots = is_packaged_build() ?
+    static const std::array<filepath, 2> roots = is_packaged_build() || is_installed_build() ?
       std::array<filepath, 2>{ environment_root(), filepath{} } :
       std::array<filepath, 2>{ environment_build_root(get_current_exe_directory()), environment_install_prefix() };
     return std::ranges::any_of(roots, [&](const filepath& r) -> bool { return !r.empty() && try_relative(abs, r).has_value(); });
@@ -267,6 +281,11 @@ namespace other {
       return exe / "engine";
     }
 
+    /// before the build folder's rule: an SDK may be unpacked under a folder named 'build'
+    if (const filepath installed = environment_installed_root(exe); !installed.empty()) {
+      return installed;
+    }
+
     const filepath build_root = environment_build_root(exe);
     if (!build_root.empty()) {
       return build_root.parent_path();
@@ -283,7 +302,8 @@ namespace other {
     if (is_packaged_build()) {
       return false;
     }
-    return environment_build_root(get_current_exe_directory()).empty();
+    const filepath exe = get_current_exe_directory();
+    return !environment_installed_root(exe).empty() || environment_build_root(exe).empty();
   }
 
   bool is_packaged_build() {

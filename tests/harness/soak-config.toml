@@ -38,8 +38,11 @@ other-lua-directory = "other-lua-interop"
 scenario = "soak"
 
 [harness.soak]
-duration-seconds = 120.0
-warmup-seconds = 30.0
+## the process's private bytes rise for the first three minutes of this run (about 8 MiB
+##  for each of its first five round trips of the scenes) and are level after, so the
+##  warmup is three minutes; two more give the verdict a minute and a half to see growth in
+duration-seconds = 300.0
+warmup-seconds = 180.0
 sample-interval-seconds = 5.0
 ## alternate between the project's scenes to exercise activate/deactivate churn;
 ##  names are scene FILE STEMS (scene ids are FNV of the stem)
@@ -48,4 +51,9 @@ scene-cycle = [ "spinning-donut", "poker-table" ]
 ## verdict thresholds: post-warmup growth beyond these fails the run
 max-live-allocation-growth = 128
 max-used-memory-growth-bytes = 1048576
+## the process's private bytes, which hold what is outside the arena too: the most in the
+##  run's last window less the most in the first window after warmup. a window is one
+##  round trip of the scene cycle. measured 2 to 3 MiB here in Debug and in Release
+max-private-bytes-growth = 16777216
+private-bytes-window-seconds = 30.0
 report-path = "logs/soak-report.json"

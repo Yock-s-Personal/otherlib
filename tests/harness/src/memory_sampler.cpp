@@ -3,6 +3,8 @@
  **/
 #include "memory_sampler.hpp"
 
+#include <algorithm>
+
 #include "core/subsystem.hpp"
 #include "memory/arena.hpp"
 
@@ -36,6 +38,31 @@ namespace other {
 #endif
 
     return sample;
+  }
+
+  opt<int64_t> private_bytes_growth(const std::span<const memory_sample> samples, const double warmup_seconds, const double window_seconds) {
+    if (samples.empty()) {
+      return std::nullopt;
+    }
+    const double end = samples.back().elapsed_seconds;
+    if (end - warmup_seconds < 2.0 * window_seconds) {
+      return std::nullopt;
+    }
+
+    opt<size_t> first = std::nullopt;
+    opt<size_t> last = std::nullopt;
+    for (const memory_sample& sample : samples) {
+      if (sample.elapsed_seconds >= warmup_seconds && sample.elapsed_seconds < warmup_seconds + window_seconds) {
+        first = std::max(first.value_or(0), sample.process_private_bytes);
+      }
+      if (sample.elapsed_seconds > end - window_seconds) {
+        last = std::max(last.value_or(0), sample.process_private_bytes);
+      }
+    }
+    if (!first.has_value() || !last.has_value()) {
+      return std::nullopt;
+    }
+    return static_cast<int64_t>(*last) - static_cast<int64_t>(*first);
   }
 
 }  // namespace other

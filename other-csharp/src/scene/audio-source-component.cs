@@ -46,6 +46,21 @@ namespace Other
     [NativeField("clip_asset_id")]
     public AssetHold? ClipAsset { set => SetAsset(value); }
 
+    /// the clip, from a sound a script made, applied first if it was not; null for none.
+    /// what is changed in the sound afterwards is heard once the sound is applied.
+    public void UseClip(AudioClip? clip)
+    {
+      if (clip == null)
+      {
+        Clip = "";
+        return;
+      }
+      if (clip.Applied || clip.Apply())
+      {
+        Clip = clip.Path;
+      }
+    }
+
     /// desired state: set true to play. flips back to false when a non-looping
     /// voice finishes - poll it to detect completion.
     [NativeField("playing")]

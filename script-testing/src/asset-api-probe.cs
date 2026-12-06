@@ -198,4 +198,90 @@ public static class AssetApiProbe
     parts_mesh.AddIndices(0, 1, 2);
     return parts_mesh.SubmeshCount == 1 && parts_mesh.Apply() && parts_mesh.AssetId == parts_id ? 1 : 0;
   }
+
+  private static AudioClip tone;
+  private static ulong tone_id;
+
+  private static bool Near(float a, float b) => MathF.Abs(a - b) < 1e-4f;
+
+  /// a quarter second of one channel made from samples, applied, measured and played once,
+  ///  and the suite's sound file read. 0 when all of it is as it should be, and otherwise
+  ///  the step that is not
+  public static int ClipFromSamples()
+  {
+    tone = new AudioClip("probe-tone", 1, 8000, 2000);
+    if (tone.Applied || tone.AssetId != 0 || !Near(tone.Length, 0.25f) || tone.Samples.Length != 2000)
+    {
+      return 1;
+    }
+    for (int frame = 0; frame < tone.Frames; frame++)
+    {
+      tone.SetSample(frame, 0, 0.25f * MathF.Sin(2f * MathF.PI * 440f * frame / tone.SampleRate));
+    }
+    tone.Samples[3] = 0.75f;
+    tone.Gain = 0.5f;
+    tone.LoopStart = 500;
+    tone.LoopEnd = 1500;
+    string path = tone.Path;
+    if (!path.EndsWith("probe-tone.audioclip") || !Near(tone.GetSample(3, 0), 0.75f))
+    {
+      return 2;
+    }
+    if (!tone.Apply() || !tone.Applied || tone.AssetId == 0 || tone.Path != path)
+    {
+      return 3;
+    }
+    tone_id = tone.AssetId;
+    /// the engine has it within the call: it is measured and played with nothing run between
+    if (!Near(Audio.ClipLength(path), 0.25f))
+    {
+      return 4;
+    }
+    if (!Audio.PlayOneShot(tone, new Vec3(0f, 0f, 0f)))
+    {
+      return 5;
+    }
+
+    /// the suite's file has two channels of a quarter second
+    AudioClip read = AudioClip.FromFile("probe-read", "heldassets://tone.wav");
+    if (read == null || read.Channels != 2 || read.SampleRate != 8000 || read.Frames != 2000 || read.Applied)
+    {
+      return 6;
+    }
+    /// a sine: its channels alike, and neither silent
+    float loudest = 0f;
+    for (int frame = 0; frame < read.Frames; frame++)
+    {
+      if (!Near(read.GetSample(frame, 0), read.GetSample(frame, 1)))
+      {
+        return 7;
+      }
+      loudest = MathF.Max(loudest, MathF.Abs(read.GetSample(frame, 0)));
+    }
+    if (loudest < 0.2f || loudest > 0.3f)
+    {
+      return 8;
+    }
+    if (AudioClip.FromFile("probe-none", "heldassets://nothing.wav") != null)
+    {
+      return 9;
+    }
+    return 0;
+  }
+
+  /// the same sound twice as long, with no loop and its own loudness, applied again. 1 when
+  ///  it is the asset it was
+  public static int ClipAgain()
+  {
+    tone = new AudioClip("probe-tone", 1, 8000, 4000);
+    return tone.Apply() && tone.AssetId == tone_id && Near(Audio.ClipLength(tone.Path), 0.5f) ? 1 : 0;
+  }
+
+  /// 1 when the engine had it and it is the script's no more
+  public static int ClipRelease()
+  {
+    bool had = tone.Applied;
+    tone.Release();
+    return had && !tone.Applied ? 1 : 0;
+  }
 }

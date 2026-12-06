@@ -46,6 +46,9 @@ namespace other {
     float seconds(natural_t object);
     bool seek(natural_t object, float seconds);
     float length(natural_t object);
+    /// how long a clip is, in seconds, by its asset. 0 while it is not loaded, and where
+    ///  no sound runs
+    float clip_length(natural_t clip);
 
     /// the scene's sounds, and never the editor's audition
     void stop_all();

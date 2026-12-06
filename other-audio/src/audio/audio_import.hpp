@@ -40,8 +40,9 @@ namespace other {
   };
 
   /// parses the sidecar, then decodes to interleaved f32 PCM at the source rate
-  ///  (or probes metadata only when the sidecar flags stream = true)
-  audio_import_result import_audio(const filepath& absolute);
+  ///  (or probes metadata only when the sidecar flags stream = true). whole: decoded
+  ///  whatever the sidecar says, for one who wants the samples themselves
+  audio_import_result import_audio(const filepath& absolute, bool whole = false);
 
 }  // namespace other
 

@@ -1064,6 +1064,76 @@ worker_count = {}
     std::filesystem::remove_all(audio_dir, ec);
   }
 
+  TEST_F(asset_tests, a_sound_made_from_samples_is_held_under_its_name_and_made_again) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_and_expect_no_resource_creation(events);
+
+    auto* env = subsystem<audio_environment>::get();
+    ASSERT_NE(env, nullptr);
+    audio_config audio_cfg{};
+    audio_cfg.force_pump_mode = true;
+    ASSERT_TRUE(env->initialize(audio_cfg));
+    struct env_guard {
+      ~env_guard() { subsystem<audio_environment>::shutdown(); }
+    } ___env_guard;
+
+    /// the audio has it within the call, before the asset is loaded
+    const natural_t id = handler->add_audio_asset("tone", make_test_clip(0.25f, 8000, 1));
+    ASSERT_NE(id, 0u);
+    const natural_t clip_hash = handler->get_asset_hash(id);
+    const audio_clip* clip = env->get_clip(clip_hash);
+    ASSERT_NE(clip, nullptr);
+    EXPECT_EQ(clip->frames, 2000u);
+    EXPECT_FLOAT_EQ(clip->seconds, 0.25f);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::LOADING; });
+    ASSERT_EQ(handler->get_asset_state(id), asset_state::LOADED);
+
+    /// it has no file, and a path by which a source can name it
+    const asset* held = handler->get_asset_by_virtual_path("assets://audio/tone.audioclip");
+    ASSERT_NE(held, nullptr);
+    EXPECT_EQ(held->id, id);
+    EXPECT_TRUE(held->load_path.empty());
+    EXPECT_TRUE(asset::is_memory_path("assets://audio/tone.audioclip"));
+    EXPECT_FALSE(asset::is_memory_path("assets/audio/tone.wav"));
+    EXPECT_EQ(handler->memory_asset_at("assets://audio/tone.audioclip"), id);
+
+    /// made again under its name: the same asset, the new samples, and what played the first stopped
+    voice_params params{};
+    params.clip_hash = clip_hash;
+    params.spatial = false;
+    const voice_id voice = env->start_voice(params);
+    ASSERT_NE(voice, 0u);
+    EXPECT_EQ(handler->add_audio_asset("tone", make_test_clip(0.5f, 8000, 2)), id);
+    EXPECT_FALSE(env->voice_alive(voice));
+    clip = env->get_clip(clip_hash);
+    ASSERT_NE(clip, nullptr);
+    EXPECT_EQ(clip->frames, 4000u);
+    EXPECT_EQ(clip->channels, 2u);
+    EXPECT_EQ(env->clip_revision(clip_hash), 2u);
+
+    /// samples that are not the frames said are refused, and the one held is as it was
+    audio_clip wrong = make_test_clip(0.25f, 8000, 1);
+    wrong.frames = 1999;
+    EXPECT_EQ(handler->add_audio_asset("tone", std::move(wrong)), 0u);
+    clip = env->get_clip(clip_hash);
+    ASSERT_NE(clip, nullptr);
+    EXPECT_EQ(clip->frames, 4000u);
+
+    handler->unload_asset(id);
+    pump_until(io_context, jobs, *handler, [&] { return handler->get_asset_state(id) != asset_state::UNLOADING; });
+    EXPECT_EQ(handler->get_asset_state(id), asset_state::UNLOADED);
+    EXPECT_EQ(env->get_clip(clip_hash), nullptr);
+
+    handler = nullptr;
+  }
+
   TEST_F(asset_tests, a_failed_load_is_remembered_until_the_file_is_loaded_again) {
     dtor ___destructor_guard;
 

@@ -31,7 +31,10 @@
 #include "scene/asset_hold_tests.hpp"
 
 #include "scripting/script_assets.hpp"
+#include "scripting/script_audio.hpp"
 
+#include "audio/audio_environment.hpp"
+#include "audio/audio_test_fixtures.hpp"
 #include "script_api_tests.hpp"
 
 namespace other {
@@ -604,6 +607,65 @@ namespace other {
     EXPECT_EQ(again->source_data().indices.size(), 1u);
     EXPECT_EQ(again->source_data().submeshes.size(), 1u);
     EXPECT_TRUE(rig->handler->asset_loaded(id));
+  }
+
+  /// a sound made by a script from samples: applied, measured and played once in the one
+  ///  call, made again under its name, and a sound file's samples read. on the audio's
+  ///  own clock for tests
+  TEST_F(script_asset_tests, a_sound_a_script_made_from_samples_is_played_and_made_again) {
+    audio_environment* env = subsystem<audio_environment>::get();
+    ASSERT_NE(env, nullptr);
+    audio_config config{};
+    config.force_pump_mode = true;
+    ASSERT_TRUE(env->initialize(config));
+    struct env_guard {
+      ~env_guard() {
+        detail::set_audio_for_bindings(nullptr);
+        subsystem<audio_environment>::shutdown();
+      }
+    } ___env_guard;
+    detail::set_audio_for_bindings(env);
+    /// a quarter second of two channels, for the script to read
+    ASSERT_TRUE(write_test_wav(rig->folder / "tone.wav", 0.25f, 8000, 2));
+
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipFromSamples"), 0) << "the number is the step that was not as it should be";
+
+    const asset* made = rig->handler->get_asset_by_virtual_path(filepath{ rig->handler->memory_asset_path(asset::AUDIO, "probe-tone") });
+    ASSERT_NE(made, nullptr);
+    const natural_t id = made->id;
+    ASSERT_TRUE(rig->loaded(id));
+    const natural_t hash = rig->handler->get_asset_hash(id);
+    {
+      const audio_clip* clip = env->get_clip(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->channels, 1u);
+      EXPECT_EQ(clip->sample_rate, 8000u);
+      EXPECT_EQ(clip->frames, 2000u);
+      EXPECT_FLOAT_EQ(clip->default_gain, 0.5f);
+      EXPECT_EQ(clip->loop.start_frame, 500u);
+      EXPECT_EQ(clip->loop.end_frame, 1500u);
+      ASSERT_EQ(clip->pcm.size(), 2000u);
+      EXPECT_FLOAT_EQ(clip->pcm[3], 0.75f);
+    }
+    /// the sound the script played once
+    EXPECT_EQ(env->live_voice_count(), 1u);
+
+    /// twice as long, under the same name: there with nothing run between, and the voice gone
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipAgain"), 1);
+    {
+      const audio_clip* clip = env->get_clip(hash);
+      ASSERT_NE(clip, nullptr);
+      EXPECT_EQ(clip->frames, 4000u);
+      EXPECT_FLOAT_EQ(clip->default_gain, 1.f);
+      EXPECT_EQ(clip->loop.end_frame, 0u);
+    }
+    EXPECT_EQ(env->live_voice_count(), 0u);
+    EXPECT_TRUE(rig->handler->asset_loaded(id));
+
+    /// let go by the script, and the audio has it no more
+    EXPECT_EQ(csharp<int32_t>("AssetApiProbe", "ClipRelease"), 1);
+    EXPECT_TRUE(rig->pump([this, id]() -> bool { return !rig->handler->asset_loaded(id) && !rig->handler->asset_loading(id); }));
+    EXPECT_EQ(env->get_clip(hash), nullptr);
   }
 
 }  // namespace other

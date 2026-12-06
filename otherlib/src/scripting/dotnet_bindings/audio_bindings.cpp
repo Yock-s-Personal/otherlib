@@ -3,9 +3,15 @@
  **/
 #include "scripting/dotnet_bindings/audio_bindings.hpp"
 
+#include <algorithm>
+#include <cstring>
+#include <limits>
 #include <string>
+#include <string_view>
 
 #include "core/logger.hpp"
+#include "core/profiler.hpp"
+#include "file/path_helpers.hpp"
 
 #include "object/animation_component.hpp"
 
@@ -14,9 +20,116 @@
 #include "scripting/script_audio.hpp"
 
 #include "asset/asset.hpp"
+#include "asset/asset_handler.hpp"
+#include "audio/audio_clip.hpp"
+#include "audio/audio_import.hpp"
 
 namespace other {
   namespace bindings {
+    namespace {
+
+      std::string_view text_of(const char* text) {
+        return text != nullptr ? std::string_view{ text } : std::string_view{};
+      }
+
+      /// a sound read for a script, kept until the script has taken its samples
+      audio_clip& read_clip() {
+        static audio_clip clip;
+        return clip;
+      }
+
+    }  // namespace
+
+    const char* native_audio_clip_path(const char* name) {
+      const asset_handler* assets = script_assets::handler();
+      const std::string_view named = text_of(name);
+      return returned_string(assets != nullptr && !named.empty() ? assets->memory_asset_path(asset::AUDIO, named) : std::string{});
+    }
+
+    natural_t native_audio_clip_apply(const char* name, const int32_t channels, const int32_t sample_rate, const float* samples, const int32_t frame_count, const float gain, const int32_t loop_start, const int32_t loop_end) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_audio_clip_apply");
+      const std::string_view named = text_of(name);
+      asset_handler* assets = script_assets::handler();
+      if (assets == nullptr || named.empty() || samples == nullptr || channels <= 0 || sample_rate <= 0 || frame_count <= 0) {
+        return 0;
+      }
+
+      audio_clip clip{};
+      clip.channels = static_cast<uint32_t>(channels);
+      clip.sample_rate = static_cast<uint32_t>(sample_rate);
+      clip.frames = static_cast<uint64_t>(frame_count);
+      clip.default_gain = std::max(gain, 0.f);
+      /// a loop that is no part of the clip is all of the clip, which is no region at all
+      const int32_t start = std::clamp(loop_start, 0, frame_count);
+      const int32_t end = loop_end <= 0 ? frame_count : std::min(loop_end, frame_count);
+      if (end > start && (start > 0 || end < frame_count)) {
+        clip.loop = { .start_frame = static_cast<uint64_t>(start), .end_frame = static_cast<uint64_t>(end) };
+      }
+      clip.pcm.assign(samples, samples + static_cast<size_t>(frame_count) * static_cast<size_t>(channels));
+      return assets->add_audio_asset(std::string{ named }, std::move(clip));
+    }
+
+    nbool32 native_audio_clip_read_file(const char* path, int32_t* out_channels, int32_t* out_sample_rate, int32_t* out_frames) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_audio_clip_read_file");
+      OTHER_ASSERT(out_channels != nullptr && out_sample_rate != nullptr && out_frames != nullptr, "A sound read for a script is given where its shape goes.");
+      *out_channels = 0;
+      *out_sample_rate = 0;
+      *out_frames = 0;
+      const std::string_view asked = text_of(path);
+      const asset_path found = find_asset_path(asked);
+      if (!found.found()) {
+        CORE_LOG_ERROR("No sound was read for a clip: the path '{}' {}", asked, found.problem.empty() ? std::string{ "leads nowhere" } : found.problem);
+        return false;
+      }
+
+      audio_import_result read = import_audio(found.resolved, true);
+      if (!read.success()) {
+        CORE_LOG_ERROR("No sound was read for a clip: {}", read.error);
+        return false;
+      }
+      if (read.clip->pcm.size() > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
+        CORE_LOG_ERROR("No sound was read for a clip: '{}' has {} samples, more than a script can hold at once.", asked, read.clip->pcm.size());
+        return false;
+      }
+      read_clip() = std::move(*read.clip);
+      *out_channels = static_cast<int32_t>(read_clip().channels);
+      *out_sample_rate = static_cast<int32_t>(read_clip().sample_rate);
+      *out_frames = static_cast<int32_t>(read_clip().pcm.size() / read_clip().channels);
+      return true;
+    }
+
+    void native_audio_clip_take_read(float* out_samples, const int32_t sample_count) {
+      ASSERT_MAIN_THREAD();
+      audio_clip& clip = read_clip();
+      if (out_samples != nullptr && sample_count > 0 && static_cast<size_t>(sample_count) == clip.pcm.size()) {
+        std::memcpy(out_samples, clip.pcm.data(), clip.pcm.size() * sizeof(float));
+      }
+      clip = {};
+    }
+
+    nbool32 native_audio_clip_release(const natural_t asset_id) {
+      ASSERT_MAIN_THREAD();
+      asset_handler* assets = script_assets::handler();
+      const asset* held = assets != nullptr && asset_id != 0 ? assets->get_asset(asset_id) : nullptr;
+      /// a file's sound is let go by what holds it
+      if (held == nullptr || held->asset_type != asset::AUDIO || !held->load_path.empty()) {
+        return false;
+      }
+      assets->unload_asset(asset_id);
+      return true;
+    }
+
+    float native_audio_clip_length(const char* path) {
+      ASSERT_MAIN_THREAD();
+      const std::string_view asked = text_of(path);
+      if (asked.empty()) {
+        return 0.f;
+      }
+      const natural_t clip = script_assets::of_path(asked, asset::AUDIO);
+      return clip != 0 ? script_audio::clip_length(clip) : 0.f;
+    }
 
     float native_audio_source_time(const natural_t object_id) {
       ASSERT_MAIN_THREAD();

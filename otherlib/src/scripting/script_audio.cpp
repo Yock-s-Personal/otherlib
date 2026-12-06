@@ -115,6 +115,12 @@ namespace other {
       return scene_audio::length_of(*active, object, running(), [](const natural_t asset_id) -> natural_t { return hash_of(asset_id); });
     }
 
+    float clip_length(const natural_t clip) {
+      const audio_environment* env = running();
+      const natural_t clip_hash = hash_of(clip);
+      return env != nullptr && clip_hash != 0 ? env->clip_seconds(clip_hash) : 0.f;
+    }
+
     void stop_all() {
       scene_audio::stop_all(abi::oe_scene_or_none(), running());
     }

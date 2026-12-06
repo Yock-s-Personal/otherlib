@@ -231,12 +231,13 @@ namespace other {
       case asset::MODEL_SOURCE: return ".modelsource";
       case asset::TEXTURE: return ".texture";
       case asset::MATERIAL: return ".material";
+      case asset::AUDIO: return ".audioclip";
       default: return "";
     }
   }
 
   bool asset::is_memory_path(const std::string_view path) {
-    for (const asset::type made : { asset::MODEL_SOURCE, asset::TEXTURE, asset::MATERIAL }) {
+    for (const asset::type made : { asset::MODEL_SOURCE, asset::TEXTURE, asset::MATERIAL, asset::AUDIO }) {
       if (path.ends_with(memory_path_ending(made))) {
         return true;
       }

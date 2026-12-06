@@ -24,6 +24,7 @@
 #include "asset.hpp"
 #include "asset/pipelines/model_source_pipeline.hpp"
 #include "asset/pipelines/texture_pipeline.hpp"
+#include "audio/audio_environment.hpp"
 
 namespace other {
 
@@ -384,6 +385,38 @@ namespace other {
       return held;
     }
     return add_memory_asset(asset::type::MATERIAL, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::MATERIAL));
+  }
+
+  natural_t asset_handler::add_audio_asset(const std::string& name, audio_clip&& clip) {
+    PROFILE_SECTION("asset_handler::add_audio_asset");
+    /// more than any sound file has; a wrong number of channels is a mistake, not a sound
+    constexpr uint32_t kMostChannels = 8;
+    if (subsystem<audio_environment>::inert) {
+      CORE_LOG_WARN("Sound '{}' is not made: no audio runs here to hold it.", name);
+      return 0;
+    }
+    if (name.empty() || clip.channels == 0 || clip.channels > kMostChannels || clip.sample_rate == 0 || clip.frames == 0 || clip.pcm.size() != clip.frames * clip.channels) {
+      CORE_LOG_ERROR("Sound '{}' is not made: {} samples were given for {} frames of {} channels at {} Hz.", name, clip.pcm.size(), clip.frames, clip.channels, clip.sample_rate);
+      return 0;
+    }
+    audio_environment* audio = subsystem<audio_environment>::get();
+    OTHER_ASSERT(audio != nullptr, "Audio environment subsystem is not available in add_audio_asset");
+    clip.seconds = static_cast<float>(clip.frames) / static_cast<float>(clip.sample_rate);
+    clip.streamed = false;
+    const natural_t stable = stable_id_for(std::format("mem:{}/{}", asset::get_filesystem_directory(asset::type::AUDIO), name));
+    const natural_t hash = FNV(memory_asset_path(asset::type::AUDIO, name));
+
+    /// only samples, and nothing to wait for: the audio has it before the asset is loaded.
+    ///  the one before is taken out first, and its voices with it
+    if (audio->get_clip(hash) != nullptr) {
+      audio->stop_voices_on(hash);
+      audio->remove_clip(hash);
+    }
+    audio->add_clip(hash, std::move(clip));
+    if (const natural_t held = runtime_id(stable); asset_loaded(held) || (asset_loading(held) && get_asset_state(held) != asset_state::UNLOADING)) {
+      return held;
+    }
+    return add_memory_asset(asset::type::AUDIO, stable, name, asset_pipeline::get_asset_pipeline(&events, this, asset::type::AUDIO));
   }
 
   std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {

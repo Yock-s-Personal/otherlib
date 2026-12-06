@@ -430,6 +430,17 @@ namespace other {
     task load_audio(asset_handler* handler, asset* asset_ptr, asset_pipeline::on_load_success_fn on_success, asset_pipeline::on_load_failure_fn on_failure, void* pipeline) {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
+      /// made in memory: the audio was given it where it was made, and there is no file to read
+      if (asset_ptr->load_path.empty()) {
+        co_await task::yield();
+        if (subsystem<audio_environment>::inert || subsystem<audio_environment>::get()->get_clip(asset_ptr->path_hash) != nullptr) {
+          call_pipeline_fn<audio_pipeline>(pipeline, on_success);
+        } else {
+          call_pipeline_fn<audio_pipeline>(pipeline, on_failure, std::format("Sound '{}' was made by a script: there is no file to load it from again", asset_ptr->virtual_path.string()));
+        }
+        co_return;
+      }
+
       const filepath source_path = asset_ptr->absolute_path;
       if (!std::filesystem::exists(source_path)) {
         call_pipeline_fn<audio_pipeline>(pipeline, on_failure, std::format("Audio file does not exist: {}", source_path.string()));

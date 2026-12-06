@@ -3,6 +3,7 @@
  **/
 #include "serialization/scene_serializer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -617,6 +618,47 @@ namespace other {
 
     /// -- files -------------------------------------------------------------
 
+    namespace {
+
+      bool names_memory_asset(const scene_document& doc) {
+        return std::ranges::any_of(collect_scene_asset_refs(doc), [](const component_asset_ref& ref) -> bool { return asset::is_memory_path(ref.path); });
+      }
+
+      /// takes out of a document every reference to an asset made in memory, which no file
+      ///  can name. each is told an object that had any, and their paths. returns how many
+      size_t drop_memory_asset_refs(scene_document& doc, const std::function<void(const object_record&, const std::string&)>& each) {
+        size_t dropped = 0;
+        for (object_record& object : doc.objects) {
+          std::string paths = "";
+          const asset_path_rewrite_fn rewrite = [&dropped, &paths](const std::string& path) -> std::string {
+            if (!asset::is_memory_path(path)) {
+              return path;
+            }
+            ++dropped;
+            paths += std::format("{}'{}'", paths.empty() ? "" : ", ", path);
+            return "";
+          };
+          const auto rewrite_in = [&rewrite](ostd::vector<component_record>& components) {
+            for (component_record& component : components) {
+              const component_codec* codec = find_component_codec(component.key_hash);
+              if (codec != nullptr && codec->rewrite_asset_refs != nullptr) {
+                component.payload = codec->rewrite_asset_refs(component.payload, rewrite);
+              }
+            }
+          };
+          rewrite_in(object.components);
+          for (object_difference& differs : object.differs) {
+            rewrite_in(differs.components);
+          }
+          if (!paths.empty() && each != nullptr) {
+            each(object, paths);
+          }
+        }
+        return dropped;
+      }
+
+    }  // namespace
+
     scene_parse_result load_scene_document(const filepath& path) {
       PROFILE_SECTION("load_scene_document");
       std::ifstream in(path, std::ios::binary);
@@ -626,13 +668,18 @@ namespace other {
       ostd::vector<char> contents{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
 
       const std::string extension = path.extension().string();
-      if (extension == kSceneTomlExtension || extension == kPrefabTomlExtension) {
-        return parse_scene_toml(std::string_view{ contents.data(), contents.size() });
+      const bool text = extension == kSceneTomlExtension || extension == kPrefabTomlExtension;
+      if (!text && extension != kSceneBinaryExtension && extension != kPrefabBinaryExtension) {
+        return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
       }
-      if (extension == kSceneBinaryExtension || extension == kPrefabBinaryExtension) {
-        return parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
+      scene_parse_result parsed = text ? parse_scene_toml(std::string_view{ contents.data(), contents.size() }) : parse_scene_binary(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(contents.data()), contents.size()));
+      /// a file written before these were kept out of files may name an asset a script made:
+      ///  there is no such file to look for, so it is read as no asset
+      if (parsed.document.has_value() && names_memory_asset(*parsed.document)) {
+        const size_t dropped = drop_memory_asset_refs(*parsed.document, nullptr);
+        CORE_LOG_DEBUG("'{}' names {} asset(s) made in memory, which no file can name: read as none.", path.string(), dropped);
       }
-      return scene_parse_result::fail(std::format("'{}' is not a scene document ({}/{} expected)", path.string(), kSceneTomlExtension, kSceneBinaryExtension));
+      return parsed;
     }
 
     namespace {
@@ -678,6 +725,15 @@ namespace other {
 
     bool save_scene_document(const scene_document& doc, const filepath& path) {
       PROFILE_SECTION("save_scene_document");
+      /// a file never names what is not a file: an asset a script made is saved as none,
+      ///  and the script gives it again when it runs
+      if (names_memory_asset(doc)) {
+        scene_document kept = doc;
+        drop_memory_asset_refs(kept, [&path](const object_record& object, const std::string& paths) {
+          CORE_LOG_INFO("'{}' has what a script made in memory ({}), which no file can name: '{}' is saved with none in its place.", object.name, paths, path.filename().string());
+        });
+        return save_scene_document(kept, path);
+      }
       const std::string extension = path.extension().string();
       std::ofstream out(path, std::ios::binary | std::ios::trunc);
       if (!out.is_open()) {

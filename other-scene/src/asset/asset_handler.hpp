@@ -186,6 +186,9 @@ namespace other {
 
     asset* get_asset(natural_t asset_id);
     asset* get_asset_by_virtual_path(const filepath& virtual_path);
+    /// the asset made in memory that is held under the path (memory_asset_path). 0 for a
+    ///  path none is held under, and for one that is being let go
+    natural_t memory_asset_at(const std::string_view path);
     ostd::vector<asset*> get_assets_of_type(asset::type type);
 
     std::span<const natural_t> get_all_asset_ids() const;

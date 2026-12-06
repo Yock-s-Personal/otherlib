@@ -19,6 +19,7 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/sky_component.hpp"
 #include "object/ui_button_component.hpp"
 #include "object/ui_canvas_component.hpp"
 #include "object/ui_image_component.hpp"
@@ -984,6 +985,7 @@ namespace other {
     component_reg->register_component_type<character_controller_component>("Character Controller");
     component_reg->register_component_type<point_light_component>("Point Light");
     component_reg->register_component_type<direction_light_component>("Directional Light");
+    component_reg->register_component_type<sky_component>("Sky");
     component_reg->register_component_type<camera_component>("Camera");
     component_reg->register_component_type<grid_component>("Grid");
     component_reg->register_component_type<animation_component>("Animation");

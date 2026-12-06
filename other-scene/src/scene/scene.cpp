@@ -35,6 +35,7 @@
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
+#include "object/sky_component.hpp"
 #include "object/transform.hpp"
 #include "scene/object_tags.hpp"
 #include "scene/object_transforms.hpp"
@@ -756,6 +757,25 @@ namespace other {
       ostd::vector<uint32_t> indices;
       bool valid() const { return !positions.empty(); }
     };
+
+    /// towards a light, as a unit vector. one of no length is the environment's own sun's:
+    ///  made a unit vector it is no number, and so is every pixel it lights
+    glm::vec3 light_direction(const glm::vec3& written) {
+      if (glm::dot(written, written) < 1e-12f) {
+        static bool said = false;
+        if (!said) {
+          said = true;
+          CORE_LOG_WARN("A directional light has the direction (0, 0, 0), which is none: the default sun's is used for it.");
+        }
+        return glm::normalize(glm::vec3(gpu::simulation_environment_buffer{}.sun_direction));
+      }
+      return glm::normalize(written);
+    }
+
+    /// what a light is given to the shaders as: its colour, as strong as it is
+    glm::vec4 light_color(const glm::vec4& color, float intensity) {
+      return glm::vec4(glm::vec3(color) * std::max(intensity, 0.f), color.a);
+    }
 
     extracted_geometry extract_render_geometry(const model_data& data) {
       PROFILE_SECTION("extract_render_geometry");
@@ -2309,7 +2329,7 @@ namespace other {
       glm::vec3 world_pos = get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f);
       gpu::light l{
         .vector = { world_pos.x, world_pos.y, world_pos.z, 0.f },
-        .color = light.light.color,
+        .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kPoint,
       };
       data.lights.push_back(l);
@@ -2334,8 +2354,8 @@ namespace other {
       /// every other directional light shades through the light buffer; vector.xyz keeps
       ///  the component's TO-the-light convention (the same one sim env's sun_direction uses)
       gpu::light l{
-        .vector = glm::vec4(light.light.direction, 0.f),
-        .color = light.light.color,
+        .vector = glm::vec4(light_direction(light.light.direction), 0.f),
+        .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kDirection,
       };
       data.lights.push_back(l);
@@ -2535,10 +2555,28 @@ namespace other {
       });
     }
 
+    /// the light tagged the sun says where the sun is, its colour and how strong it is. the
+    ///  direction is a unit vector either way: the sky's shader reads how high it is
+    gpu::simulation_environment_buffer& environment = data.simulation_environment;
     if (scene_ambient_light != nullptr) {
-      /// the light has a direction and no size: the size stays what the environment has
-      data.simulation_environment.sun_direction = glm::vec4(scene_ambient_light->direction, data.simulation_environment.sun_direction.w);
-      data.simulation_environment.sun_color = scene_ambient_light->color;
+      environment.sun_direction = glm::vec4(light_direction(scene_ambient_light->direction), environment.sun_direction.w);
+      environment.sun_color = glm::vec4(glm::vec3(scene_ambient_light->color), std::max(scene_ambient_light->intensity, 0.f));
+    } else {
+      environment.sun_direction = glm::vec4(glm::normalize(glm::vec3(environment.sun_direction)), environment.sun_direction.w);
+    }
+
+    /// the first sky found says what the sky is, and how large the sun is drawn in it
+    const sky_component* scene_sky = nullptr;
+    storage->registry.view<object_handle, sky_component>().each([&scene_sky](const object_handle& handle, const sky_component& sky) {
+      if (scene_sky == nullptr && (handle.object == nullptr || handle.object->active_in_scene)) {
+        scene_sky = &sky;
+      }
+    });
+    if (scene_sky != nullptr) {
+      environment.zenith_color = glm::vec4(scene_sky->zenith_color, environment.zenith_color.w);
+      environment.horizon_color = glm::vec4(scene_sky->horizon_color, environment.horizon_color.w);
+      environment.ground_color = glm::vec4(scene_sky->ground_color, environment.ground_color.w);
+      environment.sun_direction.w = glm::radians(std::max(scene_sky->sun_size, 0.f));
     }
 
     /// average of all light contributions for now, we can do something more complex later if needed

@@ -568,6 +568,15 @@ worker_count = {}
     ASSERT_NE(held, nullptr);
     EXPECT_EQ(held->id, id);
     EXPECT_TRUE(held->load_path.empty());
+    /// which is how the copy a scene keeps over a play finds it again
+    EXPECT_TRUE(asset::is_memory_path("assets://textures/checker.texture"));
+    EXPECT_TRUE(asset::is_memory_path("assets://models/ground.modelsource"));
+    EXPECT_TRUE(asset::is_memory_path("assets://materials/own.material"));
+    EXPECT_FALSE(asset::is_memory_path("assets/textures/checker.png"));
+    EXPECT_FALSE(asset::is_memory_path("assets/materials/own.oass"));
+    EXPECT_FALSE(asset::is_memory_path(""));
+    EXPECT_EQ(handler->memory_asset_at("assets://textures/checker.texture"), id);
+    EXPECT_EQ(handler->memory_asset_at("assets://textures/never-made.texture"), 0u);
 
     /// bytes that are not the size's: nothing is made of them
     EXPECT_EQ(handler->add_texture_asset("short", { 2, 2 }, std::span<const uint8_t>{ pixels }.first(8), {}), 0);
@@ -578,6 +587,8 @@ worker_count = {}
     EXPECT_EQ(renderer->get_texture(hash).id, 0u);
     EXPECT_EQ(texture_calls().created, 1);
     EXPECT_EQ(texture_calls().destroyed, 1);
+    /// let go, it is no asset: asked for by its path it is none, and no error
+    EXPECT_EQ(handler->memory_asset_at("assets://textures/checker.texture"), 0u);
 
     handler = nullptr;
   }

@@ -679,6 +679,7 @@ namespace other {
 
       modified |= ui::inspector::property_vec3("Position", pl.position, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", pl.color, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Intensity", pl.intensity, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;
@@ -692,8 +693,9 @@ namespace other {
       const std::string id = std::format("{}##directional_light", label);
       ImGui::PushID(id.c_str());
 
-      modified |= ui::inspector::property_vec3("Direction", dl.direction, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_vec3("Direction To Light", dl.direction, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", dl.color, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Intensity", dl.intensity, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;

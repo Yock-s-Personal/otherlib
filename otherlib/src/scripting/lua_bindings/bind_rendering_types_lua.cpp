@@ -20,13 +20,15 @@ namespace other {
       "__native_point_light",
       sol::constructors<point_light()>(),
       "position", &point_light::position,
-      "color", &point_light::color);
+      "color", &point_light::color,
+      "intensity", &point_light::intensity);
 
     lua_state.new_usertype<direction_light>(
       "__native_directional_light",
       sol::constructors<direction_light()>(),
       "direction", &direction_light::direction,
-      "color", &direction_light::color);
+      "color", &direction_light::color,
+      "intensity", &direction_light::intensity);
 
     lua_state.new_usertype<render_component_lua_proxy>(
       "__native_render_component",

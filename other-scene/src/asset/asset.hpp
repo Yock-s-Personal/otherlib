@@ -109,6 +109,11 @@ namespace other {
 
     std::string get_filesystem_directory() const;
     static std::string get_filesystem_directory(asset::type asset_type);
+    /// what the path of an asset made in memory ends in, which no file's does: empty for a
+    ///  kind none is made of
+    static std::string_view memory_path_ending(asset::type asset_type);
+    /// whether the path is one an asset made in memory is held under: no file is found by it
+    static bool is_memory_path(const std::string_view path);
     /// the kind as a message to whoever wrote a script says it: "a texture", "a sound"
     static std::string_view kind_with_article(asset::type asset_type);
   };

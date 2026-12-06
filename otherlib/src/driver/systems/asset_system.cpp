@@ -52,6 +52,11 @@ namespace other {
           return found->second;
         }
       }
+      /// made by a script: it has no file to find, and is held under the path itself. the
+      ///  copy a scene keeps over a play names it so. one that is gone is no asset
+      if (asset::is_memory_path(path)) {
+        return asset_mgr->memory_asset_at(path);
+      }
       const asset_path resolved = resolve_asset_path(path, document);
       if (!resolved.found()) {
         return 0;

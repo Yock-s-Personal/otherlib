@@ -58,6 +58,11 @@ namespace Other
         }
       }
     }
+
+    /// how strong it is: its colour is multiplied by this, and the colour's fourth number
+    ///  is not read
+    [NativeField("light.intensity")]
+    public float Intensity { get => GetF32(); set => SetF32(value); }
   }
 
   [NativeComponent("direction_light_component")]
@@ -115,5 +120,10 @@ namespace Other
         }
       }
     }
+
+    /// how strong it is: its colour is multiplied by this, and the colour's fourth number
+    ///  is not read. tagged ObjectTags.kSun it is the scene's sun
+    [NativeField("light.intensity")]
+    public float Intensity { get => GetF32(); set => SetF32(value); }
   }
 }

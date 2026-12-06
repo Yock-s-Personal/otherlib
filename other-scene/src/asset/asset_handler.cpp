@@ -25,19 +25,6 @@
 #include "asset/pipelines/texture_pipeline.hpp"
 
 namespace other {
-  namespace {
-
-    /// what the path of an asset made in memory ends in: no file has one of these
-    constexpr std::string_view memory_asset_ending(asset::type kind) {
-      switch (kind) {
-        case asset::type::MODEL_SOURCE: return ".modelsource";
-        case asset::type::TEXTURE: return ".texture";
-        case asset::type::MATERIAL: return ".material";
-        default: return "";
-      }
-    }
-
-  }  // namespace
 
   void asset_handler::begin_unload() {
     PROFILE_SECTION("asset_handler::begin_unload");
@@ -377,7 +364,7 @@ namespace other {
   }
 
   std::string asset_handler::memory_asset_path(asset::type kind, const std::string_view name) const {
-    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, memory_asset_ending(kind));
+    return std::format("{}{}{}/{}{}", default_mount, file_system::kPathSeparator, asset::get_filesystem_directory(kind), name, asset::memory_path_ending(kind));
   }
 
   bool asset_handler::update_texture_asset(natural_t asset_id, const glm::ivec4& rect, const std::span<const uint8_t> pixels) {
@@ -786,6 +773,14 @@ namespace other {
     }
 
     return nullptr;
+  }
+
+  natural_t asset_handler::memory_asset_at(const std::string_view path) {
+    const asset* made = get_asset_by_virtual_path(filepath{ path });
+    if (made == nullptr || !made->load_path.empty() || get_asset_state(made->id) == asset_state::UNLOADING) {
+      return 0;
+    }
+    return made->id;
   }
 
   asset* asset_handler::get_asset_by_virtual_path(const filepath& virtual_path) {

@@ -4,8 +4,13 @@
  * live scene <-> document conversions and the snapshot store/restore primitive that
  * play/stop restore and editor undo/redo ride on.
  **/
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
 #include <gtest/gtest.h>
 
+#include "serialization/component_codec.hpp"
 #include "serialization/scene_serializer.hpp"
 
 #include "dotnet/dotnet_object.hpp"
@@ -16,6 +21,7 @@
 #include "object/audio_source_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
+#include "object/render_component.hpp"
 #include "object/script_component.hpp"
 #include "object/transform.hpp"
 #include "scene/scene.hpp"
@@ -69,6 +75,55 @@ namespace other {
       s.add_component<point_light_component>(&child, std::move(light));
 
       s.get_storage().clear_color = glm::vec4(0.5f, 0.25f, 0.125f, 1.f);
+    }
+
+    constexpr std::string_view kMadeModel = "assets://models/ground.modelsource";
+    constexpr std::string_view kMadeMaterial = "assets://materials/own.material";
+    constexpr std::string_view kFileModel = "resources/meshes/box.glb";
+
+    /// two objects that are drawn: one with what a script made, one with a file's model
+    std::string made_asset_scene_text() {
+      return std::format(
+        "[scene]\n"
+        "name = \"made\"\n"
+        "\n[[objects]]\n"
+        "id = 1\n"
+        "name = \"Ground\"\n"
+        "\n[objects.components.render]\n"
+        "model_asset_id = \"{}\"\n"
+        "material_asset_id = \"{}\"\n"
+        "\n[[objects]]\n"
+        "id = 2\n"
+        "name = \"Box\"\n"
+        "\n[objects.components.render]\n"
+        "model_asset_id = \"{}\"\n",
+        kMadeModel, kMadeMaterial, kFileModel);
+    }
+
+    /// the paths a document names, each once, in the order it names them
+    ostd::vector<std::string> paths_of(const serialization::scene_document& doc) {
+      ostd::vector<std::string> paths = {};
+      for (const serialization::component_asset_ref& ref : serialization::collect_scene_asset_refs(doc)) {
+        paths.push_back(ref.path);
+      }
+      return paths;
+    }
+
+    bool names(const serialization::scene_document& doc, const std::string_view path) {
+      const ostd::vector<std::string> paths = paths_of(doc);
+      return std::ranges::find(paths, path) != paths.end();
+    }
+
+    filepath made_asset_folder() {
+      const filepath folder = std::filesystem::temp_directory_path() / "other-scene-made-asset-tests";
+      std::filesystem::remove_all(folder);
+      std::filesystem::create_directories(folder);
+      return folder;
+    }
+
+    std::string text_of(const filepath& file) {
+      std::ifstream in(file, std::ios::binary);
+      return std::string{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
     }
 
     void expect_test_scene_state(scene& s) {
@@ -412,6 +467,78 @@ namespace other {
       expect_test_scene_state(s);
       EXPECT_EQ(s.get_object_count(), 3u) << "iteration " << i;
     }
+  }
+
+  /// a file never names what is not a file. the copy a scene keeps over a play is no file,
+  ///  and names what a script made so that the scene has it again at the stop
+  TEST_F(scene_serializer_tests, an_asset_made_in_memory_is_kept_out_of_a_file_and_in_a_snapshot) {
+    const scene_parse_result parsed = parse_scene_toml(made_asset_scene_text());
+    ASSERT_TRUE(parsed.document.has_value()) << parsed.error;
+    const scene_document& doc = *parsed.document;
+    ASSERT_TRUE(names(doc, kMadeModel));
+    ASSERT_TRUE(names(doc, kMadeMaterial));
+
+    /// what a snapshot is: the document as bytes, and read again
+    const scene_parse_result snapshot = parse_scene_binary(write_scene_binary(doc));
+    ASSERT_TRUE(snapshot.document.has_value()) << snapshot.error;
+    EXPECT_TRUE(names(*snapshot.document, kMadeModel));
+    EXPECT_TRUE(names(*snapshot.document, kMadeMaterial));
+    EXPECT_TRUE(names(*snapshot.document, kFileModel));
+
+    const filepath folder = made_asset_folder();
+    for (const std::string_view extension : { kSceneTomlExtension, kSceneBinaryExtension }) {
+      const filepath file = folder / std::format("made{}", extension);
+      ASSERT_TRUE(save_scene_document(doc, file));
+      const std::string written = text_of(file);
+      EXPECT_EQ(written.find(".modelsource"), std::string::npos) << file;
+      EXPECT_EQ(written.find(".material"), std::string::npos) << file;
+      EXPECT_NE(written.find(kFileModel), std::string::npos) << file;
+
+      const scene_parse_result read = load_scene_document(file);
+      ASSERT_TRUE(read.document.has_value()) << read.error;
+      EXPECT_EQ(read.document->objects.size(), 2u);
+      EXPECT_EQ(paths_of(*read.document), ostd::vector<std::string>{ std::string{ kFileModel } }) << file;
+    }
+    /// the document that was saved is as it was: only the file is without them
+    EXPECT_TRUE(names(doc, kMadeModel));
+    EXPECT_TRUE(names(doc, kMadeMaterial));
+    std::filesystem::remove_all(folder);
+  }
+
+  /// a file written before these were kept out names one. nothing is looked for by that
+  ///  path, by the scene's resolver or the compiler or the component: it is no asset
+  TEST_F(scene_serializer_tests, a_file_that_names_an_asset_made_in_memory_is_read_as_naming_none) {
+    const filepath folder = made_asset_folder();
+    const filepath file = folder / std::format("old{}", kSceneTomlExtension);
+    {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << made_asset_scene_text();
+    }
+    const scene_parse_result read = load_scene_document(file);
+    ASSERT_TRUE(read.document.has_value()) << read.error;
+    EXPECT_EQ(paths_of(*read.document), ostd::vector<std::string>{ std::string{ kFileModel } });
+
+    /// made of the document, a scene asks for the file's model and for nothing else
+    ostd::vector<std::string> asked = {};
+    codec_services services = {};
+    services.resolve_asset = [&asked](const std::string& path, const filepath&) -> natural_t {
+      asked.push_back(path);
+      return 77;
+    };
+    scene s("old");
+    instantiate_scene(s, *read.document, services);
+    EXPECT_EQ(asked, ostd::vector<std::string>{ std::string{ kFileModel } });
+    scene_object* ground = s.find_object(std::string_view{ "Ground" });
+    ASSERT_NE(ground, nullptr);
+    const render_component* drawn = s.try_get_component<render_component>(ground->id);
+    ASSERT_NE(drawn, nullptr);
+    EXPECT_EQ(drawn->model_asset_id, 0u);
+    EXPECT_EQ(drawn->material_asset_id, 0u);
+    scene_object* box = s.find_object(std::string_view{ "Box" });
+    ASSERT_NE(box, nullptr);
+    ASSERT_NE(s.try_get_component<render_component>(box->id), nullptr);
+    EXPECT_EQ(s.try_get_component<render_component>(box->id)->model_asset_id, 77u);
+    std::filesystem::remove_all(folder);
   }
 
 }  // namespace other

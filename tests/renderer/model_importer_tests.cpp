@@ -129,6 +129,31 @@ namespace other {
     /// the uri is captured verbatim; resolving it is the material system's job
     EXPECT_EQ(data.materials[0].name, "textured_mat");
     EXPECT_EQ(data.materials[0].base_color_texture, "../textures/checker4x4.png");
+    /// what a file leaves unsaid
+    EXPECT_TRUE(data.materials[0].occlusion_texture.empty());
+    EXPECT_FLOAT_EQ(data.materials[0].emissive_strength, 1.f);
+    EXPECT_FLOAT_EQ(data.materials[0].normal_strength, 1.f);
+    EXPECT_FLOAT_EQ(data.materials[0].occlusion_strength, 1.f);
+  }
+
+  TEST_F(model_importer_tests, every_map_of_a_material_and_how_strong_each_is) {
+    model_import_result result = import(filepath{ "tests/resources/models/material-maps.gltf" });
+    ASSERT_TRUE(result.data.has_value()) << result.error;
+
+    ASSERT_FALSE(result.data->materials.empty());
+    const imported_material& mat = result.data->materials[0];
+    EXPECT_EQ(mat.name, "mapped_mat");
+    EXPECT_EQ(mat.base_color_texture, "../textures/base.png");
+    EXPECT_EQ(mat.metallic_roughness_texture, "../textures/rough-metal.png");
+    EXPECT_EQ(mat.normal_texture, "../textures/normal.png");
+    EXPECT_EQ(mat.occlusion_texture, "../textures/occlusion.png");
+    EXPECT_EQ(mat.emissive_texture, "../textures/emissive.png");
+    EXPECT_FLOAT_EQ(mat.roughness, 0.5f);
+    EXPECT_FLOAT_EQ(mat.metalness, 0.75f);
+    EXPECT_EQ(mat.emissive_color, glm::vec3(1.f, 0.5f, 0.25f));
+    EXPECT_FLOAT_EQ(mat.emissive_strength, 4.f);
+    EXPECT_FLOAT_EQ(mat.normal_strength, 0.5f);
+    EXPECT_FLOAT_EQ(mat.occlusion_strength, 0.25f);
   }
 
   /// regression: at 138,256 points the list of them asked the arena for more than its

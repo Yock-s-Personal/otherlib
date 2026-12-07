@@ -1023,7 +1023,7 @@ namespace other {
       }
       std::error_code ec;
       for (const imported_material& material : imported.data->materials) {
-        for (const std::string* authored : { &material.base_color_texture, &material.normal_texture, &material.metallic_roughness_texture, &material.emissive_texture }) {
+        for (const std::string* authored : { &material.base_color_texture, &material.normal_texture, &material.metallic_roughness_texture, &material.emissive_texture, &material.occlusion_texture }) {
           /// one that is not there is the model's own trouble: it draws with a fallback
           if (authored->empty() || authored->starts_with("embedded:")) {
             continue;

@@ -4,15 +4,16 @@ layout (location = 0) out vec4 OE_gbuff_albedo;
 layout (location = 1) out vec4 OE_gbuff_normal;
 layout (location = 2) out vec3 OE_gbuff_position;
 layout (location = 3) out float OE_gbuff_depth;
+/// rgb is the light the surface gives off; a is how much of the light from all round reaches it
+layout (location = 4) out vec4 OE_gbuff_emissive;
 
 in vec3 world_normal;
+in vec3 world_tangent;
 in vec3 world_position;
 
-out vec4 frag_color;
-
 void main() {
-  material mat = get_instance_material();
   vec4 base_color = material_base_color();
+  vec2 rough_metal = material_roughness_metalness();
 
   /// screen-door transparency: authored opacity is base_color.a (material * texture). the
   /// deferred gbuffer keeps one surface per pixel, so coverage is dithered against a 4x4 bayer
@@ -34,10 +35,11 @@ void main() {
   OE_gbuff_position = world_position;
   /// metalness rides normal.a the same way roughness rides albedo.a; every other reader of
   /// this target consumes .xyz only
-  OE_gbuff_normal = vec4(normalize(world_normal), mat.metalness);
+  OE_gbuff_normal = vec4(material_normal(world_normal, world_tangent, world_position), rough_metal.y);
   OE_gbuff_albedo.rgb = base_color.rgb;
   /// roughness rides albedo.a into the shading pass (formerly specular_reflect; the pass
   /// already treats .a as a scalar shading factor)
-  OE_gbuff_albedo.a = mat.roughness;
+  OE_gbuff_albedo.a = rough_metal.x;
   OE_gbuff_depth = gl_FragCoord.z;
+  OE_gbuff_emissive = vec4(material_emission(), material_occlusion());
 }

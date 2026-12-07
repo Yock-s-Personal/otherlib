@@ -9,3 +9,4 @@ uniform sampler2D OE_gbuff_albedo;
 uniform sampler2D OE_gbuff_normal;
 uniform sampler2D OE_gbuff_position;
 uniform sampler2D OE_gbuff_depth;
+uniform sampler2D OE_gbuff_emissive;

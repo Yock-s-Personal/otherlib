@@ -591,6 +591,9 @@ namespace other {
         set_param("emissive_color", material_value::from(imp.emissive_color));
         set_param("roughness", material_value::from(imp.roughness));
         set_param("metalness", material_value::from(imp.metalness));
+        set_param("emissive_strength", material_value::from(imp.emissive_strength));
+        set_param("normal_strength", material_value::from(imp.normal_strength));
+        set_param("occlusion_strength", material_value::from(imp.occlusion_strength));
 
         const auto set_slot = [&](std::string_view slot_name, const std::string& authored) {
           if (authored.empty()) {
@@ -621,6 +624,7 @@ namespace other {
         set_slot("normal", imp.normal_texture);
         set_slot("metallic_roughness", imp.metallic_roughness_texture);
         set_slot("emissive", imp.emissive_texture);
+        set_slot("occlusion", imp.occlusion_texture);
       }
       return out;
     }

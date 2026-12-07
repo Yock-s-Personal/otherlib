@@ -2,6 +2,8 @@
 
 out vec3 world_position;
 out vec3 world_normal;
+/// not made a unit: a mesh with no tangents has zeros here, and the fragment stage tells by that
+out vec3 world_tangent;
 
 void main() {
   set_instance_id();
@@ -15,5 +17,6 @@ void main() {
   vec4 skinned_world_pos = model_matrix * bone_transform * get_local_position();
   world_position = skinned_world_pos.xyz;
   world_normal = normalize(normal_mat * bone_normal * get_normal().xyz);
+  world_tangent = mat3(model_matrix) * mat3(bone_transform) * OE_tangent;
   gl_Position = get_camera_matrix() * vec4(skinned_world_pos.xyz, 1);
 }

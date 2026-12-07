@@ -5,6 +5,7 @@
 #include "shader-modules/scene-lighting.glsl"
 
 in vec3 world_normal;
+in vec3 world_tangent;
 in vec3 world_position;
 
 layout (location = 0) out vec4 OE_summed_color;
@@ -17,10 +18,12 @@ layout (location = 1) out float OE_summed_cover;
 /// by how near it is, and adds to how much of what is behind is covered; a pass after this
 /// makes the picture of the two sums. so the order surfaces are drawn in does not matter
 void main() {
-  material mat = get_instance_material();
   vec4 base = material_base_color();
+  vec2 rough_metal = material_roughness_metalness();
+  vec3 normal = material_normal(world_normal, world_tangent, world_position);
 
-  vec4 lit = calculate_lighting(base.rgb, world_position, normalize(world_normal), mat.roughness, mat.metalness);
+  vec4 lit = calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion());
+  lit.rgb += material_emission();
   /// what the surface mirrors is seen however clear it is: glass at a slant is a mirror
   float cover = clamp(mix(base.a, 1.0, lit.a), 0.0, 0.999);
 

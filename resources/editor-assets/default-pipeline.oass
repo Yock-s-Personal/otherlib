@@ -23,6 +23,9 @@ pipeline default-instancing {
   texture normal_texture   flat rgba16f
   texture position_texture flat rgba16f
   texture depth_texture    flat r16f
+  # the light a surface gives off of itself, and in alpha how much of the sky's light its
+  # material lets reach it
+  texture emissive_texture flat rgba16f
   # real depth attachment written by the geometry pass and shared by the in-scene overlay passes
   texture scene_depth      flat depthf
 
@@ -126,8 +129,17 @@ pipeline default-instancing {
     param emissive_color { type = vec3   default = [0.0, 0.0, 0.0] }
     param roughness      { type = float  default = 1.0 }
     param metalness      { type = float  default = 0.0 }
-    slot base_color { uniform = "OE_mat_base_color_map"  unit = 8 }
-    slot normal     { uniform = "OE_mat_normal_map"      unit = 9 }
+    # the emissive colour is black where a material says nothing, so nothing glows until it is given
+    param emissive_strength  { type = float  default = 1.0 }
+    param normal_strength    { type = float  default = 1.0 }
+    param occlusion_strength { type = float  default = 1.0 }
+    slot base_color         { uniform = "OE_mat_base_color_map"          unit = 8 }
+    slot normal             { uniform = "OE_mat_normal_map"              unit = 9 }
+    slot emissive           { uniform = "OE_mat_emissive_map"            unit = 10 }
+    # roughness in green and metalness in blue, as glTF packs them
+    slot metallic_roughness { uniform = "OE_mat_metallic_roughness_map"  unit = 11 }
+    # in red
+    slot occlusion          { uniform = "OE_mat_occlusion_map"           unit = 12 }
   }
 
   # the per-draw ones are rings: one element for each draw, and no buffer of the pipeline's.
@@ -172,6 +184,7 @@ pipeline default-instancing {
     write normal_texture   { attach = color }
     write position_texture { attach = color }
     write depth_texture    { attach = color }
+    write emissive_texture { attach = color }
     write scene_depth      { attach = depth }
   }
 
@@ -237,6 +250,7 @@ pipeline default-instancing {
     read  ambient_shadow_map { as = "OE_shadow_map"      at = 4 }
     read  voxel_texture      { as = "OE_voxel_tex"       at = 5 }
     read  environment_map    { as = "OE_env_cubemap"     at = 6 }
+    read  emissive_texture   { as = "OE_gbuff_emissive"  at = 7 }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }

@@ -11,6 +11,7 @@ void main() {
   vec4 normal_metal = texture(OE_gbuff_normal, frag_tex_coords);
   vec3 normal = normal_metal.rgb;
   vec3 position = texture(OE_gbuff_position, frag_tex_coords).rgb;
+  vec4 emissive_occlusion = texture(OE_gbuff_emissive, frag_tex_coords);
 
 #ifndef COOL_SKY_EFFECT
   if (dot(normal, normal) < 0.5) {
@@ -18,7 +19,8 @@ void main() {
     frag_color = vec4(oe_sky_radiance(dir) * world_max.w, 1.0);
   } else {
 #endif
-    frag_color = vec4(calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a).rgb, 1.0);
+    vec3 lit = calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a).rgb;
+    frag_color = vec4(lit + emissive_occlusion.rgb, 1.0);
 #ifndef COOL_SKY_EFFECT
   }
 #endif

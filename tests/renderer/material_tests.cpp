@@ -151,9 +151,24 @@ namespace other {
     ASSERT_TRUE(def.materials.has_value());
     EXPECT_EQ(def.materials->element_size, 48u);
     EXPECT_EQ(def.materials->instance_capacity, 100u);
-    ASSERT_EQ(def.materials->texture_slots.size(), 2u);
-    EXPECT_EQ(def.materials->texture_slots[0].unit, 8u);
-    EXPECT_EQ(def.materials->texture_slots[1].unit, 9u);
+
+    /// basic-material.glsl has the three strengths in what was the block's padding
+    const auto offset_of = [&def](const std::string_view name) -> opt<uint32_t> {
+      const auto param = std::ranges::find(def.materials->params, name, &material_layout::param::name);
+      return param != def.materials->params.end() ? opt<uint32_t>{ param->offset } : std::nullopt;
+    };
+    EXPECT_EQ(offset_of("metalness"), 32u);
+    EXPECT_EQ(offset_of("emissive_strength"), 36u);
+    EXPECT_EQ(offset_of("normal_strength"), 40u);
+    EXPECT_EQ(offset_of("occlusion_strength"), 44u);
+
+    /// the slots a model's importer names, each at a unit of its own above a pass's inputs
+    const std::string_view slots[] = { "base_color", "normal", "emissive", "metallic_roughness", "occlusion" };
+    ASSERT_EQ(def.materials->texture_slots.size(), std::size(slots));
+    for (size_t i = 0; i < std::size(slots); ++i) {
+      EXPECT_EQ(def.materials->texture_slots[i].name, slots[i]);
+      EXPECT_EQ(def.materials->texture_slots[i].unit, 8u + i);
+    }
 
     const auto pass = std::ranges::find(def.passes, "geometry-pass", &pipeline_pass_definition::name);
     ASSERT_NE(pass, def.passes.end());

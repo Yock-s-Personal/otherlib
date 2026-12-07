@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/config.h>
 #include <assimp/material.h>
@@ -580,9 +581,26 @@ namespace other {
         mat.normal_texture = texture_path(ai_material, { aiTextureType_NORMALS, aiTextureType_HEIGHT });
         mat.metallic_roughness_texture = texture_path(ai_material, { aiTextureType_METALNESS, aiTextureType_DIFFUSE_ROUGHNESS, aiTextureType_UNKNOWN });
         mat.emissive_texture = texture_path(ai_material, { aiTextureType_EMISSIVE });
+        /// glTF's occlusion map is handed over as a lightmap
+        mat.occlusion_texture = texture_path(ai_material, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP });
 
-        CORE_LOG_DEBUG(" - Material[{}] '{}': roughness: {}, metalness: {}, textures: [base: '{}', normal: '{}', metallic-roughness: '{}', emissive: '{}']",
-                       i, mat.name, mat.roughness, mat.metalness, mat.base_color_texture, mat.normal_texture, mat.metallic_roughness_texture, mat.emissive_texture);
+        /// each stays at 1 where the file has no such number
+        float said = 1.f;
+        if (ai_material->Get(AI_MATKEY_EMISSIVE_INTENSITY, said) == aiReturn_SUCCESS) {
+          mat.emissive_strength = said;
+        }
+        if (ai_material->Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), said) == aiReturn_SUCCESS) {
+          mat.normal_strength = said;
+        }
+        /// the assimp in the tree keeps it under the texture's own key, and a later one under glTF's
+        if (ai_material->Get(_AI_MATKEY_TEXTURE_BASE ".strength", aiTextureType_LIGHTMAP, 0, said) == aiReturn_SUCCESS ||
+            ai_material->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), said) == aiReturn_SUCCESS) {
+          mat.occlusion_strength = said;
+        }
+
+        CORE_LOG_DEBUG(" - Material[{}] '{}': roughness: {}, metalness: {}, textures: [base: '{}', normal: '{}', metallic-roughness: '{}', emissive: '{}', occlusion: '{}']",
+                       i, mat.name, mat.roughness, mat.metalness, mat.base_color_texture, mat.normal_texture, mat.metallic_roughness_texture, mat.emissive_texture,
+                       mat.occlusion_texture);
       }
     }
 

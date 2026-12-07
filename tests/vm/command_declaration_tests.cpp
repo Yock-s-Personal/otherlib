@@ -949,7 +949,7 @@ room hall {
     EXPECT_EQ(display->how, ASSET_FIELD_REF);
     EXPECT_EQ(display->value.text, "smaa_texture");
     EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("pass"), &footprint_node::kind), 16);
-    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("texture"), &footprint_node::kind), 20);
+    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("texture"), &footprint_node::kind), 21);
     EXPECT_EQ(pipeline->edges.size(), 7);
     /// none of it is in the 64 KB the device holds
     EXPECT_LT(obin_program_bytes(bytes).size(), 64);
@@ -973,14 +973,14 @@ room hall {
     EXPECT_EQ(pipeline.kind, "pipeline");
     EXPECT_EQ(pipeline.name, "default-instancing");
     EXPECT_EQ(parts_of(pipeline, "buffer"), 4);
-    EXPECT_EQ(parts_of(pipeline, "texture"), 20);
+    EXPECT_EQ(parts_of(pipeline, "texture"), 21);
     EXPECT_EQ(parts_of(pipeline, "shader"), 17);
     EXPECT_EQ(parts_of(pipeline, "binding"), 7);
-    EXPECT_EQ(parts_of(pipeline, "param"), 4);
-    EXPECT_EQ(parts_of(pipeline, "slot"), 2);
+    EXPECT_EQ(parts_of(pipeline, "param"), 7);
+    EXPECT_EQ(parts_of(pipeline, "slot"), 5);
     EXPECT_EQ(parts_of(pipeline, "pass"), 16);
-    EXPECT_EQ(parts_of(pipeline, "read"), 44);
-    EXPECT_EQ(parts_of(pipeline, "write"), 26);
+    EXPECT_EQ(parts_of(pipeline, "read"), 45);
+    EXPECT_EQ(parts_of(pipeline, "write"), 27);
     EXPECT_EQ(parts_of(pipeline, "bind"), 23);
     EXPECT_EQ(parts_of(pipeline, "set"), 4);
     EXPECT_EQ(parts_of(pipeline, "with"), 5);

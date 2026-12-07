@@ -91,8 +91,9 @@ vec3 oe_light_response(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 body, vec3 f0
 }
 
 /// rgb is the light a surface sends to the eye; a is how much of that is mirrored sky,
-/// which a see-through surface shows however thin it is
-vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness) {
+/// which a see-through surface shows however thin it is. occlusion is how much of the light
+/// from all round reaches the place, by its material: a light's own beam is not dimmed by it
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion) {
   vec3 n = normalize(world_normal);
   vec3 v = normalize(camera_position.xyz - world_position);
 
@@ -128,5 +129,9 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   vec3 mirrored = oe_sky_color(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
   vec3 mirror = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
 
-  return vec4(direct + body * sky_light + mirror * mirrored, (mirror.r + mirror.g + mirror.b) / 3.0);
+  return vec4(direct + (body * sky_light + mirror * mirrored) * occlusion, (mirror.r + mirror.g + mirror.b) / 3.0);
+}
+
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness) {
+  return calculate_lighting(diffuse, world_position, world_normal, roughness, metalness, 1.0);
 }

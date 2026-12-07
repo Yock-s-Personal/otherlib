@@ -79,6 +79,7 @@ namespace other {
           append_texture("normal", mat.normal_texture);
           append_texture("metallic-roughness", mat.metallic_roughness_texture);
           append_texture("emissive", mat.emissive_texture);
+          append_texture("occlusion", mat.occlusion_texture);
           ctx.print("    [{}] '{}': roughness {}, metalness {}{}", i, mat.name, mat.roughness, mat.metalness,
                     textures.empty() ? "" : std::format(" | {}", textures));
         }

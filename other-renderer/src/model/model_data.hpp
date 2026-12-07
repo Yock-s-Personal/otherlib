@@ -19,11 +19,15 @@ namespace other {
 
     float roughness = 1.f;
     float metalness = 0.f;
+    float emissive_strength = 1.f;
+    float normal_strength = 1.f;
+    float occlusion_strength = 1.f;
 
     std::string base_color_texture;  // empty = none; gltf uri / fbx relative path
     std::string normal_texture;
     std::string metallic_roughness_texture;
     std::string emissive_texture;
+    std::string occlusion_texture;
   };
 
   /// a run of the triangles of a mesh a script made, drawn with one material

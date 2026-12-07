@@ -25,6 +25,11 @@
 namespace other {
   namespace {
 
+    constexpr uint32_t align_up(uint32_t value, uint32_t align) {
+      OTHER_ASSERT(align > 0 && (align & (align - 1)) == 0, "align_up: alignment must be a power of two, got {}", align);
+      return (value + align - 1) & ~(align - 1);
+    }
+
     // clang-format off
     constexpr float kQuadVertices[] = {
       -1.0f,  1.0f,  0.0f, 1.0f,
@@ -178,12 +183,12 @@ namespace other {
     }
   }
 
-  void render_pipeline::bind_draw_resources(pass_runtime& runtime, const render_data& data, size_t draw_index) {
+  void render_pipeline::stage_draw_resources(pass_runtime& runtime, const render_data& data, std::span<const natural_t> draws) {
     ASSERT_MAIN_THREAD();
-    PROFILE_SECTION("render_pipeline::bind_draw_resources");
+    PROFILE_SECTION("render_pipeline::stage_draw_resources");
     auto& reg = renderer_ptr->get_binding_registry();
     auto& api = renderer_ptr->rendering()->api();
-    OTHER_ASSERT(api != nullptr, "Rendering API is null in bind_draw_resources.");
+    OTHER_ASSERT(api != nullptr, "Rendering API is null in stage_draw_resources.");
 
     for (size_t i = 0; i < runtime.def->bindings.size(); ++i) {
       const auto& bd = runtime.def->bindings[i];
@@ -193,37 +198,77 @@ namespace other {
 
       auto& ring = runtime.state.per_draw_rings[i];
       OTHER_ASSERT(ring.ring_buffer.id != 0, "pass '{}' binding '{}': per-draw ring not allocated", runtime.def->name, bd.name);
-      // clang-format off
-      OTHER_ASSERT(ring.head + ring.element_size <= ring.capacity, "pass '{}' binding '{}': per-draw ring exhausted at draw {} (head={}, element={}, capacity={})",
-                   runtime.def->name, bd.name, draw_index, ring.head, ring.element_size, ring.capacity);
-      // clang-format on
+      ring.starts.clear();
+      if (draws.empty()) {
+        continue;
+      }
 
       /// material slices pack against this pipeline's declared layout - the pipeline owns the
       ///  shader ABI, so the fill can't come from a pipeline-blind registry producer
-      if (bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) {
+      const bool material = bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value();
+      /// what one instance takes of a slice that is a list of the draw's instances, which
+      ///  the engine's own three are; 0 for a slice that is used whole
+      uint32_t instance_size = 0;
+      if (material) {
+        instance_size = definition.materials->element_size;
+      } else if (bd.tag.value() == resource_tag::kModelTag && ring.element_size == sizeof(gpu::model_matrix_buffer)) {
+        instance_size = sizeof(glm::mat4);
+      } else if (bd.tag.value() == resource_tag::kBoneTag && ring.element_size == sizeof(gpu::bone_range_buffer)) {
+        instance_size = sizeof(glm::ivec4);
+      }
+      per_draw_producer_fn producer = nullptr;
+      if (!material) {
+        producer = reg.find_per_draw(bd.tag);
+        if (producer == nullptr) {
+          auto* resolver = renderer_ptr->get_pass_executor_resolver();
+          OTHER_ASSERT(resolver != nullptr, "pass '{}' binding '{}': no producer for tag '{}' and no resolver available", runtime.def->name, bd.name, bd.tag.value());
+
+          producer = resolver->resolve_draw_binder("default", bd.tag);
+        }
+        if (producer == nullptr) {
+          OTHER_ASSERT(false, "pass '{}' binding '{}': no producer for tag '{}'", runtime.def->name, bd.name, bd.tag.value());
+          continue;
+        }
+      }
+
+      const uint32_t first = ring.head;
+      for (const natural_t draw_index : draws) {
+        // clang-format off
+        OTHER_ASSERT(ring.head + ring.element_size <= ring.capacity, "pass '{}' binding '{}': per-draw ring exhausted at draw {} (head={}, element={}, capacity={})",
+                     runtime.def->name, bd.name, draw_index, ring.head, ring.element_size, ring.capacity);
+        // clang-format on
         std::span<uint8_t> slice{ ring.cpu_staging + ring.head, ring.element_size };
-        fill_material_slice(slice, data, draw_index);
-        api->buffer_range(ring.ring_buffer, ring.binding_point, ring.head, ring.element_size, ring.cpu_staging + ring.head);
-        ring.head += ring.stride;
+        if (material) {
+          fill_material_slice(slice, data, draw_index);
+        } else {
+          producer(data, draw_index, slice);
+        }
+        ring.starts.push_back(ring.head);
+        /// the next slice begins where this draw's instances end and is written over the
+        ///  rest of this one, which no shader reads: a slice has room for a hundred
+        ///  instances, and sending all of it for a draw of one cost the GPU most of a
+        ///  frame in a scene of some hundred draws
+        const uint32_t instances = std::max<uint32_t>(data.draw_calls[draw_index].instance_count, 1u);
+        const uint32_t used = instance_size != 0 ? std::min(instances * instance_size, ring.element_size) : ring.element_size;
+        ring.head += align_up(used, ring.align);
+      }
+      /// one write for the whole pass: a write for each draw, between the draws that read
+      ///  the buffer, makes the GPU stop for each
+      api->write_buffer_range(ring.ring_buffer, first, ring.head - first, ring.cpu_staging + first);
+    }
+  }
+
+  void render_pipeline::bind_draw_resources(pass_runtime& runtime, size_t place) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION_VERBOSE("render_pipeline::bind_draw_resources");
+    auto& api = renderer_ptr->rendering()->api();
+    for (size_t i = 0; i < runtime.def->bindings.size(); ++i) {
+      if (runtime.def->bindings[i].scope != binding_scope::PER_DRAW_CALL) {
         continue;
       }
-
-      auto producer = reg.find_per_draw(bd.tag);
-      if (producer == nullptr) {
-        auto* resolver = renderer_ptr->get_pass_executor_resolver();
-        OTHER_ASSERT(resolver != nullptr, "pass '{}' binding '{}': no producer for tag '{}' and no resolver available", runtime.def->name, bd.name, bd.tag.value());
-
-        producer = resolver->resolve_draw_binder("default", bd.tag);
-      }
-      if (producer == nullptr) {
-        OTHER_ASSERT(false, "pass '{}' binding '{}': no producer for tag '{}'", runtime.def->name, bd.name, bd.tag.value());
-        continue;
-      }
-
-      std::span<uint8_t> slice{ ring.cpu_staging + ring.head, ring.element_size };
-      producer(data, draw_index, slice);
-      api->buffer_range(ring.ring_buffer, ring.binding_point, ring.head, ring.element_size, ring.cpu_staging + ring.head);
-      ring.head += ring.stride;
+      const auto& ring = runtime.state.per_draw_rings[i];
+      OTHER_ASSERT(place < ring.starts.size(), "pass '{}': draw {} was not staged", runtime.def->name, place);
+      api->bind_buffer_range(ring.ring_buffer, ring.binding_point, ring.starts[place], ring.element_size);
     }
   }
 
@@ -790,15 +835,6 @@ namespace other {
       }
     }
   }
-  namespace {
-
-    constexpr uint32_t align_up(uint32_t value, uint32_t align) {
-      OTHER_ASSERT(align > 0 && (align & (align - 1)) == 0, "align_up: alignment must be a power of two, got {}", align);
-      return (value + align - 1) & ~(align - 1);
-    }
-
-  }  // namespace
-
   std::string render_pipeline::get_pipeline_name(const std::string_view n) const {
     return
       /// \todo buffers break here - the *resource* name and shader buffer name are coupled; fix
@@ -1283,6 +1319,7 @@ namespace other {
           .capacity = capacity,
           .element_size = bd.element_size,
           .stride = stride,
+          .align = align,
           .head = 0,
           .binding_point = bd.binding,
           .set = bd.set,

@@ -102,7 +102,10 @@ namespace other {
     virtual void bind_set(uint32_t set_index, std::span<const binding_record> records) = 0;
     virtual void set_dynamic_offsets(uint32_t set_index, std::span<const uint32_t> offsets) = 0;
 
+    /// leaves its mesh bound, so a run of draws of one mesh binds it once: end_draw_calls
+    ///  after the last of a run, before anything else binds or builds a mesh
     virtual void execute_draw_call(render_polygon_mode render_state, mesh::primitive_type draw_mode, const draw_call& call) = 0;
+    virtual void end_draw_calls() = 0;
 
     virtual void set_viewport(int32_t x, int32_t y, int32_t width, int32_t height) = 0;
     virtual void clear_viewport(const glm::vec4& clear_color, uint32_t clear_mask) = 0;
@@ -171,6 +174,11 @@ namespace other {
     virtual ostd::vector<std::string> shader_block_names(const resource_handle& shader_handle) = 0;
     virtual void buffer_data(const resource_handle& handle, uint32_t binding_point, const void* data, size_t size) = 0;
     virtual void buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data) = 0;
+    /// the two halves of buffer_range, for a buffer many draws read a slice each of: written
+    ///  once for all of them, then a slice bound for each. a write between two draws of the
+    ///  same buffer makes the GPU stop for it
+    virtual void write_buffer_range(const resource_handle& handle, size_t start, size_t size, const void* data) = 0;
+    virtual void bind_buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size) = 0;
 
     virtual void bind_mesh_resource(const resource_handle& handle) = 0;
     virtual void unbind_mesh_resource(const resource_handle& handle) = 0;

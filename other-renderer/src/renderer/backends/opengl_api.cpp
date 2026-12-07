@@ -353,11 +353,22 @@ namespace other {
     glLineWidth(call.line_thickness);
     glPolygonMode(GL_FRONT_AND_BACK, get_gl_render_polygon_mode(render_state));
 
-    glBindVertexArray(gpu_mesh_handle->second);
+    /// a model's parts are ranges of one vertex array: binding it again for each of them
+    ///  cost the GPU about a microsecond a draw
+    if (drawn_vertex_array != gpu_mesh_handle->second) {
+      glBindVertexArray(gpu_mesh_handle->second);
+      drawn_vertex_array = gpu_mesh_handle->second;
+    }
     glDrawElementsInstancedBaseVertexBaseInstance(get_gl_prim_type(draw_mode), call.index_count, GL_UNSIGNED_INT, (void*)(call.index_offset * sizeof(uint32_t)), call.instance_count, call.vertex_offset, 0);
-    glBindVertexArray(0);
 
     CHECKGL();
+  }
+
+  void opengl_api::end_draw_calls() {
+    if (drawn_vertex_array != 0) {
+      glBindVertexArray(0);
+      drawn_vertex_array = 0;
+    }
   }
 
   void opengl_api::set_viewport(int32_t x, int32_t y, int32_t width, int32_t height) {
@@ -1263,6 +1274,39 @@ namespace other {
       glBindBufferRange(gl_type, binding_point, buffer_id, start, size);
     }
     glBindBuffer(gl_type, 0);
+    CHECKGL();
+  }
+
+  void opengl_api::write_buffer_range(const resource_handle& handle, size_t start, size_t size, const void* data) {
+    PROFILE_SECTION("opengl_api::write_buffer_range");
+
+    auto itr = gpu_resources.find(handle.id);
+    auto buf_itr = buffer_resources.find(handle.id);
+    if (itr == gpu_resources.end() || buf_itr == buffer_resources.end()) {
+      CORE_LOG_ERROR("Buffer resource with ID {} not found.", handle.id);
+      return;
+    }
+
+    const GLenum gl_type = get_gl_buffer_type(buf_itr->second.get_buffer_type());
+    glBindBuffer(gl_type, itr->second);
+    glBufferSubData(gl_type, start, size, data);
+    glBindBuffer(gl_type, 0);
+    CHECKGL();
+  }
+
+  void opengl_api::bind_buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size) {
+    PROFILE_SECTION_VERBOSE("opengl_api::bind_buffer_range");
+
+    auto itr = gpu_resources.find(handle.id);
+    auto buf_itr = buffer_resources.find(handle.id);
+    if (itr == gpu_resources.end() || buf_itr == buffer_resources.end()) {
+      CORE_LOG_ERROR("Buffer resource with ID {} not found.", handle.id);
+      return;
+    }
+
+    const auto type = buf_itr->second.get_buffer_type();
+    OTHER_ASSERT(type == gpu_buffer::buf_type::UNIFORM_BUFFER || type == gpu_buffer::buf_type::STORAGE_BUFFER, "bind_buffer_range: buffer {} has no binding points", handle.id);
+    glBindBufferRange(get_gl_buffer_type(type), binding_point, itr->second, start, size);
     CHECKGL();
   }
 

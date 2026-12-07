@@ -91,7 +91,9 @@ namespace other {
   void pass_context::execute_draw_call(const draw_call& call, const mesh_key& key) {
     ASSERT_MAIN_THREAD();
     OTHER_ASSERT(call.instance_count > 0, "draw_call: instance_count = 0");
-    renderer_ptr->rendering()->api()->execute_draw_call(key.render_state, key.draw_mode, call);
+    auto& api = renderer_ptr->rendering()->api();
+    api->execute_draw_call(key.render_state, key.draw_mode, call);
+    api->end_draw_calls();
   }
 
   void pass_context::dispatch(const glm::uvec3& groups, shader::compute_barrier_type barrier) {

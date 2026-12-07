@@ -40,6 +40,7 @@ namespace other {
     MOCK_METHOD(void, set_dynamic_offsets, (uint32_t set_index, std::span<const uint32_t>), (override));
 
     MOCK_METHOD(void, execute_draw_call, (render_polygon_mode render_state, mesh::primitive_type draw_mode, const draw_call& call), (override));
+    MOCK_METHOD(void, end_draw_calls, (), (override));
 
     MOCK_METHOD(void, set_viewport, (int32_t x, int32_t y, int32_t width, int32_t height), (override));
     MOCK_METHOD(void, clear_viewport, (const glm::vec4& clear_color, uint32_t clear_mask), (override));
@@ -89,6 +90,8 @@ namespace other {
     MOCK_METHOD(ostd::vector<std::string>, shader_block_names, (const resource_handle& shader_handle), (override));
     MOCK_METHOD(void, buffer_data, (const resource_handle& handle, uint32_t binding_point, const void* data, size_t size), (override));
     MOCK_METHOD(void, buffer_range, (const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data), (override));
+    MOCK_METHOD(void, write_buffer_range, (const resource_handle& handle, size_t start, size_t size, const void* data), (override));
+    MOCK_METHOD(void, bind_buffer_range, (const resource_handle& handle, uint32_t binding_point, size_t start, size_t size), (override));
 
     MOCK_METHOD(void, bind_mesh_resource, (const resource_handle& handle), (override));
     MOCK_METHOD(void, unbind_mesh_resource, (const resource_handle& handle), (override));

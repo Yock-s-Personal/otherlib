@@ -21,9 +21,13 @@ namespace other {
       uint32_t capacity;
       uint32_t element_size;
       uint32_t stride;  // element_size aligned up to the required alignment for the buffer type
+      uint32_t align;   // what a slice's start must be a multiple of
       uint32_t head;    // bytes consumed this frame
       uint32_t binding_point;
       uint32_t set;  // needed for some rendering apis, gl ignores, vk uses, dx12 uses sort of..., etc.
+      /// where the slice of each draw being drawn begins. a draw's slice is bound whole, but
+      ///  the next one begins where this draw's instances end, inside it
+      ostd::vector<uint32_t> starts;
     };
     ostd::vector<draw_ring> per_draw_rings;
   };

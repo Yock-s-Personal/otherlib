@@ -47,6 +47,7 @@ namespace other {
     void set_dynamic_offsets(uint32_t, std::span<const uint32_t>) override;
 
     void execute_draw_call(render_polygon_mode render_state, mesh::primitive_type draw_mode, const draw_call& call) override;
+    void end_draw_calls() override;
 
     void set_viewport(int32_t x, int32_t y, int32_t width, int32_t height) override;
     void clear_viewport(const glm::vec4& clear_color, uint32_t clear_mask) override;
@@ -95,6 +96,8 @@ namespace other {
     ostd::vector<std::string> shader_block_names(const resource_handle& shader_handle) override;
     void buffer_data(const resource_handle& handle, uint32_t binding_point, const void* data, size_t size) override;
     void buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data) override;
+    void write_buffer_range(const resource_handle& handle, size_t start, size_t size, const void* data) override;
+    void bind_buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size) override;
 
     void bind_mesh_resource(const resource_handle& handle) override;
     void unbind_mesh_resource(const resource_handle& handle) override;
@@ -133,6 +136,8 @@ namespace other {
     size_t frame_timer_at = 0;
     uint64_t frame_timers_begun = 0;
     bool frame_timer_open = false;
+    /// the vertex array execute_draw_call left bound, 0 for none
+    uint32_t drawn_vertex_array = 0;
 
     ostd::map<natural_t, uint32_t> gpu_resources;
     ostd::map<natural_t, resource_type> resource_types;

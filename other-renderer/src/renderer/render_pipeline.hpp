@@ -59,7 +59,11 @@ namespace other {
 
     void prepare_frame(render_data* data);
     void bind_frame_resources(const render_data& data);
-    void bind_draw_resources(pass_runtime& runtime, const render_data& data, size_t draw_index);
+    /// fills the pass's per-draw rings for these draws, in this order, and sends each ring
+    ///  to the GPU once, only as much of it as the draws' instances fill.
+    ///  bind_draw_resources then takes a draw by its place among them
+    void stage_draw_resources(pass_runtime& runtime, const render_data& data, std::span<const natural_t> draws);
+    void bind_draw_resources(pass_runtime& runtime, size_t place);
     void apply_ring_block_bindings(const frame_node* node, const pass_runtime& runtime);
     void render_frame(renderer* renderer_ptr);
     void reset_draw_buffers();

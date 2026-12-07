@@ -786,13 +786,15 @@ namespace other {
     bool culling = false;
     bool mirrored = false;
     uint64_t instances = 0;
+    size_t place = 0;
+    pl->stage_draw_resources(runtime, *scene_data, draws);
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
       const draw_call& call = scene_data->draw_calls[i];
       instances += call.instance_count;
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
 
-      pl->bind_draw_resources(runtime, *scene_data, i);
+      pl->bind_draw_resources(runtime, place++);
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
       }
@@ -806,6 +808,7 @@ namespace other {
       }
       api->execute_draw_call(key.render_state, key.draw_mode, call);
     }
+    api->end_draw_calls();
     if (culling || mirrored) {
       api->set_face_culling(false, false);
     }

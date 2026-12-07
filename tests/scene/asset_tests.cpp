@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <numeric>
+#include <set>
 #include <vector>
 
 #include <asio/asio.hpp>
@@ -1397,7 +1398,7 @@ worker_count = {}
 
     /// the matrices one instance of a draw is posed by; none for an instance that is not posed
     std::span<const glm::mat4> pose_of(const render_data& data, size_t draw, size_t instance) {
-      const glm::ivec4 range = data.bone_buffers[draw].ranges[instance];
+      const glm::ivec4 range = data.instances_of(data.draw_calls[draw])[instance].place;
       if (range.y <= 0) {
         return {};
       }
@@ -1457,7 +1458,7 @@ worker_count = {}
     render_data first = s.prepare_render_data(handler);
     ASSERT_EQ(first.draw_calls.size(), 5u);  /// 1 + 1 rigged submeshes + 3 static submeshes
     EXPECT_TRUE(first.palettes.empty());
-    for (size_t i = 0; i < first.bone_buffers.size(); ++i) {
+    for (size_t i = 0; i < first.draw_calls.size(); ++i) {
       EXPECT_TRUE(pose_of(first, i, 0).empty());
     }
 
@@ -1587,7 +1588,7 @@ worker_count = {}
 
     bool seen[kCopies] = {};
     for (size_t slot = 0; slot < kCopies; ++slot) {
-      const size_t which = static_cast<size_t>(data.draw_tints[0].tints[slot].x);
+      const size_t which = static_cast<size_t>(data.instances_of(data.draw_calls[0])[slot].tint.x);
       ASSERT_LT(which, kCopies);
       seen[which] = true;
       const render_component* render = s.try_get_component<render_component>(objects[which]);
@@ -1642,7 +1643,7 @@ worker_count = {}
     ASSERT_EQ(data.draw_calls[0].instance_count, 2u);
     EXPECT_EQ(data.palettes.size(), 2u);
     for (size_t slot = 0; slot < 2; ++slot) {
-      const bool is_posed = data.draw_tints[0].tints[slot].x == 0.f;
+      const bool is_posed = data.instances_of(data.draw_calls[0])[slot].tint.x == 0.f;
       EXPECT_EQ(pose_of(data, 0, slot).size(), is_posed ? 2u : 0u);
     }
 
@@ -1826,9 +1827,9 @@ worker_count = {}
     handler = nullptr;
   }
 
-  /// a draw holds gpu::kMaxMaterials instances; the rest roll over into further draws for the
-  ///  same mesh instead of being dropped
-  TEST_F(animation_draw_tests, instances_past_the_per_draw_cap_roll_into_more_draws) {
+  /// however many copies of a model there are, each of its parts is one draw, and a draw's
+  ///  instances are side by side in the frame's list
+  TEST_F(animation_draw_tests, many_copies_are_one_draw_a_part_with_their_instances_side_by_side) {
     dtor ___destructor_guard;
 
     job_system jobs{ io_context };
@@ -1846,57 +1847,114 @@ worker_count = {}
       return handler->asset_loaded(model_id);
     });
 
-    constexpr uint32_t kCap = static_cast<uint32_t>(gpu::kMaxMaterials);
-    constexpr uint32_t kRemainder = kCap / 2;
-    constexpr size_t kInstances = kCap * 2 + kRemainder;
-    scene s("Instance Rollover Scene");
+    constexpr size_t kInstances = 250;
+    scene s("Instances Scene");
     for (size_t i = 0; i < kInstances; ++i) {
       scene_object& obj = s.create_object(std::format("Instance{}", i));
       render_component render = {};
       render.model_asset_id = model_id;
-      /// the tint tags each instance, so a lost or duplicated slot shows up below
+      /// the tint tags each instance, so a lost or doubled one shows below
       render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
       s.add_component<render_component>(&obj, std::move(render));
     }
 
-    render_data data = s.prepare_render_data(handler);
+    const render_data data = s.prepare_render_data(handler);
 
-    /// 3 submeshes, each split into two full draws and a remainder
-    ASSERT_EQ(data.num_draw_calls, 9u);
-    ASSERT_EQ(data.draw_calls.size(), 9u);
-    ASSERT_EQ(data.mesh_keys.size(), 9u);
-    ASSERT_EQ(data.draw_tints.size(), 9u);
-    ASSERT_EQ(data.model_buffers.size(), 9u);
-    ASSERT_EQ(data.bone_buffers.size(), 9u);
-
-    std::map<uint32_t, std::vector<uint32_t>> counts_by_submesh;
-    std::map<uint32_t, std::vector<float>> tags_by_submesh;
-    for (size_t i = 0; i < data.draw_calls.size(); ++i) {
-      const draw_call& call = data.draw_calls[i];
-      ASSERT_LE(call.instance_count, kCap);
-      /// a rolled-over draw carries its own mesh range, not an empty one
-      EXPECT_GT(call.index_count, 0u);
-
-      const uint32_t submesh = data.mesh_keys[i].submesh_index;
-      EXPECT_EQ(call.submesh_index, submesh);
-      counts_by_submesh[submesh].push_back(call.instance_count);
-      for (uint32_t slot = 0; slot < call.instance_count; ++slot) {
-        tags_by_submesh[submesh].push_back(data.draw_tints[i].tints[slot].x);
-      }
-    }
+    /// 3 submeshes
+    ASSERT_EQ(data.num_draw_calls, 3u);
+    ASSERT_EQ(data.draw_calls.size(), 3u);
+    ASSERT_EQ(data.mesh_keys.size(), 3u);
+    ASSERT_EQ(data.instances.size(), 3 * kInstances);
+    /// the pipeline's own values are first in the frame's materials, whatever is drawn
+    ASSERT_FALSE(data.materials.empty());
+    EXPECT_EQ(data.materials[0], nullptr);
 
     std::vector<float> expected_tags(kInstances);
     std::iota(expected_tags.begin(), expected_tags.end(), 0.f);
+    std::vector<bool> taken(data.instances.size(), false);
+    for (size_t i = 0; i < data.draw_calls.size(); ++i) {
+      const draw_call& call = data.draw_calls[i];
+      EXPECT_EQ(call.instance_count, kInstances);
+      EXPECT_GT(call.index_count, 0u);
+      EXPECT_EQ(call.submesh_index, data.mesh_keys[i].submesh_index);
 
-    ASSERT_EQ(counts_by_submesh.size(), 3u);
-    for (auto& [submesh, counts] : counts_by_submesh) {
-      std::ranges::sort(counts);
-      EXPECT_EQ(counts, (std::vector<uint32_t>{ kRemainder, kCap, kCap }));
-
-      /// every instance landed in exactly one slot
-      std::vector<float>& tags = tags_by_submesh[submesh];
+      /// no two draws have a place of the list between them
+      std::vector<float> tags;
+      for (uint32_t at = call.base_instance; at < call.base_instance + call.instance_count; ++at) {
+        ASSERT_LT(at, taken.size());
+        EXPECT_FALSE(taken[at]);
+        taken[at] = true;
+        tags.push_back(data.instances[at].tint.x);
+        /// not posed, and drawn with its draw's material
+        const glm::ivec4 place = data.instances[at].place;
+        EXPECT_EQ(place.x, 0);
+        EXPECT_EQ(place.y, 0);
+        ASSERT_LT(static_cast<size_t>(place.z), data.materials.size());
+        EXPECT_EQ(data.materials[place.z], data.draw_materials[i]);
+      }
+      /// and every copy is in each draw once
       std::ranges::sort(tags);
       EXPECT_EQ(tags, expected_tags);
+    }
+
+    handler = nullptr;
+  }
+
+  /// more different things than the 1,024 draws a frame used to hold: each is drawn, with
+  ///  its own material
+  TEST_F(animation_draw_tests, more_draws_than_there_used_to_be_room_for_are_all_kept) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+
+    const made_mesh one = make_triangles(1);
+    const natural_t mesh_id = handler->add_model_source_asset("leaf", one.vertices, one.indices);
+    ASSERT_NE(mesh_id, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(mesh_id); });
+
+    constexpr size_t kDraws = 1500;
+    std::vector<natural_t> paints(kDraws);
+    for (size_t i = 0; i < kDraws; ++i) {
+      paints[i] = handler->add_material_asset(std::format("paint-{}", i), material{});
+      ASSERT_NE(paints[i], 0u);
+    }
+    pump_until(io_context, jobs, *handler, [&] { return std::ranges::all_of(paints, [&](const natural_t paint) -> bool { return handler->asset_loaded(paint); }); });
+
+    scene s("Many Draws Scene");
+    for (size_t i = 0; i < kDraws; ++i) {
+      scene_object& obj = s.create_object(std::format("Leaf{}", i));
+      render_component render = {};
+      render.model_asset_id = mesh_id;
+      render.material_asset_id = paints[i];
+      s.add_component<render_component>(&obj, std::move(render));
+    }
+
+    const render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), kDraws);
+    ASSERT_EQ(data.instances.size(), kDraws);
+    /// the pipeline's own values first, then each material once
+    ASSERT_EQ(data.materials.size(), kDraws + 1);
+    std::set<const material*> drawn_with;
+    for (size_t i = 0; i < kDraws; ++i) {
+      const draw_call& call = data.draw_calls[i];
+      ASSERT_EQ(call.instance_count, 1u);
+      const gpu::instance& drawn = data.instances[call.base_instance];
+      ASSERT_GT(drawn.place.z, 0);
+      ASSERT_LT(static_cast<size_t>(drawn.place.z), data.materials.size());
+      /// an instance's material is its draw's
+      EXPECT_EQ(data.materials[drawn.place.z], data.draw_materials[i]);
+      drawn_with.insert(data.draw_materials[i]);
+    }
+    EXPECT_EQ(drawn_with.size(), kDraws);
+    for (const natural_t paint : paints) {
+      EXPECT_TRUE(drawn_with.contains(backend->get_material(handler->get_asset_hash(paint))));
     }
 
     handler = nullptr;

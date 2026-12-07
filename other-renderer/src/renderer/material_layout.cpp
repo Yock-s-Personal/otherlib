@@ -46,7 +46,6 @@ namespace other {
 
   void material_layout::finalize() {
     OTHER_ASSERT(!params.empty(), "material layout declares no params - a material binding without a block is meaningless");
-    OTHER_ASSERT(instance_capacity > 0, "material layout instance capacity must be > 0");
     PROFILE_SECTION("material_layout::finalize");
 
     uint32_t cursor = 0;
@@ -115,18 +114,6 @@ namespace other {
         }
       }
     }
-  }
-
-  void material_layout::fold_base_color_tint(std::span<uint8_t> element, const glm::vec4& tint) const {
-    if (!base_color_offset.has_value() || tint == glm::vec4(1.f)) {
-      return;
-    }
-    OTHER_ASSERT(*base_color_offset + sizeof(glm::vec4) <= element.size(), "tint fold target out of bounds");
-
-    glm::vec4 base;
-    std::memcpy(&base, element.data() + *base_color_offset, sizeof(glm::vec4));
-    base *= tint;
-    std::memcpy(element.data() + *base_color_offset, &base, sizeof(glm::vec4));
   }
 
 }  // namespace other

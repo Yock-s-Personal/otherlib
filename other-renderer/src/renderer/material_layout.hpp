@@ -33,9 +33,8 @@ namespace other {
 
     ostd::vector<param> params;
     ostd::vector<texture_slot> texture_slots;
-    uint32_t element_size = 0;         //< std430 struct stride, one instance slot
-    uint32_t instance_capacity = 100;  //< instance slots per draw block (kMaxMaterials today)
-    opt<uint32_t> base_color_offset;   //< vec4 param named "base_color" - per-instance tint fold target
+    uint32_t element_size = 0;        //< std430 struct stride: one material of the frame's list
+    opt<uint32_t> base_color_offset;  //< vec4 param named "base_color": what an instance's tint multiplies, in the shader
 
     /// computes std430 offsets (vec3 aligns to 16, scalars pack to 4) + element_size + base_color_offset;
     ///  layout declarations are engine-owned pipeline contracts, so malformed ones are fatal
@@ -48,10 +47,6 @@ namespace other {
     /// defaults first, then the material's values matched by name hash; unknown or
     ///  kind-mismatched params warn and are skipped. mat == nullptr packs pure defaults.
     void pack(const material* mat, std::span<uint8_t> out, const pack_warning_fn& warn = {}) const;
-
-    /// multiplies the packed base_color of one element slot by a per-instance tint; no-op
-    ///  when the layout declares no vec4 "base_color" param
-    void fold_base_color_tint(std::span<uint8_t> element, const glm::vec4& tint) const;
   };
 
 }  // namespace other

@@ -250,7 +250,7 @@ namespace other {
     }
 
     const auto& parts = shown->source_data().submeshes;
-    if (!shown->uploaded() || parts.empty() || parts.size() > renderer::kMaxDrawCalls) {
+    if (!shown->uploaded() || parts.empty()) {
       return false;
     }
     /// held, it is drawn again only when what it shows is not what was drawn
@@ -288,9 +288,20 @@ namespace other {
       };
       const size_t index = data.num_draw_calls++;
       data.mesh_keys.emplace_back() = key;
+      const material* drawn_with = given != nullptr || part.material_index >= own.size() ? given : &own[part.material_index];
+      /// the one pose is in the view's palettes once, and every rigged part's one instance has it
+      glm::ivec2 pose{ 0 };
+      if (part.rigged && !bones.empty()) {
+        if (data.palettes.empty()) {
+          const std::span<const glm::mat4> kept = bones.first(std::min(bones.size(), kMaxBones));
+          data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+        }
+        pose = glm::ivec2{ 0, static_cast<int32_t>(data.palettes.size()) };
+      }
       data.draw_calls.emplace_back() = draw_call{
         .mesh_handle = shown->get_mesh_handle(),
         .submesh_index = i,
+        .base_instance = data.add_instance(placed, drawn_with, glm::vec4(1.f), pose),
         .instance_count = 1,
         .vertex_offset = part.base_vertex,
         .vertex_count = part.vert_cnt,
@@ -298,23 +309,7 @@ namespace other {
         .index_count = part.idx_cnt,
         .line_thickness = 1.f,
       };
-      data.draw_materials.emplace_back() = given != nullptr || part.material_index >= own.size() ? given : &own[part.material_index];
-      draw_instance_tints tints = {};
-      tints.tints[0] = glm::vec4(1.f);
-      data.draw_tints.emplace_back() = tints;
-      gpu::model_matrix_buffer matrices = {};
-      matrices.model_matrices[0] = placed;
-      data.model_buffers.emplace_back() = matrices;
-      /// the one pose is in the view's palettes once, and every rigged part's one instance has it
-      gpu::bone_range_buffer& moved = data.bone_buffers.emplace_back();
-      moved = gpu::bone_range_buffer{};
-      if (part.rigged && !bones.empty()) {
-        if (data.palettes.empty()) {
-          const std::span<const glm::mat4> kept = bones.first(std::min(bones.size(), kMaxBones));
-          data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
-        }
-        moved.ranges[0] = glm::ivec4{ 0, static_cast<int32_t>(data.palettes.size()), 0, 0 };
-      }
+      data.draw_materials.emplace_back() = drawn_with;
       data.mesh_indices.insert({ key, index });
     }
 

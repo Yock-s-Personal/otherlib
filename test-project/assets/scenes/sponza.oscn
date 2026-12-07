@@ -71,6 +71,6 @@ i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
-model_asset_id = "engine://resources/models/sponza-2/sponza.obj"
+model_asset_id = "test-project://assets/models/sponza-2/sponza.obj"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]

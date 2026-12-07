@@ -144,8 +144,6 @@ namespace other {
       { "per-pipeline", { binding_scope::PER_PIPELINE, "per_pipeline" } },
       { "per-frame", { binding_scope::PER_FRAME, "per_frame" } },
       { "per-pass", { binding_scope::PER_PASS, "per_pass" } },
-      { "per-draw", { binding_scope::PER_DRAW_CALL, "per_draw" } },
-      { "per-instance", { binding_scope::PER_INSTANCE, "per_instance" } },
     };
     constexpr named<material_value::kind> kParamTypes[] = {
       { "float", material_value::kind::F32 },
@@ -405,36 +403,17 @@ namespace other {
         const opt<scope_words> scope = binding != pipeline.parts.end() ? from_word(kBindingScopes, word_of(*binding, "scope")) : std::nullopt;
         const opt<binding_type> kind = binding != pipeline.parts.end() ? from_word(kBindingTypes, word_of(*binding, "type")) : std::nullopt;
         if (!scope.has_value() || !kind.has_value()) {
-          state.fail("{} binds '{}', which is not a binding of the pipeline with a scope and a type the engine knows", owner, part.name);
+          state.fail("{} binds '{}', which is not a binding of the pipeline with a scope (per-pipeline, per-frame or per-pass) and a type the engine knows", owner, part.name);
           continue;
         }
 
-        const resource_tag tag = resource_tag_from_string(part.name);
-        uint32_t element_size = static_cast<uint32_t>(integer_of(*binding, "size"));
-        if (tag.value() == resource_tag::kMaterialTag && scope->scope == binding_scope::PER_DRAW_CALL && def.materials.has_value()) {
-          /// the material block's size is the layout's; one that is written has to agree with it
-          const uint32_t derived = def.materials->element_size * def.materials->instance_capacity;
-          if (element_size != 0 && element_size != derived) {
-            state.fail("binding '{}': its size {} is not the {} the material layout comes to; leave the size out, it is worked out", part.name, element_size, derived);
-          }
-          element_size = derived;
-        }
-        if (tag.value() == resource_tag::kBoneTag && scope->scope == binding_scope::PER_DRAW_CALL && element_size != sizeof(gpu::bone_range_buffer)) {
-          /// the engine fills this block, so a size that is not its own is a pipeline written
-          ///  for the block as it was, a draw's whole pose, and nothing would be drawn right
-          state.fail(
-            "binding '{}': its size {} is not the {} the engine fills. The bone block says where each instance of a draw has its pose and no longer holds the pose: give it "
-            "the size {}, and give the pipeline 'buffer palette_buffer storage dynamic palette' and 'binding palette per-frame storage', with 'bind palette' and "
-            "'read palette_buffer' in each pass that binds bone",
-            part.name, element_size, sizeof(gpu::bone_range_buffer), sizeof(gpu::bone_range_buffer));
-        }
         pass.bindings.push_back({
           .name = binding_label(scope->prefix, part.name),
-          .tag = tag,
+          .tag = resource_tag_from_string(part.name),
           .scope = scope->scope,
           .type = *kind,
           .binding = static_cast<uint32_t>(integer_of(part, "at")),
-          .element_size = element_size,
+          .element_size = static_cast<uint32_t>(integer_of(*binding, "size")),
         });
       }
 
@@ -543,6 +522,27 @@ namespace other {
 
   }  // namespace
 
+  namespace {
+
+    /// what a file written for another version of the format is told: all of what to change,
+    ///  since nothing else of the file is looked at
+    std::string version_refusal(const uint32_t version) {
+      if (version > kPipelineFormatVersion) {
+        return std::format("it says version {}, and this engine reads version {}: it was written for a newer engine", version, kPipelineFormatVersion);
+      }
+      return std::format(
+        "it is written for version {} of the pipeline format (a file that says no version is 1) and this engine reads version {}. A draw's instances are no longer blocks "
+        "the engine fills for each draw: every instance of the frame is in one list, and every material in another. To bring the file over: take out 'binding model', "
+        "'binding bone' and 'binding material' with the scope per-draw; add 'buffer instance_buffer storage dynamic instance', 'buffer material_buffer storage dynamic "
+        "material', 'binding instance per-frame storage' and 'binding material per-frame storage'; in each pass that had 'bind model' or 'bind bone' put 'bind instance "
+        "{{ at = N }}' and 'read instance_buffer {{ at = N }}' in their place, and beside each 'bind material' put 'read material_buffer' at the same place; then say "
+        "'version = {}'. Its shaders: the blocks model_buffer and bone_buffer are one, instance_buffer, read at gl_BaseInstance + gl_InstanceID, and material_buffer is "
+        "read at the instance's material place; resources/shader-modules/basic-geometry.glsl and basic-material.glsl are the engine's own to copy from",
+        version, kPipelineFormatVersion, kPipelineFormatVersion);
+    }
+
+  }  // namespace
+
   opt<pipeline_definition> pipeline_from_footprint(const footprint_node& footprint, const filepath& source) {
     PROFILE_SECTION("pipeline_from_footprint");
     if (footprint.kind != asset_hash("pipeline") || footprint.name.empty()) {
@@ -554,6 +554,10 @@ namespace other {
     pipeline_definition def;
     def.name = footprint.name;
     def.version = static_cast<uint32_t>(integer_of(footprint, "version", 1));
+    if (def.version != kPipelineFormatVersion) {
+      CORE_LOG_ERROR("[RENDERING] : pipeline '{}' of '{}' cannot be given to the renderer: {}", footprint.name, source.string(), version_refusal(def.version));
+      return std::nullopt;
+    }
     def.source_path = std::filesystem::absolute(source);
     def.display_texture_name = word_of(footprint, "display");
 

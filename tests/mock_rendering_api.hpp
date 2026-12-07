@@ -87,12 +87,9 @@ namespace other {
     MOCK_METHOD(void, bind_buffer_resource, (const resource_handle& handle, gpu_buffer::buf_type type), (override));
     MOCK_METHOD(void, unbind_buffer_resource, (const resource_handle& handle), (override));
     MOCK_METHOD(void, bind_shader_buffer_resource, (const resource_handle& handle, const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type), (override));
-    MOCK_METHOD(void, set_shader_block_binding, (const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type), (override));
     MOCK_METHOD(ostd::vector<std::string>, shader_block_names, (const resource_handle& shader_handle), (override));
     MOCK_METHOD(void, buffer_data, (const resource_handle& handle, uint32_t binding_point, const void* data, size_t size), (override));
     MOCK_METHOD(void, buffer_range, (const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data), (override));
-    MOCK_METHOD(void, write_buffer_range, (const resource_handle& handle, size_t start, size_t size, const void* data), (override));
-    MOCK_METHOD(void, bind_buffer_range, (const resource_handle& handle, uint32_t binding_point, size_t start, size_t size), (override));
 
     MOCK_METHOD(void, bind_mesh_resource, (const resource_handle& handle), (override));
     MOCK_METHOD(void, unbind_mesh_resource, (const resource_handle& handle), (override));
@@ -119,8 +116,6 @@ namespace other {
     MOCK_METHOD(void, set_shader_uniform, (const resource_handle& shader, const std::string_view name, const glm::vec4& value), (override));
     MOCK_METHOD(void, set_shader_uniform, (const resource_handle& shader, const std::string_view name, const glm::mat4& value, bool transpose), (override));
 
-    MOCK_METHOD(uint32_t, uniform_buffer_offset_alignment, (), (const, override));
-    MOCK_METHOD(uint32_t, storage_buffer_offset_alignment, (), (const, override));
 
     MOCK_METHOD(int32_t, get_gpu_api_window_flags, (), (const, override));
 

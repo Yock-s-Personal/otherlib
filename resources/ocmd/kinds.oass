@@ -9,6 +9,8 @@ enum attachment    { color, depth, stencil, depth-stencil }
 enum access        { read, write, read-write, sample }
 # default: whatever the pass's framebuffer clears
 enum clear-bit     { default, color, depth, stencil, all }
+# per-draw and per-instance are read by nothing: they are words still so that a pipeline
+# written for version 1 gets as far as being told what to change
 enum binding-scope { per-pipeline, per-frame, per-pass, per-draw, per-instance }
 enum param-type    { float, vec2, vec3, vec4, int, bool }
 
@@ -53,7 +55,7 @@ struct shader {
 }
 
 # what the engine fills while it draws, named by the tag of what it fills with.
-# size: of one element in bytes; 0 is worked out from the material layout
+# size: in bytes, of a block that is always the same size; 0 for a list as long as the frame needs
 struct binding(scope, type, size) {
   binding-scope scope
   buffer-type   type

@@ -2428,9 +2428,17 @@ namespace other {
       data.lights.push_back(l);
     });
 
-    bool draw_overflow_warned = false;
     {
       PROFILE_SECTION("scene::prepare_render_data--render_view");
+      /// an instance as it is met, with the draw it is one of: a draw's instances are put side
+      ///  by side in the frame's list once every draw's count is known
+      struct met_instance {
+        uint32_t draw = 0;
+        gpu::instance drawn;
+      };
+      ostd::frame_vector<met_instance> met;
+      /// where each draw's material is in the frame's list
+      ostd::frame_vector<int32_t> material_places;
       renderer_backend* backend = subsystem<renderer_backend>::get();
       /// a scene with nothing to draw is asked with neither, as it always could be
       const uint64_t asset_changes = asset_handler != nullptr ? asset_handler->tables_changed_count() : 0;
@@ -2571,60 +2579,35 @@ namespace other {
             draw_material = &imported_materials[sm.material_index];
           }
 
-          /// per-instance slots (tints + model matrices) are fixed arrays of kMaxMaterials, so a
-          ///  full draw rolls over into a new draw for the same key; the map tracks the open one
+          /// one draw for everything that is the same part of the same mesh with the same
+          ///  material, however many they are
           auto it = data.mesh_indices.find(key);
-          if (it == data.mesh_indices.end() || data.draw_calls[it->second].instance_count >= gpu::kMaxMaterials) {
-            /// the per-draw rings hold kMaxDrawCalls slots; one more draw would overrun them
-            if (data.num_draw_calls >= renderer::kMaxDrawCalls) {
-              if (!draw_overflow_warned) {
-                CORE_LOG_WARN("Scene needs more than {} draws; extra instances are dropped this frame.", renderer::kMaxDrawCalls);
-                draw_overflow_warned = true;
-              }
-              continue;
-            }
-
+          if (it == data.mesh_indices.end()) {
             const size_t draw_index = data.num_draw_calls++;
             data.mesh_keys.emplace_back() = key;
-            data.draw_calls.emplace_back() = draw_call{};
+            data.draw_calls.emplace_back() = draw_call{
+              .mesh_handle = draw_model->source->get_mesh_handle(),
+              .submesh_index = sm_idx,
+              .vertex_offset = sm.base_vertex,
+              .vertex_count = sm.vert_cnt,
+              .index_offset = sm.base_idx,
+              .index_count = sm.idx_cnt,
+              .line_thickness = 1.f,
+            };
             data.draw_materials.emplace_back() = draw_material;
-            data.draw_tints.emplace_back() = draw_instance_tints{};
-            data.model_buffers.emplace_back() = gpu::model_matrix_buffer{};
-            data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
+            material_places.push_back(data.place_of(draw_material));
 
-            if (it == data.mesh_indices.end()) {
-              auto [itr, inserted] = data.mesh_indices.insert({ key, draw_index });
-              OTHER_ASSERT(inserted, "Failed to insert mesh key into map");
-              it = itr;
-            } else {
-              it->second = draw_index;
-            }
+            auto [itr, inserted] = data.mesh_indices.insert({ key, draw_index });
+            OTHER_ASSERT(inserted, "Failed to insert mesh key into map");
+            it = itr;
           }
-          OTHER_ASSERT(it != data.mesh_indices.end(), "Mesh key not found in map after insertion");
-
-          size_t mesh_index = it->second;
-
-          draw_call& call = data.draw_calls[mesh_index];
-          if (call.instance_count == 0) {
-            call.submesh_index = sm_idx;
-
-            call.mesh_handle = draw_model->source->get_mesh_handle();
-
-            call.vertex_offset = sm.base_vertex;
-            call.vertex_count = sm.vert_cnt;
-            call.index_offset = sm.base_idx;
-            call.index_count = sm.idx_cnt;
-
-            call.line_thickness = 1.f;
-          }
-
-          size_t index = call.instance_count++;
-          data.draw_tints[mesh_index].tints[index] = render.tint;
-          data.model_buffers[mesh_index].model_matrices[index] = world_transform;
+          const size_t mesh_index = it->second;
+          ++data.draw_calls[mesh_index].instance_count;
 
           /// each instance has its own pose: the object's matrices go into the frame's palettes
           ///  once, at its first rigged submesh, and every instance of it says where they are.
           ///  an instance with none keeps its zeros and is drawn as it was modelled
+          glm::ivec4 place{ 0, 0, material_places[mesh_index], 0 };
           if (sm.rigged && !draw_model->bone_matrices.empty()) {
             if (bone_range.y == 0) {
               const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
@@ -2632,10 +2615,27 @@ namespace other {
               const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
               data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
             }
-            data.bone_buffers[mesh_index].ranges[index] = bone_range;
+            place.x = bone_range.x;
+            place.y = bone_range.y;
           }
+          met.push_back({ .draw = static_cast<uint32_t>(mesh_index), .drawn = { .model = world_transform, .tint = render.tint, .place = place } });
         }
       });
+
+      /// every draw's count is known: each is given its stretch of the list, in the order the
+      ///  draws were met, and each instance goes to the next free place of its draw's
+      ostd::frame_vector<uint32_t> next;
+      next.reserve(data.draw_calls.size());
+      uint32_t first = 0;
+      for (draw_call& call : data.draw_calls) {
+        call.base_instance = first;
+        next.push_back(first);
+        first += call.instance_count;
+      }
+      data.instances.resize(met.size());
+      for (const met_instance& one : met) {
+        data.instances[next[one.draw]++] = one.drawn;
+      }
     }
 
     /// the light tagged the sun says where the sun is, its colour and how strong it is. the

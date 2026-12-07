@@ -16,7 +16,7 @@ i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
-model_asset_id = "engine://resources/models/spinning-torus.fbx"
+model_asset_id = "test-project://assets/models/spinning-torus.fbx"
 material_asset_id = "test-project://assets/materials/gold.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]
@@ -54,7 +54,7 @@ i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.render]
-model_asset_id = "engine://resources/models/spinning-torus.fbx"
+model_asset_id = "test-project://assets/models/spinning-torus.fbx"
 material_asset_id = "test-project://assets/materials/glass.oass"
 visible = true
 tint = [ 1.0, 1.0, 1.0, 1.0 ]

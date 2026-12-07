@@ -41,7 +41,7 @@ namespace other {
     uint32_t binding_point;
     binding_type type;
     resource_handle handle;
-    size_t offset = 0;  // for PER_DRAW_CALL dynamic offsets
+    size_t offset = 0;  // where a ranged bind begins
     size_t size = 0;    // 0 = whole resource
   };
 
@@ -187,17 +187,11 @@ namespace other {
     virtual void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) = 0;
     virtual void unbind_buffer_resource(const resource_handle& handle) = 0;
     virtual void bind_shader_buffer_resource(const resource_handle& handle, const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) = 0;
-    virtual void set_shader_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) = 0;
     /// the uniform and storage blocks of a linked shader. one it declares and never
     ///  reads is among them wherever the API keeps it, which for std140 blocks it does
     virtual ostd::vector<std::string> shader_block_names(const resource_handle& shader_handle) = 0;
     virtual void buffer_data(const resource_handle& handle, uint32_t binding_point, const void* data, size_t size) = 0;
     virtual void buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data) = 0;
-    /// the two halves of buffer_range, for a buffer many draws read a slice each of: written
-    ///  once for all of them, then a slice bound for each. a write between two draws of the
-    ///  same buffer makes the GPU stop for it
-    virtual void write_buffer_range(const resource_handle& handle, size_t start, size_t size, const void* data) = 0;
-    virtual void bind_buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size) = 0;
 
     virtual void bind_mesh_resource(const resource_handle& handle) = 0;
     virtual void unbind_mesh_resource(const resource_handle& handle) = 0;
@@ -227,8 +221,6 @@ namespace other {
     virtual void set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec4& value) = 0;
     virtual void set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::mat4& value, bool transpose = false) = 0;
 
-    virtual uint32_t uniform_buffer_offset_alignment() const = 0;
-    virtual uint32_t storage_buffer_offset_alignment() const = 0;
 
     resource_handle create_resource(const std::string_view name, resource_type type);
     void destroy_resource(const resource_handle& handle);

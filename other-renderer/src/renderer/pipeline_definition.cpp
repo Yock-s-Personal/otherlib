@@ -96,7 +96,7 @@ namespace other {
   pipeline_definition get_empty_pipeline() {
     pipeline_definition def;
     def.name = "empty";
-    def.version = 1;
+    def.version = kPipelineFormatVersion;
     /// no passes, no textures, no shaders
     ///     useful for UI-only
     return def;

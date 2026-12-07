@@ -43,7 +43,7 @@ namespace other {
       add("materials {}", def.materials.has_value());
       if (def.materials.has_value()) {
         const material_layout& layout = *def.materials;
-        add("layout: element {} capacity {} base colour at {}", layout.element_size, layout.instance_capacity, layout.base_color_offset.has_value() ? number(*layout.base_color_offset) : -1);
+        add("layout: element {} base colour at {}", layout.element_size, layout.base_color_offset.has_value() ? number(*layout.base_color_offset) : -1);
         for (const material_layout::param& param : layout.params) {
           add("param {}: hash {} kind {} offset {} default kind {} ({}, {}, {}, {})", param.name, param.name_hash, number(param.kind), param.offset, number(param.default_value.value_kind),
               param.default_value.data.x, param.default_value.data.y, param.default_value.data.z, param.default_value.data.w);
@@ -57,9 +57,8 @@ namespace other {
       }
 
       for (const pipeline_pass_definition& pass : def.passes) {
-        add("pass {}: type {} shader {} window {} size {}x{} framebuffer {} samples {} iterations {} draws {} clear flags {} override {}", pass.name, number(pass.pass_type), pass.shader_name,
-            pass.use_window_size, pass.fixed_size.x, pass.fixed_size.y, pass.create_framebuffer, pass.samples, pass.iterations_per_frame,
-            pass.expected_max_draws.has_value() ? number(*pass.expected_max_draws) : -1, number(pass.clear_flags), pass.override_fb_clear);
+        add("pass {}: type {} shader {} window {} size {}x{} framebuffer {} samples {} iterations {} clear flags {} override {}", pass.name, number(pass.pass_type), pass.shader_name,
+            pass.use_window_size, pass.fixed_size.x, pass.fixed_size.y, pass.create_framebuffer, pass.samples, pass.iterations_per_frame, number(pass.clear_flags), pass.override_fb_clear);
         if (pass.clear_color.has_value()) {
           add("  {} clear colour ({}, {}, {}, {})", pass.name, pass.clear_color->r, pass.clear_color->g, pass.clear_color->b, pass.clear_color->a);
         }
@@ -139,13 +138,13 @@ namespace other {
     EXPECT_EQ(declared.source_path.filename(), "default-pipeline.oass");
     EXPECT_TRUE(validate_pipeline_definition(declared).valid);
 
-    EXPECT_EQ(declared.version, 1u);
+    EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
-    EXPECT_EQ(declared.buffers.size(), 4u);
+    EXPECT_EQ(declared.buffers.size(), 6u);
     EXPECT_EQ(declared.textures.size(), 21u);
     EXPECT_EQ(declared.shaders.size(), 17u);
     EXPECT_EQ(declared.passes.size(), 16u);
-    EXPECT_EQ(declared.required_tags.size(), 4u);
+    EXPECT_EQ(declared.required_tags.size(), 6u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
     EXPECT_EQ(declared.materials->texture_slots.size(), 5u);
@@ -246,7 +245,7 @@ namespace other {
     EXPECT_EQ(area->tag, resource_tag_from_string("shadow_atlas"));
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
-    EXPECT_EQ(tagged->required_tags.size(), 4u);
+    EXPECT_EQ(tagged->required_tags.size(), 6u);
     EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 20);
   }
 
@@ -317,8 +316,13 @@ namespace other {
     EXPECT_FALSE(read_pipeline_declarations(changed("uniform.oass", "set OE_gamma 2.2", "set OE_gamma \"bright\"")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("default.oass", "param roughness      { type = float  default = 1.0 }", "param roughness      { type = float  default = [1.0, 2.0] }")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("clear-color.oass", "clear-color = [0.0, 0.0, 0.0, 0.0]", "clear-color = [0.0, 0.0]")).has_value());
-    /// the bone block as it was, a draw's whole pose: the engine no longer fills that
-    EXPECT_FALSE(read_pipeline_declarations(changed("old-bone.oass", "binding bone                   per-draw  uniform 1600", "binding bone                   per-draw  uniform 6416")).has_value());
+    /// a file written before a draw's instances were one list: one that says the old version,
+    ///  and one that says none, which is the old version too
+    EXPECT_FALSE(read_pipeline_declarations(changed("version-1.oass", "version = 2", "version = 1")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("no-version.oass", "version = 2", "")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("newer.oass", "version = 2", "version = 3")).has_value());
+    /// and one that binds what the engine no longer fills for each draw
+    EXPECT_FALSE(read_pipeline_declarations(changed("per-draw.oass", "binding instance               per-frame storage", "binding instance               per-draw storage")).has_value());
     /// and through the renderer's reader a refusal is a definition with no name
     const pipeline_definition refused = read_pipeline_definition_from_file(changed("refused.oass", "with voxel_dim 128", "with voxel_size 128"));
     EXPECT_TRUE(refused.name.empty());

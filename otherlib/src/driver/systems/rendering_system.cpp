@@ -61,8 +61,7 @@ namespace other {
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_palette_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
-    void upload_model_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
-    void upload_bone_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
+    void upload_instance_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
 
     inline void no_op_upload_per_frame(render_pipeline&, const render_data&, resource_handle) {}
 
@@ -768,10 +767,9 @@ namespace other {
     reg.register_per_frame(resource_tag(resource_tag::kSimulationEnvironmentTag), &detail::upload_simulation_environment_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kPaletteTag), &detail::upload_palette_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kScreenTag), &detail::no_op_upload_per_frame);
-    /// no material producer here: material slices pack against the owning pipeline's declared
-    ///  layout inside render_pipeline::bind_draw_resources
-    reg.register_per_draw(resource_tag(resource_tag::kModelTag), &detail::upload_model_buffer_per_draw);
-    reg.register_per_draw(resource_tag(resource_tag::kBoneTag), &detail::upload_bone_buffer_per_draw);
+    /// no material producer here: the frame's materials are packed against the owning
+    ///  pipeline's declared layout, in render_pipeline::upload_frame_materials
+    reg.register_per_frame(resource_tag(resource_tag::kInstanceTag), &detail::upload_instance_buffer_per_frame);
   }
 
   void rendering_system::register_builtin_render_executors() {
@@ -1385,22 +1383,14 @@ namespace other {
       r.upload_to_handle(h, d.palettes.data(), d.palettes.size() * sizeof(glm::mat4));
     }
 
-    void upload_model_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
-      OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
-      OTHER_ASSERT(data.size() == sizeof(gpu::model_matrix_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::model_matrix_buffer));
-
-      const auto& models = d.model_buffers[draw_idx];
-      std::span bytes{ reinterpret_cast<const uint8_t*>(&models), sizeof(gpu::model_matrix_buffer) };
-      std::ranges::copy(bytes, data.begin());
-    }
-
-    void upload_bone_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
-      OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
-      OTHER_ASSERT(data.size() == sizeof(gpu::bone_range_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::bone_range_buffer));
-
-      const auto& bones = d.bone_buffers[draw_idx];
-      std::span bytes{ reinterpret_cast<const uint8_t*>(&bones), sizeof(gpu::bone_range_buffer) };
-      std::ranges::copy(bytes, data.begin());
+    void upload_instance_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      /// a frame with nothing drawn still gives the block a buffer: an upload of nothing is refused
+      static const gpu::instance kNothing{};
+      if (d.instances.empty()) {
+        r.upload_to_handle(h, &kNothing, sizeof(gpu::instance));
+        return;
+      }
+      r.upload_to_handle(h, d.instances.data(), d.instances.size() * sizeof(gpu::instance));
     }
 
   }  // namespace detail

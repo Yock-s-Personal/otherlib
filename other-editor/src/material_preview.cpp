@@ -195,6 +195,7 @@ namespace other {
     data.draw_calls.emplace_back() = draw_call{
       .mesh_handle = ball->get_mesh_handle(),
       .submesh_index = 0,
+      .base_instance = data.add_instance(glm::mat4(1.f), shown),
       .instance_count = 1,
       .vertex_offset = whole.base_vertex,
       .vertex_count = whole.vert_cnt,
@@ -203,13 +204,6 @@ namespace other {
       .line_thickness = 1.f,
     };
     data.draw_materials.emplace_back() = shown;
-    draw_instance_tints tints = {};
-    tints.tints[0] = glm::vec4(1.f);
-    data.draw_tints.emplace_back() = tints;
-    gpu::model_matrix_buffer placed = {};
-    placed.model_matrices[0] = glm::mat4(1.f);
-    data.model_buffers.emplace_back() = placed;
-    data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
     data.mesh_indices.insert({ key, 0 });
     data.num_draw_calls = 1;
 

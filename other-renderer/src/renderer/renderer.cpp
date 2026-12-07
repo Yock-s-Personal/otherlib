@@ -553,20 +553,6 @@ namespace other {
     return pass_exec_resolver->can_resolve_frame_binder(tag);
   }
 
-  bool renderer::draw_binder_resolves(const resource_tag& tag) const {
-    if (pass_exec_resolver == nullptr) {
-      return false;
-    }
-    return pass_exec_resolver->can_resolve_draw_binder(tag);
-  }
-
-  bool renderer::instance_binder_resolves(const resource_tag& tag) const {
-    if (pass_exec_resolver == nullptr) {
-      return false;
-    }
-    return pass_exec_resolver->can_resolve_instance_binder(tag);
-  }
-
   render_graph::pass_executor renderer::attempt_executor_resolution(const std::string_view name, const pipeline_pass_definition& def, render_pipeline* pl) {
     OTHER_ASSERT(pl != nullptr, "Pipeline can not be null while resolving a pass executor!");
 
@@ -730,19 +716,33 @@ namespace other {
         }
       }
 
-      if (index < data.draw_tints.size()) {
-        const draw_call& call = data.draw_calls[index];
-        const uint32_t instances = std::min<uint32_t>(call.instance_count, gpu::kMaxMaterials);
-        for (uint32_t i = 0; i < instances; ++i) {
-          if (data.draw_tints[index].tints[i].a < 1.f) {
-            return true;
-          }
-        }
-      }
-      return false;
+      return std::ranges::any_of(data.instances_of(data.draw_calls[index]), [](const gpu::instance& drawn) -> bool { return drawn.tint.a < 1.f; });
     }
 
   }  // namespace
+
+  int32_t render_data::place_of(const material* mat) {
+    if (materials.empty()) {
+      materials.push_back(nullptr);
+      material_places.insert({ nullptr, 0 });
+    }
+    const auto [itr, added] = material_places.insert({ mat, static_cast<int32_t>(materials.size()) });
+    if (added) {
+      materials.push_back(mat);
+    }
+    return itr->second;
+  }
+
+  uint32_t render_data::add_instance(const glm::mat4& model, const material* mat, const glm::vec4& tint, const glm::ivec2& pose) {
+    instances.push_back({ .model = model, .tint = tint, .place = glm::ivec4{ pose.x, pose.y, place_of(mat), 0 } });
+    return static_cast<uint32_t>(instances.size() - 1);
+  }
+
+  std::span<const gpu::instance> render_data::instances_of(const draw_call& call) const {
+    OTHER_ASSERT(static_cast<size_t>(call.base_instance) + call.instance_count <= instances.size(), "a draw of {} instances from {} is past the frame's {}", call.instance_count,
+                 call.base_instance, instances.size());
+    return std::span<const gpu::instance>{ instances }.subspan(call.base_instance, call.instance_count);
+  }
 
   void renderer::partition_draw_calls(render_data& data) {
     PROFILE_SECTION("renderer::partition_draw_calls");
@@ -778,8 +778,8 @@ namespace other {
       ///  instance's translation - ordering instances within one batch is instancing-rework territory
       const glm::vec3 cam_pos = scene_data->primary_camera->position;
       std::sort(scene_data->transparent_draws.begin(), scene_data->transparent_draws.end(), [&](natural_t a, natural_t b) {
-        const glm::vec3 pa = glm::vec3(scene_data->model_buffers[a].model_matrices[0][3]);
-        const glm::vec3 pb = glm::vec3(scene_data->model_buffers[b].model_matrices[0][3]);
+        const glm::vec3 pa = glm::vec3(scene_data->instances[scene_data->draw_calls[a].base_instance].model[3]);
+        const glm::vec3 pb = glm::vec3(scene_data->instances[scene_data->draw_calls[b].base_instance].model[3]);
         const glm::vec3 da = pa - cam_pos;
         const glm::vec3 db = pb - cam_pos;
         return glm::dot(da, da) > glm::dot(db, db);
@@ -804,15 +804,12 @@ namespace other {
     bool culling = false;
     bool mirrored = false;
     uint64_t instances = 0;
-    size_t place = 0;
-    pl->stage_draw_resources(runtime, *scene_data, draws);
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
       const draw_call& call = scene_data->draw_calls[i];
       instances += call.instance_count;
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
 
-      pl->bind_draw_resources(runtime, place++);
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
       }

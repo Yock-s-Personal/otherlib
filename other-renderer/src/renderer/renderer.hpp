@@ -45,11 +45,6 @@ namespace other {
     glm::vec4 color;
   };
 
-  /// per-instance tint multipliers for one draw, folded into the packed base_color at bind time
-  struct draw_instance_tints {
-    glm::vec4 tints[gpu::kMaxMaterials];
-  };
-
   struct render_data {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
 
@@ -65,12 +60,23 @@ namespace other {
     /// effective material per draw (component override, else model's imported material, else
     ///  nullptr = active layout defaults); registry/model-source pointers valid for the frame
     ostd::frame_vector<const material*> draw_materials;
-    ostd::frame_vector<draw_instance_tints> draw_tints;
-    ostd::frame_vector<gpu::model_matrix_buffer> model_buffers;
-    ostd::frame_vector<gpu::bone_range_buffer> bone_buffers;
+    /// every instance of the frame, those of one draw side by side: a draw says where its
+    ///  own begin (draw_call::base_instance) and how many they are
+    ostd::frame_vector<gpu::instance> instances;
+    /// each material the frame is drawn with, once, in the order place_of met them. the
+    ///  first is no material at all: the pipeline's own values
+    ostd::frame_vector<const material*> materials;
     /// every posed object's bone matrices, one object after another, once each however many
-    ///  draws it is in. a draw's bone buffer says where each of its instances has its own
+    ///  draws it is in. an instance says where its own are
     ostd::frame_vector<glm::mat4> palettes;
+
+    /// where a material is in the frame's list, put there now if it is not in it. what an
+    ///  instance drawn with it has as its place.z
+    int32_t place_of(const material* mat);
+    /// one more instance at the end of the list, for a draw that is filled as it is made.
+    ///  pose: the first matrix of its pose in the palettes and how many joints
+    uint32_t add_instance(const glm::mat4& model, const material* mat, const glm::vec4& tint = glm::vec4(1.f), const glm::ivec2& pose = glm::ivec2(0));
+    std::span<const gpu::instance> instances_of(const draw_call& call) const;
 
     /// partition of live draws in [0, num_draw_calls), rebuilt in renderer::begin_frame: transparent
     ///  by the material's alpha mode, or when any live tint's alpha < 1 (folds into fragment alpha)
@@ -78,6 +84,8 @@ namespace other {
     ostd::frame_vector<natural_t> transparent_draws;
     /// each draw's material read once for the frame, beside the partition
     ostd::frame_vector<material_surface> draw_surfaces;
+    /// place_of's own: where each material of the list is
+    ostd::unordered_map<const material*, int32_t> material_places;
 
     /// the game's UI, in the order it is drawn. whoever fills this keeps what it points at
     ///  for the frame
@@ -244,8 +252,6 @@ namespace other {
 
     bool executor_resolves(const std::string_view name) const;
     bool frame_binder_resolves(const resource_tag& tag) const;
-    bool draw_binder_resolves(const resource_tag& tag) const;
-    bool instance_binder_resolves(const resource_tag& tag) const;
     render_graph::pass_executor attempt_executor_resolution(const std::string_view name, const pipeline_pass_definition& def, render_pipeline* pl);
 
     inline const config_table& get_config() const { return config; }
@@ -327,8 +333,6 @@ namespace other {
     /// every_face: no face is left out for facing away, whatever its material says, as a
     ///  pass that draws for a shadow wants
     virtual void execute_draw_calls(frame_node* current_node, draw_set set = draw_set::kOpaque, bool every_face = false);
-
-    constexpr static inline size_t kMaxDrawCalls = 1024;
 
     renderer_backend* rendering();
 

@@ -10,14 +10,18 @@ layout (location = 4) in vec2 OE_tex_coords;
 layout (location = 5) in vec4 OE_bone_ids;
 layout (location = 6) in vec4 OE_bone_weights;
 
-layout (std140) uniform model_buffer {
-  mat4 models[MAX_OBJECTS];
+/// one thing drawn this frame. place: x = the first matrix of its pose in palettes, y = how
+///  many joints (0 is not posed), z = which of the frame's materials it is drawn with
+struct instance {
+  mat4 model;
+  vec4 tint;
+  ivec4 place;
 };
 
-/// where each instance's pose is in the frame's palettes: x = its first matrix, y = how many
-///  joints. an instance with none is not posed
-layout (std140) uniform bone_buffer {
-  ivec4 bone_ranges[MAX_OBJECTS];
+/// every instance of the frame, those of one draw side by side: a draw says where its own
+///  begin (gl_BaseInstance)
+layout (std430) readonly buffer instance_buffer {
+  instance instances[];
 };
 
 /// every posed object's bone matrices this frame, one object after another
@@ -25,22 +29,28 @@ layout (std430) readonly buffer palette_buffer {
   mat4 palettes[];
 };
 
+int instance_index() {
+  return gl_BaseInstance + gl_InstanceID;
+}
+
 bool has_bones() {
-  return bone_ranges[gl_InstanceID].y > 0;
+  return instances[instance_index()].place.y > 0;
 }
 
 flat out int OE_material_index;
+flat out vec4 OE_instance_tint;
 out vec2 OE_frag_uv;
 
-/// per-instance id for the material block plus the uv forward (vertex location 4 finally
-/// has a consumer - the material texture slots)
+/// what the fragment stage needs of the instance: its material's place and its tint, and the
+/// uv for the material's texture slots
 void set_instance_id() {
-  OE_material_index = gl_InstanceID;
+  OE_material_index = instances[instance_index()].place.z;
+  OE_instance_tint = instances[instance_index()].tint;
   OE_frag_uv = OE_tex_coords;
 }
 
 mat4 get_instance_model_matrix() {
-  return models[gl_InstanceID];
+  return instances[instance_index()].model;
 }
 
 vec4 get_local_position() {
@@ -64,7 +74,7 @@ mat4 get_bone_transform() {
     return mat4(1.f);
   }
 
-  ivec2 range = bone_ranges[gl_InstanceID].xy;
+  ivec2 range = instances[instance_index()].place.xy;
   mat4 bone_transform = mat4(0.f);
   bool influenced = false;
 

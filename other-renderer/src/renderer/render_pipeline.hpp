@@ -59,20 +59,14 @@ namespace other {
 
     void prepare_frame(render_data* data);
     void bind_frame_resources(const render_data& data);
-    /// fills the pass's per-draw rings for these draws, in this order, and sends each ring
-    ///  to the GPU once, only as much of it as the draws' instances fill.
-    ///  bind_draw_resources then takes a draw by its place among them
-    void stage_draw_resources(pass_runtime& runtime, const render_data& data, std::span<const natural_t> draws);
-    void bind_draw_resources(pass_runtime& runtime, size_t place);
-    void apply_ring_block_bindings(const frame_node* node, const pass_runtime& runtime);
     void render_frame(renderer* renderer_ptr);
-    void reset_draw_buffers();
     glm::ivec2 get_window_size() const;
     /// the size of a texture that takes the window's and is not marked unscaled
     glm::ivec2 get_render_size() const;
 
-    /// material draw seam: a material-tagged PER_DRAW binding gets ring slices packed against
-    ///  this pipeline's layout + texture slots bound per draw; sampler uniforms set once per pass
+    /// a pass that binds the material tag has the frame's materials, packed against this
+    ///  pipeline's layout, and its texture slots bound for each draw; the samplers' uniforms
+    ///  are set once a pass
     bool pass_uses_material_binding(const pass_runtime& runtime) const;
     void apply_material_sampler_uniforms(const frame_node* node);
     void bind_material_textures(const render_data& data, size_t draw_index);
@@ -158,6 +152,8 @@ namespace other {
     };
     ostd::map<natural_t, material_pack_entry> material_pack_cache;
     ostd::vector<uint8_t> default_material_pack;
+    /// the frame's materials as they are sent, kept between frames for its room
+    ostd::vector<uint8_t> packed_materials;
 
     using executor_fn = render_graph::pass_executor;
     ostd::map<std::string, executor_fn> executor_overrides;
@@ -197,7 +193,7 @@ namespace other {
     opt<resource_handle> get_shader_handle(const std::string_view shader_name) const;
     pass_runtime& build_pass_runtime(pass_runtime& runtime, render_pass* pass, const pipeline_pass_definition& pass_def);
 
-    void fill_material_slice(std::span<uint8_t> slice, const render_data& data, size_t draw_index);
+    void upload_frame_materials(const render_data& data, resource_handle handle);
     const ostd::vector<uint8_t>& packed_blob_for(const material* mat);
   };
 

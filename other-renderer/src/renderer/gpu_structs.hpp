@@ -43,26 +43,15 @@ namespace other {
   #error "Unsupported environment for GPU alignment."
 #endif
 
-    GPU_ALIGN struct material {
-      int type = INVALID_MATERIAL;
-      int idx = -1;
+    /// one thing drawn this frame, as the shaders' instance_buffer has it (std430, 96 bytes).
+    ///  place: x = the first matrix of its pose in the frame's palettes, y = how many joints
+    ///  (0 is not posed), z = which of the frame's materials it is drawn with
+    struct instance {
+      glm::mat4 model{ 1.f };
+      glm::vec4 tint{ 1.f };
+      glm::ivec4 place{ 0 };
     };
-
-    constexpr size_t kMaxMaterials = 100;
-    GPU_ALIGN struct material_buffer {
-      material materials[kMaxMaterials];
-    };
-
-    GPU_ALIGN struct model_matrix_buffer {
-      glm::mat4 model_matrices[kMaxMaterials];
-    };
-
-    /// where each instance of a draw has its pose in the frame's palettes: x = its first
-    ///  matrix, y = how many joints. all zero is an instance that is not posed
-    GPU_ALIGN struct bone_range_buffer {
-      glm::ivec4 ranges[kMaxMaterials] = {};
-    };
-    static_assert(sizeof(bone_range_buffer) == kMaxMaterials * 16, "the shader's bone_buffer block is one ivec4 an instance");
+    static_assert(sizeof(instance) == 96, "the shaders' instance_buffer is a mat4, a vec4 and an ivec4 an instance");
 
     GPU_ALIGN struct lambertian {
       glm::vec3 albedo;

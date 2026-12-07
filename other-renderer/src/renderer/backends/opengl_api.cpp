@@ -421,7 +421,7 @@ namespace other {
       glBindVertexArray(gpu_mesh_handle->second);
       drawn_vertex_array = gpu_mesh_handle->second;
     }
-    glDrawElementsInstancedBaseVertexBaseInstance(get_gl_prim_type(draw_mode), call.index_count, GL_UNSIGNED_INT, (void*)(call.index_offset * sizeof(uint32_t)), call.instance_count, call.vertex_offset, 0);
+    glDrawElementsInstancedBaseVertexBaseInstance(get_gl_prim_type(draw_mode), call.index_count, GL_UNSIGNED_INT, (void*)(call.index_offset * sizeof(uint32_t)), call.instance_count, call.vertex_offset, call.base_instance);
 
     CHECKGL();
   }
@@ -1219,11 +1219,6 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::set_shader_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) {
-    PROFILE_SECTION("opengl_api::set_shader_block_binding");
-    ensure_block_binding(shader_handle, name, binding_point, buffer_type);
-  }
-
   ostd::vector<std::string> opengl_api::shader_block_names(const resource_handle& shader_handle) {
     PROFILE_SECTION("opengl_api::shader_block_names");
     ostd::vector<std::string> names;
@@ -1336,39 +1331,6 @@ namespace other {
       glBindBufferRange(gl_type, binding_point, buffer_id, start, size);
     }
     glBindBuffer(gl_type, 0);
-    CHECKGL();
-  }
-
-  void opengl_api::write_buffer_range(const resource_handle& handle, size_t start, size_t size, const void* data) {
-    PROFILE_SECTION("opengl_api::write_buffer_range");
-
-    auto itr = gpu_resources.find(handle.id);
-    auto buf_itr = buffer_resources.find(handle.id);
-    if (itr == gpu_resources.end() || buf_itr == buffer_resources.end()) {
-      CORE_LOG_ERROR("Buffer resource with ID {} not found.", handle.id);
-      return;
-    }
-
-    const GLenum gl_type = get_gl_buffer_type(buf_itr->second.get_buffer_type());
-    glBindBuffer(gl_type, itr->second);
-    glBufferSubData(gl_type, start, size, data);
-    glBindBuffer(gl_type, 0);
-    CHECKGL();
-  }
-
-  void opengl_api::bind_buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size) {
-    PROFILE_SECTION_VERBOSE("opengl_api::bind_buffer_range");
-
-    auto itr = gpu_resources.find(handle.id);
-    auto buf_itr = buffer_resources.find(handle.id);
-    if (itr == gpu_resources.end() || buf_itr == buffer_resources.end()) {
-      CORE_LOG_ERROR("Buffer resource with ID {} not found.", handle.id);
-      return;
-    }
-
-    const auto type = buf_itr->second.get_buffer_type();
-    OTHER_ASSERT(type == gpu_buffer::buf_type::UNIFORM_BUFFER || type == gpu_buffer::buf_type::STORAGE_BUFFER, "bind_buffer_range: buffer {} has no binding points", handle.id);
-    glBindBufferRange(get_gl_buffer_type(type), binding_point, itr->second, start, size);
     CHECKGL();
   }
 
@@ -1781,20 +1743,6 @@ namespace other {
 
     glUniformMatrix4fv(shader_id, 1, transpose ? GL_TRUE : GL_FALSE, glm::value_ptr(value));
     CHECKGL();
-  }
-
-  uint32_t opengl_api::uniform_buffer_offset_alignment() const {
-    GLint alignment = 0;
-    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
-    CHECKGL();
-    return static_cast<uint32_t>(alignment);
-  }
-
-  uint32_t opengl_api::storage_buffer_offset_alignment() const {
-    GLint alignment = 0;
-    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
-    CHECKGL();
-    return static_cast<uint32_t>(alignment);
   }
 
   int32_t opengl_api::get_gpu_api_window_flags() const {

@@ -21,6 +21,7 @@ const int OE_ALPHA_OPAQUE = 1;
 const int OE_ALPHA_CUTOUT = 2;
 const int OE_ALPHA_BLEND = 3;
 
+/// each material the frame is drawn with, once: an instance says which is its own
 layout (std430) readonly buffer material_buffer {
   material materials[];
 };
@@ -32,6 +33,7 @@ uniform sampler2D OE_mat_metallic_roughness_map;
 uniform sampler2D OE_mat_occlusion_map;
 
 flat in int OE_material_index;
+flat in vec4 OE_instance_tint;
 in vec2 OE_frag_uv;
 
 material get_instance_material() {
@@ -41,11 +43,13 @@ material get_instance_material() {
 /// fallback slots are always bound (1x1 white when untextured), so the multiply is a no-op
 /// for untextured materials - same math, zero shader variants
 vec4 material_base_color() {
-  vec4 color = materials[OE_material_index].base_color * texture(OE_mat_base_color_map, OE_frag_uv);
+  /// the material's own colour times its instance's tint
+  vec4 tinted = materials[OE_material_index].base_color * OE_instance_tint;
+  vec4 color = tinted * texture(OE_mat_base_color_map, OE_frag_uv);
   /// an opaque material's picture has no say in what it covers. its own alpha is packed as
   /// 1, so what is left there is its instance's tint
   if (materials[OE_material_index].alpha_mode == OE_ALPHA_OPAQUE) {
-    color.a = materials[OE_material_index].base_color.a;
+    color.a = tinted.a;
   }
   return color;
 }

@@ -24,7 +24,6 @@ namespace other {
   struct frame_binding_view {
     std::span<const frame_binding_definition> defs;
     std::span<const resource_handle> per_frame_handles;
-    std::span<const uint32_t> per_draw_offsets;
   };
 
   struct pass_diagnostics {

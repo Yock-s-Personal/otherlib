@@ -3,7 +3,7 @@
 # in every build that needs them without a 'use'
 
 pipeline default-instancing {
-  version = 1
+  version = 2
   display = smaa_texture
 
   lighting {
@@ -17,6 +17,11 @@ pipeline default-instancing {
   buffer simulation_environment_buffer uniform dynamic simulation_environment
   # every posed object's bone matrices for the frame; as large as the frame needs
   buffer palette_buffer                storage dynamic palette
+  # every instance of the frame, those of one draw side by side: its matrix, its tint, where
+  # its pose is in palette_buffer and which of material_buffer's it is drawn with
+  buffer instance_buffer               storage dynamic instance
+  # each material the frame is drawn with, once, packed against the material layout below
+  buffer material_buffer               storage dynamic material
 
   # basic gbuffer
   texture color_texture    flat rgba16f
@@ -155,21 +160,20 @@ pipeline default-instancing {
     slot occlusion          { uniform = "OE_mat_occlusion_map"           unit = 12 }
   }
 
-  # the per-draw ones are rings: one element for each draw, and no buffer of the pipeline's.
-  # material has no size: it is worked out from the material layout. bone says where each
-  # instance of a draw has its pose in palette, so a pass that binds bone reads palette_buffer
-  binding material               per-draw  storage
-  binding model                  per-draw  uniform 6400
-  binding bone                   per-draw  uniform 1600
+  # what the engine fills each frame. a list has no size: it is as long as the frame needs.
+  # an instance says where its pose is in palette, so a pass that draws the scene reads
+  # palette_buffer beside instance_buffer
   binding camera                 per-frame uniform 208
   binding light                  per-frame storage 4800
   binding simulation_environment per-frame uniform 128
   binding palette                per-frame storage
+  binding instance               per-frame storage
+  binding material               per-frame storage
 
-  # a buffer reaches a shader's block only through a 'read' (or, for the per-draw rings,
-  # through a 'bind'): a per-frame 'bind' fills the buffer and attaches nothing. a block left
-  # without one reads whatever buffer is at binding 0, so every block a pass's shaders declare
-  # has one, used or not. uniform and storage buffers count their binding points apart
+  # a buffer reaches a shader's block only through a 'read': a 'bind' fills the buffer and
+  # attaches nothing. a block left without one reads whatever buffer is at binding 0, so
+  # every block a pass's shaders declare has one, used or not. uniform and storage buffers
+  # count their binding points apart
 
   pass voxel-clear-pass {
     type = compute
@@ -186,11 +190,12 @@ pipeline default-instancing {
     type = render
     shader = geometry_pass_shader
     run = draw_scene
-    bind model    { at = 0 }
-    bind bone     { at = 1 }
+    bind instance { at = 0 }
     bind material { at = 2 }
     bind camera   { at = 3 }
     bind palette  { at = 4 }
+    read  instance_buffer  { at = 0 }
+    read  material_buffer  { at = 2 }
     read  camera_buffer    { at = 3 }
     read  palette_buffer   { at = 4 }
     write color_texture    { attach = color }
@@ -207,11 +212,11 @@ pipeline default-instancing {
     run = voxelize
     framebuffer = false
     with voxel_dim 128
-    bind model { at = 0 }
+    bind instance { at = 0 }
     bind light { at = 1 }
-    # depth-only passes need the bone ring too or skinned meshes shadow/occlude in bind pose
-    bind bone  { at = 2 }
+    # a pass that draws only depth needs the poses too, or a posed mesh shadows as it was modelled
     bind palette { at = 5 }
+    read  instance_buffer               { at = 0 }
     read  voxel_texture                 { as = "OE_voxel_tex"  at = 0 }
     read  simulation_environment_buffer { at = 3 }
     read  camera_buffer                 { at = 4 }
@@ -227,11 +232,12 @@ pipeline default-instancing {
     size = [4096, 4096]
     # a wall casts its shadow whichever side of it the light is on
     with every_face 1
-    bind model { at = 0 }
-    bind bone  { at = 1 }
+    bind instance { at = 2 }
     # for a cutout, which casts the shadow of what is left of it
     bind material { at = 1 }
     bind palette { at = 4 }
+    read  instance_buffer               { at = 2 }
+    read  material_buffer               { at = 1 }
     read  camera_buffer                 { at = 2 }
     read  simulation_environment_buffer { at = 3 }
     read  light_buffer                  { at = 0 }
@@ -315,14 +321,15 @@ pipeline default-instancing {
     run = draw_scene_transparent_summed
     clear-color = [0.0, 0.0, 0.0, 0.0]
     clear = [color]
-    # the full per-draw ring set (vertex stage) plus the frame lighting buffers (fragment stage)
-    bind model                  { at = 0 }
-    bind bone                   { at = 1 }
+    # what the scene is drawn from (vertex stage) and what it is lit by (fragment stage)
+    bind instance               { at = 0 }
     bind material               { at = 2 }
     bind camera                 { at = 3 }
     bind light                  { at = 4 }
     bind simulation_environment { at = 5 }
     bind palette                { at = 6 }
+    read  instance_buffer               { at = 0 }
+    read  material_buffer               { at = 2 }
     read  camera_buffer                 { at = 3 }
     read  light_buffer                  { at = 4 }
     read  simulation_environment_buffer { at = 5 }

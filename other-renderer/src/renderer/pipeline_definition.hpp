@@ -111,16 +111,18 @@ namespace other {
 
     // for passes that need to run multiple times per frame, i.e cascaded shadow maps
     uint32_t iterations_per_frame = 1;
-    // for passes that use the "draw_scene" executor, used to provision per-draw-call resources
-    opt<uint32_t> expected_max_draws;
 
     framebuffer::clear_mask_bit clear_flags = framebuffer::ALL_BITS;
     bool override_fb_clear = false;
   };
 
+  /// what a pipeline's file says as its 'version'. 2: a draw's instances are one list for the
+  ///  frame (instance_buffer, material_buffer) and no longer blocks filled for each draw
+  constexpr uint32_t kPipelineFormatVersion = 2;
+
   struct pipeline_definition {
     std::string name = "unnamed";
-    uint32_t version = 1;
+    uint32_t version = kPipelineFormatVersion;
 
     std::string display_texture_name;
 

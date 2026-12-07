@@ -9,8 +9,11 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
+#include "event/event_system.hpp"
+#include "file/filesystem.hpp"
 #include "math/matrix.hpp"
 #include "serialization/component_codec.hpp"
 #include "serialization/prefab_library.hpp"
@@ -188,6 +191,64 @@ namespace other {
     EXPECT_EQ(s.prefab_instance_of(room.id), nullptr);
     EXPECT_EQ(s.instantiate_prefab("prefabs/no-such.oprefab"), nullptr);
     EXPECT_EQ(prefab.objects.size(), 3u);
+  }
+
+  TEST_F(prefab_tests, a_link_written_through_the_working_directory_is_kept_and_saved_under_the_projects_mount) {
+    make_enemy_prefab();
+    /// an editor started in the project's own folder: the working directory's mount and
+    ///  the project's are on one folder, and a scene saved before the project's mount
+    ///  named its files has the link through the working directory
+    const filepath folder = std::filesystem::temp_directory_path() / "other-prefab-tests" / "game";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder / "prefabs");
+    std::ofstream(folder / "prefabs" / "enemy.oprefab") << "a prefab's file";
+    asio::io_context io;
+    event_system events{ io };
+    auto* fs = subsystem<file_system>::get();
+    fs->initialize_file_events(events);
+    if (fs->is_mounted(file_system::kCwd)) {
+      fs->unmount(file_system::kCwd);
+    }
+    ASSERT_NE(fs->mount_directory(file_system::kCwd, folder), nullptr);
+    ASSERT_NE(fs->mount_directory("game", folder, mount_scope::PROJECT), nullptr);
+
+    const std::string old_link = "cwd://prefabs/enemy.oprefab";
+    const std::string link = "game://prefabs/enemy.oprefab";
+    library[old_link] = library.at(std::string{ kEnemy });
+    library[link] = library.at(std::string{ kEnemy });
+
+    scene s("Linked Before");
+    scene_object* top = s.instantiate_prefab(old_link);
+    ASSERT_NE(top, nullptr);
+    EXPECT_EQ(top->prefab, link);
+    const std::string text = write_scene_toml(link_instances(capture_scene(s, default_codec_services()), prefab_of()));
+    EXPECT_NE(text.find(std::format("prefab = \"{}\"", link)), std::string::npos) << text;
+
+    /// read from a file that still has the old link, and saved again
+    std::string old_text = text;
+    old_text.replace(old_text.find(link), link.size(), old_link);
+    const scene_parse_result parsed = parse_scene_toml(old_text);
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    scene loaded("Loaded");
+    instantiate_scene(loaded, *parsed.document, default_codec_services());
+    const scene_object* again = loaded.find_object("Enemy");
+    ASSERT_NE(again, nullptr);
+    EXPECT_EQ(again->prefab, link);
+    EXPECT_NE(child_named(loaded, again->id, "Arm"), 0u);
+    const std::string saved_again = write_scene_toml(link_instances(capture_scene(loaded, default_codec_services()), prefab_of()));
+    EXPECT_NE(saved_again.find(std::format("prefab = \"{}\"", link)), std::string::npos) << saved_again;
+    EXPECT_EQ(saved_again.find(old_link), std::string::npos) << saved_again;
+
+    /// a link that leads to no file is kept as it is
+    const std::string gone = "cwd://prefabs/gone.oprefab";
+    library[gone] = library.at(std::string{ kEnemy });
+    scene_object* of_no_file = s.instantiate_prefab(gone);
+    ASSERT_NE(of_no_file, nullptr);
+    EXPECT_EQ(of_no_file->prefab, gone);
+
+    fs->unmount("game");
+    std::error_code ec;
+    std::filesystem::remove_all(folder.parent_path(), ec);
   }
 
   TEST_F(prefab_tests, an_instance_is_saved_as_what_differs_and_read_back_whole) {

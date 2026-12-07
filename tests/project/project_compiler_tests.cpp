@@ -1073,6 +1073,89 @@ namespace other {
     EXPECT_TRUE(read(project_folder / "assets/scenes/main.oscn").contains("cwd://game/assets/models/crate.obj"));
   }
 
+  TEST_F(project_compiler_tests, what_an_editor_in_the_projects_own_folder_saved_through_the_working_directory_is_packaged) {
+    write_content();
+    /// as the 1.0.2 editor, started in the project's own folder, saved a scene and its prefabs
+    write("game/assets/prefabs/crate.oprefab",
+          "[scene]\nschema-version = 4\nname = \"Crate\"\n\n"
+          "[[objects]]\nid = 1\nname = \"Crate\"\n"
+          "[objects.components.render]\nmodel_asset_id = \"cwd://assets/models/crate.obj\"\nmaterial_asset_id = \"cwd://assets/materials/crate.oass\"\n\n"
+          "[[objects]]\nid = 2\nparent = 1\nname = \"Lid\"\n"
+          "[objects.components.audio-source]\nclip_asset_id = \"cwd://assets/audio/thud.wav\"\n");
+    /// a prefab no scene has, which a script may lay down: only its own file names the sound
+    write("game/assets/prefabs/voice.oprefab",
+          "[scene]\nschema-version = 4\nname = \"Voice\"\n\n"
+          "[[objects]]\nid = 1\nname = \"Voice\"\n"
+          "[objects.components.audio-source]\nclip_asset_id = \"cwd://assets/audio/voice/line-1.wav\"\n");
+    write("game/assets/scenes/main.oscn",
+          "[scene]\nschema-version = 4\nname = \"main\"\n\n"
+          "[[objects]]\nid = 1\nname = \"Statue\"\n"
+          "[objects.components.render]\nmodel_asset_id = \"cwd://assets/models/crate.obj\"\nmaterial_asset_id = \"cwd://assets/materials/crate.oass\"\n\n"
+          "[[objects]]\nid = 5\nname = \"Crate A\"\nprefab = \"cwd://assets/prefabs/crate.oprefab\"\nprefab-objects = [ 2, 6 ]\n");
+
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_TRUE(own_warnings(report).empty()) << own_warnings(report).front();
+    const filepath game = report.package_root / "game";
+
+    /// the instance is made of its prefab, and every id names the project's mount
+    const serialization::scene_parse_result packaged = serialization::load_scene_document(game / "assets/scenes/main.oscnb");
+    ASSERT_TRUE(packaged.success()) << packaged.error;
+    ostd::vector<std::string> names = {};
+    for (const serialization::object_record& object : packaged.document->objects) {
+      names.push_back(object.name);
+      EXPECT_TRUE(object.prefab.empty()) << object.name;
+      EXPECT_EQ(object.components.size(), 1u) << object.name;
+    }
+    EXPECT_EQ(names, (ostd::vector<std::string>{ "Statue", "Crate A", "Lid" }));
+    ostd::vector<std::string> ids;
+    for (const serialization::component_asset_ref& ref : serialization::collect_scene_asset_refs(*packaged.document)) {
+      ids.push_back(ref.path);
+    }
+    EXPECT_EQ(ids, (ostd::vector<std::string>{
+                     "game://assets/models/crate.obj",
+                     "game://assets/materials/crate.oass",
+                     "game://assets/models/crate.obj",
+                     "game://assets/materials/crate.oass",
+                     "game://assets/audio/thud.wav",
+                   }));
+
+    /// what they lead to is in the package, and what only a prefab's own file names is too
+    for (const std::string_view used : { "assets/models/crate.obj", "assets/models/crate-skin.png", "assets/materials/crate.oass", "assets/textures/paint.png", "assets/audio/thud.wav",
+                                         "assets/prefabs/crate.oprefab", "assets/prefabs/voice.oprefab", "assets/audio/voice/line-1.wav" }) {
+      EXPECT_TRUE(std::filesystem::is_regular_file(game / used)) << used;
+    }
+    EXPECT_EQ(std::ranges::count(report.left_out, "assets/models/crate.obj"), 0);
+    EXPECT_EQ(std::ranges::count(report.left_out, "assets/audio/voice/line-1.wav"), 0);
+
+    /// a prefab's packaged file names the mount too: a script lays it down from that file
+    for (const std::string_view prefab : { "assets/prefabs/crate.oprefab", "assets/prefabs/voice.oprefab" }) {
+      EXPECT_FALSE(read(game / prefab).contains("cwd://")) << prefab;
+    }
+    EXPECT_TRUE(read(game / "assets/prefabs/voice.oprefab").contains("game://assets/audio/voice/line-1.wav"));
+    const serialization::scene_parse_result packaged_prefab = serialization::load_scene_document(game / "assets/prefabs/crate.oprefab");
+    ASSERT_TRUE(packaged_prefab.success()) << packaged_prefab.error;
+    ASSERT_EQ(packaged_prefab.document->objects.size(), 2u);
+    EXPECT_EQ(packaged_prefab.document->objects[1].name, "Lid");
+
+    /// the project's own files are not rewritten
+    EXPECT_TRUE(read(project_folder / "assets/scenes/main.oscn").contains("cwd://assets/prefabs/crate.oprefab"));
+    EXPECT_TRUE(read(project_folder / "assets/prefabs/voice.oprefab").contains("cwd://assets/audio/voice/line-1.wav"));
+  }
+
+  TEST_F(project_compiler_tests, a_prefab_whose_id_leads_nowhere_through_the_working_directory_is_said_and_copied_as_it_is) {
+    write_content();
+    const std::string_view written =
+      "[scene]\nschema-version = 4\nname = \"Gone\"\n\n"
+      "[[objects]]\nid = 1\nname = \"Gone\"\n"
+      "[objects.components.render]\nmodel_asset_id = \"cwd://nowhere/gone.fbx\"\n";
+    write("game/assets/prefabs/gone.oprefab", written);
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    EXPECT_TRUE(any_holds(report.warnings, "prefab 'assets/prefabs/gone.oprefab' names 'cwd://nowhere/gone.fbx' through the working directory"));
+    EXPECT_EQ(read(report.package_root / "game/assets/prefabs/gone.oprefab"), written);
+  }
+
   TEST_F(project_compiler_tests, keeping_everything_packages_the_project_as_it_is) {
     write_content();
     write("game/game.toml", std::format("{}\n[package]\nkeep = [ \"**\" ]\n", kProject));

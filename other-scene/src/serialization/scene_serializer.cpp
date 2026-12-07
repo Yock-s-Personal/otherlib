@@ -147,7 +147,9 @@ namespace other {
           /// before its components: a body made for what is switched off is made out of the world
           s.set_object_visible(object.id, record.visible);
           s.set_object_active(object.id, record.active);
-          object.prefab = record.prefab;
+          /// a link is text the object keeps and a save writes back: one written before the
+          ///  project's mount named its files would stay so through every save
+          object.prefab = rename_from_working_directory(record.prefab);
           object.prefab_object = record.prefab_object;
           /// as the scene was saved: its components come after, so no rule can be asked yet
           for (const std::string& tag : record.tags) {

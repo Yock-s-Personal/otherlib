@@ -34,6 +34,35 @@ namespace other {
       }
     }
 
+    constexpr uint8_t kWorkingDirectoryRank = 0;
+
+    /// a mount that holds a file, as a name for it
+    struct mount_claim {
+      size_t depth = 0;
+      uint8_t rank = kWorkingDirectoryRank;
+    };
+
+    /// which of the mounts on one folder names a file under it: the project's, then the
+    ///  engine's, then any other
+    static uint8_t naming_rank(const directory& mount) {
+      if (mount.get_scope() == mount_scope::PROJECT) {
+        return 3;
+      }
+      if (mount.name() == file_system::kEngineMount) {
+        return 2;
+      }
+      return mount.name() == file_system::kCwd ? kWorkingDirectoryRank : 1;
+    }
+
+    /// the working directory names a file only when nothing else holds it: a game is not
+    ///  started where its editor was. otherwise the deepest mount, and the rank on one folder
+    static bool names_before(const mount_claim& one, const mount_claim& other) {
+      if ((one.rank == kWorkingDirectoryRank) != (other.rank == kWorkingDirectoryRank)) {
+        return other.rank == kWorkingDirectoryRank;
+      }
+      return one.depth != other.depth ? one.depth > other.depth : one.rank > other.rank;
+    }
+
   }  // namespace
 
   ostd::vector<resolved_file> file_system::expand(const filepath& root_abs, const glob_set& set) {
@@ -236,16 +265,17 @@ namespace other {
     std::lock_guard lock(fs_mutex);
 
     ref<directory> best = nullptr;
-    size_t best_len = 0;
+    mount_claim best_claim = {};
     for (const auto& [hash, mount] : mounts) {
       if (!mount->contains_path(path)) {
         continue;
       }
 
-      const size_t len = normalize_lexical(mount->absolute_path()).size();
-      if (best == nullptr || len > best_len) {
+      /// never left to the map's order, which is that of the names' hashes
+      const mount_claim claim = { .depth = normalize_lexical(mount->absolute_path()).size(), .rank = naming_rank(*mount) };
+      if (best == nullptr || names_before(claim, best_claim)) {
         best = mount;
-        best_len = len;
+        best_claim = claim;
       }
     }
 

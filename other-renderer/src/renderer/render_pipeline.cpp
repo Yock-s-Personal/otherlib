@@ -462,7 +462,7 @@ namespace other {
             ///  uniform is three numbers
             .set_uniform("OE_sun_dir", glm::normalize(glm::vec3(env.sun_direction)))
             .set_uniform("OE_num_lights", static_cast<int32_t>(frame_render_data->lights.size()))
-            .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_window_size()));
+            .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
         }
 
         {
@@ -543,6 +543,11 @@ namespace other {
   glm::ivec2 render_pipeline::get_window_size() const {
     OTHER_ASSERT(renderer_ptr != nullptr, "render_pipeline::get_window_size: no renderer available.");
     return renderer_ptr->get_window_size();
+  }
+
+  glm::ivec2 render_pipeline::get_render_size() const {
+    OTHER_ASSERT(renderer_ptr != nullptr, "render_pipeline::get_render_size: no renderer available.");
+    return renderer_ptr->get_render_size();
   }
 
   void render_pipeline::register_texture_resource(const std::string_view name, resource_handle handle) {
@@ -953,11 +958,15 @@ namespace other {
       CORE_LOG_DEBUG("Created buffer resource [{}] with handle {}.", buf_def.name, handle);
     }
 
-    glm::ivec2 window_size = get_renderer()->get_window_size();
+    const glm::ivec2 window_size = get_renderer()->get_window_size();
+    const glm::ivec2 render_size = get_renderer()->get_render_size();
 
     for (const auto& tex_def : definition.textures) {
       PROFILE_SECTION("render_pipeline::create_resources_from_def--texture");
-      glm::ivec2 size = tex_def.use_window_size ? window_size : tex_def.fixed_size;
+      glm::ivec2 size = tex_def.fixed_size;
+      if (tex_def.use_window_size) {
+        size = tex_def.unscaled ? window_size : render_size;
+      }
 
       uint32_t mips = tex_def.mip_levels;
       if (mips == 0) {
@@ -1124,7 +1133,7 @@ namespace other {
         continue;
       }
 
-      glm::ivec2 size = resolve_size(pass_def.use_window_size, pass_def.fixed_size);
+      const glm::ivec2 size = pass_size(pass_def);
       auto builder = graph->start_pass(pass_def.name, shader_handle, pass_def.pass_type, size, pass_def.create_framebuffer);
       build_pass(pass_def, builder);
       builder.pass.clear_flags = pass_def.clear_flags;
@@ -1206,6 +1215,14 @@ namespace other {
       } else {
         auto handle = find_texture_by_name(ref.resource_name);
         OTHER_ASSERT(handle.has_value(), "Output resource [{}] for pass [{}] not found as either buffer or texture.", ref.resource_name, pass_def.name);
+        /// a framebuffer is drawn into only where all it holds reach. a depth of another
+        ///  size than the picture (the scene's, under an unscaled picture at a render scale)
+        ///  would cut the picture down to it, so the pass goes without
+        const bool is_depth = ref.attachment == framebuffer::DEPTH || ref.attachment == framebuffer::DEPTH_STENCIL;
+        if (is_depth && pass_def.use_window_size && glm::ivec2(get_renderer()->get_resource<texture>(*handle).get_size()) != builder.pass.size) {
+          CORE_LOG_DEBUG(" - depth [{}] is not the size of pass [{}] and is left off it", ref.resource_name, pass_def.name);
+          continue;
+        }
         builder.texture_resource(*handle, ref.uniform_name, ref.binding, ref.attachment, ref.access, ref.mip_level);
       }
     }
@@ -1240,10 +1257,17 @@ namespace other {
     return graph->get_renderer();
   }
 
-  glm::ivec2 render_pipeline::resolve_size(bool use_window, const glm::ivec2& fixed) const {
-    return use_window ?
-      get_renderer()->get_window_size() :
-      fixed;
+  glm::ivec2 render_pipeline::pass_size(const pipeline_pass_definition& pass_def) const {
+    if (!pass_def.use_window_size) {
+      return pass_def.fixed_size;
+    }
+    for (const auto& ref : pass_def.outputs) {
+      const auto written = std::ranges::find(definition.textures, ref.resource_name, &pipeline_texture_definition::name);
+      if (written != definition.textures.end() && written->use_window_size && written->unscaled) {
+        return get_renderer()->get_window_size();
+      }
+    }
+    return get_renderer()->get_render_size();
   }
 
   bool render_pipeline::is_buffer_resource(const std::string_view name) const {

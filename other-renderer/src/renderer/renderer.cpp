@@ -605,6 +605,24 @@ namespace other {
     cached_window_size = size;
   }
 
+  void renderer::set_render_scale(const float scale) {
+    ASSERT_MAIN_THREAD();
+    render_scale = std::clamp(scale, kLeastRenderScale, 1.f);
+  }
+
+  glm::ivec2 renderer::get_render_size() {
+    return scaled_size(get_window_size(), render_scale);
+  }
+
+  glm::ivec2 renderer::scaled_size(const glm::ivec2& window, const float scale) {
+    /// a window that is no size stays none: there is nothing to draw into
+    if (window.x <= 0 || window.y <= 0) {
+      return window;
+    }
+    const glm::vec2 scaled = glm::round(glm::vec2(window) * std::clamp(scale, kLeastRenderScale, 1.f));
+    return glm::max(glm::ivec2(scaled), glm::ivec2{ 1, 1 });
+  }
+
   void renderer::set_clear_color(const glm::vec4& color) {
     ASSERT_MAIN_THREAD();
     rendering()->api()->set_clear_color(color);

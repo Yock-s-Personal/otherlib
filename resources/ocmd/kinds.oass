@@ -31,8 +31,10 @@ struct buffer(type, usage, tag) {
 struct texture(type, format, size) {
   texture-type   type
   texture-format format
-  # none of its own: the window's. a volume's is [x, y, depth]
+  # none of its own: the window's, times the render scale. a volume's is [x, y, depth]
   int[]          size = []
+  # the window's size whatever the render scale: the picture that is shown, and the UI over it
+  bool           unscaled = false
   # a file whose bytes it starts as
   text           seed = ""
   # how many levels it has: 1 is no smaller ones, 0 is every one down to a single texel

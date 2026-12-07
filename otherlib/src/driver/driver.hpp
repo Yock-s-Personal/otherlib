@@ -143,6 +143,10 @@ namespace other {
     /// the frames' lengths added up since the loop began, and how many there were
     double elapsed_seconds() const { return elapsed; }
     uint64_t frame_number() const { return statistics.frame_count(); }
+    /// frames a second the loop is held to, 0 for none: what the config says
+    ///  (`[application] frame-rate-limit`, and `uncap-frame-rate` for none) until it is set
+    natural_t frame_rate_limit() const;
+    void set_frame_rate_limit(natural_t frames_a_second);
     renderer& get_renderer();
     asset* get_asset(natural_t asset_id);
 
@@ -361,6 +365,7 @@ namespace other {
     delta_time frame_delta_time;
     double last_frame_seconds = 0.0;
     double elapsed = 0.0;
+    opt<natural_t> frame_limit = std::nullopt;
 
     frame_statistics statistics;
     /// the scene whose fixed steps were last counted, and how many it had taken then

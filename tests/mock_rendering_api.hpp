@@ -41,6 +41,7 @@ namespace other {
 
     MOCK_METHOD(void, execute_draw_call, (render_polygon_mode render_state, mesh::primitive_type draw_mode, const draw_call& call), (override));
     MOCK_METHOD(void, end_draw_calls, (), (override));
+    MOCK_METHOD(vsync_mode, on_set_vsync, (vsync_mode wanted), (override));
 
     MOCK_METHOD(void, set_viewport, (int32_t x, int32_t y, int32_t width, int32_t height), (override));
     MOCK_METHOD(void, clear_viewport, (const glm::vec4& clear_color, uint32_t clear_mask), (override));

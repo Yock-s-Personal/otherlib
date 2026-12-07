@@ -3,6 +3,9 @@
  **/
 #include "scripting/script_window.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include <SDL3/SDL.h>
 
 #include "core/logger.hpp"
@@ -10,7 +13,9 @@
 #include "core/profiler.hpp"
 #include "event/event_system.hpp"
 
+#include "renderer/renderer.hpp"
 #include "renderer/renderer_backend.hpp"
+#include "renderer/rendering_api.hpp"
 
 #include "driver/driver.hpp"
 #include "driver/systems/rendering_system.hpp"
@@ -35,12 +40,31 @@ namespace other {
         return kept;
       }
 
-      const rendering_system* views() {
+      rendering_system* views() {
         driver* host = abi::oe_get_registry().get_driver();
         if (host == nullptr || !host->get_kernel().has_core_system<rendering_system>()) {
           return nullptr;
         }
         return &host->get_kernel().get_core_system<rendering_system>();
+      }
+
+      rendering_api* api() {
+        if (subsystem<renderer_backend>::inert || !subsystem<renderer_backend>::get()->has_backend()) {
+          return nullptr;
+        }
+        return subsystem<renderer_backend>::get()->api().get();
+      }
+
+      /// the machine's displays as SDL names them, in the order a script counts them
+      ostd::vector<SDL_DisplayID> displays_now() {
+        ostd::vector<SDL_DisplayID> found;
+        int32_t count = 0;
+        SDL_DisplayID* listed = SDL_GetDisplays(&count);
+        if (listed != nullptr) {
+          found.assign(listed, listed + count);
+          SDL_free(listed);
+        }
+        return found;
       }
 
       SDL_Window* window() {
@@ -128,6 +152,182 @@ namespace other {
       }
       SDL_Window* held = window();
       return held != nullptr && (SDL_GetWindowFlags(held) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    }
+
+    vsync_mode vsync() {
+      if (state().in_place != nullptr) {
+        return static_cast<vsync_mode>(state().in_place->vsync);
+      }
+      const rendering_api* drawn_by = api();
+      return drawn_by != nullptr ? drawn_by->vsync() : vsync_mode::OFF;
+    }
+
+    natural_t frame_limit() {
+      if (state().in_place != nullptr) {
+        return state().in_place->frame_limit;
+      }
+      const driver* host = abi::oe_get_registry().get_driver();
+      return host != nullptr ? host->frame_rate_limit() : 0;
+    }
+
+    float render_scale() {
+      if (state().in_place != nullptr) {
+        return state().in_place->editor ? 1.f : state().in_place->render_scale;
+      }
+      const rendering_system* shown = views();
+      return shown != nullptr ? shown->render_scale() : 1.f;
+    }
+
+    natural_t display_count() {
+      if (state().in_place != nullptr) {
+        return state().in_place->displays;
+      }
+      return displays_now().size();
+    }
+
+    natural_t display() {
+      if (state().in_place != nullptr) {
+        return state().in_place->display;
+      }
+      SDL_Window* held = window();
+      if (held == nullptr) {
+        return 0;
+      }
+      const ostd::vector<SDL_DisplayID> displays = displays_now();
+      const auto on = std::ranges::find(displays, SDL_GetDisplayForWindow(held));
+      return on != displays.end() ? static_cast<natural_t>(on - displays.begin()) : 0;
+    }
+
+    std::string display_name(const natural_t index) {
+      if (state().in_place != nullptr) {
+        return index < state().in_place->displays ? std::format("Display {}", index) : std::string{};
+      }
+      const ostd::vector<SDL_DisplayID> displays = displays_now();
+      const char* name = index < displays.size() ? SDL_GetDisplayName(displays[index]) : nullptr;
+      return name != nullptr ? std::string{ name } : std::string{};
+    }
+
+    ostd::vector<display_mode> display_modes(const natural_t index) {
+      if (state().in_place != nullptr) {
+        return index < state().in_place->displays ? state().in_place->modes : ostd::vector<display_mode>{};
+      }
+      ostd::vector<display_mode> modes;
+      const ostd::vector<SDL_DisplayID> displays = displays_now();
+      if (index >= displays.size()) {
+        return modes;
+      }
+      int32_t count = 0;
+      SDL_DisplayMode** listed = SDL_GetFullscreenDisplayModes(displays[index], &count);
+      if (listed == nullptr) {
+        return modes;
+      }
+      for (int32_t i = 0; i < count; ++i) {
+        /// one for each pixel format and density is listed: a script is told a size and a rate once
+        const display_mode mode{ .size = { listed[i]->w, listed[i]->h }, .refresh_rate = listed[i]->refresh_rate };
+        if (std::ranges::find(modes, mode) == modes.end()) {
+          modes.push_back(mode);
+        }
+      }
+      SDL_free(listed);
+      return modes;
+    }
+
+    bool set_vsync(const vsync_mode mode) {
+      if (refused_in_editor("vsync")) {
+        return false;
+      }
+      if (state().in_place != nullptr) {
+        state().in_place->vsync = static_cast<uint8_t>(mode);
+        return true;
+      }
+      rendering_api* drawn_by = api();
+      return drawn_by != nullptr && drawn_by->set_vsync(mode) == mode;
+    }
+
+    bool set_frame_limit(const natural_t frames_a_second) {
+      if (refused_in_editor("frame limit")) {
+        return false;
+      }
+      if (state().in_place != nullptr) {
+        state().in_place->frame_limit = frames_a_second;
+        return true;
+      }
+      driver* host = abi::oe_get_registry().get_driver();
+      if (host == nullptr) {
+        return false;
+      }
+      host->set_frame_rate_limit(frames_a_second);
+      return true;
+    }
+
+    bool set_render_scale(const float scale) {
+      if (!std::isfinite(scale) || refused_in_editor("render scale")) {
+        return false;
+      }
+      if (state().in_place != nullptr) {
+        state().in_place->render_scale = std::clamp(scale, renderer::kLeastRenderScale, 1.f);
+        return true;
+      }
+      rendering_system* shown = views();
+      if (shown == nullptr) {
+        return false;
+      }
+      shown->set_render_scale(scale);
+      return true;
+    }
+
+    bool set_display(const natural_t index) {
+      if (refused_in_editor("display")) {
+        return false;
+      }
+      if (state().in_place != nullptr) {
+        if (index >= state().in_place->displays) {
+          return false;
+        }
+        state().in_place->display = index;
+        return true;
+      }
+      SDL_Window* held = window();
+      const ostd::vector<SDL_DisplayID> displays = displays_now();
+      if (held == nullptr || index >= displays.size()) {
+        return false;
+      }
+      const int32_t middle = static_cast<int32_t>(SDL_WINDOWPOS_CENTERED_DISPLAY(displays[index]));
+      if (!SDL_SetWindowPosition(held, middle, middle)) {
+        CORE_LOG_WARN("The window could not be put on display {}: {}", index, SDL_GetError());
+        return false;
+      }
+      return true;
+    }
+
+    bool set_fullscreen_mode(const display_mode& mode) {
+      if (mode.size.x < 0 || mode.size.y < 0 || refused_in_editor("full screen mode")) {
+        return false;
+      }
+      const bool desktop = mode.size.x == 0 || mode.size.y == 0;
+      if (state().in_place != nullptr) {
+        stand_in& stood = *state().in_place;
+        if (!desktop && std::ranges::find(stood.modes, mode) == stood.modes.end()) {
+          return false;
+        }
+        stood.fullscreen_mode = desktop ? display_mode{} : mode;
+        stood.fullscreen = true;
+        return true;
+      }
+      SDL_Window* held = window();
+      if (held == nullptr) {
+        return false;
+      }
+      SDL_DisplayMode nearest = {};
+      if (!desktop && !SDL_GetClosestFullscreenDisplayMode(SDL_GetDisplayForWindow(held), mode.size.x, mode.size.y, mode.refresh_rate, false, &nearest)) {
+        CORE_LOG_WARN("The window's display has no mode like {}x{} at {} Hz: {}", mode.size.x, mode.size.y, mode.refresh_rate, SDL_GetError());
+        return false;
+      }
+      if (!SDL_SetWindowFullscreenMode(held, desktop ? nullptr : &nearest) || !SDL_SetWindowFullscreen(held, true)) {
+        CORE_LOG_WARN("The window could not be made full screen at {}x{}: {}", mode.size.x, mode.size.y, SDL_GetError());
+        return false;
+      }
+      return true;
     }
 
     bool set_size(const glm::ivec2& size) {

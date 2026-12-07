@@ -64,6 +64,52 @@ namespace other {
 #endif
 
 namespace other {
+  namespace {
+
+    /// the version every shader and pipeline of the engine is written for
+    constexpr int32_t kOpenGLMajor = 4;
+    constexpr int32_t kOpenGLMinor = 6;
+
+    struct offered_opengl {
+      std::string version;
+      std::string card;
+    };
+
+    /// what the driver has where it will not give the version asked for: a context with
+    ///  no version named is whatever it has. empty where it has none at all
+    offered_opengl ask_what_is_offered(SDL_Window* window) {
+      SDL_GL_ResetAttributes();
+      SDL_GLContext any = SDL_GL_CreateContext(window);
+      if (any == nullptr) {
+        return {};
+      }
+      offered_opengl offered;
+      gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress));
+      if (glGetString != nullptr) {
+        const GLubyte* version = glGetString(GL_VERSION);
+        const GLubyte* card = glGetString(GL_RENDERER);
+        offered.version = version != nullptr ? reinterpret_cast<const char*>(version) : "";
+        offered.card = card != nullptr ? reinterpret_cast<const char*>(card) : "";
+      }
+      SDL_GL_DestroyContext(any);
+      return offered;
+    }
+
+    /// for whoever runs the program, who can do something about a driver and nothing about a context
+    std::string too_old_message(const offered_opengl& offered) {
+      const std::string has = offered.version.empty() ? std::string{ "no OpenGL at all" } : std::format("OpenGL {}", offered.version);
+      const std::string card = offered.card.empty() ? std::string{ "not named by its driver" } : offered.card;
+      return std::format(
+        "This program draws with OpenGL {}.{}, and the graphics driver of this machine offers {}.\n\n"
+        "Graphics card: {}\n\n"
+        "What can be done:\n"
+        " - Install the newest driver from the maker of the graphics card (NVIDIA, AMD or Intel).\n"
+        " - On a machine with two graphics cards, give this program the stronger one in the Graphics settings of Windows.\n\n"
+        "A card whose newest driver has no OpenGL {}.{} cannot run this program.",
+        kOpenGLMajor, kOpenGLMinor, has, card, kOpenGLMajor, kOpenGLMinor);
+    }
+
+  }  // namespace
 
   opengl_api::~opengl_api() {}
 
@@ -76,31 +122,40 @@ namespace other {
     SDL_Window* window = native_window();
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, kOpenGLMajor);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, kOpenGLMinor);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     // SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
 
     SDL_GLContext gpu_context = SDL_GL_CreateContext(window);
     if (gpu_context == nullptr) {
-      CORE_LOG_ERROR("Failed to create OpenGL context: {}", SDL_GetError());
+      CORE_LOG_ERROR("Failed to create an OpenGL {}.{} context: {}", kOpenGLMajor, kOpenGLMinor, SDL_GetError());
+      fail_start(too_old_message(ask_what_is_offered(window)));
       return;
     }
 
     /// the swap interval belongs to the context that is current, so it is set once there is
-    ///  one: set before, it did nothing, and every frame waited for the display. the
-    ///  driver's own loop is what holds the frame rate
-    if (!SDL_GL_SetSwapInterval(0)) {
-      CORE_LOG_WARN("The swap interval could not be set, so frames wait for the display: {}", SDL_GetError());
-    }
+    ///  one: set before, it did nothing, and every frame waited for the display. off until
+    ///  the backend says what the config asks for
+    set_vsync(vsync_mode::OFF);
 
     if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
       CORE_LOG_ERROR("Failed to initialize GLAD: {}", SDL_GetError());
+      fail_start(too_old_message({}));
+      return;
+    }
+
+    /// a driver may answer a request for a version with an older one
+    int32_t major = 0;
+    int32_t minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (major < kOpenGLMajor || (major == kOpenGLMajor && minor < kOpenGLMinor)) {
+      const GLubyte* card = glGetString(GL_RENDERER);
+      fail_start(too_old_message({ .version = std::format("{}.{}", major, minor), .card = card != nullptr ? reinterpret_cast<const char*>(card) : "" }));
       return;
     }
 
@@ -115,15 +170,9 @@ namespace other {
 
     std::string gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     std::string gl_renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    int32_t buffers = 0;
-    int32_t samples = 0;
-    glGetIntegerv(GL_SAMPLE_BUFFERS, &buffers);
-    glGetIntegerv(GL_SAMPLES, &samples);
 
     CORE_LOG_DEBUG("OpenGL Version: {}", gl_version);
     CORE_LOG_DEBUG("OpenGL Renderer: {}", gl_renderer);
-    CORE_LOG_DEBUG(" - Buffers: {}", buffers);
-    CORE_LOG_DEBUG(" - Samples: {}", samples);
     set_gpu_context(gpu_context);
 
     glEnable(GL_DEPTH_TEST);
@@ -131,6 +180,19 @@ namespace other {
 
     SDL_GL_MakeCurrent(window_mgr->get_main_window(), gl_ctx(get_gpu_context()));
     PROFILE_GPU_CONTEXT();
+  }
+
+  vsync_mode opengl_api::on_set_vsync(const vsync_mode wanted) {
+    /// -1 is a refresh waited for unless the frame is late, which not every driver has
+    if (wanted == vsync_mode::ADAPTIVE && SDL_GL_SetSwapInterval(-1)) {
+      return vsync_mode::ADAPTIVE;
+    }
+    const vsync_mode plain = wanted == vsync_mode::OFF ? vsync_mode::OFF : vsync_mode::ON;
+    if (!SDL_GL_SetSwapInterval(plain == vsync_mode::ON ? 1 : 0)) {
+      CORE_LOG_WARN("Whether a frame waits for the display could not be set to '{}', and stays '{}': {}", vsync_mode_word(wanted), vsync_mode_word(vsync()), SDL_GetError());
+      return vsync();
+    }
+    return plain;
   }
 
   void opengl_api::on_shutdown(scope<window_manager>& window_mgr) {

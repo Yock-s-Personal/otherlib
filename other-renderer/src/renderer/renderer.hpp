@@ -259,6 +259,15 @@ namespace other {
 
     glm::ivec2 get_window_size();
     void set_window_size(const glm::ivec2& size);
+
+    /// the scene is drawn at the window's size times this, and drawn up to the window by
+    ///  the pipeline's last pass. pipelines made before a change keep the size they have
+    ///  until they are made again
+    constexpr static float kLeastRenderScale = 0.25f;
+    float get_render_scale() const { return render_scale; }
+    void set_render_scale(float scale);
+    glm::ivec2 get_render_size();
+    static glm::ivec2 scaled_size(const glm::ivec2& window, float scale);
     void clear_cache_window_size() { cached_window_size.reset(); }
     void set_clear_color(const glm::vec4& color);
 
@@ -331,6 +340,7 @@ namespace other {
 
     config_table config;
     opt<glm::ivec2> cached_window_size;
+    float render_scale = 1.f;
 
     frame_resources current_frame_resources;
     render_data* scene_data = nullptr;

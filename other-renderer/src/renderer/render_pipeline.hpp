@@ -68,6 +68,8 @@ namespace other {
     void render_frame(renderer* renderer_ptr);
     void reset_draw_buffers();
     glm::ivec2 get_window_size() const;
+    /// the size of a texture that takes the window's and is not marked unscaled
+    glm::ivec2 get_render_size() const;
 
     /// material draw seam: a material-tagged PER_DRAW binding gets ring slices packed against
     ///  this pipeline's layout + texture slots bound per draw; sampler uniforms set once per pass
@@ -186,7 +188,8 @@ namespace other {
     void build_pass(const pipeline_pass_definition& pass_def, render_graph::pass_builder& builder);
 
     renderer* get_renderer() const;
-    glm::ivec2 resolve_size(bool use_window, const glm::ivec2& fixed) const;
+    /// a pass is the size of what it writes
+    glm::ivec2 pass_size(const pipeline_pass_definition& pass_def) const;
     bool is_buffer_resource(const std::string_view name) const;
 
     executor_fn make_executor(const pipeline_pass_definition& pass);

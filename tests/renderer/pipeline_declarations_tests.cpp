@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 
+#include "renderer/renderer.hpp"
+
 #include "render/pipeline_declarations.hpp"
 
 #include "other_test.hpp"
@@ -208,6 +210,32 @@ namespace other {
     const opt<pipeline_definition> said_not = read_pipeline_declarations(changed("not.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  make-mips = false"));
     ASSERT_TRUE(said_not.has_value());
     EXPECT_EQ(std::ranges::count(said_not->textures, true, &pipeline_texture_definition::generate_mips), 0);
+  }
+
+  TEST_F(pipeline_declarations_tests, a_texture_says_it_stays_the_windows_size) {
+    const opt<pipeline_definition> read = read_pipeline_declarations(changed("as-it-is.oass", "pass ui-pass {", "pass ui-pass {"));
+    ASSERT_TRUE(read.has_value());
+    /// the picture that is shown, and nothing else of the default pipeline
+    const auto shown = std::ranges::find(read->textures, "smaa_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(shown, read->textures.end());
+    EXPECT_TRUE(shown->unscaled);
+    EXPECT_TRUE(shown->use_window_size);
+    EXPECT_EQ(std::ranges::count(read->textures, true, &pipeline_texture_definition::unscaled), 1);
+
+    /// a texture with a size of its own has no window's size to stay at
+    EXPECT_FALSE(read_pipeline_declarations(changed("sized.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  unscaled = true")).has_value());
+  }
+
+  TEST_F(pipeline_declarations_tests, the_scene_is_drawn_at_a_share_of_the_window) {
+    EXPECT_EQ(renderer::scaled_size({ 1280, 720 }, 1.f), (glm::ivec2{ 1280, 720 }));
+    EXPECT_EQ(renderer::scaled_size({ 1280, 720 }, 0.5f), (glm::ivec2{ 640, 360 }));
+    EXPECT_EQ(renderer::scaled_size({ 1281, 721 }, 0.5f), (glm::ivec2{ 641, 361 }));
+    /// held to a quarter and to the whole, and never to nothing
+    EXPECT_EQ(renderer::scaled_size({ 1280, 720 }, 0.01f), (glm::ivec2{ 320, 180 }));
+    EXPECT_EQ(renderer::scaled_size({ 1280, 720 }, 4.f), (glm::ivec2{ 1280, 720 }));
+    EXPECT_EQ(renderer::scaled_size({ 2, 1 }, 0.25f), (glm::ivec2{ 1, 1 }));
+    /// a window that is minimised is no size, and stays none
+    EXPECT_EQ(renderer::scaled_size({ 0, 0 }, 0.5f), (glm::ivec2{ 0, 0 }));
   }
 
   TEST_F(pipeline_declarations_tests, a_texture_says_its_tag) {

@@ -799,6 +799,19 @@ namespace other {
       .bind<bindings::native_window_set_title>("WindowSetTitle")
       .bind<bindings::native_window_has_keyboard>("WindowHasKeyboard")
       .bind<bindings::native_window_in_editor>("WindowInEditor")
+      .bind<bindings::native_window_vsync>("WindowGetVSync")
+      .bind<bindings::native_window_set_vsync>("WindowSetVSync")
+      .bind<bindings::native_window_frame_limit>("WindowGetFrameLimit")
+      .bind<bindings::native_window_set_frame_limit>("WindowSetFrameLimit")
+      .bind<bindings::native_window_render_scale>("WindowGetRenderScale")
+      .bind<bindings::native_window_set_render_scale>("WindowSetRenderScale")
+      .bind<bindings::native_window_display_count>("WindowDisplayCount")
+      .bind<bindings::native_window_display>("WindowGetDisplay")
+      .bind<bindings::native_window_set_display>("WindowSetDisplay")
+      .bind<bindings::native_window_display_name>("WindowDisplayName")
+      .bind<bindings::native_window_display_mode_count>("WindowDisplayModeCount")
+      .bind<bindings::native_window_display_mode>("WindowDisplayMode")
+      .bind<bindings::native_window_set_fullscreen_mode>("WindowSetFullscreenMode")
       .bind<bindings::native_application_quit>("ApplicationQuit");
 
     bindings::binding_context{ dn_host }

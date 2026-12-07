@@ -19,6 +19,7 @@
 #include "event/event_system.hpp"
 
 #include "renderer/camera.hpp"
+#include "renderer/rendering_api.hpp"
 
 #include "object/camera_component.hpp"
 #include "scene/object_tags.hpp"
@@ -465,6 +466,71 @@ namespace other {
       EXPECT_TRUE(window.fullscreen) << name_of(who);
       EXPECT_EQ(window.title, "My Project") << name_of(who);
     }
+  }
+
+  TEST_F(script_view_tests, the_frame_and_the_displays_of_a_game_are_read_and_set) {
+    const script_window::display_mode lesser{ .size = { 1280, 720 }, .refresh_rate = 60.f };
+    const script_window::display_mode greater{ .size = { 2560, 1440 }, .refresh_rate = 144.f };
+    window = { .displays = 2 };
+    window.modes = { lesser, greater };
+    script_window::set_stand_in(&window);
+
+    EXPECT_EQ(script_window::vsync(), vsync_mode::OFF);
+    ASSERT_TRUE(script_window::set_vsync(vsync_mode::ADAPTIVE));
+    EXPECT_EQ(script_window::vsync(), vsync_mode::ADAPTIVE);
+
+    EXPECT_EQ(script_window::frame_limit(), 120u);
+    ASSERT_TRUE(script_window::set_frame_limit(0));
+    EXPECT_EQ(script_window::frame_limit(), 0u);
+
+    EXPECT_EQ(script_window::render_scale(), 1.f);
+    ASSERT_TRUE(script_window::set_render_scale(0.5f));
+    EXPECT_EQ(script_window::render_scale(), 0.5f);
+    /// brought inside what a scale can be, and a number that is none is not taken
+    ASSERT_TRUE(script_window::set_render_scale(0.f));
+    EXPECT_EQ(script_window::render_scale(), 0.25f);
+    ASSERT_TRUE(script_window::set_render_scale(3.f));
+    EXPECT_EQ(script_window::render_scale(), 1.f);
+    EXPECT_FALSE(script_window::set_render_scale(std::numeric_limits<float>::quiet_NaN()));
+
+    EXPECT_EQ(script_window::display_count(), 2u);
+    EXPECT_EQ(script_window::display(), 0u);
+    ASSERT_TRUE(script_window::set_display(1));
+    EXPECT_EQ(script_window::display(), 1u);
+    EXPECT_FALSE(script_window::set_display(2));
+    EXPECT_FALSE(script_window::display_name(1).empty());
+    EXPECT_TRUE(script_window::display_name(2).empty());
+    EXPECT_EQ(script_window::display_modes(1).size(), 2u);
+    EXPECT_TRUE(script_window::display_modes(2).empty());
+
+    /// a mode the display has, the desktop's own, and one it has not
+    ASSERT_TRUE(script_window::set_fullscreen_mode(greater));
+    EXPECT_TRUE(window.fullscreen);
+    EXPECT_EQ(window.fullscreen_mode, greater);
+    ASSERT_TRUE(script_window::set_fullscreen_mode({}));
+    EXPECT_EQ(window.fullscreen_mode, script_window::display_mode{});
+    EXPECT_FALSE(script_window::set_fullscreen_mode({ .size = { 1, 1 }, .refresh_rate = 1.f }));
+  }
+
+  TEST_F(script_view_tests, in_the_editor_the_frame_and_the_displays_are_read_and_not_set) {
+    const script_window::display_mode lesser{ .size = { 1280, 720 }, .refresh_rate = 60.f };
+    window = { .editor = true, .render_scale = 0.5f, .displays = 2 };
+    window.modes = { lesser };
+    script_window::set_stand_in(&window);
+
+    EXPECT_FALSE(script_window::set_vsync(vsync_mode::ON));
+    EXPECT_FALSE(script_window::set_frame_limit(30));
+    EXPECT_FALSE(script_window::set_render_scale(0.75f));
+    EXPECT_FALSE(script_window::set_display(1));
+    EXPECT_FALSE(script_window::set_fullscreen_mode(lesser));
+
+    EXPECT_EQ(script_window::vsync(), vsync_mode::OFF);
+    EXPECT_EQ(script_window::frame_limit(), 120u);
+    /// the Game View is drawn at the window's size whatever a game would be
+    EXPECT_EQ(script_window::render_scale(), 1.f);
+    EXPECT_EQ(script_window::display(), 0u);
+    EXPECT_FALSE(window.fullscreen);
+    EXPECT_EQ(script_window::display_modes(0).size(), 1u);
   }
 
   TEST_F(script_view_tests, a_change_of_size_and_of_the_keyboard_is_told_once) {

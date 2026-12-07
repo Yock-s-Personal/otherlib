@@ -38,7 +38,9 @@ namespace other {
 
   struct pipeline_texture_definition {
     std::string name;
+    /// the window's size times the render scale, or the window's size itself when unscaled
     bool use_window_size = true;
+    bool unscaled = false;
     glm::ivec2 fixed_size = { 1080, 720 };
     uint32_t depth = 0;  // For 3D textures, store the depth separately
     texture::tex_type type = texture::tex_type::TEXTURE_2D;

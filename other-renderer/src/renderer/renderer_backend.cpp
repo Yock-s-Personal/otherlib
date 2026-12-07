@@ -4,6 +4,12 @@
 #include "renderer/renderer_backend.hpp"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
+
+#ifdef OTHER_ENVIRONMENT_WINDOWS
+  #include <io.h>
+#endif
 
 #include "SDL3/SDL_events.h"
 #include "SDL3/SDL_init.h"
@@ -34,6 +40,32 @@ namespace other {
     static constexpr natural_t kVulkanHash = FNV(kVulkan);
 
   }  // namespace backend_keys
+
+  namespace {
+
+    /// a file or a pipe is read by whatever started the program: a build, a test, a proof.
+    ///  a console, or nothing at all, is somebody who started it by hand
+    bool output_goes_to_a_program() {
+#ifdef OTHER_ENVIRONMENT_WINDOWS
+      const int out = _fileno(stdout);
+      return out >= 0 && _isatty(out) == 0;
+#else
+      return true;
+#endif
+    }
+
+    /// the machine cannot draw this program at all: nothing was made that needs taking
+    ///  down, and what is left of starting would use a context that is not there. said in
+    ///  a box only to somebody who would otherwise see a window come and go
+    [[noreturn]] void stop_at_start(const std::string& title, const std::string& why) {
+      CORE_LOG_CRITICAL("Drawing could not start, and the program stops here.\n{}", why);
+      if (!output_goes_to_a_program()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), why.c_str(), nullptr);
+      }
+      std::_Exit(1);
+    }
+
+  }  // namespace
 
   namespace detail {
 
@@ -93,6 +125,16 @@ namespace other {
       OTHER_ASSERT(window != nullptr, "Failed to create main window: {}", SDL_GetError());
 
       set_rendering_api(make_scope<opengl_api>(), std::move(window_mgr));
+      if (const std::string& why = rendering_api_instance->start_failure(); !why.empty()) {
+        stop_at_start(title, why);
+      }
+
+      const std::string waits = config.get_value<std::string>("rendering.vsync", "off");
+      const opt<vsync_mode> vsync = vsync_mode_from_word(waits);
+      if (!vsync.has_value()) {
+        CORE_LOG_WARN("rendering.vsync is 'off', 'on' or 'adaptive', and '{}' is none of them: it is off.", waits);
+      }
+      rendering_api_instance->set_vsync(vsync.value_or(vsync_mode::OFF));
 
       state_flags.backend_loaded = true;
     }

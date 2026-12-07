@@ -53,6 +53,17 @@ namespace other {
     uint32_t z;
   };
 
+  /// how a frame waits for the display: not at all, for each of its refreshes, or for a
+  ///  refresh unless the frame is already late
+  enum class vsync_mode : uint8_t {
+    OFF,
+    ON,
+    ADAPTIVE,
+  };
+  /// `off`, `on`, `adaptive`, as a config file and a log say them
+  opt<vsync_mode> vsync_mode_from_word(const std::string_view word);
+  std::string_view vsync_mode_word(vsync_mode mode);
+
   class rendering_api {
    public:
     rendering_api() = default;
@@ -71,6 +82,14 @@ namespace other {
     }
 
     uint32_t full_mip_chain_count(const glm::ivec2& size, texture::tex_type type, uint32_t depth) const;
+
+    /// why drawing could not start, in words for whoever runs the program: empty where it
+    ///  did. nothing of the api is to be used when it is not
+    const std::string& start_failure() const { return why_not_started; }
+
+    /// answers what took: ADAPTIVE is ON where the driver has no such thing
+    vsync_mode set_vsync(vsync_mode wanted);
+    vsync_mode vsync() const { return waits_for_display; }
 
     virtual void on_initialize(scope<window_manager>& window_mgr) = 0;
     virtual void on_shutdown(scope<window_manager>& window_mgr) = 0;
@@ -254,6 +273,10 @@ namespace other {
 
     virtual int32_t get_gpu_api_window_flags() const = 0;
 
+    void fail_start(std::string why);
+    /// what took, which is what was there before where nothing could be set
+    virtual vsync_mode on_set_vsync(vsync_mode wanted) = 0;
+
     virtual framebuffer* create_framebuffer_resource(const resource_handle& handle, resource_type type) = 0;
     virtual void destroy_framebuffer_resource(const resource_handle& handle) = 0;
 
@@ -287,6 +310,8 @@ namespace other {
     float clear_depth = 1.0f;
     uint32_t clear_stencil = 0;
     glm::ivec2 window_size;
+    std::string why_not_started;
+    vsync_mode waits_for_display = vsync_mode::OFF;
 
     ostd::map<natural_t, resource*> resources;
     ostd::map<natural_t, std::string> resource_names;

@@ -50,6 +50,21 @@ namespace other {
     nbool32 native_window_set_title(const char* title);
     nbool32 native_window_has_keyboard();
     nbool32 native_window_in_editor();
+    /// a vsync_mode's number
+    int32_t native_window_vsync();
+    nbool32 native_window_set_vsync(int32_t mode);
+    int32_t native_window_frame_limit();
+    nbool32 native_window_set_frame_limit(int32_t frames_a_second);
+    float native_window_render_scale();
+    nbool32 native_window_set_render_scale(float scale);
+    int32_t native_window_display_count();
+    int32_t native_window_display();
+    nbool32 native_window_set_display(int32_t display);
+    const char* native_window_display_name(int32_t display);
+    int32_t native_window_display_mode_count(int32_t display);
+    /// out_size is a width and a height. 0 where the display has no such mode
+    nbool32 native_window_display_mode(int32_t display, int32_t index, int32_t* out_size, float* out_refresh_rate);
+    nbool32 native_window_set_fullscreen_mode(int32_t width, int32_t height, float refresh_rate);
 
     void native_application_quit();
 

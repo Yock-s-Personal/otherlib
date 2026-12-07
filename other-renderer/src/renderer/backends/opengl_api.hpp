@@ -128,6 +128,9 @@ namespace other {
     uint32_t uniform_buffer_offset_alignment() const override;
     uint32_t storage_buffer_offset_alignment() const override;
 
+   protected:
+    vsync_mode on_set_vsync(vsync_mode wanted) override;
+
    private:
     /// the GPU's time for a frame's drawing: a query a frame, read some frames on, when
     ///  asking for it does not make the frame wait

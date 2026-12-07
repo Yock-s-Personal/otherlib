@@ -71,6 +71,8 @@ namespace other {
   void rendering_system::initialize(driver_kernel* kernel) {
     PROFILE_SECTION("rendering_system::initialize");
     renderer_ptr = make_scope<renderer>(get_driver().configuration());
+    set_render_scale(static_cast<float>(get_driver().get_config_value<double>("rendering.render-scale", 1.0)));
+    renderer_ptr->set_render_scale(wanted_render_scale);
     register_builtin_resource_tags();
     register_builtin_render_executors();
     register_builtin_draw_streams();
@@ -442,6 +444,12 @@ namespace other {
     if (pipelines_window_size.x == 0) {
       pipelines_window_size = size;
     }
+    /// a scale is asked for, not dragged to: nothing to wait for
+    if (render_scale() != renderer_ptr->get_render_scale()) {
+      renderer_ptr->set_render_scale(render_scale());
+      remake_pipelines_at(size);
+      return;
+    }
     if (size == pipelines_window_size) {
       window_size_still_frames = 0;
       return;
@@ -454,7 +462,14 @@ namespace other {
     if (++window_size_still_frames < kStillFrames) {
       return;
     }
+    remake_pipelines_at(size);
+  }
 
+  void rendering_system::set_render_scale(const float scale) {
+    wanted_render_scale = std::clamp(scale, renderer::kLeastRenderScale, 1.f);
+  }
+
+  void rendering_system::remake_pipelines_at(const glm::ivec2& size) {
     PROFILE_SECTION("rendering_system::follow_window_size--remake");
     const auto begun = std::chrono::steady_clock::now();
     renderer_ptr->remake_pipelines();
@@ -471,7 +486,8 @@ namespace other {
     pipelines_window_size = size;
     window_size_still_frames = 0;
     const double taken_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
-    CORE_LOG_INFO("[RENDERING] the window is {}x{} now: the pipelines and {} views were made again at that size in {:.0f} ms", size.x, size.y, viewports.size(), taken_ms);
+    const glm::ivec2 drawn = renderer_ptr->get_render_size();
+    CORE_LOG_INFO("[RENDERING] the window is {}x{} and the scene is drawn at {}x{} now: the pipelines and {} views were made again in {:.0f} ms", size.x, size.y, drawn.x, drawn.y, viewports.size(), taken_ms);
   }
 
   void rendering_system::open_ui_window(const std::string_view name) {
@@ -1023,7 +1039,8 @@ namespace other {
       }
       return [g = groups, b = barrier, pass_name = def.name, pl](pass_context& ctx) {
         OTHER_ASSERT(pl != nullptr, "window_sized_compute_dispatch: no render pipeline provided for pass '{}'", pass_name);
-        const glm::ivec2 win = pl->get_window_size();
+        /// what such a pass writes is a texture of the window's size, which the scale makes smaller
+        const glm::ivec2 win = pl->get_render_size();
         const glm::uvec3 local = glm::uvec3(g.x, g.y, g.z);
         const glm::uvec3 groups((win.x + local.x - 1) / local.x, (win.y + local.y - 1) / local.y, 1u);
         ctx.dispatch(groups, b);

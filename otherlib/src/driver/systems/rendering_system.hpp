@@ -113,6 +113,11 @@ namespace other {
     /// the driver shows the game in a view among others, as the editor does, and not in
     ///  the window itself
     bool has_views() const { return !viewports.empty(); }
+    /// the scene's share of the window's size, 0.25 to 1 (`[rendering] render-scale`): the
+    ///  pipelines are made again at the next frame after a change. what is drawn at is 1
+    ///  whatever was asked while there are views, which are made for the window's size
+    void set_render_scale(float scale);
+    float render_scale() const { return has_views() ? 1.f : wanted_render_scale; }
     /// what a game's scripts are given. the keys: always where the game has the window,
     ///  and among views while the game's own was the last thing clicked and no field is
     ///  typed into. the pointer: while it is over the game's picture
@@ -137,8 +142,10 @@ namespace other {
     glm::ivec2 pipelines_window_size = { 0, 0 };
     glm::ivec2 awaited_window_size = { 0, 0 };
     uint32_t window_size_still_frames = 0;
+    float wanted_render_scale = 1.f;
 
     void follow_window_size();
+    void remake_pipelines_at(const glm::ivec2& size);
 
     /// the scene is drawn once more from each camera a script gave a texture, through the
     ///  pipeline `[rendering] main-pipeline` names, before the views: what shows such a

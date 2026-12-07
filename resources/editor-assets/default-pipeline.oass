@@ -55,7 +55,13 @@ pipeline default-instancing {
     size = [64, 16]
     seed = "engine://resources/smaa-search-tex.bin"
   }
-  texture smaa_texture       flat rgba8
+  # the picture that is shown: the window's size whatever the render scale, so the scene is
+  # drawn small, drawn up to this by the last anti-aliasing pass, and the UI over it is not
+  texture smaa_texture {
+    type = flat
+    format = rgba8
+    unscaled = true
+  }
   texture tonemapped_texture flat rgba16f
 
   shader voxel_clear_shader { compute = "engine://resources/voxel-clear.comp" }

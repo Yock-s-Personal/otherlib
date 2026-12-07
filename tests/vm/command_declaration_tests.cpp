@@ -745,9 +745,10 @@ room hall {
       return found != pipeline.parts.end() ? *found : pipeline;
     };
     const asset_node& colour = part("texture", "color_texture");
-    /// its type, format, size and seed, and its mips and whether they are made; a tag it
-    ///  does not say is null, which is not written
-    ASSERT_EQ(colour.fields.size(), 6);
+    /// its type, format, size and seed, whether it stays the window's size, and its mips
+    ///  and whether they are made; a tag it does not say is null, which is not written
+    ASSERT_EQ(colour.fields.size(), 7);
+    EXPECT_EQ(field_of(colour, "unscaled")->value.integer, 0);
     EXPECT_EQ(field_of(colour, "mips")->value.integer, 1);
     EXPECT_EQ(field_of(colour, "make-mips")->value.integer, 0);
     EXPECT_EQ(field_of(colour, "tag"), nullptr);

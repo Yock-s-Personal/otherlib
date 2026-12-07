@@ -200,6 +200,10 @@ namespace other {
         made.format = *format;
         /// none of its own is the window's
         made.use_window_size = size.empty();
+        made.unscaled = truth_of(part, "unscaled", false);
+        if (made.unscaled && !size.empty()) {
+          state.fail("{}: unscaled is for a texture of the window's size, and this one has a size of its own", label(part, "texture"));
+        }
         if (!size.empty()) {
           made.fixed_size = { static_cast<int32_t>(size[0].integer), static_cast<int32_t>(size[1].integer) };
           made.depth = size.size() == 3 ? static_cast<uint32_t>(size[2].integer) : 0;

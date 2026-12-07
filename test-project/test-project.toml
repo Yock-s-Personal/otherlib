@@ -32,6 +32,7 @@ scenes = [
   { name = "PokerTable", path = "test-project/assets/scenes/poker-table.oscn" },
   { name = "Arena", path = "test-project/assets/scenes/co-op-arena.oscn", on-enter = [ { dotnet = "Test.Callback.2" } ] },
   { name = "StressArena", path = "test-project/assets/scenes/stress-arena.oscn" },
+  { name = "Sponza", path = "test-project/assets/scenes/sponza.oscn" },
 ]
 transitions = [
   { from = "SpinningDonut", to = "PokerTable" },

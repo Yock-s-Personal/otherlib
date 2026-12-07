@@ -15,12 +15,16 @@ void main() {
   vec4 base_color = material_base_color();
   vec2 rough_metal = material_roughness_metalness();
 
-  /// screen-door transparency: authored opacity is base_color.a (material * texture). the
-  /// deferred gbuffer keeps one surface per pixel, so coverage is dithered against a 4x4 bayer
-  /// threshold instead of blended; SMAA downstream softens the pattern. opaque materials
-  /// (alpha >= 1) never discard. the shadow-map and voxelize passes bind no material buffer,
-  /// so dithered surfaces still cast full shadows and occupy the AO volume (accepted POC limits).
-  if (base_color.a < 1.0) {
+  if (material_cut_away(base_color.a)) {
+    discard;
+  }
+
+  /// screen-door transparency, for a material that leaves its alpha mode unsaid: authored
+  /// opacity is base_color.a (material * texture). the deferred gbuffer keeps one surface
+  /// per pixel, so coverage is dithered against a 4x4 bayer threshold instead of blended;
+  /// SMAA downstream softens the pattern. alpha >= 1 never discards. a dithered surface
+  /// still casts a whole shadow and fills its voxels (accepted POC limits).
+  if (material_alpha_mode() == OE_ALPHA_AUTO && base_color.a < 1.0) {
     const float bayer[16] = float[16](
        0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
       12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
@@ -41,5 +45,7 @@ void main() {
   /// already treats .a as a scalar shading factor)
   OE_gbuff_albedo.a = rough_metal.x;
   OE_gbuff_depth = gl_FragCoord.z;
-  OE_gbuff_emissive = vec4(material_emission(), material_occlusion());
+  /// an unlit surface takes no light: the shading pass is told so by an occlusion under 0,
+  /// and is handed the surface's colour with what it gives off
+  OE_gbuff_emissive = material_unlit() ? vec4(base_color.rgb + material_emission(), -1.0) : vec4(material_emission(), material_occlusion());
 }

@@ -19,7 +19,8 @@ void main() {
     frag_color = vec4(oe_sky_radiance(dir) * world_max.w, 1.0);
   } else {
 #endif
-    vec3 lit = calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a).rgb;
+    /// an occlusion under 0 is an unlit surface: its colour came with what it gives off
+    vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a).rgb;
     frag_color = vec4(lit + emissive_occlusion.rgb, 1.0);
 #ifndef COOL_SKY_EFFECT
   }

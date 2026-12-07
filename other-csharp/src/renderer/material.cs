@@ -15,6 +15,18 @@ namespace Other
     Bool,
   }
 
+  /// how much of a surface its alpha covers: what a material's "alpha_mode" is, as a whole
+  ///  number (Set("alpha_mode", (int)AlphaMode.Cutout)). Auto is see-through when the
+  ///  colour's alpha is under 1; Cutout has no surface where the alpha is under "alpha_cutoff"
+  /// \note the engine's alpha_mode is the same list in the same order
+  public enum AlphaMode
+  {
+    Auto = 0,
+    Opaque,
+    Cutout,
+    Blend,
+  }
+
   /// one thing a pipeline has its materials say, with what it is when a material leaves
   ///  it unsaid
   public readonly struct MaterialParameter

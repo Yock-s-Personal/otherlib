@@ -976,14 +976,14 @@ room hall {
     EXPECT_EQ(parts_of(pipeline, "texture"), 21);
     EXPECT_EQ(parts_of(pipeline, "shader"), 17);
     EXPECT_EQ(parts_of(pipeline, "binding"), 7);
-    EXPECT_EQ(parts_of(pipeline, "param"), 7);
+    EXPECT_EQ(parts_of(pipeline, "param"), 11);
     EXPECT_EQ(parts_of(pipeline, "slot"), 5);
     EXPECT_EQ(parts_of(pipeline, "pass"), 16);
     EXPECT_EQ(parts_of(pipeline, "read"), 45);
     EXPECT_EQ(parts_of(pipeline, "write"), 27);
-    EXPECT_EQ(parts_of(pipeline, "bind"), 23);
+    EXPECT_EQ(parts_of(pipeline, "bind"), 24);
     EXPECT_EQ(parts_of(pipeline, "set"), 4);
-    EXPECT_EQ(parts_of(pipeline, "with"), 5);
+    EXPECT_EQ(parts_of(pipeline, "with"), 6);
     EXPECT_EQ(pipeline.edges.size(), 7);
   }
 

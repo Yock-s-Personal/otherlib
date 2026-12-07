@@ -594,6 +594,10 @@ namespace other {
         set_param("emissive_strength", material_value::from(imp.emissive_strength));
         set_param("normal_strength", material_value::from(imp.normal_strength));
         set_param("occlusion_strength", material_value::from(imp.occlusion_strength));
+        set_param("alpha_cutoff", material_value::from(imp.alpha_cutoff));
+        set_param("alpha_mode", material_value::from(static_cast<int32_t>(imp.alpha)));
+        set_param("two_sided", material_value::from(imp.two_sided));
+        set_param("unlit", material_value::from(imp.unlit));
 
         const auto set_slot = [&](std::string_view slot_name, const std::string& authored) {
           if (authored.empty()) {

@@ -114,6 +114,10 @@ namespace other {
     /// what is drawn is added to what is there, whole: what a pass that sums its draws up
     ///  wants, where set_blending lays each over the last
     virtual void set_additive_blending(bool enabled_or_disabled) = 0;
+    /// whether a face that is turned away is left out, and which way round a face's corners
+    ///  go when it is turned towards the eye: counter-clockwise, or clockwise for a mesh
+    ///  that is drawn mirrored. neither is on by default
+    virtual void set_face_culling(bool cull_back_faces, bool clockwise_front) = 0;
 
     virtual void memory_barrier(shader::compute_barrier_type bits) = 0;
 

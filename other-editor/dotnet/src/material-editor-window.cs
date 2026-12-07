@@ -329,7 +329,27 @@ namespace Other.Editor
         case MaterialValueKind.Int:
         {
           int whole = (int)value.X;
-          changed = UIWidgets.DragInt(label, ref whole);
+          /// the one whole number that is one of a few words
+          if (row.Name == "alpha_mode")
+          {
+            string[] modes = Enum.GetNames<AlphaMode>();
+            if (UIWidgets.BeginCombo(label, whole >= 0 && whole < modes.Length ? modes[whole] : whole.ToString()))
+            {
+              for (int mode = 0; mode < modes.Length; mode++)
+              {
+                if (UIWidgets.Selectable(modes[mode], mode == whole))
+                {
+                  whole = mode;
+                  changed = true;
+                }
+              }
+              UIWidgets.EndCombo();
+            }
+          }
+          else
+          {
+            changed = UIWidgets.DragInt(label, ref whole);
+          }
           value = new Vec4(whole, 0f, 0f, 0f);
           break;
         }

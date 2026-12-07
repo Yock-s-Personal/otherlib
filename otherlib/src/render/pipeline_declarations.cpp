@@ -303,7 +303,7 @@ namespace other {
     }
 
     /// what a pass's shader is told by what runs it, into param. the engine's executors take
-    ///  these three; false for any other, or for one given a value of the wrong type
+    ///  these four; false for any other, or for one given a value of the wrong type
     bool executor_param(const std::string_view name, const asset_value& given, value& param) {
       switch (FNV(name)) {
         case FNV("barrier"):
@@ -313,6 +313,7 @@ namespace other {
           param = given.text;
           return true;
         case FNV("voxel_dim"):
+        case FNV("every_face"):
           if (given.kind != ASSET_VALUE_INTEGER) {
             return false;
           }
@@ -479,7 +480,7 @@ namespace other {
         const footprint_field* given = part.field(asset_hash("value"));
         value param;
         if (given == nullptr || !executor_param(part.name, given->value, param)) {
-          state.fail("{}: '{}' is not something an executor is told, or its value is of the wrong type. there are barrier (a word), groups (up to three numbers) and voxel_dim (a whole number)", owner, part.name);
+          state.fail("{}: '{}' is not something an executor is told, or its value is of the wrong type. there are barrier (a word), groups (up to three numbers), voxel_dim (a whole number) and every_face (1 or 0)", owner, part.name);
           continue;
         }
         pass.executor.params.insert({ part.name, std::move(param) });

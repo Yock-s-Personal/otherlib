@@ -6,6 +6,7 @@
 
 #include <glm/glm.hpp>
 
+#include "gpu_resource/material.hpp"
 #include "model/animation_clip.hpp"
 #include "model/skeleton.hpp"
 #include "model/vertex.hpp"
@@ -22,6 +23,11 @@ namespace other {
     float emissive_strength = 1.f;
     float normal_strength = 1.f;
     float occlusion_strength = 1.f;
+    /// kAuto where the file's format has no word for it
+    alpha_mode alpha = alpha_mode::kAuto;
+    float alpha_cutoff = 0.5f;
+    bool two_sided = false;
+    bool unlit = false;
 
     std::string base_color_texture;  // empty = none; gltf uri / fbx relative path
     std::string normal_texture;

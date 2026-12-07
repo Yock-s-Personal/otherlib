@@ -947,9 +947,12 @@ namespace other {
       };
     }
 
-    render_graph::pass_executor make_draw_scene(const pipeline_pass_definition&, render_pipeline*) {
-      return [](pass_context& ctx) {
-        ctx.draw_stream();
+    render_graph::pass_executor make_draw_scene(const pipeline_pass_definition& def, render_pipeline*) {
+      /// a pass that draws for a shadow says so: a wall casts one whichever side the light is
+      const auto told = def.executor.params.find("every_face");
+      const bool every_face = told != def.executor.params.end() && told->second.type() == value_type::INT32 && static_cast<int32_t>(told->second) != 0;
+      return [every_face](pass_context& ctx) {
+        ctx.draw_stream(draw_set::kOpaque, every_face);
       };
     }
 
@@ -1044,7 +1047,8 @@ namespace other {
         api->set_depth_test(false);
 
         ctx.get_renderer().get_resource<texture>(*vol).bind_image(0, 0, true, 0, texture::format::RGBA16F, WRITE);
-        ctx.draw_stream();
+        /// a face fills its voxels whichever way it is turned
+        ctx.draw_stream(draw_set::kOpaque, true);
 
         api->set_color_mask(true);
         api->set_depth_mask(true);

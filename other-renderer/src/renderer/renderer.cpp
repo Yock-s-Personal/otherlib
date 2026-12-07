@@ -697,11 +697,15 @@ namespace other {
 
   namespace {
 
-    /// a draw is transparent when its material's base_color alpha < 1 or any live instance tint
-    ///  alpha < 1 - both fold into the packed base_color, surfacing as fragment alpha in the forward pass
-    bool draw_call_is_transparent(const render_data& data, natural_t index) {
+    /// a draw is transparent when its material blends, when its material leaves it to its
+    ///  base_color and that alpha < 1, or when any live instance tint alpha < 1 - the last two
+    ///  fold into the packed base_color, surfacing as fragment alpha in the forward pass
+    bool draw_call_is_transparent(const render_data& data, natural_t index, alpha_mode mode) {
+      if (mode == alpha_mode::kBlend) {
+        return true;
+      }
       const material* mat = index < data.draw_materials.size() ? data.draw_materials[index] : nullptr;
-      if (mat != nullptr) {
+      if (mat != nullptr && mode == alpha_mode::kAuto) {
         const auto it = mat->params.find(FNV("base_color"));
         if (it != mat->params.end() && it->second.value_kind == material_value::kind::VEC4 && it->second.data.a < 1.f) {
           return true;
@@ -726,15 +730,18 @@ namespace other {
     PROFILE_SECTION("renderer::partition_draw_calls");
     data.opaque_draws.clear();
     data.transparent_draws.clear();
+    data.draw_surfaces.clear();
+    data.draw_surfaces.resize(data.num_draw_calls);
     for (natural_t i = 0; i < data.num_draw_calls; ++i) {
       if (data.draw_calls[i].instance_count == 0) {
         continue;
       }
-      (draw_call_is_transparent(data, i) ? data.transparent_draws : data.opaque_draws).push_back(i);
+      data.draw_surfaces[i] = surface_of(i < data.draw_materials.size() ? data.draw_materials[i] : nullptr);
+      (draw_call_is_transparent(data, i, data.draw_surfaces[i].alpha) ? data.transparent_draws : data.opaque_draws).push_back(i);
     }
   }
 
-  void renderer::execute_draw_calls(frame_node* current_node, draw_set set) {
+  void renderer::execute_draw_calls(frame_node* current_node, draw_set set, bool every_face) {
     OTHER_ASSERT(current_node != nullptr, "Current node must not be null.");
     ASSERT_MAIN_THREAD();
     if (scene_data == nullptr || scene_data->draw_calls.empty()) {
@@ -774,6 +781,10 @@ namespace other {
       pl->apply_material_sampler_uniforms(current_node);
     }
 
+    /// what the draw before left set, so a run of like draws sets nothing. outside this
+    ///  loop no face is left out, which every other thing that draws counts on
+    bool culling = false;
+    bool mirrored = false;
     uint64_t instances = 0;
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
@@ -787,7 +798,16 @@ namespace other {
       }
 
       const auto& key = scene_data->mesh_keys[i];
+      const bool cull = !every_face && !(i < scene_data->draw_surfaces.size() && scene_data->draw_surfaces[i].two_sided);
+      if (cull != culling || key.mirrored != mirrored) {
+        api->set_face_culling(cull, key.mirrored);
+        culling = cull;
+        mirrored = key.mirrored;
+      }
       api->execute_draw_call(key.render_state, key.draw_mode, call);
+    }
+    if (culling || mirrored) {
+      api->set_face_culling(false, false);
     }
     OTHER_STAT_COUNT("draw.calls", draws.size());
     OTHER_STAT_COUNT("draw.instances", instances);

@@ -598,6 +598,21 @@ namespace other {
           mat.occlusion_strength = said;
         }
 
+        /// glTF says opaque where its file says nothing, so every glTF material has one of the three
+        aiString mode;
+        if (ai_material->Get(AI_MATKEY_GLTF_ALPHAMODE, mode) == aiReturn_SUCCESS) {
+          const std::string_view word{ mode.C_Str() };
+          mat.alpha = word == "MASK" ? alpha_mode::kCutout : word == "BLEND" ? alpha_mode::kBlend :
+                                                                               alpha_mode::kOpaque;
+        }
+        if (ai_material->Get(AI_MATKEY_GLTF_ALPHACUTOFF, said) == aiReturn_SUCCESS) {
+          mat.alpha_cutoff = said;
+        }
+        bool both = false;
+        mat.two_sided = ai_material->Get(AI_MATKEY_TWOSIDED, both) == aiReturn_SUCCESS && both;
+        int shading = 0;
+        mat.unlit = ai_material->Get(AI_MATKEY_SHADING_MODEL, shading) == aiReturn_SUCCESS && shading == aiShadingMode_Unlit;
+
         CORE_LOG_DEBUG(" - Material[{}] '{}': roughness: {}, metalness: {}, textures: [base: '{}', normal: '{}', metallic-roughness: '{}', emissive: '{}', occlusion: '{}']",
                        i, mat.name, mat.roughness, mat.metalness, mat.base_color_texture, mat.normal_texture, mat.metallic_roughness_texture, mat.emissive_texture,
                        mat.occlusion_texture);

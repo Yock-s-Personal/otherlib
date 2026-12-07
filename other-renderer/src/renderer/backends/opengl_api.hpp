@@ -55,6 +55,7 @@ namespace other {
     void set_depth_test(bool enabled_or_disabled) override;
     void set_blending(bool enabled_or_disabled) override;
     void set_additive_blending(bool enabled_or_disabled) override;
+    void set_face_culling(bool cull_back_faces, bool clockwise_front) override;
     void set_stencil_test(bool enabled) override;
 
     void memory_barrier(shader::compute_barrier_type bits) override;

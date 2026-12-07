@@ -154,14 +154,25 @@ struct map(file) {
   asset file
 }
 
+# how much of a surface its alpha covers. auto: see-through when its colour's alpha is under
+# 1. opaque: its picture's alpha is not looked at. cutout: no surface where the alpha is
+# under alpha_cutoff. blend: always drawn with the see-through things
+enum alpha-mode { auto, opaque, cutout, blend }
+
 # what a surface is made of: values for the parameters of the pipeline's material layout.
 # what a material leaves unsaid is null, and the layout decides it
 struct material {
-  float[] base_color     = null
-  float[] emissive_color = null
-  float   roughness      = null
-  float   metalness      = null
-  # a parameter of a layout that has others than these four
+  float[]    base_color     = null
+  float[]    emissive_color = null
+  float      roughness      = null
+  float      metalness      = null
+  alpha-mode alpha_mode     = null
+  float      alpha_cutoff   = null
+  # both sides of its faces are drawn
+  bool       two_sided      = null
+  # it is its colour, whatever light there is
+  bool       unlit          = null
+  # a parameter of a layout that has others than these
   set[]   sets
   map[]   maps
 }

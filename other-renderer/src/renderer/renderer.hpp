@@ -73,9 +73,11 @@ namespace other {
     ostd::frame_vector<glm::mat4> palettes;
 
     /// partition of live draws in [0, num_draw_calls), rebuilt in renderer::begin_frame: transparent
-    ///  when the material's or any live tint's base_color alpha < 1 (folds into fragment alpha)
+    ///  by the material's alpha mode, or when any live tint's alpha < 1 (folds into fragment alpha)
     ostd::frame_vector<natural_t> opaque_draws;
     ostd::frame_vector<natural_t> transparent_draws;
+    /// each draw's material read once for the frame, beside the partition
+    ostd::frame_vector<material_surface> draw_surfaces;
 
     /// the game's UI, in the order it is drawn. whoever fills this keeps what it points at
     ///  for the frame
@@ -313,7 +315,9 @@ namespace other {
     void remove_pipeline(const std::string_view name);
 
     virtual void draw_mesh(const resource_handle& mesh_handle);
-    virtual void execute_draw_calls(frame_node* current_node, draw_set set = draw_set::kOpaque);
+    /// every_face: no face is left out for facing away, whatever its material says, as a
+    ///  pass that draws for a shadow wants
+    virtual void execute_draw_calls(frame_node* current_node, draw_set set = draw_set::kOpaque, bool every_face = false);
 
     constexpr static inline size_t kMaxDrawCalls = 1024;
 

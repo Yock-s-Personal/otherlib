@@ -134,6 +134,10 @@ namespace other {
     EXPECT_FLOAT_EQ(data.materials[0].emissive_strength, 1.f);
     EXPECT_FLOAT_EQ(data.materials[0].normal_strength, 1.f);
     EXPECT_FLOAT_EQ(data.materials[0].occlusion_strength, 1.f);
+    /// glTF's own word for a material that has none
+    EXPECT_EQ(data.materials[0].alpha, alpha_mode::kOpaque);
+    EXPECT_FALSE(data.materials[0].two_sided);
+    EXPECT_FALSE(data.materials[0].unlit);
   }
 
   TEST_F(model_importer_tests, every_map_of_a_material_and_how_strong_each_is) {
@@ -154,6 +158,10 @@ namespace other {
     EXPECT_FLOAT_EQ(mat.emissive_strength, 4.f);
     EXPECT_FLOAT_EQ(mat.normal_strength, 0.5f);
     EXPECT_FLOAT_EQ(mat.occlusion_strength, 0.25f);
+    EXPECT_EQ(mat.alpha, alpha_mode::kCutout);
+    EXPECT_FLOAT_EQ(mat.alpha_cutoff, 0.3f);
+    EXPECT_TRUE(mat.two_sided);
+    EXPECT_FALSE(mat.unlit);
   }
 
   /// regression: at 138,256 points the list of them asked the arena for more than its

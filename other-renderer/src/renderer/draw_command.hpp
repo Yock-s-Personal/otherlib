@@ -69,6 +69,10 @@ namespace other {
     ///  component override material path_hash, or 0 = the model's imported material
     natural_t material_key = 0;
 
+    /// the object is scaled by a negative number, so its faces go round the other way: such
+    ///  instances are a draw of their own, told so, or they would be drawn inside out
+    bool mirrored = false;
+
     constexpr auto operator<=>(const mesh_key&) const = default;
   };
 

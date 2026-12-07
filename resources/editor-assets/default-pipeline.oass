@@ -133,6 +133,13 @@ pipeline default-instancing {
     param emissive_strength  { type = float  default = 1.0 }
     param normal_strength    { type = float  default = 1.0 }
     param occlusion_strength { type = float  default = 1.0 }
+    # under it a cutout has no surface
+    param alpha_cutoff       { type = float  default = 0.5 }
+    # 0 auto (see-through when its colour's alpha is under 1), 1 opaque, 2 cutout, 3 blend:
+    # a material's file has the words
+    param alpha_mode         { type = int    default = 0 }
+    param two_sided          { type = bool   default = false }
+    param unlit              { type = bool   default = false }
     slot base_color         { uniform = "OE_mat_base_color_map"          unit = 8 }
     slot normal             { uniform = "OE_mat_normal_map"              unit = 9 }
     slot emissive           { uniform = "OE_mat_emissive_map"            unit = 10 }
@@ -212,8 +219,12 @@ pipeline default-instancing {
     shader = shadow_map_shader
     run = draw_scene
     size = [4096, 4096]
+    # a wall casts its shadow whichever side of it the light is on
+    with every_face 1
     bind model { at = 0 }
     bind bone  { at = 1 }
+    # for a cutout, which casts the shadow of what is left of it
+    bind material { at = 1 }
     bind palette { at = 4 }
     read  camera_buffer                 { at = 2 }
     read  simulation_environment_buffer { at = 3 }

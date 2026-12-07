@@ -170,6 +170,39 @@ namespace other {
     EXPECT_TRUE(mat.texture_hashes.empty());
   }
 
+  TEST_F(material_declarations_tests, how_its_alpha_and_faces_are_taken_is_read_and_written_back) {
+    const material leaf = declared("leaf.oass", "material leaf {\n  alpha_mode = cutout\n  alpha_cutoff = 0.3\n  two_sided = true\n  unlit = false\n}\n");
+    ASSERT_EQ(leaf.params.size(), 4);
+    /// a mode is kept as which of the words it is
+    EXPECT_EQ(leaf.params.at(FNV("alpha_mode")).value_kind, material_value::kind::I32);
+    EXPECT_EQ(surface_of(&leaf).alpha, alpha_mode::kCutout);
+    EXPECT_TRUE(surface_of(&leaf).two_sided);
+    EXPECT_EQ(leaf.params.at(FNV("alpha_cutoff")).value_kind, material_value::kind::F32);
+    EXPECT_FLOAT_EQ(leaf.params.at(FNV("alpha_cutoff")).data.x, 0.3f);
+    EXPECT_EQ(leaf.params.at(FNV("unlit")).value_kind, material_value::kind::B32);
+
+    /// and each is written as a field again, the mode as its word
+    const std::string written = material_declaration_text(leaf);
+    EXPECT_NE(written.find("  alpha_mode = cutout\n"), std::string::npos) << written;
+    EXPECT_NE(written.find("  alpha_cutoff = 0.3\n"), std::string::npos) << written;
+    EXPECT_NE(written.find("  two_sided = true\n"), std::string::npos) << written;
+    EXPECT_NE(written.find("  unlit = false\n"), std::string::npos) << written;
+    EXPECT_EQ(written.find("set "), std::string::npos) << written;
+    const material again = declared("leaf-again.oass", written);
+    EXPECT_EQ(surface_of(&again).alpha, alpha_mode::kCutout);
+    EXPECT_TRUE(surface_of(&again).two_sided);
+
+    /// the default pipeline has a place for each of them
+    const pipeline_definition pipeline = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    ASSERT_TRUE(pipeline.materials.has_value());
+    ostd::vector<uint8_t> packed(pipeline.materials->element_size);
+    size_t complaints = 0;
+    pipeline.materials->pack(&leaf, packed, [&complaints](std::string_view, std::string_view) -> void {
+      ++complaints;
+    });
+    EXPECT_EQ(complaints, 0);
+  }
+
   TEST_F(material_declarations_tests, a_file_that_is_no_material_is_an_error_and_a_value_of_no_shape_a_warning) {
     EXPECT_FALSE(read_material_declarations(write_file("broken.oass", "material {\n")).success());
     EXPECT_FALSE(read_material_declarations("resources/editor-assets/default-pipeline.oass").success());

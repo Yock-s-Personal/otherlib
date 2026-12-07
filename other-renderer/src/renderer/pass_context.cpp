@@ -83,9 +83,9 @@ namespace other {
     mesh_resource.draw();
   }
 
-  void pass_context::draw_stream(draw_set set) {
+  void pass_context::draw_stream(draw_set set, bool every_face) {
     ASSERT_MAIN_THREAD();
-    renderer_ptr->execute_draw_calls(node, set);
+    renderer_ptr->execute_draw_calls(node, set, every_face);
   }
 
   void pass_context::execute_draw_call(const draw_call& call, const mesh_key& key) {

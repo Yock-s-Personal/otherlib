@@ -1,6 +1,6 @@
 /// mirrors the material-layout the pipeline declares in its file - the pipeline owns this
 /// ABI, so editing the layout means editing this struct, in one place (std430: vec4 @0,
-/// vec3 @16 with roughness packed into its pad @28, then a float every 4 to 48, stride 48)
+/// vec3 @16 with roughness packed into its pad @28, then four bytes each to 64, stride 64)
 struct material {
   vec4 base_color;
   vec3 emissive_color;
@@ -9,7 +9,17 @@ struct material {
   float emissive_strength;
   float normal_strength;
   float occlusion_strength;
+  float alpha_cutoff;
+  int alpha_mode;
+  int two_sided;
+  int unlit;
 };
+
+/// the engine's alpha_mode (gpu_resource/material.hpp) has the same numbers
+const int OE_ALPHA_AUTO = 0;
+const int OE_ALPHA_OPAQUE = 1;
+const int OE_ALPHA_CUTOUT = 2;
+const int OE_ALPHA_BLEND = 3;
 
 layout (std430) readonly buffer material_buffer {
   material materials[];
@@ -31,7 +41,27 @@ material get_instance_material() {
 /// fallback slots are always bound (1x1 white when untextured), so the multiply is a no-op
 /// for untextured materials - same math, zero shader variants
 vec4 material_base_color() {
-  return materials[OE_material_index].base_color * texture(OE_mat_base_color_map, OE_frag_uv);
+  vec4 color = materials[OE_material_index].base_color * texture(OE_mat_base_color_map, OE_frag_uv);
+  /// an opaque material's picture has no say in what it covers. its own alpha is packed as
+  /// 1, so what is left there is its instance's tint
+  if (materials[OE_material_index].alpha_mode == OE_ALPHA_OPAQUE) {
+    color.a = materials[OE_material_index].base_color.a;
+  }
+  return color;
+}
+
+int material_alpha_mode() {
+  return materials[OE_material_index].alpha_mode;
+}
+
+/// true where a cutout has no surface, given what material_base_color said it covers
+bool material_cut_away(float alpha) {
+  return materials[OE_material_index].alpha_mode == OE_ALPHA_CUTOUT && alpha < materials[OE_material_index].alpha_cutoff;
+}
+
+/// an unlit surface is its colour, whatever light there is
+bool material_unlit() {
+  return materials[OE_material_index].unlit != 0;
 }
 
 /// x is the roughness and y the metalness. the map has roughness in its green and metalness
@@ -59,6 +89,10 @@ float material_occlusion() {
 /// tangents. tangent is the world's, of any length; none is vec3(0)
 vec3 material_normal(vec3 surface_normal, vec3 tangent, vec3 world_position) {
   vec3 n = normalize(surface_normal);
+  /// only a two-sided surface's back is drawn, and it is lit as a back
+  if (!gl_FrontFacing) {
+    n = -n;
+  }
   vec3 bend = texture(OE_mat_normal_map, OE_frag_uv).xyz * 2.0 - 1.0;
   bend.xy *= materials[OE_material_index].normal_strength;
 

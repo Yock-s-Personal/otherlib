@@ -700,6 +700,7 @@ Window.InEditor = "@no-row"
 
 [csharp-types]
 ActionKind = "@enum"
+AlphaMode = "@enum"
 AnimationClip = "@animation-data"
 Asset = "@asset-database"
 AssetKind = "@enum"

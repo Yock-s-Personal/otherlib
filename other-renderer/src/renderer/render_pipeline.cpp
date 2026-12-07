@@ -4,6 +4,7 @@
 #include "renderer/render_pipeline.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <unordered_set>
 
@@ -341,6 +342,12 @@ namespace other {
     layout.pack(mat, entry.blob, [&](std::string_view param_name, std::string_view reason) {
       CORE_LOG_WARN("material '{}' under pipeline '{}': param '{}' {}", mat->name, definition.name, param_name, reason);
     });
+    /// an opaque material's own alpha covers everything: what is left in the packed colour
+    ///  is each instance's tint, which fades it as it fades any other
+    if (layout.base_color_offset.has_value() && surface_of(mat).alpha == alpha_mode::kOpaque) {
+      const float whole = 1.f;
+      std::memcpy(entry.blob.data() + *layout.base_color_offset + 3 * sizeof(float), &whole, sizeof(whole));
+    }
     return entry.blob;
   }
 

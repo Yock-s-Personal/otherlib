@@ -2548,6 +2548,8 @@ namespace other {
         const auto& sm_idxs = draw_model->submesh_indices;
         /// where the object is, once for all its submeshes
         const glm::mat4 world_transform = get_world_transform(handle.id);
+        /// its three axes as a box's edges: a negative volume is a mirrored object
+        const bool mirrored = glm::dot(glm::cross(glm::vec3(world_transform[0]), glm::vec3(world_transform[1])), glm::vec3(world_transform[2])) < 0.f;
         /// where its pose is in the frame's palettes, once it has been put there
         glm::ivec4 bone_range{ 0 };
         for (const auto& sm_idx : sm_idxs) {
@@ -2557,6 +2559,7 @@ namespace other {
             .draw_mode = mesh::primitive_type::TRIANGLES,
             .submesh_index = sm_idx,
             .material_key = material_key,
+            .mirrored = mirrored,
           };
 
           const submesh& sm = submeshes[sm_idx];

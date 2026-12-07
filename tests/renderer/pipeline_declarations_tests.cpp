@@ -140,13 +140,13 @@ namespace other {
     EXPECT_EQ(declared.version, 1u);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 4u);
-    EXPECT_EQ(declared.textures.size(), 20u);
+    EXPECT_EQ(declared.textures.size(), 21u);
     EXPECT_EQ(declared.shaders.size(), 17u);
     EXPECT_EQ(declared.passes.size(), 16u);
     EXPECT_EQ(declared.required_tags.size(), 4u);
     ASSERT_TRUE(declared.materials.has_value());
-    EXPECT_EQ(declared.materials->params.size(), 4u);
-    EXPECT_EQ(declared.materials->texture_slots.size(), 2u);
+    EXPECT_EQ(declared.materials->params.size(), 11u);
+    EXPECT_EQ(declared.materials->texture_slots.size(), 5u);
     /// every part of it came to something: none was dropped on the way
     EXPECT_GT(lines_of(declared).size(), 150);
 
@@ -179,7 +179,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 19);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 20);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -215,7 +215,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 4u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 19);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 20);
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {

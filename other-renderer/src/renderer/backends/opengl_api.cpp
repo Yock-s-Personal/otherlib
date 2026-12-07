@@ -410,6 +410,17 @@ namespace other {
     CHECKGL();
   }
 
+  void opengl_api::set_face_culling(bool cull_back_faces, bool clockwise_front) {
+    if (cull_back_faces) {
+      glEnable(GL_CULL_FACE);
+      glCullFace(GL_BACK);
+    } else {
+      glDisable(GL_CULL_FACE);
+    }
+    glFrontFace(clockwise_front ? GL_CW : GL_CCW);
+    CHECKGL();
+  }
+
   void opengl_api::set_stencil_test(bool enabled) {
     if (enabled) {
       glEnable(GL_STENCIL_TEST);

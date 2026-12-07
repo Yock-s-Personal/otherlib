@@ -1,5 +1,8 @@
-// out vec4 frag_color;
+#include "shader-modules/basic-material.glsl"
 
 void main() {
-  // frag_color = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0);  
+  /// a cutout casts the shadow of what is left of it
+  if (material_cut_away(material_base_color().a)) {
+    discard;
+  }
 }

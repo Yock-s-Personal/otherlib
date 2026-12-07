@@ -63,7 +63,10 @@
         "KHR_materials_emissive_strength": {
           "emissiveStrength": 4.0
         }
-      }
+      },
+      "alphaMode": "MASK",
+      "alphaCutoff": 0.3,
+      "doubleSided": true
     }
   ],
   "textures": [

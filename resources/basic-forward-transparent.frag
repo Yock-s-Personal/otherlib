@@ -19,10 +19,13 @@ layout (location = 1) out float OE_summed_cover;
 /// makes the picture of the two sums. so the order surfaces are drawn in does not matter
 void main() {
   vec4 base = material_base_color();
+  if (material_cut_away(base.a)) {
+    discard;
+  }
   vec2 rough_metal = material_roughness_metalness();
   vec3 normal = material_normal(world_normal, world_tangent, world_position);
 
-  vec4 lit = calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion());
+  vec4 lit = material_unlit() ? vec4(base.rgb, 0.0) : calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion());
   lit.rgb += material_emission();
   /// what the surface mirrors is seen however clear it is: glass at a slant is a mirror
   float cover = clamp(mix(base.a, 1.0, lit.a), 0.0, 0.999);

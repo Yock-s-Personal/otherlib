@@ -3,6 +3,8 @@
  **/
 #include "renderer/camera.hpp"
 
+#include <cmath>
+
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 
@@ -78,7 +80,10 @@ namespace other {
     }
 
     basis = orthonormal_basis(direction, up_reference);
-    euler_angles = basis.to_local(euler_angles);
+    /// the yaw and pitch adjust_look_orientation keeps, read from where it looks: asked for
+    ///  the same look again, as each time a camera is made from a document, they stay
+    euler_angles.x = glm::degrees(std::atan2(direction.z, direction.x));
+    euler_angles.y = glm::degrees(std::asin(glm::clamp(direction.y, -1.f, 1.f)));
 
     reset_camera();
   }

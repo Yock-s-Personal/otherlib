@@ -58,10 +58,13 @@ namespace other {
 
   std::string to_mount_qualified(const filepath& abs);
 
-  /// the id a saved document gives a file: to_mount_qualified, except that a file both the
-  ///  working directory and the engine's mount hold is named through the engine's. a game
-  ///  is not started where the editor was, and a package has the engine's files under engine/
+  /// the id a saved document gives a file. the mount search names the project's mount or
+  ///  the engine's before the working directory's: a game is not started where the editor
+  ///  was, and a package has the project's files and the engine's each under a folder
   std::string to_saved_asset_path(const filepath& abs);
+  /// a path written through the working directory, as a saved document names its file now.
+  ///  as it is when it is written any other way, or leads to no file
+  std::string rename_from_working_directory(const std::string_view written);
 
   /// where an asset path leads: through its mount when it names one, as it is when it is
   ///  absolute, and from the search roots otherwise. logs nothing: whoever asks often says

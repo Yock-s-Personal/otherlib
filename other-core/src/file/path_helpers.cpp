@@ -103,24 +103,17 @@ namespace other {
   }
 
   std::string to_saved_asset_path(const filepath& abs) {
-    std::string qualified = to_mount_qualified(abs);
-    if (!qualified.starts_with(std::format("{}{}", file_system::kCwd, file_system::kPathSeparator))) {
-      return qualified;
-    }
+    return to_mount_qualified(abs);
+  }
 
-    /// which of two mounts on the same folder a search finds is not defined, so the engine's
-    ///  is asked for by name
-    auto* fs = subsystem<file_system>::get();
-    OTHER_ASSERT(fs != nullptr, "file_system subsystem unavailable in to_saved_asset_path");
-    const ref<directory> engine = fs->get_mount(file_system::kEngineMount);
-    if (engine == nullptr) {
-      return qualified;
+  std::string rename_from_working_directory(const std::string_view written) {
+    /// no file is looked for unless the path is written that way: every object made from a
+    ///  document comes through here
+    if (!written.starts_with(file_system::kCwd) || !written.substr(file_system::kCwd.size()).starts_with(file_system::kPathSeparator)) {
+      return std::string{ written };
     }
-    const opt<std::string> from_engine = try_relative(abs, engine->absolute_path());
-    if (!from_engine.has_value()) {
-      return qualified;
-    }
-    return std::format("{}{}{}", file_system::kEngineMount, file_system::kPathSeparator, *from_engine);
+    const asset_path found = find_asset_path(written);
+    return found.found() ? to_saved_asset_path(found.resolved) : std::string{ written };
   }
 
   asset_path resolve_asset_path(const std::string_view raw, const filepath& referencing_file) {

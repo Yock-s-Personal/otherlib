@@ -200,8 +200,10 @@ namespace other {
     /// what a compile needs of the process for its own run, put back when it ends.
     ///  the mounts: the engine's, and the project's under its folder's name, as a project load
     ///  makes it. one that is already there (a compile run from inside the editor) is left alone.
-    ///  the working directory: a project's paths, and the asset ids in its scenes, are found
-    ///  from the folder that holds the project's folder, which is where the packaged game runs
+    ///  the working directory: a project's paths are found from the folder that holds the
+    ///  project's folder, which is where the packaged game runs.
+    ///  a tool has no mount for the working directory. an editor saved the project's files
+    ///  from the project's own folder, so that is what 'cwd://' in them is read as here
     class scoped_project_environment {
      public:
       scoped_project_environment(const filepath& engine_root, const std::string& project_name, const filepath& project_folder) {
@@ -215,6 +217,7 @@ namespace other {
         }
         add(file_system::kEngineMount, engine_root, mount_scope::ENGINE);
         add(project_name, project_folder, mount_scope::PROJECT);
+        add(file_system::kCwd, project_folder, mount_scope::ENGINE);
       }
       ~scoped_project_environment() {
         auto* fs = subsystem<file_system>::get();
@@ -500,34 +503,71 @@ namespace other {
         }
       }
 
-      /// an asset id as a packaged scene has to have it. an editor used to save an engine
-      ///  file's id through the working directory ('cwd://...'), which holds only where that
-      ///  editor was started; a package has the engine's files under engine/. such an id is
-      ///  given the mount of the file it leads to
-      std::string packaged_asset_id(const std::string& id, const std::string_view scene_name) {
-        const std::string through_working_directory = std::format("{}{}", file_system::kCwd, file_system::kPathSeparator);
-        if (!id.starts_with(through_working_directory)) {
+      /// the project's or the engine's file that an id written through the working directory
+      ///  ('cwd://...') leads to. an editor works from the project's own folder, and used to
+      ///  from the folder that holds it, which in a source tree is the engine's root as well.
+      ///  no mount is asked: this process is not where that editor was
+      opt<filepath> through_working_directory(const std::string_view id) const {
+        const std::string prefix = std::format("{}{}", file_system::kCwd, file_system::kPathSeparator);
+        if (!id.starts_with(prefix)) {
+          return std::nullopt;
+        }
+        const filepath written{ std::string{ id.substr(prefix.size()) } };
+        std::error_code ec;
+        for (const filepath& root : { project_folder, base, engine.root }) {
+          const filepath file = (root / written).lexically_normal();
+          if (std::filesystem::is_regular_file(file, ec) && (inside(project_folder, file).has_value() || inside(engine.root, file).has_value())) {
+            return file;
+          }
+        }
+        return std::nullopt;
+      }
+
+      /// an asset id as a package has to have it. an id through the working directory holds
+      ///  only where its editor was started: a package has the project's files under the
+      ///  project's folder and the engine's under engine/. such an id is given the mount of
+      ///  the file it leads to. user is who names it, for the warning: "scene 'Main'"
+      std::string packaged_asset_id(const std::string& id, const std::string_view user) {
+        if (!id.starts_with(std::format("{}{}", file_system::kCwd, file_system::kPathSeparator))) {
           return id;
         }
-        /// that editor's working directory was the folder that holds the project's folder,
-        ///  and in a source tree that is the engine's root as well. no mount is asked: a
-        ///  command-line tool has none for the working directory
-        const filepath written{ id.substr(through_working_directory.size()) };
-        std::error_code ec;
-        for (const filepath& root : { base, engine.root }) {
-          const filepath file = (root / written).lexically_normal();
-          if (!std::filesystem::is_regular_file(file, ec)) {
-            continue;
-          }
-          if (const opt<filepath> in_project = inside(project_folder, file); in_project.has_value()) {
+        if (const opt<filepath> file = through_working_directory(id); file.has_value()) {
+          if (const opt<filepath> in_project = inside(project_folder, *file); in_project.has_value()) {
             return std::format("{}{}{}", project_name, file_system::kPathSeparator, in_project->generic_string());
           }
-          if (const opt<filepath> in_engine = inside(engine.root, file); in_engine.has_value()) {
-            return std::format("{}{}{}", file_system::kEngineMount, file_system::kPathSeparator, in_engine->generic_string());
-          }
+          return std::format("{}{}{}", file_system::kEngineMount, file_system::kPathSeparator, inside(engine.root, *file)->generic_string());
         }
-        warn(std::format("scene '{}' names '{}' through the working directory, which leads to no file of the project or the engine; the packaged game will not find it", scene_name, id));
+        warn(std::format("{} names '{}' through the working directory, which leads to no file of the project or the engine; the packaged game will not find it", user, id));
         return id;
+      }
+
+      /// a prefab is laid down by a script from its own file, so its ids are repaired as a
+      ///  scene's are. one with nothing to repair is copied as it is
+      bool copy_prefab(const filepath& from, const filepath& to, const std::string_view name) {
+        if (!read_text(from).value_or(std::string{}).contains(std::format("{}{}", file_system::kCwd, file_system::kPathSeparator))) {
+          return copy(from, to);
+        }
+        serialization::scene_parse_result parsed = serialization::load_scene_document(from);
+        if (!parsed.success()) {
+          return copy(from, to);
+        }
+        const std::string user = std::format("prefab '{}'", name);
+        const size_t repaired = serialization::rewrite_scene_asset_refs(*parsed.document, [&](const std::string& id) -> std::string {
+          return packaged_asset_id(id, user);
+        });
+        if (repaired == 0 || listing_only) {
+          return copy(from, to);
+        }
+        if (cancelled()) {
+          return false;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(to.parent_path(), ec);
+        if (!serialization::save_scene_document(*parsed.document, to)) {
+          return fail(std::format("could not write prefab '{}' as '{}'", name, to.string()));
+        }
+        CORE_LOG_INFO("[COMPILE] : prefab '{}': {} asset id(s) written through the working directory now name the project's mount or the engine's", name, repaired);
+        return true;
       }
 
       bool read_project();
@@ -704,7 +744,10 @@ namespace other {
             ostd::vector<std::string> unread = {};
             *parsed.document = serialization::expand_instances(
               *parsed.document,
-              [&file](const std::string& path) -> const serialization::scene_document* {
+              [this, &file](const std::string& path) -> const serialization::scene_document* {
+                if (const opt<filepath> through = through_working_directory(path); through.has_value()) {
+                  return serialization::prefabs().get(*through);
+                }
                 const asset_path prefab = find_asset_path(path, file);
                 return prefab.found() ? serialization::prefabs().get(prefab.resolved) : nullptr;
               },
@@ -714,8 +757,9 @@ namespace other {
             }
           }
           serialization::strip_prefab_links(*parsed.document);
+          const std::string user = std::format("scene '{}'", name);
           const size_t repaired = serialization::rewrite_scene_asset_refs(*parsed.document, [&](const std::string& id) -> std::string {
-            return packaged_asset_id(id, name);
+            return packaged_asset_id(id, user);
           });
           if (repaired > 0) {
             CORE_LOG_INFO("[COMPILE] : scene '{}': {} asset id(s) written through the working directory now name the project's mount or the engine's", name, repaired);
@@ -1205,7 +1249,8 @@ namespace other {
           report.left_out_bytes += entry->file_size(ec);
           continue;
         }
-        if (!copy(entry->path(), staged_project / relative)) {
+        const bool is_prefab = asset::get_type_from_extension(extension) == asset::PREFAB;
+        if (!(is_prefab ? copy_prefab(entry->path(), staged_project / relative, name) : copy(entry->path(), staged_project / relative))) {
           return false;
         }
       }

@@ -228,6 +228,32 @@ namespace other {
     expect_near(cam.position, before);
   }
 
+  TEST_F(editor_camera_tests, a_look_keeps_the_yaw_and_pitch_of_where_it_looks_however_often_it_is_asked) {
+    camera eye;
+    /// what a scene's file had for a camera that looks 12 degrees down along -z
+    eye.euler_angles = { 12.f, 0.f, 0.f };
+    const glm::vec3 from = { 0.f, 2.2f, 7.5f };
+    eye.look(from, from + glm::vec3{ 0.f, -0.20791028f, -0.978148f });
+    EXPECT_NEAR(eye.yaw(), -90.f, kNear);
+    EXPECT_NEAR(eye.pitch(), -12.f, kNear);
+
+    const glm::vec3 kept = eye.euler_angles;
+    for (int32_t again = 0; again < 5; ++again) {
+      eye.look(eye.position, eye.position + eye.direction);
+      expect_near(eye.euler_angles, kept);
+    }
+
+    /// they are the angles the camera is turned by: turned by nothing, it looks where it did
+    const glm::vec3 looked = eye.direction;
+    eye.adjust_look_orientation(0.f, 0.f);
+    expect_near(eye.direction, looked);
+
+    /// straight up there is no yaw to read
+    eye.look({ 0.f, 0.f, 0.f }, { 0.f, 1.f, 0.f });
+    EXPECT_NEAR(eye.pitch(), 90.f, kNear);
+    EXPECT_NEAR(eye.yaw(), 0.f, kNear);
+  }
+
   TEST_F(editor_camera_tests, a_camera_nothing_moves_is_left_as_it_is_to_the_bit) {
     /// along -x is the direction that going by way of its angles and back does not keep
     for (const glm::vec3& way : { glm::vec3{ -1.f, 0.f, 0.f }, glm::vec3{ 0.f, 0.f, 1.f }, glm::vec3{ 0.3f, -0.5f, 0.8f } }) {

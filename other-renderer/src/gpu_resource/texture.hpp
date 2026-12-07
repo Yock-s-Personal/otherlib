@@ -124,6 +124,16 @@ namespace other {
       NUM_WRAP_MODES
     };
 
+    /// what its bytes stand for where a material's slot reads them: a colour is read as
+    ///  sRGB. BY_SLOT leaves it to the slot it is bound at
+    enum content : uint32_t {
+      BY_SLOT = 0,
+      COLOR,
+      DATA,
+
+      NUM_CONTENTS
+    };
+
     texture() = default;
     texture(resource_handle handle)
         : resource(handle) {}
@@ -145,6 +155,9 @@ namespace other {
     static void destroy_texture(resource_handle handle);
 
     texture& bind(uint32_t slot = 0);
+    /// bound for a material's slot, which holds a colour or does not: only here is a
+    ///  texture read as sRGB, so the UI and the editor's own pictures are as they were
+    texture& bind_for_material(uint32_t slot, bool color_slot);
     texture& bind_image(uint32_t index, uint32_t level, bool layered, int32_t layer = 0, format frmt = format::RGBA32F, access_flags flags = access_flags::READ_WRITE);
 
     texture& set_type(tex_type type);
@@ -156,6 +169,10 @@ namespace other {
     texture& set_format(format frmt);
     texture& set_filter(filter min_filter, filter mag_filter = NEAREST);
     texture& set_wrap_mode(wrap wrap_s, wrap wrap_t = CLAMP_TO_EDGE, wrap wrap_r = CLAMP_TO_EDGE);
+    texture& set_content(content what);
+    /// how many samples are taken along a surface seen at a slant. 1 is none, and more
+    ///  than the card has is as many as it has
+    texture& set_anisotropy(float samples);
     texture& set_data(void* data, size_t size);
     /// writes a rectangle (x, y, width, height) of a finalized texture from the rectangle's own
     ///  pixels. false, and nothing written, when the rectangle is not inside the texture
@@ -178,6 +195,8 @@ namespace other {
     wrap get_wrap_s() const { return (wrap)wrap_s; }
     wrap get_wrap_t() const { return (wrap)wrap_t; }
     wrap get_wrap_r() const { return (wrap)wrap_r; }
+    content get_content() const { return (content)texture_content; }
+    float get_anisotropy() const { return anisotropy; }
 
     tex_type texture_type = tex_type::TEXTURE_2D;
 
@@ -196,6 +215,9 @@ namespace other {
     wrap wrap_s = wrap::CLAMP_TO_EDGE;
     wrap wrap_t = wrap::CLAMP_TO_EDGE;
     wrap wrap_r = wrap::CLAMP_TO_EDGE;
+
+    content texture_content = content::BY_SLOT;
+    float anisotropy = 1.f;
   };
 
 }  // namespace other

@@ -661,7 +661,7 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::bind_texture_resource(const resource_handle& handle, uint32_t index) {
+  void opengl_api::bind_texture_resource(const resource_handle& handle, uint32_t index, bool as_srgb) {
     PROFILE_SECTION("opengl_api::bind_texture_resource");
     auto itr = gpu_resources.find(handle.id);
     if (itr == gpu_resources.end()) {
@@ -679,6 +679,9 @@ namespace other {
         glActiveTexture(GL_TEXTURE0 + index);
         glBindTexture(GL_TEXTURE_CUBE_MAP, texture_id);
       } else {
+        if (as_srgb) {
+          texture_id = srgb_view_of(handle.id, texture_id, texture_itr->second);
+        }
         glActiveTexture(GL_TEXTURE0 + index);
         glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), texture_id);
       }
@@ -734,6 +737,7 @@ namespace other {
       glTexParameteri(get_gl_texture_type(texture_itr->second.get_type()), GL_TEXTURE_MAG_FILTER, get_gl_texture_filter(mag_filter));
       glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), 0);  // Unbind the texture
     }
+    drop_srgb_view(handle.id);
     CHECKGL();
   }
 
@@ -765,7 +769,72 @@ namespace other {
       glTexParameteri(get_gl_texture_type(texture_itr->second.get_type()), GL_TEXTURE_WRAP_R, get_gl_texture_wrap_mode(wrap_r));
       glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), 0);  // Unbind the texture
     }
+    drop_srgb_view(handle.id);
     CHECKGL();
+  }
+
+  void opengl_api::set_texture_anisotropy(const resource_handle& handle, float samples) {
+    PROFILE_SECTION("opengl_api::set_texture_anisotropy");
+    const auto itr = gpu_resources.find(handle.id);
+    const auto texture_itr = texture_resources.find(handle.id);
+    if (itr == gpu_resources.end() || texture_itr == texture_resources.end()) {
+      CORE_LOG_ERROR("Texture resource with ID {} not found. Can't set anisotropy", handle.id);
+      return;
+    }
+
+    GLfloat most = 1.f;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &most);
+    const int32_t gl_type = get_gl_texture_type(texture_itr->second.get_type());
+    glBindTexture(gl_type, itr->second);
+    glTexParameterf(gl_type, GL_TEXTURE_MAX_ANISOTROPY, std::clamp(samples, 1.f, std::max(most, 1.f)));
+    glBindTexture(gl_type, 0);
+    drop_srgb_view(handle.id);
+    CHECKGL();
+  }
+
+  uint32_t opengl_api::srgb_view_of(natural_t id, uint32_t texture_id, const texture& text) {
+    if (const auto held = srgb_views.find(id); held != srgb_views.end()) {
+      return held->second != 0 ? held->second : texture_id;
+    }
+
+    /// a view is of storage that cannot change, and only these bytes have an sRGB reading
+    GLint fixed = GL_FALSE;
+    GLint levels = 0;
+    if (text.get_type() == texture::tex_type::TEXTURE_2D && text.get_format() == texture::format::RGBA8) {
+      glGetTextureParameteriv(texture_id, GL_TEXTURE_IMMUTABLE_FORMAT, &fixed);
+      glGetTextureParameteriv(texture_id, GL_TEXTURE_IMMUTABLE_LEVELS, &levels);
+    }
+    if (fixed == GL_FALSE || levels <= 0) {
+      srgb_views[id] = 0;
+      return texture_id;
+    }
+
+    uint32_t view = 0;
+    glGenTextures(1, &view);
+    glTextureView(view, GL_TEXTURE_2D, texture_id, GL_SRGB8_ALPHA8, 0, static_cast<GLuint>(levels), 0, 1);
+    for (const GLenum name : { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T }) {
+      GLint value = 0;
+      glGetTextureParameteriv(texture_id, name, &value);
+      glTextureParameteri(view, name, value);
+    }
+    GLfloat samples = 1.f;
+    glGetTextureParameterfv(texture_id, GL_TEXTURE_MAX_ANISOTROPY, &samples);
+    glTextureParameterf(view, GL_TEXTURE_MAX_ANISOTROPY, samples);
+    CHECKGL();
+
+    srgb_views[id] = view;
+    return view;
+  }
+
+  void opengl_api::drop_srgb_view(natural_t id) {
+    const auto held = srgb_views.find(id);
+    if (held == srgb_views.end()) {
+      return;
+    }
+    if (held->second != 0) {
+      glDeleteTextures(1, &held->second);
+    }
+    srgb_views.erase(held);
   }
 
   void opengl_api::upload_texture(const resource_handle& handle, texture::tex_type type, texture::format format, uint32_t mip_levels, bool generate_mipmaps, const glm::ivec2& img_size, uint32_t depth, void* data, size_t data_size) {
@@ -776,6 +845,7 @@ namespace other {
       CORE_LOG_ERROR("GPU resource for texture ID {} not found. Can't upload texture", handle.id);
       return;
     }
+    drop_srgb_view(handle.id);
 
     const uint32_t levels = generate_mipmaps ? std::max(mip_levels, full_mip_chain_count(img_size, type, depth)) : mip_levels;
     const int32_t gl_type = get_gl_texture_type(type);
@@ -1863,6 +1933,7 @@ namespace other {
 
   void opengl_api::destroy_texture_resource(const resource_handle& handle) {
     PROFILE_SECTION("opengl_api::destroy_texture_resource");
+    drop_srgb_view(handle.id);
 
     auto itr = texture_resources.find(handle.id);
     if (itr == texture_resources.end()) {

@@ -140,8 +140,12 @@ namespace other {
     virtual void finalize_shader(const resource_handle& handle) = 0;
     virtual void dispatch_shader(const resource_handle& handle, const glm::ivec3& group_dims, shader::compute_barrier_type barrier_type) = 0;
 
-    virtual void bind_texture_resource(const resource_handle& handle, uint32_t index) = 0;
+    /// as_srgb: its bytes are read as sRGB, where it is a flat texture of four channels
+    ///  of eight bits; any other is bound as it is
+    virtual void bind_texture_resource(const resource_handle& handle, uint32_t index, bool as_srgb = false) = 0;
     virtual void unbind_texture_resource(const resource_handle& handle, uint32_t index) = 0;
+    /// samples taken along a surface seen at a slant, from 1 (none) to what the card has
+    virtual void set_texture_anisotropy(const resource_handle& handle, float samples) = 0;
     virtual void set_texture_filter(const resource_handle& handle, texture::filter min_filter, texture::filter mag_filter) = 0;
     virtual void set_texture_wrap_mode(const resource_handle& handle, texture::wrap wrap_s, texture::wrap wrap_t = texture::wrap::CLAMP_TO_EDGE, texture::wrap wrap_r = texture::wrap::CLAMP_TO_EDGE) = 0;
     virtual void upload_texture(const resource_handle& handle, texture::tex_type type, texture::format format, uint32_t mip_levels, bool generate_mipmaps, const glm::ivec2& img_size, uint32_t depth, void* data, size_t data_size) = 0;

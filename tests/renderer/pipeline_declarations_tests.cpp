@@ -147,6 +147,10 @@ namespace other {
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
     EXPECT_EQ(declared.materials->texture_slots.size(), 5u);
+    /// a colour's slot says so: its texture is read as sRGB there, and any other's as it is
+    for (const material_layout::texture_slot& slot : declared.materials->texture_slots) {
+      EXPECT_EQ(slot.color, slot.name == "base_color" || slot.name == "emissive") << slot.name;
+    }
     /// every part of it came to something: none was dropped on the way
     EXPECT_GT(lines_of(declared).size(), 150);
 

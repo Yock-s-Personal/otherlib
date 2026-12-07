@@ -28,6 +28,7 @@ namespace other {
       natural_t name_hash = 0;
       std::string uniform;
       uint32_t unit = 0;
+      bool color = false;  //< its texture is a colour, read as sRGB; any other is plain numbers
     };
 
     ostd::vector<param> params;

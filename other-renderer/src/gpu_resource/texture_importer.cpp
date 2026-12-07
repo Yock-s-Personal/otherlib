@@ -4,6 +4,10 @@
 #include "gpu_resource/texture_importer.hpp"
 
 #include <filesystem>
+#include <format>
+#include <initializer_list>
+
+#include <toml++/toml.hpp>
 
 #include "core/logger.hpp"
 
@@ -60,6 +64,107 @@ namespace other {
       return data;
     }
 
+    texture_data decode_texture_data(const std::span<const uint8_t> bytes, const std::string_view what) {
+      PROFILE_SECTION("texture_importer::decode_texture_data");
+
+      texture_data data;
+      int32_t width = 0;
+      int32_t height = 0;
+      int32_t channels = 0;
+      stbi_uc* pixels = bytes.empty() ? nullptr : stbi_load_from_memory(bytes.data(), static_cast<int32_t>(bytes.size()), &width, &height, &channels, STBI_rgb_alpha);
+      if (pixels == nullptr) {
+        CORE_LOG_ERROR("Failed to decode texture '{}': {}", what, bytes.empty() ? "it has no bytes" : stbi_failure_reason());
+        return data;
+      }
+
+      data.width = width;
+      data.height = height;
+      data.source_channels = channels;
+      data.pixels.assign(pixels, pixels + static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+      stbi_image_free(pixels);
+      return data;
+    }
+
+    texture_settings read_texture_settings(const filepath& image_file, ostd::vector<std::string>& warnings) {
+      PROFILE_SECTION("texture_importer::read_texture_settings");
+      texture_settings settings;
+
+      filepath settings_file = image_file;
+      settings_file += kTextureSettingsSuffix;
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(settings_file, ec)) {
+        return settings;
+      }
+
+      toml::table root;
+      try {
+        root = toml::parse_file(settings_file.string());
+      } catch (const toml::parse_error& e) {
+        warnings.push_back(std::format("malformed settings '{}' ({}); the texture is made with the defaults", settings_file.string(), std::string{ e.description() }));
+        return settings;
+      } catch (const std::exception& e) {
+        warnings.push_back(std::format("malformed settings '{}' ({}); the texture is made with the defaults", settings_file.string(), e.what()));
+        return settings;
+      }
+
+      const toml::table* table = root["texture"].as_table();
+      if (table == nullptr) {
+        warnings.push_back(std::format("settings '{}' have no [texture] table; the texture is made with the defaults", settings_file.string()));
+        return settings;
+      }
+
+      /// which of a few words a key says: none where the key is not there, and none with
+      ///  a warning that names the words where it says another
+      const auto word_of = [&](const std::string_view key, const std::initializer_list<std::string_view> words) -> opt<size_t> {
+        const toml::node* node = table->get(key);
+        if (node == nullptr) {
+          return std::nullopt;
+        }
+        const opt<std::string> said = node->value<std::string>();
+        std::string known;
+        size_t at = 0;
+        for (const std::string_view one : words) {
+          if (said.has_value() && *said == one) {
+            return at;
+          }
+          known += std::format("{}'{}'", known.empty() ? "" : ", ", one);
+          ++at;
+        }
+        warnings.push_back(std::format("settings '{}': {} is one of {}; it is left as it was", settings_file.string(), key, known));
+        return std::nullopt;
+      };
+
+      if (const opt<size_t> filter = word_of("filter", { "linear", "nearest" }); filter.has_value()) {
+        const bool nearest = *filter == 1;
+        settings.min_filter = nearest ? texture::filter::NEAREST_MIPMAP_NEAREST : texture::filter::LINEAR_MIPMAP_LINEAR;
+        settings.mag_filter = nearest ? texture::filter::NEAREST : texture::filter::LINEAR;
+      }
+      if (const opt<size_t> wrap = word_of("wrap", { "repeat", "clamp", "mirror" }); wrap.has_value()) {
+        constexpr texture::wrap kWraps[] = { texture::wrap::REPEAT, texture::wrap::CLAMP_TO_EDGE, texture::wrap::MIRRORED_REPEAT };
+        settings.wrap_s = settings.wrap_t = kWraps[*wrap];
+      }
+      if (const opt<size_t> kind = word_of("kind", { "color", "data" }); kind.has_value()) {
+        settings.content = *kind == 0 ? texture::content::COLOR : texture::content::DATA;
+      }
+
+      if (const toml::node* node = table->get("mipmaps"); node != nullptr) {
+        if (const opt<bool> said = node->value<bool>(); said.has_value()) {
+          settings.mipmaps = *said;
+        } else {
+          warnings.push_back(std::format("settings '{}': mipmaps is true or false; it is left as it was", settings_file.string()));
+        }
+      }
+      if (const toml::node* node = table->get("anisotropy"); node != nullptr) {
+        const opt<double> said = node->value<double>();
+        if (said.has_value() && *said >= 1.0 && *said <= static_cast<double>(kMostAnisotropy)) {
+          settings.anisotropy = static_cast<float>(*said);
+        } else {
+          warnings.push_back(std::format("settings '{}': anisotropy is a number from 1 to {}; it is left as it was", settings_file.string(), kMostAnisotropy));
+        }
+      }
+      return settings;
+    }
+
     resource_handle upload_texture_data(const std::string& name, const texture_data& data, const texture_settings& settings) {
       OTHER_ASSERT(data.valid(), "upload_texture_data called with invalid texture data for '{}'", name);
       return upload_texture_data(name, glm::ivec2{ data.width, data.height }, data.pixels, settings);
@@ -86,6 +191,8 @@ namespace other {
         .set_generate_mips(settings.mipmaps)
         .set_filter(min_filter_of(settings), settings.mag_filter)
         .set_wrap_mode(settings.wrap_s, settings.wrap_t)
+        .set_content(settings.content)
+        .set_anisotropy(settings.anisotropy)
         .set_data(const_cast<uint8_t*>(pixels.data()), pixels.size());
       text.finalize_texture();
 
@@ -123,6 +230,12 @@ namespace other {
       }
       if (text->get_wrap_s() != settings.wrap_s || text->get_wrap_t() != settings.wrap_t) {
         text->set_wrap_mode(settings.wrap_s, settings.wrap_t);
+      }
+      if (text->get_content() != settings.content) {
+        text->set_content(settings.content);
+      }
+      if (text->get_anisotropy() != settings.anisotropy) {
+        text->set_anisotropy(settings.anisotropy);
       }
       return text->update({ 0, 0, size.x, size.y }, pixels.data(), pixels.size());
     }

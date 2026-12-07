@@ -108,8 +108,29 @@ namespace other {
     return *this;
   }
 
+  texture& texture::bind_for_material(uint32_t slot, bool color_slot) {
+    const bool as_srgb = texture_content == content::COLOR || (texture_content == content::BY_SLOT && color_slot);
+    subsystem<renderer_backend>::get()->api()->bind_texture_resource(handle(), slot, as_srgb);
+    return *this;
+  }
+
   void texture::unbind(uint32_t slot) {
     subsystem<renderer_backend>::get()->api()->unbind_texture_resource(handle(), slot);
+  }
+
+  texture& texture::set_content(content what) {
+    if (what >= content::NUM_CONTENTS) {
+      CORE_LOG_ERROR("Invalid texture content: out of range.");
+    } else {
+      texture_content = what;
+    }
+    return *this;
+  }
+
+  texture& texture::set_anisotropy(float samples) {
+    anisotropy = std::max(samples, 1.f);
+    subsystem<renderer_backend>::get()->api()->set_texture_anisotropy(handle(), anisotropy);
+    return *this;
   }
 
   texture& texture::set_type(tex_type type) {

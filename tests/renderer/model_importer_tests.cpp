@@ -140,6 +140,32 @@ namespace other {
     EXPECT_FALSE(data.materials[0].unlit);
   }
 
+  TEST_F(model_importer_tests, an_image_inside_the_models_file_is_decoded_with_it) {
+    model_import_result result = import(filepath{ "tests/resources/models/embedded-texture.gltf" });
+    ASSERT_TRUE(result.data.has_value()) << result.error;
+
+    /// the material names it by its place among the file's images
+    ASSERT_FALSE(result.data->materials.empty());
+    EXPECT_EQ(result.data->materials[0].base_color_texture, "embedded:0");
+
+    ASSERT_EQ(result.data->embedded_textures.size(), 1u);
+    const texture_importer::texture_data& inside = result.data->embedded_textures[0];
+    ASSERT_TRUE(inside.valid());
+    EXPECT_EQ(inside.width, 2);
+    EXPECT_EQ(inside.height, 2);
+    /// its first row first, as an image's file has it: red, then green
+    ASSERT_EQ(inside.pixels.size(), 16u);
+    EXPECT_EQ(inside.pixels[0], 255);
+    EXPECT_EQ(inside.pixels[1], 0);
+    EXPECT_EQ(inside.pixels[5], 255);
+    EXPECT_EQ(inside.pixels[15], 128);
+
+    /// a model whose images are files of their own carries none
+    model_import_result apart = import(filepath{ "tests/resources/models/textured.gltf" });
+    ASSERT_TRUE(apart.data.has_value()) << apart.error;
+    EXPECT_TRUE(apart.data->embedded_textures.empty());
+  }
+
   TEST_F(model_importer_tests, every_map_of_a_material_and_how_strong_each_is) {
     model_import_result result = import(filepath{ "tests/resources/models/material-maps.gltf" });
     ASSERT_TRUE(result.data.has_value()) << result.error;

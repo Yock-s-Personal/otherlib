@@ -5,6 +5,9 @@
  **/
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <span>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -93,6 +96,86 @@ namespace other {
     EXPECT_EQ(data.pixels[last + 3], 255);
 
     std::error_code ec;
+    std::filesystem::remove(file, ec);
+  }
+
+  TEST_F(texture_importer_tests, an_images_bytes_are_decoded_wherever_they_are) {
+    const filepath file = write_bitmap("in-memory.bmp", 8, 4);
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<uint8_t> bytes{ std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    ASSERT_FALSE(bytes.empty());
+
+    const texture_importer::texture_data data = texture_importer::decode_texture_data(bytes, "in-memory.bmp");
+    ASSERT_TRUE(data.valid());
+    EXPECT_EQ(data.width, 8);
+    EXPECT_EQ(data.height, 4);
+    ASSERT_EQ(data.pixels.size(), 8u * 4u * 4u);
+    EXPECT_EQ(data.pixels[0], 200);
+
+    /// bytes that are no image, and none at all
+    EXPECT_FALSE(texture_importer::decode_texture_data(std::span<const uint8_t>{ bytes }.first(20), "cut short").valid());
+    EXPECT_FALSE(texture_importer::decode_texture_data({}, "nothing").valid());
+  }
+
+  TEST_F(texture_importer_tests, the_settings_beside_an_image_say_how_it_is_sampled) {
+    const filepath file = write_bitmap("with-settings.bmp", 4, 4);
+    filepath beside = file;
+    beside += texture_importer::kTextureSettingsSuffix;
+    const auto write = [&beside](const std::string_view text) {
+      std::ofstream out(beside, std::ios::binary | std::ios::trunc);
+      out << text;
+    };
+    std::error_code ec;
+    std::filesystem::remove(beside, ec);
+
+    /// no file beside it: the defaults, and nothing to say
+    ostd::vector<std::string> warnings;
+    const texture_importer::texture_settings plain = texture_importer::read_texture_settings(file, warnings);
+    EXPECT_TRUE(warnings.empty());
+    EXPECT_EQ(plain.min_filter, texture::filter::LINEAR_MIPMAP_LINEAR);
+    EXPECT_EQ(plain.wrap_s, texture::wrap::REPEAT);
+    EXPECT_TRUE(plain.mipmaps);
+    EXPECT_EQ(plain.content, texture::content::BY_SLOT);
+    EXPECT_FLOAT_EQ(plain.anisotropy, 1.f);
+
+    write("[texture]\nfilter = \"nearest\"\nmipmaps = false\nwrap = \"clamp\"\nkind = \"data\"\nanisotropy = 8\n");
+    const texture_importer::texture_settings said = texture_importer::read_texture_settings(file, warnings);
+    EXPECT_TRUE(warnings.empty()) << (warnings.empty() ? "" : warnings.front());
+    EXPECT_EQ(said.min_filter, texture::filter::NEAREST_MIPMAP_NEAREST);
+    EXPECT_EQ(said.mag_filter, texture::filter::NEAREST);
+    EXPECT_EQ(said.wrap_s, texture::wrap::CLAMP_TO_EDGE);
+    EXPECT_EQ(said.wrap_t, texture::wrap::CLAMP_TO_EDGE);
+    EXPECT_FALSE(said.mipmaps);
+    EXPECT_EQ(said.content, texture::content::DATA);
+    EXPECT_FLOAT_EQ(said.anisotropy, 8.f);
+
+    write("[texture]\nwrap = \"mirror\"\nkind = \"color\"\n");
+    const texture_importer::texture_settings some = texture_importer::read_texture_settings(file, warnings);
+    EXPECT_TRUE(warnings.empty());
+    EXPECT_EQ(some.wrap_s, texture::wrap::MIRRORED_REPEAT);
+    EXPECT_EQ(some.content, texture::content::COLOR);
+    EXPECT_EQ(some.min_filter, texture::filter::LINEAR_MIPMAP_LINEAR);
+
+    /// what it cannot take is told, one line each, and left as it was; the rest is taken
+    write("[texture]\nfilter = \"sharp\"\nmipmaps = \"yes\"\nwrap = 3\nkind = \"data\"\nanisotropy = 64\n");
+    const texture_importer::texture_settings odd = texture_importer::read_texture_settings(file, warnings);
+    EXPECT_EQ(warnings.size(), 4u);
+    EXPECT_EQ(odd.min_filter, texture::filter::LINEAR_MIPMAP_LINEAR);
+    EXPECT_TRUE(odd.mipmaps);
+    EXPECT_EQ(odd.wrap_s, texture::wrap::REPEAT);
+    EXPECT_EQ(odd.content, texture::content::DATA);
+    EXPECT_FLOAT_EQ(odd.anisotropy, 1.f);
+
+    /// a file of another asset's settings, and one that is no toml
+    warnings.clear();
+    write("[audio]\nvolume = 1.0\n");
+    EXPECT_EQ(texture_importer::read_texture_settings(file, warnings).content, texture::content::BY_SLOT);
+    EXPECT_EQ(warnings.size(), 1u);
+    write("this is = not [ toml");
+    EXPECT_EQ(texture_importer::read_texture_settings(file, warnings).content, texture::content::BY_SLOT);
+    EXPECT_EQ(warnings.size(), 2u);
+
+    std::filesystem::remove(beside, ec);
     std::filesystem::remove(file, ec);
   }
 

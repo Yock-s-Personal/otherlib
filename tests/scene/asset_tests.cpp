@@ -48,6 +48,9 @@ namespace other {
   TEST_F(asset_tests, asset_type_from_extension) {
     EXPECT_EQ(asset::get_type_from_extension(".jpg"), asset::TEXTURE);
     EXPECT_EQ(asset::get_type_from_extension(".png"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".jpeg"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".tga"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".bmp"), asset::TEXTURE);
     EXPECT_EQ(asset::get_type_from_extension(".fbx"), asset::MODEL_SOURCE);
     EXPECT_EQ(asset::get_type_from_extension(".obj"), asset::MODEL_SOURCE);
     EXPECT_EQ(asset::get_type_from_extension(".gltf"), asset::MODEL_SOURCE);

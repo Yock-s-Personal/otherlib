@@ -7,6 +7,8 @@
 #define OTHER_RENDERER_GPU_RESOURCE_TEXTURE_IMPORTER_HPP
 
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "core/defines.hpp"
 
@@ -26,16 +28,30 @@ namespace other {
       bool valid() const { return width > 0 && height > 0 && !pixels.empty(); }
     };
 
-    /// how a texture is sampled. a file's texture gets these as they stand
+    /// how a texture is sampled. a file's texture gets these as they stand, but for what
+    ///  the settings beside it say
     struct texture_settings {
       texture::filter min_filter = texture::filter::LINEAR_MIPMAP_LINEAR;
       texture::filter mag_filter = texture::filter::LINEAR;
       texture::wrap wrap_s = texture::wrap::REPEAT;
       texture::wrap wrap_t = texture::wrap::REPEAT;
       bool mipmaps = true;
+      /// a colour or plain numbers, where the slot it is bound at is not to say
+      texture::content content = texture::content::BY_SLOT;
+      float anisotropy = 1.f;
     };
 
+    /// a texture's settings are beside its image under the image's whole name and this
+    constexpr inline std::string_view kTextureSettingsSuffix = ".odecl.toml";
+    constexpr inline float kMostAnisotropy = 16.f;
+
     texture_data load_texture_data(const filepath& file_path);
+    /// an image file's bytes, wherever they are: a model's file carries its own. what is
+    ///  named in the error when they are no image
+    texture_data decode_texture_data(const std::span<const uint8_t> bytes, const std::string_view what);
+    /// the settings beside an image, or the defaults where there is no such file. what
+    ///  could not be taken is told in warnings and left as it was
+    texture_settings read_texture_settings(const filepath& image_file, ostd::vector<std::string>& warnings);
     resource_handle upload_texture_data(const std::string& name, const texture_data& data, const texture_settings& settings = {});
     /// pixels are rgba8, row by row
     resource_handle upload_texture_data(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_settings& settings = {});

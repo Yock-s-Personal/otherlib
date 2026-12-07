@@ -67,6 +67,8 @@ struct param {
 struct slot {
   text uniform
   int  unit
+  # a colour, which its image holds as sRGB. false: plain numbers (a normal, roughness)
+  bool color = false
 }
 
 # what every material is packed into for this pipeline's shaders

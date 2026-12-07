@@ -294,6 +294,7 @@ namespace other {
         slot.name = part.name;
         slot.uniform = text_of(part, "uniform");
         slot.unit = static_cast<uint32_t>(integer_of(part, "unit"));
+        slot.color = truth_of(part, "color", false);
       }
       if (!state.errors.empty()) {
         return;

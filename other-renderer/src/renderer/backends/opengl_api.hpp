@@ -75,8 +75,9 @@ namespace other {
     void finalize_shader(const resource_handle& handle) override;
     void dispatch_shader(const resource_handle& handle, const glm::ivec3& group_dims, shader::compute_barrier_type barrier_type) override;
 
-    void bind_texture_resource(const resource_handle& handle, uint32_t index) override;
+    void bind_texture_resource(const resource_handle& handle, uint32_t index, bool as_srgb) override;
     void unbind_texture_resource(const resource_handle& handle, uint32_t index) override;
+    void set_texture_anisotropy(const resource_handle& handle, float samples) override;
     void set_texture_filter(const resource_handle& handle, texture::filter min_filter, texture::filter mag_filter) override;
     void set_texture_wrap_mode(const resource_handle& handle, texture::wrap wrap_s, texture::wrap wrap_t = texture::wrap::CLAMP_TO_EDGE, texture::wrap wrap_r = texture::wrap::CLAMP_TO_EDGE) override;
     void upload_texture(const resource_handle& handle, texture::tex_type type, texture::format format, uint32_t mip_levels, bool generate_mipmaps, const glm::ivec2& img_size, uint32_t depth, void* data, size_t data_size) override;
@@ -152,6 +153,12 @@ namespace other {
     ostd::map<uniform_key, kept_uniform> shader_uniforms;
 
     ostd::map<natural_t, texture> texture_resources;
+    /// a second view of a texture's storage that reads it as sRGB, made when the texture
+    ///  is first bound as a colour. 0: it can have none (not rgba8, or not flat)
+    ostd::map<natural_t, uint32_t> srgb_views;
+    uint32_t srgb_view_of(natural_t id, uint32_t texture_id, const texture& text);
+    /// a view samples by its own settings, so one made before they changed is let go
+    void drop_srgb_view(natural_t id);
     ostd::map<natural_t, cube_map> cube_map_resources;
     ostd::map<natural_t, std::array<uint32_t, cube_map::kCubeFaces>> cube_map_faces;
 

@@ -3,6 +3,7 @@
  **/
 #include "asset/asset_pipeline.hpp"
 
+#include <charconv>
 #include <filesystem>
 
 #include "core/job_system.hpp"
@@ -344,6 +345,7 @@ namespace other {
       const filepath source_path = made ? asset_ptr->virtual_path : asset_ptr->absolute_path;
       texture_importer::texture_data data;
       texture_importer::texture_settings settings;
+      ostd::vector<std::string> warnings;
       ostd::vector<natural_t> dependencies = {};
       if (made) {
         texture_pipeline* made_by = reinterpret_cast<texture_pipeline*>(pipeline);
@@ -367,9 +369,10 @@ namespace other {
             .priority = job::priority::LOW,
             .thread_affinity = job::affinity::WORKER_THREAD,
           },
-          [&data, source_path]() {
+          [&data, &settings, &warnings, source_path]() {
             /// local to this coroutine; the upload job depends on this one, so no concurrent access
             data = texture_importer::load_texture_data(source_path);
+            settings = texture_importer::read_texture_settings(source_path, warnings);
           });
         dependencies.push_back(decode_job->id);
       }
@@ -381,8 +384,11 @@ namespace other {
           /// gpu upload must happen on the thread owning the gl context
           .thread_affinity = job::affinity::MAIN_THREAD,
         },
-        [asset_ptr, d = &data, s = &settings, source_path]() {
+        [asset_ptr, d = &data, s = &settings, w = &warnings, source_path]() {
           OTHER_ASSERT(asset_ptr != nullptr, "Asset pointer is null in upload texture job");
+          for (const std::string& warning : *w) {
+            CORE_LOG_WARN("texture '{}': {}", source_path.string(), warning);
+          }
           if (!d->valid()) {
             throw std::runtime_error(std::format("Failed to decode texture asset: {}", source_path.string()));
           }
@@ -569,12 +575,33 @@ namespace other {
 
     /// promotes the importer's value-sets to plain materials owned by the model_source (derived
     ///  data, not assets/files); gltf textures are resolver-declared (dedupes), legacy formats get a lazy kick-off here
-    static ostd::vector<material> build_imported_materials(const model_data& data, asset* asset_ptr, asset_handler* handler) {
+    static ostd::vector<material> build_imported_materials(const model_data& data, std::span<texture_importer::texture_data> inside, asset* asset_ptr, asset_handler* handler) {
       PROFILE_SECTION("build_imported_materials");
       ostd::vector<material> out;
       if (data.materials.empty()) {
         return out;
       }
+
+      /// a texture the model's file carries is made once, as an asset in memory named
+      ///  after the model, and is every material's that names it. 0: it could not be made
+      ostd::vector<natural_t> made(inside.size(), 0);
+      const auto embedded = [&](const std::string_view authored) -> natural_t {
+        const std::string_view digits = authored.substr(authored.find(':') + 1);
+        size_t at = 0;
+        if (std::from_chars(digits.data(), digits.data() + digits.size(), at).ec != std::errc{} || at >= inside.size()) {
+          return 0;
+        }
+        if (made[at] != 0 || !inside[at].valid()) {
+          return made[at];
+        }
+        const std::string name = std::format("{}-{:08x}-texture-{}", data.name, asset_ptr->path_hash & 0xffffffffu, at);
+        if (handler->add_texture_asset(name, { inside[at].width, inside[at].height }, inside[at].pixels, {}) != 0) {
+          made[at] = FNV(handler->memory_asset_path(asset::type::TEXTURE, name));
+        }
+        /// the asset has its own copy of the pixels
+        inside[at].pixels = {};
+        return made[at];
+      };
 
       auto* fs = subsystem<file_system>::get();
       out.reserve(data.materials.size());
@@ -604,7 +631,14 @@ namespace other {
             return;
           }
           if (authored.starts_with("embedded:")) {
-            CORE_LOG_WARN("model '{}': embedded texture '{}' is not supported yet; slot binds a 1x1 fallback", asset_ptr->load_path.string(), authored);
+            const natural_t texture_hash = embedded(authored);
+            if (texture_hash == 0) {
+              CORE_LOG_WARN("model '{}': the texture inside it that '{}' names is not there or is no image; slot binds a 1x1 fallback", asset_ptr->load_path.string(), authored);
+              return;
+            }
+            const natural_t hash = FNV(slot_name);
+            mat.texture_paths[hash] = authored;
+            mat.texture_hashes[hash] = texture_hash;
             return;
           }
           filepath abs = resolve_relative(asset_ptr->absolute_path, authored);
@@ -691,8 +725,11 @@ namespace other {
                                                  r->error.empty() ? "model data invalid" : r->error));
           }
 
+          /// decoded pixels are not kept with the model: its materials' textures take them
+          ostd::vector<texture_importer::texture_data> inside = std::move(r->data->embedded_textures);
+          r->data->embedded_textures.clear();
           ref<model_source> src = make_ref<model_source>(std::move(*r->data));
-          src->set_imported_materials(build_imported_materials(src->source_data(), asset_ptr, handler));
+          src->set_imported_materials(build_imported_materials(src->source_data(), inside, asset_ptr, handler));
 
           renderer_backend* renderer = subsystem<renderer_backend>::get();
           renderer->upload_model(*src);

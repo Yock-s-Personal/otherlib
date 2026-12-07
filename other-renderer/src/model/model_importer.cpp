@@ -516,7 +516,7 @@ namespace other {
       }
     }
 
-    std::string texture_path(const aiMaterial* ai_material, std::initializer_list<aiTextureType> candidates) {
+    std::string texture_path(const aiScene* scene, const aiMaterial* ai_material, std::initializer_list<aiTextureType> candidates) {
       for (aiTextureType type : candidates) {
         if (ai_material->GetTextureCount(type) == 0) {
           continue;
@@ -532,7 +532,11 @@ namespace other {
           continue;
         }
 
-        /// '*N' references a texture embedded in the file (common in .glb)
+        /// a texture the file carries inside it (common in .glb), named by its place
+        ///  ('*N') or by the name of the file it was
+        if (const auto [inside, at] = scene->GetEmbeddedTextureAndIndex(result.c_str()); inside != nullptr && at >= 0) {
+          return std::format("embedded:{}", at);
+        }
         if (result.front() == '*') {
           return std::format("embedded:{}", result.substr(1));
         }
@@ -540,6 +544,37 @@ namespace other {
       }
 
       return {};
+    }
+
+    /// pass 5a - the images the file carries, decoded here so the main thread only uploads them
+    void process_assimp_textures(const aiScene* scene, model_data& data) {
+      PROFILE_SECTION("model_importer::import_assimp--process-textures");
+
+      data.embedded_textures.resize(scene->mNumTextures);
+      for (uint32_t i = 0; i < scene->mNumTextures; ++i) {
+        const aiTexture* inside = scene->mTextures[i];
+        /// an image file's bytes, mWidth of them
+        if (inside->mHeight == 0) {
+          const std::span<const uint8_t> bytes{ reinterpret_cast<const uint8_t*>(inside->pcData), inside->mWidth };
+          data.embedded_textures[i] = texture_importer::decode_texture_data(bytes, std::format("{} (texture {} inside it)", data.name, i));
+          continue;
+        }
+
+        /// or its pixels as they are
+        texture_importer::texture_data& made = data.embedded_textures[i];
+        made.width = static_cast<int32_t>(inside->mWidth);
+        made.height = static_cast<int32_t>(inside->mHeight);
+        made.source_channels = 4;
+        const size_t count = static_cast<size_t>(inside->mWidth) * inside->mHeight;
+        made.pixels.resize(count * 4);
+        for (size_t at = 0; at < count; ++at) {
+          const aiTexel& texel = inside->pcData[at];
+          made.pixels[at * 4 + 0] = texel.r;
+          made.pixels[at * 4 + 1] = texel.g;
+          made.pixels[at * 4 + 2] = texel.b;
+          made.pixels[at * 4 + 3] = texel.a;
+        }
+      }
     }
 
     /// pass 5 - import-side material handoff; texture paths stay relative to the model file's directory
@@ -577,12 +612,12 @@ namespace other {
           mat.metalness = 0.f;
         }
 
-        mat.base_color_texture = texture_path(ai_material, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE });
-        mat.normal_texture = texture_path(ai_material, { aiTextureType_NORMALS, aiTextureType_HEIGHT });
-        mat.metallic_roughness_texture = texture_path(ai_material, { aiTextureType_METALNESS, aiTextureType_DIFFUSE_ROUGHNESS, aiTextureType_UNKNOWN });
-        mat.emissive_texture = texture_path(ai_material, { aiTextureType_EMISSIVE });
+        mat.base_color_texture = texture_path(scene, ai_material, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE });
+        mat.normal_texture = texture_path(scene, ai_material, { aiTextureType_NORMALS, aiTextureType_HEIGHT });
+        mat.metallic_roughness_texture = texture_path(scene, ai_material, { aiTextureType_METALNESS, aiTextureType_DIFFUSE_ROUGHNESS, aiTextureType_UNKNOWN });
+        mat.emissive_texture = texture_path(scene, ai_material, { aiTextureType_EMISSIVE });
         /// glTF's occlusion map is handed over as a lightmap
-        mat.occlusion_texture = texture_path(ai_material, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP });
+        mat.occlusion_texture = texture_path(scene, ai_material, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP });
 
         /// each stays at 1 where the file has no such number
         float said = 1.f;
@@ -838,6 +873,7 @@ namespace other {
       map_accepted_meshes(ctx);
       process_assimp_meshes(ctx, bctx, data);
       process_assimp_nodes(ctx, bctx, data);
+      process_assimp_textures(scene, data);
       process_assimp_materials(scene, data);
       process_assimp_animations(ctx, data);
 

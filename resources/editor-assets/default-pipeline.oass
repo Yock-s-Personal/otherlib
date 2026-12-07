@@ -140,9 +140,9 @@ pipeline default-instancing {
     param alpha_mode         { type = int    default = 0 }
     param two_sided          { type = bool   default = false }
     param unlit              { type = bool   default = false }
-    slot base_color         { uniform = "OE_mat_base_color_map"          unit = 8 }
+    slot base_color         { uniform = "OE_mat_base_color_map"          unit = 8   color = true }
     slot normal             { uniform = "OE_mat_normal_map"              unit = 9 }
-    slot emissive           { uniform = "OE_mat_emissive_map"            unit = 10 }
+    slot emissive           { uniform = "OE_mat_emissive_map"            unit = 10  color = true }
     # roughness in green and metalness in blue, as glTF packs them
     slot metallic_roughness { uniform = "OE_mat_metallic_roughness_map"  unit = 11 }
     # in red

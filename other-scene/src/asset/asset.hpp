@@ -172,10 +172,13 @@ namespace other {
     asset_name{ "empty", "Empty" },
   };
 
-  constexpr inline size_t kNumAssetExtensions = 29;
+  constexpr inline size_t kNumAssetExtensions = 32;
   constexpr inline std::array<std::string_view, kNumAssetExtensions> kFileExtensions = {
-    ".jpg",  // TEXTURE
-    ".png",  // TEXTURE
+    ".jpg",   // TEXTURE
+    ".jpeg",  // TEXTURE
+    ".png",   // TEXTURE
+    ".tga",   // TEXTURE
+    ".bmp",   // TEXTURE
 
     ".fbx",   // MODEL_SOURCE
     ".obj",   // MODEL_SOURCE
@@ -224,7 +227,10 @@ namespace other {
   constexpr inline std::array<asset_extension, kNumAssetExtensions> kAssetExtensions{
     {
       { asset::TEXTURE, ".jpg" },
+      { asset::TEXTURE, ".jpeg" },
       { asset::TEXTURE, ".png" },
+      { asset::TEXTURE, ".tga" },
+      { asset::TEXTURE, ".bmp" },
 
       { asset::MODEL_SOURCE, ".fbx" },
       { asset::MODEL_SOURCE, ".obj" },

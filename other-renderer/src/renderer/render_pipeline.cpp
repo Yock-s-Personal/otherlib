@@ -297,7 +297,7 @@ namespace other {
         const bool normal_slot = slot.name == "normal";
         handle = backend->get_fallback_texture(normal_slot ? renderer_backend::fallback_texture::FLAT_NORMAL : renderer_backend::fallback_texture::WHITE);
       }
-      renderer_ptr->get_resource<texture>(handle).bind(slot.unit);
+      renderer_ptr->get_resource<texture>(handle).bind_for_material(slot.unit, slot.color);
     }
   }
 

@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include "gpu_resource/material.hpp"
+#include "gpu_resource/texture_importer.hpp"
 #include "model/animation_clip.hpp"
 #include "model/skeleton.hpp"
 #include "model/vertex.hpp"
@@ -53,6 +54,9 @@ namespace other {
     ostd::vector<mesh_node> nodes;
 
     ostd::vector<imported_material> materials;
+    /// the images the file carries inside it, decoded. a material names one as
+    ///  "embedded:N", N its place here; one that is no image is left empty
+    ostd::vector<texture_importer::texture_data> embedded_textures;
     /// a mesh a script made in parts: the asset id of each submesh's material, 0 for
     ///  none. empty for a model from a file, whose materials are its own
     ostd::vector<natural_t> submesh_material_assets;

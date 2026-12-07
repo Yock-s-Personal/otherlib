@@ -19,6 +19,7 @@
 
 #include "object/animation_component.hpp"
 #include "object/audio_source_component.hpp"
+#include "object/camera_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/render_component.hpp"
@@ -246,6 +247,42 @@ name = "Box"
         EXPECT_EQ(doc.objects[i].components[c].key_hash, doc2.objects[i].components[c].key_hash);
         EXPECT_EQ(doc.objects[i].components[c].payload, doc2.objects[i].components[c].payload) << doc.objects[i].name;
       }
+    }
+  }
+
+  TEST_F(scene_serializer_tests, a_camera_read_and_written_again_and_again_is_written_the_same) {
+    scene_document doc = {};
+    {
+      scene source("Camera Source");
+      scene_object& eye = source.create_object("Eye");
+      source.add_component<camera_component>(&eye);
+      camera& made = source.get_component<camera_component>(&eye)->camera;
+      made.position = { 0.f, 2.2f, 7.5f };
+      made.direction = { 0.f, -0.20791028f, -0.978148f };
+      /// angles as a file has them that no look made
+      made.euler_angles = { 12.f, 0.f, 0.f };
+      doc = capture_scene(source, default_codec_services());
+    }
+
+    /// each read is a look the same way: after the first, nothing of the camera changes
+    for (int32_t round = 0; round < 4; ++round) {
+      scene target(std::format("Camera Target {}", round));
+      instantiate_scene(target, doc, default_codec_services());
+      scene_object* eye = target.find_object("Eye");
+      ASSERT_NE(eye, nullptr);
+      const camera& read = target.get_component<camera_component>(eye)->camera;
+      EXPECT_NEAR(read.yaw(), -90.f, 1e-3f);
+      EXPECT_NEAR(read.pitch(), -12.f, 1e-3f);
+
+      const scene_document next = capture_scene(target, default_codec_services());
+      ASSERT_EQ(next.objects.size(), 1u);
+      ASSERT_EQ(next.objects[0].components.size(), doc.objects[0].components.size());
+      if (round > 0) {
+        for (size_t c = 0; c < next.objects[0].components.size(); ++c) {
+          EXPECT_EQ(next.objects[0].components[c].payload, doc.objects[0].components[c].payload) << "round " << round;
+        }
+      }
+      doc = next;
     }
   }
 

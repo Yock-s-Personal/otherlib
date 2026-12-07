@@ -106,6 +106,16 @@ namespace other {
     return to_mount_qualified(abs);
   }
 
+  std::string rename_from_working_directory(const std::string_view written) {
+    /// no file is looked for unless the path is written that way: every object made from a
+    ///  document comes through here
+    if (!written.starts_with(file_system::kCwd) || !written.substr(file_system::kCwd.size()).starts_with(file_system::kPathSeparator)) {
+      return std::string{ written };
+    }
+    const asset_path found = find_asset_path(written);
+    return found.found() ? to_saved_asset_path(found.resolved) : std::string{ written };
+  }
+
   asset_path resolve_asset_path(const std::string_view raw, const filepath& referencing_file) {
     asset_path result = find_asset_path(raw, referencing_file);
     if (!result.problem.empty()) {

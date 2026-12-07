@@ -215,4 +215,29 @@ namespace other {
     EXPECT_EQ(virtualize(temp_root / "sub" / "deep" / "leaf.lua"), "fstest/sub/deep/leaf.lua");
   }
 
+  TEST_F(filesystem_tests, a_path_written_through_the_working_directory_is_named_again_from_its_file) {
+    asio::io_context io;
+    event_system events{ io };
+    auto* fs = mounted_fs(events, temp_root, kMountName);
+    const filepath project_folder = temp_root / "sub";
+    mount_again(fs, file_system::kCwd, project_folder);
+    mount_again(fs, file_system::kEngineMount, temp_root / "sub" / "deep");
+    ASSERT_NE(fs->mount_directory("game", project_folder, mount_scope::PROJECT), nullptr);
+
+    /// what an editor in the project's own folder wrote before the project's mount named its files
+    EXPECT_EQ(rename_from_working_directory("cwd://nested.txt"), "game://nested.txt");
+    EXPECT_EQ(rename_from_working_directory("cwd://deep/leaf.lua"), "engine://leaf.lua");
+    /// one that leads to no file, and one written any other way, is left as it is
+    EXPECT_EQ(rename_from_working_directory("cwd://gone.txt"), "cwd://gone.txt");
+    EXPECT_EQ(rename_from_working_directory("game://nested.txt"), "game://nested.txt");
+    EXPECT_EQ(rename_from_working_directory("nested.txt"), "nested.txt");
+    EXPECT_EQ(rename_from_working_directory("cwdish://nested.txt"), "cwdish://nested.txt");
+    EXPECT_EQ(rename_from_working_directory(""), "");
+
+    /// a file only the working directory holds keeps the one name it has
+    fs->unmount("game");
+    fs->unmount(kMountName);
+    EXPECT_EQ(rename_from_working_directory("cwd://nested.txt"), "cwd://nested.txt");
+  }
+
 }  // namespace other

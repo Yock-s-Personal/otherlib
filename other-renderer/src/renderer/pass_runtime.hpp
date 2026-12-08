@@ -31,6 +31,8 @@ namespace other {
     bool sun_shadow = false;
     /// it draws the lamps' shadow maps: run once a lamp that has one, each into its part
     bool light_shadow = false;
+    /// it makes the sky's light: run when the sky is another one, and not otherwise
+    bool sky_light = false;
   };
 
 }  // namespace other

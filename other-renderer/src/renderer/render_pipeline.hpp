@@ -18,6 +18,7 @@
 #include "renderer/render_graph.hpp"
 #include "renderer/resource_tag.hpp"
 #include "renderer/shadow_cascades.hpp"
+#include "renderer/sky_light.hpp"
 
 namespace other {
 
@@ -182,6 +183,11 @@ namespace other {
     std::array<culled_draws, kMostLightShadowMaps> culled_lights;
     /// which lights reach each part of this view, as the shading reads them
     light_lists lights_by_cell;
+    /// whether a pass of this pipeline makes the sky's light (a file written before there
+    ///  was one has none, and is lit by the sky's three colours summed), and the sky it
+    ///  was last made from
+    bool makes_sky_light = false;
+    opt<sky_light_source> sky_light_made;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

@@ -48,6 +48,9 @@ pipeline default-instancing {
   texture voxel_texture        volume rgba16f [128, 128, 128]
   texture environment_map      volume rgba16f [64, 64, 64]
   texture environment_map_prev volume rgba16f [64, 64, 64]
+  # the sky's light, laid flat as the sky's picture is: seven blurs of the sky, as a surface
+  # of a roughness mirrors it, and last the light from all round (renderer/sky_light.hpp)
+  texture sky_light            volume rgba16f [128, 64, 8]
   texture shaded_texture       flat   rgba16f
   # the see-through surfaces, summed: their weighted colour, and how much they cover between them
   texture transparent_color_texture flat rgba16f
@@ -91,6 +94,7 @@ pipeline default-instancing {
     fragment = "engine://resources/basic-shadow-map.frag"
   }
   shader environment_map_pass { compute = "engine://resources/basic-environment-map.comp" }
+  shader sky_light_shader { compute = "engine://resources/sky-light.comp" }
   shader shading_pass_shader {
     vertex = "engine://resources/basic-shading.vert"
     fragment = "engine://resources/basic-shading.frag"
@@ -303,6 +307,19 @@ pipeline default-instancing {
     write environment_map               { as = "OE_env_cubemap"  at = 0 }
   }
 
+  # made from the sky's picture, or from its three colours: run when the sky is another
+  # one, not each frame
+  pass sky-light-pass {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [8, 4, 8]
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_light                     { as = "OE_sky_light_out"  at = 0 }
+  }
+
   pass shading-pass {
     type = render
     shader = shading_pass_shader
@@ -319,6 +336,7 @@ pipeline default-instancing {
     read  environment_map    { as = "OE_env_cubemap"     at = 6 }
     read  emissive_texture   { as = "OE_gbuff_emissive"  at = 7 }
     read  light_shadow_map   { as = "OE_light_shadow_map"  at = 8 }
+    read  sky_light          { as = "OE_sky_light"       at = 9 }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
@@ -388,6 +406,7 @@ pipeline default-instancing {
     read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
     read  environment_map    { as = "OE_env_cubemap"  at = 2 }
     read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
+    read  sky_light          { as = "OE_sky_light"    at = 4 }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }

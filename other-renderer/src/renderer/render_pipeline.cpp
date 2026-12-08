@@ -515,6 +515,8 @@ namespace other {
     } else {
       sky = backend->get_fallback_texture(renderer_backend::fallback_texture::WHITE);
     }
+    const sky_light_source sky_source = sky_light_source_of(frame_render_data->simulation_environment, sky_picture.x > 0.f ? sky.id : 0);
+    bool made_sky_light = false;
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -534,6 +536,10 @@ namespace other {
       const render_graph::pass_executor& exec = exec_itr->second;
 
       if (runtime.idle != nullptr && runtime.idle(*frame_render_data)) {
+        continue;
+      }
+      /// the sky's light is as it was made while the sky is the one it was made from
+      if (runtime.sky_light && sky_light_made.has_value() && *sky_light_made == sky_source) {
         continue;
       }
 
@@ -599,6 +605,7 @@ namespace other {
             .set_uniform("OE_light_grid_view", lights_by_cell.to_view)
             .set_uniform("OE_sky_map", static_cast<int32_t>(kSkyTextureUnit))
             .set_uniform("OE_sky_picture", sky_picture)
+            .set_uniform("OE_sky_light_made", makes_sky_light ? 1.f : 0.f)
             .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
         }
 
@@ -615,7 +622,12 @@ namespace other {
         }
         n.end_pass(renderer_ptr);
       }
+      if (runtime.sky_light) {
+        sky_light_made = sky_source;
+        made_sky_light = true;
+      }
     }
+    OTHER_STAT_COUNT("draw.sky-lights-made", made_sky_light ? 1 : 0);
   }
 
   shadow_cascades render_pipeline::sun_cascades(const render_data& data) const {
@@ -972,6 +984,9 @@ namespace other {
   void render_pipeline::build_pass_runtimes() {
     PROFILE_SECTION("render_pipeline::build_pass_runtimes");
     pass_runtimes.clear();
+    /// the textures are new ones: the sky's light is made again
+    makes_sky_light = false;
+    sky_light_made.reset();
 
     for (const auto& pass_def : definition.passes) {
       natural_t pass_name_hash = FNV(pass_def.name);
@@ -996,6 +1011,8 @@ namespace other {
       runtime.cull = pass_cull_volume(definition, pass_def, renderer_ptr->get_executor_registry().find_cull_volume(pass_def.executor.name));
       runtime.sun_shadow = writes_sun_shadow_map(definition, pass_def);
       runtime.light_shadow = writes_light_shadow_map(definition, pass_def);
+      runtime.sky_light = writes_sky_light(definition, pass_def);
+      makes_sky_light = makes_sky_light || runtime.sky_light;
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }

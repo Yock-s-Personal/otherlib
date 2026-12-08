@@ -39,14 +39,34 @@ vec3 oe_sky_color(vec3 dir, float spread) {
 uniform sampler2D OE_sky_map;
 uniform vec4 OE_sky_picture;
 
-vec3 oe_sky_picture(vec3 dir) {
+/// where a direction is in a picture of the whole sky: x across from 0 to 1, y down from
+/// straight up. turn is how far the picture is turned about up, in radians
+vec2 oe_sky_place(vec3 dir, float turn) {
   vec3 d = normalize(dir);
-  vec2 at = vec2((atan(d.z, d.x) + OE_sky_picture.y) / 6.28318530718 + 0.75, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
-  /// its top and bottom rows are not blended with each other
-  float edge = 0.5 / float(textureSize(OE_sky_map, 0).y);
-  at.y = clamp(at.y, edge, 1.0 - edge);
-  return textureLod(OE_sky_map, at, OE_sky_picture.w).rgb * OE_sky_picture.z;
+  /// straight up and down have no way round
+  float about = abs(d.x) + abs(d.z) > 1e-6 ? atan(d.z, d.x) : 0.0;
+  return vec2(fract((about + turn) / 6.28318530718 + 0.75), acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
 }
+
+/// the picture at a place of it, as it is before it is dimmed. level is how coarse it is
+/// read: 0 is the picture, each one more twice as coarse
+vec3 oe_sky_picture_at(vec2 place, float level) {
+  /// its top and bottom rows are not blended with each other
+  float edge = min(0.5 * exp2(level) / float(textureSize(OE_sky_map, 0).y), 0.5);
+  place.y = clamp(place.y, edge, 1.0 - edge);
+  return textureLod(OE_sky_map, place, level).rgb;
+}
+
+vec3 oe_sky_picture(vec3 dir) {
+  return oe_sky_picture_at(oe_sky_place(dir, OE_sky_picture.y), OE_sky_picture.w) * OE_sky_picture.z;
+}
+
+/// the sky's light as the pipeline keeps it (sky-light.comp writes it, scene-lighting.glsl
+/// reads it): the sky laid flat as its picture is, each slice more blurred than the one
+/// before, as a surface of a roughness from this to 1 mirrors it, and in the last slice the
+/// light from all round. a smoother surface mirrors the sky itself. kSkyLightSmoothest
+/// (renderer/sky_light.hpp)
+const float OE_SKY_SMOOTHEST = 0.25;
 
 /// the sky as the background shows it: its picture, or its colour and the sun's disk with
 /// its glare. a picture has its own sun in it

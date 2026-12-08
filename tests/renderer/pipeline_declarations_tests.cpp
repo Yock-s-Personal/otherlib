@@ -5,6 +5,7 @@
 #include <fstream>
 
 #include "renderer/renderer.hpp"
+#include "renderer/sky_light.hpp"
 
 #include "render/pipeline_declarations.hpp"
 
@@ -131,6 +132,47 @@ namespace other {
     filepath sandbox;
   };
 
+  /// the pipeline's file gives the sky's light its size, and the shaders its slices
+  TEST_F(pipeline_declarations_tests, the_skys_light_is_kept_at_the_size_the_engine_says) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto kept = std::ranges::find_if(declared.textures, [](const pipeline_texture_definition& made) -> bool { return made.name == "sky_light"; });
+    ASSERT_NE(kept, declared.textures.end());
+    EXPECT_EQ(kept->type, texture::tex_type::TEXTURE_3D);
+    EXPECT_FALSE(kept->use_window_size);
+    EXPECT_EQ(kept->fixed_size, glm::ivec2(kSkyLightAcross, kSkyLightDown));
+    EXPECT_EQ(kept->depth, kSkyLightSlices);
+    EXPECT_EQ(kept->format, texture::format::RGBA16F);
+  }
+
+  TEST_F(pipeline_declarations_tests, the_skys_light_is_made_again_when_its_picture_or_a_colour_is_another) {
+    gpu::simulation_environment_buffer sky;
+    const sky_light_source colours = sky_light_source_of(sky, 0);
+    EXPECT_EQ(colours, sky_light_source_of(sky, 0));
+
+    /// the sun is not in it: the sun lights by itself
+    gpu::simulation_environment_buffer other_sun = sky;
+    other_sun.sun_direction = glm::vec4(0.f, 1.f, 0.f, 0.1f);
+    other_sun.sun_color = glm::vec4(1.f, 0.f, 0.f, 9.f);
+    EXPECT_EQ(colours, sky_light_source_of(other_sun, 0));
+
+    gpu::simulation_environment_buffer other_ground = sky;
+    other_ground.ground_color.g += 0.25f;
+    EXPECT_NE(colours, sky_light_source_of(other_ground, 0));
+    gpu::simulation_environment_buffer other_zenith = sky;
+    other_zenith.zenith_color.r += 0.25f;
+    EXPECT_NE(colours, sky_light_source_of(other_zenith, 0));
+    gpu::simulation_environment_buffer other_horizon = sky;
+    other_horizon.horizon_color.b -= 0.25f;
+    EXPECT_NE(colours, sky_light_source_of(other_horizon, 0));
+
+    /// a picture is another sky, and so is another picture
+    const sky_light_source picture = sky_light_source_of(sky, 7);
+    EXPECT_NE(colours, picture);
+    EXPECT_NE(picture, sky_light_source_of(sky, 8));
+    /// under a picture the colours are not drawn, so one changing makes nothing again
+    EXPECT_EQ(picture, sky_light_source_of(other_ground, 7));
+  }
+
   TEST_F(pipeline_declarations_tests, the_default_pipeline_is_read_whole) {
     /// through the renderer's own reader, as the asset handler reads it
     const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
@@ -141,9 +183,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 22u);
-    EXPECT_EQ(declared.shaders.size(), 17u);
-    EXPECT_EQ(declared.passes.size(), 17u);
+    EXPECT_EQ(declared.textures.size(), 23u);
+    EXPECT_EQ(declared.shaders.size(), 18u);
+    EXPECT_EQ(declared.passes.size(), 18u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -204,6 +246,8 @@ namespace other {
       EXPECT_EQ(pass.iterations_per_frame, pass.name == "shadow-map-pass" ? 4u : 1u) << pass.name;
       /// and the one that draws the lamps' maps once a lamp that has one
       EXPECT_EQ(writes_light_shadow_map(declared, pass), pass.name == "light-shadow-pass") << pass.name;
+      /// and one makes the sky's light, when the sky is another one
+      EXPECT_EQ(writes_sky_light(declared, pass), pass.name == "sky-light-pass") << pass.name;
 
       /// and every pass that is given the frame's instances is given what its view draws of them
       const auto binds = [&pass](const natural_t tag) -> bool {
@@ -239,7 +283,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 21);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 22);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -301,7 +345,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 21);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 22);
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
@@ -310,7 +354,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 16);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 17);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

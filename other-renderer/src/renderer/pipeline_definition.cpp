@@ -57,6 +57,10 @@ namespace other {
     return writes_what_is_read_as(pipeline, pass, "OE_light_shadow_map");
   }
 
+  bool writes_sky_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
+    return writes_what_is_read_as(pipeline, pass, "OE_sky_light");
+  }
+
   executor_type executor_type_from_string(const std::string_view str) {
     natural_t hash = FNV(str);
     switch (hash) {

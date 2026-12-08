@@ -197,6 +197,9 @@ namespace other {
       }
       EXPECT_EQ(against, expected) << pass.name;
       tested += against != cull_against::NOTHING ? 1 : 0;
+      /// the pass that draws the sun's shadow map is run once a cascade, and no other is
+      EXPECT_EQ(writes_sun_shadow_map(declared, pass), pass.name == "shadow-map-pass") << pass.name;
+      EXPECT_EQ(pass.iterations_per_frame, pass.name == "shadow-map-pass" ? 4u : 1u) << pass.name;
 
       /// and every pass that is given the frame's instances is given what its view draws of them
       const auto binds = [&pass](const natural_t tag) -> bool {
@@ -217,6 +220,7 @@ namespace other {
         EXPECT_EQ(pass_cull_volume(old, pass), cull_against::NOTHING);
       } else if (pass.name == "shadow-map-pass") {
         EXPECT_EQ(pass_cull_volume(old, pass), cull_against::SUN_SHADOW);
+        EXPECT_TRUE(writes_sun_shadow_map(old, pass));
       } else if (pass.name == "transparent-pass") {
         EXPECT_EQ(pass_cull_volume(old, pass), cull_against::VIEW);
       }

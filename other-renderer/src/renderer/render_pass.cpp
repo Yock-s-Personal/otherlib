@@ -11,17 +11,19 @@
 
 namespace other {
 
-  void render_pass::bind_pass(renderer* renderer_ptr) {
+  void render_pass::bind_pass(renderer* renderer_ptr, bool clear) {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer pointer must not be null.");
     PROFILE_SECTION("render_pass::bind_pass");
 
     if (framebuffer_handle.has_value()) {
-      renderer_ptr->get_resource<framebuffer>(*framebuffer_handle).bind(!override_fb_clear);
+      renderer_ptr->get_resource<framebuffer>(*framebuffer_handle).bind(clear && !override_fb_clear);
     }
 
     if (pass_type != render_pass::COMPUTE_PASS && (!framebuffer_handle.has_value() || override_fb_clear)) {
       renderer_ptr->rendering()->api()->set_viewport(0, 0, renderer_ptr->get_window_size().x, renderer_ptr->get_window_size().y);
-      renderer_ptr->rendering()->api()->clear_viewport(clear_color, clear_flags);
+      if (clear) {
+        renderer_ptr->rendering()->api()->clear_viewport(clear_color, clear_flags);
+      }
     }
 
     if (shader_handle.has_value()) {

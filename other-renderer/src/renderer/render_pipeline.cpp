@@ -270,7 +270,6 @@ namespace other {
         volume.extract_from_matrix(seen.projection_matrix * seen.view_matrix);
       } break;
 
-      case cull_against::SUN_SHADOW: volume.extract_from_matrix(sun_light_space_matrix()); break;
       case cull_against::LIGHTING_VOLUME: {
         const auto& env = data.simulation_environment;
         volume.set_from_box(bounding_box{ glm::vec3(env.world_min), glm::vec3(env.world_max) });
@@ -291,9 +290,11 @@ namespace other {
       one = true;
     }
 
-    visible_instances.clear();
-    visible_instances.reserve(data.instances.size() * sets);
     const bool culling = renderer_ptr->culls_views();
+    /// the sun's is a volume a cascade
+    const shadow_cascades cascades = culling && wanted[static_cast<size_t>(cull_against::SUN_SHADOW)] ? sun_cascades(data) : shadow_cascades{};
+    visible_instances.clear();
+    visible_instances.reserve(data.instances.size() * (sets + cascades.count));
     /// the view's own camera chooses the level of each thing for all of its passes, so a
     ///  thing's shadow and its light are of the shape that is seen
     detail_view view;
@@ -306,7 +307,7 @@ namespace other {
       culled[set].made = false;
       culled[set].passed = 0;
       const cull_against against = static_cast<cull_against>(set);
-      if (!culling || !wanted[set] || against == cull_against::NOTHING) {
+      if (!culling || !wanted[set] || against == cull_against::NOTHING || against == cull_against::SUN_SHADOW) {
         continue;
       }
       const opt<frustum> volume = cull_volume(against, data);
@@ -315,10 +316,22 @@ namespace other {
       }
       cull_draws(data.draw_calls, data.bounds, *volume, visible_instances, culled[set], view);
     }
+    uint64_t in_shadow = 0;
+    for (uint32_t i = 0; i < kMostCascades; ++i) {
+      culled_cascades[i].made = false;
+      culled_cascades[i].passed = 0;
+      if (i >= cascades.count) {
+        continue;
+      }
+      frustum volume;
+      volume.extract_from_matrix(cascades.cascades[i].light_space);
+      cull_draws(data.draw_calls, data.bounds, volume, visible_instances, culled_cascades[i], view);
+      in_shadow += culled_cascades[i].passed;
+    }
     OTHER_STAT_COUNT("draw.coarser", culled[static_cast<size_t>(cull_against::VIEW)].coarser);
     OTHER_STAT_COUNT("draw.hidden", culled[static_cast<size_t>(cull_against::VIEW)].hidden);
     OTHER_STAT_COUNT("draw.in-view", culled[static_cast<size_t>(cull_against::VIEW)].passed);
-    OTHER_STAT_COUNT("draw.in-shadow", culled[static_cast<size_t>(cull_against::SUN_SHADOW)].passed);
+    OTHER_STAT_COUNT("draw.in-shadow", in_shadow);
     OTHER_STAT_COUNT("draw.in-lighting", culled[static_cast<size_t>(cull_against::LIGHTING_VOLUME)].passed);
 
     /// a view with nothing in it still gives the block a buffer: an upload of nothing is refused
@@ -331,6 +344,10 @@ namespace other {
   }
 
   const culled_draws* render_pipeline::culled_draws_of(const pass_runtime& runtime) const {
+    if (runtime.cull == cull_against::SUN_SHADOW) {
+      const culled_draws& lit = culled_cascades[std::min(drawing_cascade, kMostCascades - 1)];
+      return lit.made ? &lit : nullptr;
+    }
     const culled_draws& of = culled[static_cast<size_t>(runtime.cull)];
     return of.made ? &of : nullptr;
   }
@@ -379,7 +396,13 @@ namespace other {
       return;
     }
 
-    const glm::mat4 light_space_matrix = sun_light_space_matrix();
+    const shadow_cascades cascades = sun_cascades(*frame_render_data);
+    const glm::ivec2 shadow_size = shadow_map_size();
+    glm::vec4 cascade_reaches{ 0.f };
+    for (uint32_t i = 0; i < cascades.count; ++i) {
+      cascade_reaches[static_cast<glm::length_t>(i)] = cascades.cascades[i].reach;
+    }
+    constexpr std::array<std::string_view, kMostCascades> kCascadeNames = { "OE_cascade_to_map[0]", "OE_cascade_to_map[1]", "OE_cascade_to_map[2]", "OE_cascade_to_map[3]" };
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -408,13 +431,21 @@ namespace other {
       };
       pass_diagnostics diag{};
 
-      const uint32_t iters = std::max<uint32_t>(runtime.def->iterations_per_frame, 1u);
+      /// the sun's shadow map is drawn once a cascade, each into its own part of the
+      ///  texture: only the first clears it
+      const bool cascaded = runtime.sun_shadow;
+      const uint32_t iters = cascaded ? cascades.count : std::max<uint32_t>(runtime.def->iterations_per_frame, 1u);
 
       for (uint32_t iter = 0; iter < iters; ++iter) {
         PROFILE_SECTION("render_pipeline::render_frame--render_pass--iteration");
         diag.mark(iter == 0 ? "pass:begin" : "pass:iter");
 
-        n.start_pass(renderer_ptr, &runtime);
+        drawing_cascade = cascaded ? iter : 0;
+        n.start_pass(renderer_ptr, &runtime, !cascaded || iter == 0);
+        if (cascaded) {
+          const glm::vec4 cell = cascade_cell(iter, cascades.count) * glm::vec4(shadow_size, shadow_size);
+          renderer_ptr->rendering()->api()->set_viewport(static_cast<int32_t>(cell.x), static_cast<int32_t>(cell.y), static_cast<int32_t>(cell.z), static_cast<int32_t>(cell.w));
+        }
         if (!set_values.empty() && n.pass->shader_handle.has_value()) {
           if (const auto set_itr = set_values.find(pass->name); set_itr != set_values.end()) {
             apply_uniforms(renderer_ptr->get_resource<shader>(*n.pass->shader_handle), set_itr->second);
@@ -422,8 +453,15 @@ namespace other {
         }
         if (n.pass->shader_handle.has_value() && frame_render_data != nullptr) {
           const auto& env = frame_render_data->simulation_environment;
-          renderer_ptr->get_resource<shader>(*n.pass->shader_handle)
-            .set_uniform("OE_light_space_matrix", light_space_matrix)
+          shader& lit = renderer_ptr->get_resource<shader>(*n.pass->shader_handle);
+          /// what a place is found in the map by: the shading reads these, and the pass
+          ///  that draws the map the one matrix of the cascade it is drawing
+          for (uint32_t i = 0; i < cascades.count; ++i) {
+            lit.set_uniform(kCascadeNames[i], cascades.cascades[i].to_map);
+          }
+          lit.set_uniform("OE_cascade_count", static_cast<int32_t>(cascades.count))
+            .set_uniform("OE_cascade_reach", cascade_reaches)
+            .set_uniform("OE_light_space_matrix", cascades.cascades[drawing_cascade].light_space)
             /// the direction alone: the fourth number is the sun's size, and the shader's
             ///  uniform is three numbers
             .set_uniform("OE_sun_dir", glm::normalize(glm::vec3(env.sun_direction)))
@@ -447,36 +485,30 @@ namespace other {
     }
   }
 
-  glm::mat4 render_pipeline::sun_light_space_matrix() const {
-    PROFILE_SECTION("render_pipeline::sun_light_space_matrix");
-    const auto& env = frame_render_data->simulation_environment;
+  shadow_cascades render_pipeline::sun_cascades(const render_data& data) const {
+    PROFILE_SECTION("render_pipeline::sun_cascades");
+    cascade_view seen;
     /// to the sun, as the environment holds it and the sky is drawn from it
-    const glm::vec3 to_sun = glm::normalize(glm::vec3(env.sun_direction));
-    const glm::vec3 min = glm::vec3(env.world_min);
-    const glm::vec3 max = glm::vec3(env.world_max);
-    const float radius = 0.5f * glm::length(max - min);
-
-    /// laid out by the world and not by the camera: which way is up in the map is a
-    ///  world axis, and it covers the lighting volume. turned by the camera's own up, the
-    ///  shadow's edge fell on other texels each time the camera turned
-    const glm::vec3 world_up = std::abs(to_sun.y) > 0.99f ? glm::vec3(0.f, 0.f, 1.f) : glm::vec3(0.f, 1.f, 0.f);
-    const glm::vec3 right = glm::normalize(glm::cross(-to_sun, world_up));
-    const glm::vec3 up = glm::cross(right, -to_sun);
-
-    /// and moved only by whole texels, so that a place in the world falls on the same
-    ///  place in its texel wherever the volume has followed the camera to
-    glm::vec3 center = (min + max) * 0.5f;
-    const glm::ivec2 map_size = shadow_map_size();
-    if (map_size.x > 0 && map_size.y > 0 && radius > 0.f) {
-      const glm::vec2 texel = glm::vec2(2.f * radius) / glm::vec2(map_size);
-      const glm::vec2 across{ glm::dot(center, right), glm::dot(center, up) };
-      const glm::vec2 held = glm::round(across / texel) * texel;
-      center += right * (held.x - across.x) + up * (held.y - across.y);
+    seen.to_sun = glm::vec3(data.simulation_environment.sun_direction);
+    seen.map_size = shadow_map_size();
+    seen.distance = renderer_ptr->shadow_distance();
+    if (data.primary_camera != nullptr) {
+      const gpu::camera_data camera = data.primary_camera->to_gpu_data();
+      seen.view = camera.view_matrix;
+      seen.projection = camera.projection_matrix;
+      /// nothing past the camera's far plane is drawn to be shaded
+      seen.distance = std::min(seen.distance, camera.camera_features.y);
     }
+    seen.caster_reach = std::max(seen.distance, 100.f);
 
-    const glm::mat4 light_view = glm::lookAt(center + to_sun * radius, center, world_up);
-    const glm::mat4 light_proj = glm::ortho(-radius, radius, -radius, radius, 0.0f, 2.0f * radius);
-    return light_proj * light_view;
+    uint32_t count = 1;
+    for (const auto& [pass_id, runtime] : pass_runtimes) {
+      if (runtime.sun_shadow) {
+        count = std::max<uint32_t>(runtime.def->iterations_per_frame, 1u);
+        break;
+      }
+    }
+    return fit_shadow_cascades(seen, count);
   }
 
   glm::ivec2 render_pipeline::shadow_map_size() const {
@@ -826,6 +858,7 @@ namespace other {
       pass_runtime& runtime = itr->second;
       build_pass_runtime(runtime, pass, pass_def);
       runtime.cull = pass_cull_volume(definition, pass_def, renderer_ptr->get_executor_registry().find_cull_volume(pass_def.executor.name));
+      runtime.sun_shadow = writes_sun_shadow_map(definition, pass_def);
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }

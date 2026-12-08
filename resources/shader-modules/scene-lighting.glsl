@@ -16,6 +16,81 @@ vec3 oe_environment_ambient(vec3 world_pos, vec3 N) {
   return oe_environment_ambient_color(amb_up, N);
 }
 
+/// the sun's shadow map is up to four maps in one texture, each over a slice of what the
+/// camera sees: where a place is in each (x and y in the texture, z its depth there), and
+/// how far along the camera's forward each shades to. kMostCascades and kCascadeBlend
+/// (renderer/shadow_cascades.hpp)
+const int OE_MOST_CASCADES = 4;
+const float OE_CASCADE_BLEND = 0.1;
+uniform int OE_cascade_count;
+uniform vec4 OE_cascade_reach;
+uniform mat4 OE_cascade_to_map[OE_MOST_CASCADES];
+
+/// how much of the sun one cascade says a place is hidden from, 0 to 1
+float oe_cascade_shadow(int cascade, vec3 world_position, vec3 normal, float facing) {
+  mat4 to_map = OE_cascade_to_map[cascade];
+  /// one cascade has the whole texture, more a quarter of it each
+  vec4 cell = OE_cascade_count <= 1 ? vec4(0.0, 0.0, 1.0, 1.0) : vec4(float(cascade % 2) * 0.5, float(cascade / 2) * 0.5, 0.5, 0.5);
+
+  /// the place is looked up a little off its own surface, by about a texel of the map
+  /// and more the more the surface slants from the sun: a surface must not shade itself.
+  /// how wide a texel is in the world is read off the matrix, whose first row is of
+  /// length one over the width of the world the texture would cover
+  vec2 texel = 1.0 / vec2(textureSize(OE_shadow_map, 0));
+  float world_per_texel = texel.x / length(vec3(to_map[0][0], to_map[1][0], to_map[2][0]));
+  vec3 lifted = world_position + normal * world_per_texel * (1.0 + 2.0 * (1.0 - facing));
+  vec3 at = (to_map * vec4(lifted, 1.0)).xyz;
+
+  /// off the cascade's part of the map there is nothing to say a place is shaded
+  vec2 low = cell.xy;
+  vec2 high = cell.xy + cell.zw;
+  if (at.z > 1.0 || any(lessThan(at.xy, low)) || any(greaterThan(at.xy, high))) {
+    return 0.0;
+  }
+
+  /// a little over a texel of depth, whatever the cascade's size, and no texel read from
+  /// the cascade beside it
+  float bias = 1.25 * world_per_texel * length(vec3(to_map[0][2], to_map[1][2], to_map[2][2]));
+  low += texel * 0.5;
+  high -= texel * 0.5;
+  float shadow = 0.0;
+  for (int x = -2; x <= 2; ++x) {
+    for (int y = -2; y <= 2; ++y) {
+      float pcf_depth = texture(OE_shadow_map, clamp(at.xy + vec2(x, y) * texel, low, high)).r;
+      shadow += at.z - bias > pcf_depth ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 25.0;
+}
+
+/// how much of the sun a place is hidden from, 0 to 1
+float calculate_direction_light_shadow(vec3 world_position, vec3 world_normal) {
+  int count = min(OE_cascade_count, OE_MOST_CASCADES);
+  if (count <= 0) {
+    return 0.0;
+  }
+  vec3 normal = normalize(world_normal);
+  float facing = clamp(dot(normal, normalize(OE_sun_dir)), 0.0, 1.0);
+
+  /// the nearest cascade that reaches the place, by how far along the camera's forward it
+  /// is. counted and not looped: a loop that reads the reaches by a changing index went
+  /// from the first cascade to the last on a driver here
+  float away = -(view_matrix * vec4(world_position, 1.0)).z;
+  vec4 reaches = OE_cascade_reach;
+  int cascade = min(int(away > reaches.x) + int(away > reaches.y) + int(away > reaches.z), count - 1);
+  float shadow = oe_cascade_shadow(cascade, world_position, normal, facing);
+
+  /// the last part of a cascade's reach goes over into the next, so that no line shows
+  /// where the texels change size; the last cascade's goes over into no shadow
+  float reach = cascade == 0 ? reaches.x : cascade == 1 ? reaches.y : cascade == 2 ? reaches.z : reaches.w;
+  float into_next = clamp((away - reach * (1.0 - OE_CASCADE_BLEND)) / (reach * OE_CASCADE_BLEND), 0.0, 1.0);
+  if (into_next > 0.0) {
+    float next = cascade + 1 < count ? oe_cascade_shadow(cascade + 1, world_position, normal, facing) : 0.0;
+    shadow = mix(shadow, next, into_next);
+  }
+  return shadow;
+}
+
 const float OE_PI = 3.14159265359;
 
 /// the three parts of the usual highlight off a rough surface (GGX), with a the roughness

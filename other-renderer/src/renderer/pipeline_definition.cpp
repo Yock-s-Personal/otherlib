@@ -20,8 +20,12 @@ namespace other {
       return cull_against::NOTHING;
     }
 
-    /// the sun's shadow map is the texture some pass reads as OE_shadow_map: the pass that
-    ///  writes it draws what the sun sees, which is not what the camera does
+    /// the pass that draws the sun's shadow map draws what the sun sees, which is not
+    ///  what the camera does
+    return writes_sun_shadow_map(pipeline, pass) ? cull_against::SUN_SHADOW : by_executor;
+  }
+
+  bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
     for (const pipeline_pass_definition& reader : pipeline.passes) {
       for (const pipeline_resource_reference& input : reader.inputs) {
         if (input.uniform_name != "OE_shadow_map") {
@@ -29,12 +33,12 @@ namespace other {
         }
         for (const pipeline_resource_reference& output : pass.outputs) {
           if (output.resource_name == input.resource_name) {
-            return cull_against::SUN_SHADOW;
+            return true;
           }
         }
       }
     }
-    return by_executor;
+    return false;
   }
 
   executor_type executor_type_from_string(const std::string_view str) {

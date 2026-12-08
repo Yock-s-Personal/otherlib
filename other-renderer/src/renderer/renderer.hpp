@@ -138,7 +138,8 @@ namespace other {
     renderer(const config_table& config)
         : config(config),
           cull_views(config.get_value<bool>("rendering.cull-views", true)),
-          allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)) {}
+          allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)),
+          sun_shadow_distance(std::max(config.get_value<float>("rendering.shadow-distance", 150.f), 1.f)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -351,6 +352,9 @@ namespace other {
     ///  share of the view's height (`[rendering] detail-error`). 0: everything at its full
     ///  detail
     float detail_error() const { return allowed_detail_error; }
+    /// how far from a camera the sun's shadows are drawn (`[rendering] shadow-distance`),
+    ///  where the camera's own far plane is not nearer
+    float shadow_distance() const { return sun_shadow_distance; }
 
    private:
     friend struct frame_node;
@@ -361,6 +365,7 @@ namespace other {
     config_table config;
     bool cull_views = true;
     float allowed_detail_error = 0.002f;
+    float sun_shadow_distance = 150.f;
     opt<glm::ivec2> cached_window_size;
     float render_scale = 1.f;
 

@@ -361,6 +361,11 @@ namespace other {
       } else {
         pass.samples = static_cast<uint32_t>(samples);
       }
+      if (const int64_t iterations = integer_of(declared, "iterations", 1); iterations < 1 || iterations > 64) {
+        state.fail("{}: iterations is how many times it is run a frame, 1 to 64; it is {}", owner, iterations);
+      } else {
+        pass.iterations_per_frame = static_cast<uint32_t>(iterations);
+      }
 
       if (const std::span<const asset_value> colour = list_of(declared, "clear-color"); !colour.empty()) {
         if (colour.size() < 3 || colour.size() > 4 || !std::ranges::all_of(colour, is_number)) {

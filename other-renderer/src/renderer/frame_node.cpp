@@ -10,7 +10,7 @@
 
 namespace other {
 
-  void frame_node::start_pass(renderer* renderer_ptr, pass_runtime* runtime) const {
+  void frame_node::start_pass(renderer* renderer_ptr, pass_runtime* runtime, bool clear) const {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer pointer must not be null.");
     OTHER_ASSERT(runtime != nullptr, "Pass runtime pointer must not be null.");
     PROFILE_SECTION("frame_node::start_pass");
@@ -26,7 +26,7 @@ namespace other {
     renderer_ptr->rendering()->api()->begin_pass(info);
 
     if (pass->shader_handle.has_value()) {
-      pass->bind_pass(renderer_ptr);
+      pass->bind_pass(renderer_ptr, clear);
       auto& sh = renderer_ptr->get_resource<shader>(*pass->shader_handle);
 
       for (const auto& [id, buffer] : input_buffers) {

@@ -129,6 +129,9 @@ struct pass {
   bool        framebuffer = true
   # how many samples a texel of its framebuffer has; over 1 is multisampling
   int         samples = 1
+  # how many times it is run a frame. the pass that draws the sun's shadow map is run once
+  # a cascade, up to 4: one has the whole texture, more a quarter of it each
+  int         iterations = 1
   # none: its framebuffer's
   float[]     clear-color = []
   clear-bit[] clear = [default]

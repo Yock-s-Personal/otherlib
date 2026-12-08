@@ -240,6 +240,8 @@ pipeline default-instancing {
     shader = shadow_map_shader
     run = draw_scene
     size = [4096, 4096]
+    # the sun's shadow is four maps in the one texture, each over a slice of the view
+    iterations = 4
     # a wall casts its shadow whichever side of it the light is on
     with every_face 1
     bind instance { at = 2 }

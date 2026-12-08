@@ -27,6 +27,8 @@ namespace other {
     std::function<bool(const render_data&)> idle = nullptr;
     /// what its draws are tested against, said once when the pipeline is built
     cull_against cull = cull_against::NOTHING;
+    /// it draws the sun's shadow map: run once a cascade, each into its part of the texture
+    bool sun_shadow = false;
   };
 
 }  // namespace other

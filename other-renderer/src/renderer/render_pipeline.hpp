@@ -15,6 +15,7 @@
 #include "renderer/pipeline_definition.hpp"
 #include "renderer/render_graph.hpp"
 #include "renderer/resource_tag.hpp"
+#include "renderer/shadow_cascades.hpp"
 
 namespace other {
 
@@ -164,6 +165,9 @@ namespace other {
     ///  against, and the list their ranges are places in. made again for each view, and
     ///  kept between them for their room
     std::array<culled_draws, static_cast<size_t>(cull_against::COUNT)> culled;
+    /// the sun's shadow map is a volume a cascade, and the one that is being drawn
+    std::array<culled_draws, kMostCascades> culled_cascades;
+    uint32_t drawing_cascade = 0;
     ostd::vector<uint32_t> visible_instances;
 
     using executor_fn = render_graph::pass_executor;
@@ -176,7 +180,9 @@ namespace other {
     void destroy_pass_runtimes();
     void report_unattached_blocks();
 
-    glm::mat4 sun_light_space_matrix() const;
+    /// the sun's cascades for a view: as many as its shadow pass has iterations, fitted to
+    ///  the view's camera
+    shadow_cascades sun_cascades(const render_data& data) const;
     glm::ivec2 shadow_map_size() const;
 
     void override_pass_executor(const std::string_view pass_name, executor_fn&& fn);

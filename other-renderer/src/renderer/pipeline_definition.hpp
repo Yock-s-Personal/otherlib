@@ -148,6 +148,10 @@ namespace other {
   ///  does. by_executor: what the pass's executor draws for, when it is no shadow map's
   cull_against pass_cull_volume(const pipeline_definition& pipeline, const pipeline_pass_definition& pass, cull_against by_executor = cull_against::VIEW);
 
+  /// true for the pass that draws the sun's shadow map: the one that writes the texture
+  ///  some pass reads as OE_shadow_map. it is run once a cascade (its iterations)
+  bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
   executor_type executor_type_from_string(const std::string_view str);
   shader::compute_barrier_type compute_barrier_type_from_string(const std::string_view str);
   std::string_view executor_type_to_string(executor_type type);

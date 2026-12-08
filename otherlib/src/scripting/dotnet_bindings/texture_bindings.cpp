@@ -107,6 +107,10 @@ namespace other {
 
       /// why an image was not read is said where it is read
       read_image() = texture_importer::load_texture_data(found.resolved);
+      if (read_image().valid() && read_image().pixels.empty()) {
+        CORE_LOG_ERROR("No image was read for a texture: '{}' is a picture of floats, and a script is given the bytes of one", asked);
+        read_image() = {};
+      }
       if (!read_image().valid()) {
         read_image() = {};
         return false;

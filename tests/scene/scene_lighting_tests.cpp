@@ -209,6 +209,26 @@ namespace other {
     EXPECT_TRUE(lights_of(s).empty());
   }
 
+  /// a picture is drawn once it is loaded. one that is not, or that there is none of, leaves
+  ///  the sky its three colours
+  TEST_F(scene_lighting_tests, a_sky_with_no_picture_loaded_is_its_three_colours) {
+    const sky_component own;
+    EXPECT_EQ(own.texture_asset_id, 0u);
+    EXPECT_EQ(own.rotation, 0.f);
+    EXPECT_EQ(own.intensity, 1.f);
+
+    scene s("Sky Picture");
+    sky_component& sky = s.add_component<sky_component>(&s.create_object("Sky"));
+    sky.texture_asset_id = 123456u;
+    sky.rotation = 90.f;
+    sky.intensity = 2.f;
+    scope<asset_handler> assets = nullptr;
+    const render_data data = s.prepare_render_data(assets);
+    EXPECT_EQ(data.sky_texture, 0u);
+    EXPECT_EQ(data.sky_rotation, 0.f);
+    EXPECT_EQ(data.sky_intensity, 1.f);
+  }
+
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {
     const gpu::simulation_environment_buffer own;
     scene s("Sky");

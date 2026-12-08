@@ -782,7 +782,7 @@ namespace other {
         if (loaded->second.asset_type == asset::type::TEXTURE) {
           /// changed where it is: an unload would leave what is drawn with it without one
           const texture_pipeline& made = static_cast<const texture_pipeline&>(*pipeline);
-          texture_importer::renew_texture_data(loaded->second.path_hash, loaded->second.virtual_path.stem().string(), { made.data.width, made.data.height }, made.data.pixels, made.settings);
+          texture_importer::renew_texture_data(loaded->second.path_hash, loaded->second.virtual_path.stem().string(), made.data, made.settings);
         } else if (loaded->second.asset_type == asset::type::MODEL_SOURCE && loaded->second.load_path.empty()) {
           /// a mesh a script made: as a texture, it is never away
           renew_model_source(loaded->second.path_hash, std::move(static_cast<model_source_pipeline&>(*pipeline).data));

@@ -499,6 +499,23 @@ namespace other {
     };
     // clang-format on
 
+    /// the sky's picture, or white for a sky of three colours: the sampler is never without
+    ///  a texture. a picture finer than the view is read at the level whose texels are a
+    ///  pixel's size, so that a bright sun in it does not glitter
+    renderer_backend* backend = renderer_ptr->rendering();
+    resource_handle sky = frame_render_data->sky_texture != 0 ? backend->get_texture(frame_render_data->sky_texture) : resource_handle{};
+    glm::vec4 sky_picture{ 0.f };
+    if (sky.id != 0) {
+      constexpr float kWholeTurn = 6.2831853f;
+      const float across = static_cast<float>(renderer_ptr->get_resource<texture>(sky).get_size().x);
+      const camera* seen = frame_render_data->primary_camera;
+      const float pixel = seen != nullptr ? glm::radians(seen->fov) / static_cast<float>(std::max(renderer_ptr->get_render_size().y, 1)) : 0.f;
+      const float level = pixel > 0.f ? std::max(std::log2(pixel * across / kWholeTurn), 0.f) : 0.f;
+      sky_picture = glm::vec4(1.f, frame_render_data->sky_rotation, frame_render_data->sky_intensity, level);
+    } else {
+      sky = backend->get_fallback_texture(renderer_backend::fallback_texture::WHITE);
+    }
+
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
       auto node_itr = g.nodes.find(id);
@@ -565,6 +582,8 @@ namespace other {
           for (uint32_t i = 0; i < light_maps.count; ++i) {
             lit.set_uniform(kLampNames[i], light_maps.lights[i].to_map);
           }
+          /// a picture of bytes is a colour, read as one; one of floats is as it is
+          renderer_ptr->get_resource<texture>(sky).bind_for_material(kSkyTextureUnit, true);
           lit.set_uniform("OE_cascade_count", static_cast<int32_t>(cascades.count))
             .set_uniform("OE_cascade_reach", cascade_reaches)
             .set_uniform("OE_light_shadow_grid", static_cast<int32_t>(light_maps.grid))
@@ -578,6 +597,8 @@ namespace other {
             .set_uniform("OE_light_grid", glm::vec4(glm::vec3(lights_by_cell.grid), 0.f))
             .set_uniform("OE_light_grid_depth", glm::vec2(lights_by_cell.depth_scale, lights_by_cell.depth_bias))
             .set_uniform("OE_light_grid_view", lights_by_cell.to_view)
+            .set_uniform("OE_sky_map", static_cast<int32_t>(kSkyTextureUnit))
+            .set_uniform("OE_sky_picture", sky_picture)
             .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
         }
 

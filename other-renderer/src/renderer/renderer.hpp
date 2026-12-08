@@ -60,6 +60,12 @@ namespace other {
     /// false when the scene's sun is told to cast none: its map is not drawn
     bool sun_casts_shadows = true;
     gpu::simulation_environment_buffer simulation_environment;
+    /// the sky's picture, the whole sky laid flat, by the hash its texture is held under.
+    ///  0: the sky is the environment's three colours
+    natural_t sky_texture = 0;
+    /// how far the picture is turned about up, in radians, and how strong it is drawn
+    float sky_rotation = 0.f;
+    float sky_intensity = 1.f;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;

@@ -21,6 +21,10 @@
 
 namespace other {
 
+  /// where the sky's picture is bound for every pass (OE_sky_map): past the units a pass's
+  ///  own textures and a material's are given
+  constexpr uint32_t kSkyTextureUnit = 15;
+
   struct render_data;
   class renderer;
 

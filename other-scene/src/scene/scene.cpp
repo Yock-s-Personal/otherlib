@@ -2743,6 +2743,13 @@ namespace other {
       environment.horizon_color = glm::vec4(scene_sky->horizon_color, environment.horizon_color.w);
       environment.ground_color = glm::vec4(scene_sky->ground_color, environment.ground_color.w);
       environment.sun_direction.w = glm::radians(std::max(scene_sky->sun_size, 0.f));
+      /// its picture, once that is loaded: until then the sky is its three colours
+      const natural_t picture = scene_sky->texture_asset_id;
+      if (picture != 0 && asset_handler != nullptr && asset_handler->asset_exists(picture) && asset_handler->asset_loaded(picture)) {
+        data.sky_texture = asset_handler->get_asset_hash(picture);
+        data.sky_rotation = glm::radians(scene_sky->rotation);
+        data.sky_intensity = std::max(scene_sky->intensity, 0.f);
+      }
     }
 
     /// average of all light contributions for now, we can do something more complex later if needed

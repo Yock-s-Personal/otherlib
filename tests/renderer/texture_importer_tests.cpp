@@ -1,9 +1,13 @@
 /**
  * \file tests/renderer/texture_importer_tests.cpp
  *
- * the cpu half of loading a texture: a file decoded to four bytes a pixel, whatever its size
+ * the cpu half of loading a texture: a file decoded to four bytes a pixel, whatever its
+ * size, and a picture of floats (.hdr) to four floats a pixel
  **/
+#include <array>
+#include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -58,7 +62,51 @@ namespace other {
       file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
       return path;
     }
+
+    /// a Radiance picture (.hdr) of one colour, its pixels written flat as the format
+    ///  allows of a narrow one: three mantissas and the exponent they share
+    static filepath write_radiance(const std::string_view name, int32_t width, int32_t height, const std::array<uint8_t, 4>& pixel) {
+      const filepath dir = std::filesystem::temp_directory_path() / "other-texture-importer-tests";
+      std::filesystem::create_directories(dir);
+      const filepath path = dir / name;
+
+      std::ofstream file(path, std::ios::binary | std::ios::trunc);
+      file << "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n"
+           << std::format("-Y {} +X {}\n", height, width);
+      for (int32_t i = 0; i < width * height; ++i) {
+        file.write(reinterpret_cast<const char*>(pixel.data()), static_cast<std::streamsize>(pixel.size()));
+      }
+      return path;
+    }
   };
+
+  TEST_F(texture_importer_tests, a_picture_of_floats_is_decoded_to_four_floats_a_pixel) {
+    /// 128, 64 and 32 parts of 256, times two to the third: 4, 2 and 1
+    const filepath file = write_radiance("bright.hdr", 4, 2, { 128, 64, 32, 131 });
+    const texture_importer::texture_data data = texture_importer::load_texture_data(file);
+    ASSERT_TRUE(data.valid());
+    EXPECT_EQ(data.width, 4);
+    EXPECT_EQ(data.height, 2);
+    EXPECT_TRUE(data.pixels.empty());
+    ASSERT_EQ(data.floats.size(), 4u * 2u * 4u);
+    EXPECT_FLOAT_EQ(data.floats[0], 4.f);
+    EXPECT_FLOAT_EQ(data.floats[1], 2.f);
+    EXPECT_FLOAT_EQ(data.floats[2], 1.f);
+    EXPECT_FLOAT_EQ(data.floats[3], 1.f);
+    EXPECT_FLOAT_EQ(data.floats[28], 4.f);
+  }
+
+  TEST_F(texture_importer_tests, a_float_brighter_than_a_texture_holds_is_held_to_what_it_does) {
+    /// 255 parts of 256 times two to the thirty-second
+    const filepath file = write_radiance("sun.hdr", 4, 2, { 255, 255, 255, 160 });
+    const texture_importer::texture_data data = texture_importer::load_texture_data(file);
+    ASSERT_TRUE(data.valid());
+    ASSERT_EQ(data.floats.size(), 4u * 2u * 4u);
+    for (size_t i = 0; i < data.floats.size(); i += 4) {
+      EXPECT_FLOAT_EQ(data.floats[i], texture_importer::kMostFloatPixel);
+      EXPECT_FLOAT_EQ(data.floats[i + 3], 1.f);
+    }
+  }
 
   TEST_F(texture_importer_tests, a_small_picture_is_decoded_to_four_bytes_a_pixel) {
     const filepath file = write_bitmap("small.bmp", 8, 4);

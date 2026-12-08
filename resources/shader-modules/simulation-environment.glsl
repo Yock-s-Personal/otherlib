@@ -33,8 +33,27 @@ vec3 oe_sky_color(vec3 dir, float spread) {
   return mix(ground, sky, smoothstep(-edge, edge, up));
 }
 
-/// the sky as the background shows it: its colour, and the sun's disk with its glare
+/// the sky's picture, where a scene's sky has one: the whole sky laid flat, its top row
+/// straight up and its middle over -z, where a camera looks to begin with. x is 1 when there is one, y how far it is turned about up in radians, z how
+/// strong it is drawn, w the level of it whose texels are a pixel's size
+uniform sampler2D OE_sky_map;
+uniform vec4 OE_sky_picture;
+
+vec3 oe_sky_picture(vec3 dir) {
+  vec3 d = normalize(dir);
+  vec2 at = vec2((atan(d.z, d.x) + OE_sky_picture.y) / 6.28318530718 + 0.75, acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+  /// its top and bottom rows are not blended with each other
+  float edge = 0.5 / float(textureSize(OE_sky_map, 0).y);
+  at.y = clamp(at.y, edge, 1.0 - edge);
+  return textureLod(OE_sky_map, at, OE_sky_picture.w).rgb * OE_sky_picture.z;
+}
+
+/// the sky as the background shows it: its picture, or its colour and the sun's disk with
+/// its glare. a picture has its own sun in it
 vec3 oe_sky_radiance(vec3 dir) {
+  if (OE_sky_picture.x > 0.5) {
+    return oe_sky_picture(dir);
+  }
   // sun_direction.w = angular radius in radians
   float cd = dot(normalize(dir), normalize(sun_direction.xyz));
   float radius = max(sun_direction.w, 1e-3);

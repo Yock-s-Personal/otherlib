@@ -3,6 +3,8 @@
  **/
 #include "gpu_resource/texture_importer.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <initializer_list>
@@ -35,6 +37,37 @@ namespace other {
         }
       }
 
+      /// bytes are four a pixel for RGBA8 and floats four a pixel for RGBA16F
+      resource_handle upload_pixels(const std::string& name, const glm::ivec2& size, const texture::format format, const void* bytes, const size_t byte_count, const texture_settings& settings) {
+        auto* renderer = subsystem<renderer_backend>::get();
+        OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in upload_texture_data");
+
+        resource_handle handle = renderer->api()->create_resource(name, resource_type::TEXTURE);
+        if (handle.id == 0) {
+          CORE_LOG_ERROR("Failed to create texture resource with name: {}", name);
+          return { 0, resource_type::EMPTY };
+        }
+
+        texture& text = *renderer->api()->get_resource_as<texture>(handle);
+        text.set_type(texture::tex_type::TEXTURE_2D)
+          .set_format(format)
+          .set_size(static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y))
+          /// generate_mips has the upload build the full chain, whatever the level count is
+          .set_generate_mips(settings.mipmaps)
+          .set_filter(min_filter_of(settings), settings.mag_filter)
+          .set_wrap_mode(settings.wrap_s, settings.wrap_t)
+          .set_content(settings.content)
+          .set_anisotropy(settings.anisotropy)
+          .set_data(const_cast<void*>(bytes), byte_count);
+        text.finalize_texture();
+
+        /// the pixel buffer belongs to the caller; never leave a dangling pointer behind
+        text.data = nullptr;
+        text.data_size = 0;
+
+        return handle;
+      }
+
     }  // namespace
 
     texture_data load_texture_data(const filepath& file_path) {
@@ -49,8 +82,28 @@ namespace other {
       int32_t width = 0;
       int32_t height = 0;
       int32_t channels = 0;
+      const std::string file = file_path.string();
+      /// a picture of floats is kept as floats: read as bytes it would be squeezed under 1
+      if (stbi_is_hdr(file.c_str()) != 0) {
+        float* floats = stbi_loadf(file.c_str(), &width, &height, &channels, STBI_rgb_alpha);
+        if (floats == nullptr) {
+          CORE_LOG_ERROR("Failed to decode texture '{}': {}", file, stbi_failure_reason());
+          return data;
+        }
+
+        data.width = width;
+        data.height = height;
+        data.source_channels = channels;
+        data.floats.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+        for (size_t i = 0; i < data.floats.size(); ++i) {
+          data.floats[i] = std::isfinite(floats[i]) ? std::clamp(floats[i], 0.f, kMostFloatPixel) : 0.f;
+        }
+        stbi_image_free(floats);
+        return data;
+      }
+
       /// force rgba so the upload format is uniform regardless of source encoding
-      stbi_uc* pixels = stbi_load(file_path.string().c_str(), &width, &height, &channels, STBI_rgb_alpha);
+      stbi_uc* pixels = stbi_load(file.c_str(), &width, &height, &channels, STBI_rgb_alpha);
       if (pixels == nullptr) {
         CORE_LOG_ERROR("Failed to decode texture '{}': {}", file_path.string(), stbi_failure_reason());
         return data;
@@ -167,40 +220,37 @@ namespace other {
 
     resource_handle upload_texture_data(const std::string& name, const texture_data& data, const texture_settings& settings) {
       OTHER_ASSERT(data.valid(), "upload_texture_data called with invalid texture data for '{}'", name);
+      if (!data.floats.empty()) {
+        PROFILE_SECTION("texture_importer::upload_texture_data");
+        return upload_pixels(name, glm::ivec2{ data.width, data.height }, texture::format::RGBA16F, data.floats.data(), data.floats.size() * sizeof(float), settings);
+      }
       return upload_texture_data(name, glm::ivec2{ data.width, data.height }, data.pixels, settings);
     }
 
     resource_handle upload_texture_data(const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_settings& settings) {
       PROFILE_SECTION("texture_importer::upload_texture_data");
       OTHER_ASSERT(size.x > 0 && size.y > 0 && !pixels.empty(), "upload_texture_data called with invalid texture data for '{}'", name);
+      return upload_pixels(name, size, texture::format::RGBA8, pixels.data(), pixels.size(), settings);
+    }
 
-      auto* renderer = subsystem<renderer_backend>::get();
-      OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in upload_texture_data");
-
-      resource_handle handle = renderer->api()->create_resource(name, resource_type::TEXTURE);
-      if (handle.id == 0) {
-        CORE_LOG_ERROR("Failed to create texture resource with name: {}", name);
-        return { 0, resource_type::EMPTY };
+    bool renew_texture_data(natural_t texture_hash, const std::string& name, const texture_data& data, const texture_settings& settings) {
+      if (data.floats.empty()) {
+        return renew_texture_data(texture_hash, name, glm::ivec2{ data.width, data.height }, data.pixels, settings);
       }
 
-      texture& text = *renderer->api()->get_resource_as<texture>(handle);
-      text.set_type(texture::tex_type::TEXTURE_2D)
-        .set_format(texture::format::RGBA8)
-        .set_size(static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y))
-        /// generate_mips has the upload build the full chain, whatever the level count is
-        .set_generate_mips(settings.mipmaps)
-        .set_filter(min_filter_of(settings), settings.mag_filter)
-        .set_wrap_mode(settings.wrap_s, settings.wrap_t)
-        .set_content(settings.content)
-        .set_anisotropy(settings.anisotropy)
-        .set_data(const_cast<uint8_t*>(pixels.data()), pixels.size());
-      text.finalize_texture();
-
-      /// the pixel buffer belongs to the caller; never leave a dangling pointer behind
-      text.data = nullptr;
-      text.data_size = 0;
-
-      return handle;
+      PROFILE_SECTION("texture_importer::renew_texture_data");
+      auto* renderer = subsystem<renderer_backend>::get();
+      OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in renew_texture_data");
+      if (renderer->get_texture(texture_hash).id == 0) {
+        CORE_LOG_ERROR("Texture '{}' is not held by the renderer: its pixels are not changed.", name);
+        return false;
+      }
+      const resource_handle made = upload_texture_data(name, data, settings);
+      if (made.id == 0) {
+        return false;
+      }
+      renderer->replace_texture(texture_hash, made);
+      return true;
     }
 
     bool renew_texture_data(natural_t texture_hash, const std::string& name, const glm::ivec2& size, const std::span<const uint8_t> pixels, const texture_settings& settings) {

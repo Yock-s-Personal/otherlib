@@ -278,7 +278,11 @@ namespace Other.Editor
       drawing.Add(Line("Views drawn a frame", $"{Stat("draw.views-drawn"):F1}"));
       drawing.Add(Line("Draws the scene makes", $"{Stat("draw.scene-draws"):F0}"));
       drawing.Add(Line("Draw calls, every pass", $"{Stat("draw.calls"):F0}"));
-      drawing.Add(Line("Instances, every pass", $"{Stat("draw.instances"):F0}"));
+      drawing.Add(Line("Instances gathered", $"{Stat("draw.gathered"):F0}"));
+      drawing.Add(Line("In view, every view", $"{Stat("draw.in-view"):F0}"));
+      drawing.Add(Line("In the sun's shadow map", $"{Stat("draw.in-shadow"):F0}"));
+      drawing.Add(Line("In the lighting volume", $"{Stat("draw.in-lighting"):F0}"));
+      drawing.Add(Line("Instances drawn, every pass", $"{Stat("draw.instances"):F0}"));
       drawing.Add(Line("Lights", $"{Stat("draw.lights"):F0}"));
       drawing.Add(Line("Game UI canvases", $"{Stat("ui.canvases"):F0} of {Stat("ui.elements"):F0} elements"));
 

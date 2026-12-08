@@ -140,11 +140,11 @@ namespace other {
 
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
-    EXPECT_EQ(declared.buffers.size(), 6u);
+    EXPECT_EQ(declared.buffers.size(), 7u);
     EXPECT_EQ(declared.textures.size(), 21u);
     EXPECT_EQ(declared.shaders.size(), 17u);
     EXPECT_EQ(declared.passes.size(), 16u);
-    EXPECT_EQ(declared.required_tags.size(), 6u);
+    EXPECT_EQ(declared.required_tags.size(), 7u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
     EXPECT_EQ(declared.materials->texture_slots.size(), 5u);
@@ -174,6 +174,53 @@ namespace other {
     /// two reads of the one file are the one definition
     const pipeline_definition again = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
     EXPECT_EQ(lines_of(again), lines_of(declared));
+  }
+
+  /// what each view leaves out of its drawing: a pass that draws the scene is tested against
+  ///  the camera, the sun's shadow map against what the sun sees, and the voxels (whose
+  ///  executor says so) against their own box
+  TEST_F(pipeline_declarations_tests, each_pass_that_draws_the_scene_says_what_it_is_tested_against) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    ASSERT_EQ(declared.name, "default-instancing");
+
+    size_t tested = 0;
+    for (const pipeline_pass_definition& pass : declared.passes) {
+      const cull_against by_executor = pass.executor.name == "voxelize" ? cull_against::LIGHTING_VOLUME : cull_against::VIEW;
+      const cull_against against = pass_cull_volume(declared, pass, by_executor);
+      cull_against expected = cull_against::NOTHING;
+      if (pass.name == "geometry-pass" || pass.name == "transparent-pass") {
+        expected = cull_against::VIEW;
+      } else if (pass.name == "shadow-map-pass") {
+        expected = cull_against::SUN_SHADOW;
+      } else if (pass.name == "voxelize-pass") {
+        expected = cull_against::LIGHTING_VOLUME;
+      }
+      EXPECT_EQ(against, expected) << pass.name;
+      tested += against != cull_against::NOTHING ? 1 : 0;
+
+      /// and every pass that is given the frame's instances is given what its view draws of them
+      const auto binds = [&pass](const natural_t tag) -> bool {
+        return std::ranges::any_of(pass.bindings, [tag](const frame_binding_definition& bd) -> bool { return bd.tag.value() == tag; });
+      };
+      EXPECT_EQ(binds(resource_tag::kInstanceTag), binds(resource_tag::kVisibleTag)) << pass.name;
+    }
+    EXPECT_EQ(tested, 4u);
+  }
+
+  /// a file written before the list: its pass draws every instance, as it did
+  TEST_F(pipeline_declarations_tests, a_pass_with_no_visible_list_is_tested_against_nothing) {
+    const pipeline_definition old = read_pipeline_definition_from_file(changed("no-list.oass", "bind visible  { at = 7 }", ""));
+    ASSERT_EQ(old.name, "default-instancing");
+    EXPECT_TRUE(validate_pipeline_definition(old).valid);
+    for (const pipeline_pass_definition& pass : old.passes) {
+      if (pass.name == "geometry-pass") {
+        EXPECT_EQ(pass_cull_volume(old, pass), cull_against::NOTHING);
+      } else if (pass.name == "shadow-map-pass") {
+        EXPECT_EQ(pass_cull_volume(old, pass), cull_against::SUN_SHADOW);
+      } else if (pass.name == "transparent-pass") {
+        EXPECT_EQ(pass_cull_volume(old, pass), cull_against::VIEW);
+      }
+    }
   }
 
   TEST_F(pipeline_declarations_tests, a_texture_says_how_many_mips_it_has) {
@@ -245,7 +292,7 @@ namespace other {
     EXPECT_EQ(area->tag, resource_tag_from_string("shadow_atlas"));
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
-    EXPECT_EQ(tagged->required_tags.size(), 6u);
+    EXPECT_EQ(tagged->required_tags.size(), 7u);
     EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 20);
   }
 

@@ -2380,6 +2380,26 @@ namespace other {
     return bbox;
   }
 
+  namespace {
+
+    /// the box, in the model's own space, of where a pose has moved what its joints move:
+    ///  each joint's box of the vertices it moves, moved by it, and what no joint moves
+    bounding_box posed_box(const skeleton& skel, std::span<const glm::mat4> palette) {
+      bounding_box box = skel.unposed_bounds;
+      const size_t joints = std::min(palette.size(), skel.joints.size());
+      for (size_t i = 0; i < joints; ++i) {
+        const instance_bound moved = bound_in_world(skel.joints[i].influenced_bounds, palette[i]);
+        if (!moved.bounded()) {
+          continue;
+        }
+        box.min = glm::min(box.min, moved.center - moved.half_size);
+        box.max = glm::max(box.max, moved.center + moved.half_size);
+      }
+      return box;
+    }
+
+  }  // namespace
+
   render_data scene::prepare_render_data(scope<asset_handler>& asset_handler) const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::prepare_render_data");
@@ -2435,6 +2455,7 @@ namespace other {
       struct met_instance {
         uint32_t draw = 0;
         gpu::instance drawn;
+        instance_bound bound;
       };
       ostd::frame_vector<met_instance> met;
       /// where each draw's material is in the frame's list
@@ -2560,6 +2581,8 @@ namespace other {
         const bool mirrored = glm::dot(glm::cross(glm::vec3(world_transform[0]), glm::vec3(world_transform[1])), glm::vec3(world_transform[2])) < 0.f;
         /// where its pose is in the frame's palettes, once it has been put there
         glm::ivec4 bone_range{ 0 };
+        /// and where the pose has moved its rigged parts to, for all of them
+        instance_bound posed_bound;
         for (const auto& sm_idx : sm_idxs) {
           mesh_key key = {
             .model_source_handle = draw_model->source->get_mesh_handle(),
@@ -2614,11 +2637,19 @@ namespace other {
               bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
               const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
               data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+              posed_bound = bound_in_world(posed_box(draw_model->source->source_data().skel, kept), world_transform);
             }
             place.x = bone_range.x;
             place.y = bone_range.y;
           }
-          met.push_back({ .draw = static_cast<uint32_t>(mesh_index), .drawn = { .model = world_transform, .tint = render.tint, .place = place } });
+          /// a posed part is where its pose has put it, which can be far from where it was
+          ///  modelled; a pose that moves nothing leaves it there
+          const bool posed = place.y > 0 && posed_bound.bounded();
+          met.push_back({
+            .draw = static_cast<uint32_t>(mesh_index),
+            .drawn = { .model = world_transform, .tint = render.tint, .place = place },
+            .bound = posed ? posed_bound : bound_in_world(sm.bounds, world_transform),
+          });
         }
       });
 
@@ -2633,8 +2664,11 @@ namespace other {
         first += call.instance_count;
       }
       data.instances.resize(met.size());
+      data.bounds.resize(met.size());
       for (const met_instance& one : met) {
-        data.instances[next[one.draw]++] = one.drawn;
+        const uint32_t at = next[one.draw]++;
+        data.instances[at] = one.drawn;
+        data.bounds[at] = one.bound;
       }
     }
 

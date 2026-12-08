@@ -29,8 +29,19 @@ layout (std430) readonly buffer palette_buffer {
   mat4 palettes[];
 };
 
+/// what the view that is being drawn draws of them: each draw's instances that are in it,
+///  side by side, as places in instances. a pass that is tested against nothing has no list
+layout (std430) readonly buffer visible_buffer {
+  uint visible[];
+};
+
+/// 1 when the draw is a stretch of visible, set by the engine for a pass that binds the list.
+///  0 when it is a stretch of instances itself
+uniform int OE_culled = 0;
+
 int instance_index() {
-  return gl_BaseInstance + gl_InstanceID;
+  int place = gl_BaseInstance + gl_InstanceID;
+  return OE_culled != 0 ? int(visible[place]) : place;
 }
 
 bool has_bones() {

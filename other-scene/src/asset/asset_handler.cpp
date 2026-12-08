@@ -575,7 +575,7 @@ namespace other {
     }
 
     if (state_itr->second.get_current_state() == asset_state::UNLOADING) {
-      CORE_LOG_WARN("Asset ID {} is already unloading. Ignoring duplicate unload request.", asset_id);
+      CORE_LOG_DEBUG("Asset ID {} is already unloading. Ignoring duplicate unload request.", asset_id);
       return;
     }
 

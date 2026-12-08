@@ -899,6 +899,7 @@ namespace other {
         for (uint32_t v = 0; v < data.vertices.size(); ++v) {
           const bone_influence& infl = bctx.influences[v];
           vertex& vert = data.vertices[v];
+          bool moved = false;
           for (uint32_t b = 0; b < bone_influence::kMaxInfluences; ++b) {
             vert.bone_ids[b] = infl.joint_ids[b];
             vert.bone_weights[b] = infl.weights[b];
@@ -907,7 +908,13 @@ namespace other {
               bounding_box& jb = data.skel.joints[infl.joint_ids[b]].influenced_bounds;
               jb.min = glm::min(jb.min, vert.position);
               jb.max = glm::max(jb.max, vert.position);
+              moved = true;
             }
+          }
+          if (!moved && !data.skel.empty()) {
+            bounding_box& still = data.skel.unposed_bounds;
+            still.min = glm::min(still.min, vert.position);
+            still.max = glm::max(still.max, vert.position);
           }
         }
       }

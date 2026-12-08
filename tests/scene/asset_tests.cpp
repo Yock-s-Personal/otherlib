@@ -3,6 +3,7 @@
  **/
 #include "asset_tests.hpp"
 
+#include <array>
 #include <deque>
 #include <fstream>
 #include <map>
@@ -1532,6 +1533,27 @@ worker_count = {}
       bounding_box static_box = src.bounds;
       static_box = static_box.transform(s.get_world_transform(rig_a_obj));
       EXPECT_FALSE(animated == static_box);
+
+      /// the instance's own bound, which each view tests, is where the pose has put it: it
+      ///  holds the posed box and is away from where the part was modelled
+      const draw_call& call = data.draw_calls[*rig_a_draw];
+      ASSERT_LT(call.base_instance, data.bounds.size());
+      const instance_bound posed = data.bounds[call.base_instance];
+      ASSERT_TRUE(posed.bounded());
+      for (int32_t axis = 0; axis < 3; ++axis) {
+        EXPECT_LE(posed.center[axis] - posed.half_size[axis], animated.min[axis] + 1e-3f) << axis;
+        EXPECT_GE(posed.center[axis] + posed.half_size[axis], animated.max[axis] - 1e-3f) << axis;
+      }
+      const instance_bound modelled = bound_in_world(src.submeshes[call.submesh_index].bounds, s.get_world_transform(rig_a_obj));
+      ASSERT_TRUE(modelled.bounded());
+      EXPECT_GT(glm::distance(posed.center, modelled.center), 0.5f);
+
+      /// before it was posed its bound was the part's own box
+      const opt<size_t> unposed_draw = find_draw(first, backend->get_model_source(handler->get_asset_hash(rig_a_id))->get_mesh_handle());
+      ASSERT_TRUE(unposed_draw.has_value());
+      const instance_bound unposed = first.bounds[first.draw_calls[*unposed_draw].base_instance];
+      EXPECT_NEAR(glm::distance(unposed.center, modelled.center), 0.f, 1e-4f);
+      EXPECT_NEAR(glm::distance(unposed.half_size, modelled.half_size), 0.f, 1e-4f);
     }
 
     handler = nullptr;
@@ -1895,6 +1917,76 @@ worker_count = {}
       /// and every copy is in each draw once
       std::ranges::sort(tags);
       EXPECT_EQ(tags, expected_tags);
+    }
+
+    handler = nullptr;
+  }
+
+  /// beside each instance is its box in the world: its part's own box where its object's
+  ///  matrix puts it. a view draws the instances whose boxes may be in it
+  TEST_F(animation_draw_tests, each_instance_keeps_a_bound_where_its_object_is) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const filepath model_path = "tests/resources/models/suzanne3.fbx";
+    const natural_t model_id = handler->load_asset(model_path);
+    ASSERT_NE(model_id, 0);
+    pump_until(io_context, jobs, *handler, [&] {
+      return handler->asset_loaded(model_id);
+    });
+
+    struct placed {
+      glm::vec3 position;
+      glm::vec3 scale;
+      glm::vec3 turned;
+    };
+    const std::array<placed, 3> places = {
+      placed{ { 0.f, 0.f, 0.f }, { 1.f, 1.f, 1.f }, { 0.f, 0.f, 0.f } },
+      placed{ { 400.f, 0.f, -70.f }, { 2.f, 2.f, 2.f }, { 0.f, 45.f, 0.f } },
+      placed{ { -50.f, 120.f, 30.f }, { 1.f, -3.f, 0.5f }, { 20.f, 0.f, 70.f } },
+    };
+    scene s("Bounds Scene");
+    std::array<natural_t, 3> objects{};
+    for (size_t i = 0; i < places.size(); ++i) {
+      scene_object& obj = s.create_object(std::format("Placed{}", i));
+      objects[i] = obj.id;
+      render_component render = {};
+      render.model_asset_id = model_id;
+      /// the tint says which object an instance is of
+      render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
+      s.add_component<render_component>(&obj, std::move(render));
+
+      transform moved = s.get_transform(obj.id);
+      moved.local_position = places[i].position;
+      moved.local_scale = places[i].scale;
+      moved.set_local_rotation(places[i].turned);
+      s.set_transform(obj.id, moved);
+    }
+
+    const render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), 6u);  /// 3 submeshes, and the mirrored object's are draws of their own
+    ASSERT_EQ(data.instances.size(), 9u);
+    ASSERT_EQ(data.bounds.size(), data.instances.size());
+
+    const std::span<const submesh> parts = subsystem<renderer_backend>::get()->get_model_source(handler->get_asset_hash(model_id))->source_data().submeshes;
+    for (const draw_call& call : data.draw_calls) {
+      ASSERT_LT(call.submesh_index, parts.size());
+      for (uint32_t at = call.base_instance; at < call.base_instance + call.instance_count; ++at) {
+        const size_t object = static_cast<size_t>(data.instances[at].tint.x);
+        ASSERT_LT(object, objects.size());
+        const instance_bound expected = bound_in_world(parts[call.submesh_index].bounds, s.get_world_transform(objects[object]));
+        const instance_bound& bound = data.bounds[at];
+        ASSERT_TRUE(bound.bounded());
+        EXPECT_NEAR(glm::distance(bound.center, expected.center), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
+        EXPECT_NEAR(glm::distance(bound.half_size, expected.half_size), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
+      }
     }
 
     handler = nullptr;

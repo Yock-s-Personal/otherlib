@@ -166,6 +166,14 @@ namespace other {
           continue;
         }
 
+        /// what the view draws of the frame is the pipeline's to say as well: the sun's
+        ///  volume is laid out by its own shadow map
+        if (bd.tag.value() == resource_tag::kVisibleTag) {
+          upload_visible_instances(data, handle);
+          runtime.state.per_frame_handles[i] = handle;
+          continue;
+        }
+
         auto binder = reg.find_per_frame(bd.tag);
         if (binder == nullptr) {
           auto* resolver = renderer_ptr->get_pass_executor_resolver();
@@ -248,6 +256,73 @@ namespace other {
       std::ranges::copy(blob, packed_materials.begin() + static_cast<ptrdiff_t>(i * layout.element_size));
     }
     upload_to_handle(handle, packed_materials.data(), packed_materials.size());
+  }
+
+  opt<frustum> render_pipeline::cull_volume(cull_against against, const render_data& data) const {
+    frustum volume;
+    switch (against) {
+      case cull_against::VIEW: {
+        if (data.primary_camera == nullptr) {
+          return std::nullopt;
+        }
+        /// the matrices the camera's buffer is filled from: what is tested is what is drawn
+        const gpu::camera_data seen = data.primary_camera->to_gpu_data();
+        volume.extract_from_matrix(seen.projection_matrix * seen.view_matrix);
+      } break;
+
+      case cull_against::SUN_SHADOW: volume.extract_from_matrix(sun_light_space_matrix()); break;
+      case cull_against::LIGHTING_VOLUME: {
+        const auto& env = data.simulation_environment;
+        volume.set_from_box(bounding_box{ glm::vec3(env.world_min), glm::vec3(env.world_max) });
+      } break;
+
+      default: return std::nullopt;
+    }
+    return volume;
+  }
+
+  void render_pipeline::upload_visible_instances(const render_data& data, resource_handle handle) {
+    PROFILE_SECTION("render_pipeline::upload_visible_instances");
+    std::array<bool, static_cast<size_t>(cull_against::COUNT)> wanted{};
+    size_t sets = 0;
+    for (const auto& [pass_id, runtime] : pass_runtimes) {
+      bool& one = wanted[static_cast<size_t>(runtime.cull)];
+      sets += one ? 0 : 1;
+      one = true;
+    }
+
+    visible_instances.clear();
+    visible_instances.reserve(data.instances.size() * sets);
+    const bool culling = renderer_ptr->culls_views();
+    for (size_t set = 0; set < culled.size(); ++set) {
+      culled[set].made = false;
+      culled[set].passed = 0;
+      const cull_against against = static_cast<cull_against>(set);
+      if (!culling || !wanted[set] || against == cull_against::NOTHING) {
+        continue;
+      }
+      const opt<frustum> volume = cull_volume(against, data);
+      if (!volume.has_value()) {
+        continue;
+      }
+      cull_draws(data.draw_calls, data.bounds, *volume, visible_instances, culled[set]);
+    }
+    OTHER_STAT_COUNT("draw.in-view", culled[static_cast<size_t>(cull_against::VIEW)].passed);
+    OTHER_STAT_COUNT("draw.in-shadow", culled[static_cast<size_t>(cull_against::SUN_SHADOW)].passed);
+    OTHER_STAT_COUNT("draw.in-lighting", culled[static_cast<size_t>(cull_against::LIGHTING_VOLUME)].passed);
+
+    /// a view with nothing in it still gives the block a buffer: an upload of nothing is refused
+    static const uint32_t kNothing = 0;
+    if (visible_instances.empty()) {
+      upload_to_handle(handle, &kNothing, sizeof(uint32_t));
+      return;
+    }
+    upload_to_handle(handle, visible_instances.data(), visible_instances.size() * sizeof(uint32_t));
+  }
+
+  const culled_draws* render_pipeline::culled_draws_of(const pass_runtime& runtime) const {
+    const culled_draws& of = culled[static_cast<size_t>(runtime.cull)];
+    return of.made ? &of : nullptr;
   }
 
   const ostd::vector<uint8_t>& render_pipeline::packed_blob_for(const material* mat) {
@@ -740,6 +815,7 @@ namespace other {
       OTHER_ASSERT(inserted, "Pass runtime for pass '{}' already exists", pass_def.name);
       pass_runtime& runtime = itr->second;
       build_pass_runtime(runtime, pass, pass_def);
+      runtime.cull = pass_cull_volume(definition, pass_def, renderer_ptr->get_executor_registry().find_cull_volume(pass_def.executor.name));
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }
@@ -1166,9 +1242,10 @@ namespace other {
           ok = true;
           break;
         case binding_scope::PER_FRAME:
-          /// the material tag is filled by the pipeline itself when it declares a layout
+          /// the material tag is filled by the pipeline itself when it declares a layout,
+          ///  and the visible list always
           ok = !bd.tag.is_none() &&
-            ((bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) ||
+            ((bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) || bd.tag.value() == resource_tag::kVisibleTag ||
              reg.find_per_frame(bd.tag) != nullptr || renderer_ptr->frame_binder_resolves(bd.tag));
           break;
         default:

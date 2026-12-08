@@ -20,6 +20,9 @@ pipeline default-instancing {
   # every instance of the frame, those of one draw side by side: its matrix, its tint, where
   # its pose is in palette_buffer and which of material_buffer's it is drawn with
   buffer instance_buffer               storage dynamic instance
+  # what the view that is being drawn draws of them: for each thing a pass is tested against
+  # (the camera, the sun's shadow map, the voxels' box), each draw's instances that are in it
+  buffer visible_buffer                storage dynamic visible
   # each material the frame is drawn with, once, packed against the material layout below
   buffer material_buffer               storage dynamic material
 
@@ -168,6 +171,9 @@ pipeline default-instancing {
   binding simulation_environment per-frame uniform 128
   binding palette                per-frame storage
   binding instance               per-frame storage
+  # a pass that draws the scene and binds this draws only what is in its view. without it the
+  # pass draws every instance
+  binding visible                per-frame storage
   binding material               per-frame storage
 
   # a buffer reaches a shader's block only through a 'read': a 'bind' fills the buffer and
@@ -194,10 +200,12 @@ pipeline default-instancing {
     bind material { at = 2 }
     bind camera   { at = 3 }
     bind palette  { at = 4 }
+    bind visible  { at = 7 }
     read  instance_buffer  { at = 0 }
     read  material_buffer  { at = 2 }
     read  camera_buffer    { at = 3 }
     read  palette_buffer   { at = 4 }
+    read  visible_buffer   { at = 7 }
     write color_texture    { attach = color }
     write normal_texture   { attach = color }
     write position_texture { attach = color }
@@ -216,7 +224,9 @@ pipeline default-instancing {
     bind light { at = 1 }
     # a pass that draws only depth needs the poses too, or a posed mesh shadows as it was modelled
     bind palette { at = 5 }
+    bind visible { at = 7 }
     read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
     read  voxel_texture                 { as = "OE_voxel_tex"  at = 0 }
     read  simulation_environment_buffer { at = 3 }
     read  camera_buffer                 { at = 4 }
@@ -236,7 +246,9 @@ pipeline default-instancing {
     # for a cutout, which casts the shadow of what is left of it
     bind material { at = 1 }
     bind palette { at = 4 }
+    bind visible { at = 7 }
     read  instance_buffer               { at = 2 }
+    read  visible_buffer                { at = 7 }
     read  material_buffer               { at = 1 }
     read  camera_buffer                 { at = 2 }
     read  simulation_environment_buffer { at = 3 }
@@ -328,7 +340,9 @@ pipeline default-instancing {
     bind light                  { at = 4 }
     bind simulation_environment { at = 5 }
     bind palette                { at = 6 }
+    bind visible                { at = 7 }
     read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
     read  material_buffer               { at = 2 }
     read  camera_buffer                 { at = 3 }
     read  light_buffer                  { at = 4 }

@@ -24,6 +24,7 @@
 #include "renderer/render_stream.hpp"
 #include "renderer/render_stream_registry.hpp"
 #include "renderer/renderer_backend.hpp"
+#include "renderer/view_culling.hpp"
 
 namespace other {
 
@@ -63,6 +64,9 @@ namespace other {
     /// every instance of the frame, those of one draw side by side: a draw says where its
     ///  own begin (draw_call::base_instance) and how many they are
     ostd::frame_vector<gpu::instance> instances;
+    /// where each instance can be in the world, at its place in the list. shorter than the
+    ///  list when the last have none (add_instance gives none): those are in every view
+    ostd::frame_vector<instance_bound> bounds;
     /// each material the frame is drawn with, once, in the order place_of met them. the
     ///  first is no material at all: the pipeline's own values
     ostd::frame_vector<const material*> materials;
@@ -130,7 +134,7 @@ namespace other {
   class renderer {
    public:
     renderer(const config_table& config)
-        : config(config) {}
+        : config(config), cull_views(config.get_value<bool>("rendering.cull-views", true)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -336,6 +340,10 @@ namespace other {
 
     renderer_backend* rendering();
 
+    /// false when the config says so (`[rendering] cull-views`): every view then draws
+    ///  every instance, for a picture to hold a culled one against
+    bool culls_views() const { return cull_views; }
+
    private:
     friend struct frame_node;
     friend class render_pipeline;
@@ -343,6 +351,7 @@ namespace other {
     friend class pass_context;
 
     config_table config;
+    bool cull_views = true;
     opt<glm::ivec2> cached_window_size;
     float render_scale = 1.f;
 

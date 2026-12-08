@@ -802,6 +802,9 @@ namespace other {
     reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, true);
     });
+    /// what lights a place can be behind the camera: the voxels are filled from everything
+    ///  in their own box
+    reg.register_cull_volume("voxelize", cull_against::LIGHTING_VOLUME);
   }
 
   void rendering_system::register_builtin_draw_streams() {

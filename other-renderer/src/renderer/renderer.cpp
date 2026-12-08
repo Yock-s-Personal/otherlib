@@ -70,6 +70,7 @@ namespace other {
       partition_draw_calls(*data);
       rendering()->api()->set_clear_color(data->clear_color);
       OTHER_STAT_COUNT("draw.scene-draws", data->num_draw_calls);
+      OTHER_STAT_COUNT("draw.gathered", data->instances.size());
       OTHER_STAT_COUNT("draw.lights", data->lights.size());
     }
     rendering()->api()->begin_frame();
@@ -799,16 +800,34 @@ namespace other {
       pl->apply_material_sampler_uniforms(current_node);
     }
 
+    /// what this view draws of the frame, for a pass that is tested against something: a
+    ///  draw is then a stretch of the visible list, and the shader is told to read through it
+    const culled_draws* seen = pl->culled_draws_of(runtime);
+    if (current_node->pass->shader_handle.has_value()) {
+      get_resource<shader>(*current_node->pass->shader_handle).set_uniform("OE_culled", static_cast<int32_t>(seen != nullptr ? 1 : 0));
+    }
+
     /// what the draw before left set, so a run of like draws sets nothing. outside this
     ///  loop no face is left out, which every other thing that draws counts on
     bool culling = false;
     bool mirrored = false;
     uint64_t instances = 0;
+    uint64_t sent = 0;
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
-      const draw_call& call = scene_data->draw_calls[i];
-      instances += call.instance_count;
+      draw_call call = scene_data->draw_calls[i];
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
+      if (seen != nullptr) {
+        OTHER_ASSERT(i < seen->ranges.size(), "draw {} is past the {} this view was tested for", i, seen->ranges.size());
+        const culled_draws::range& stretch = seen->ranges[i];
+        if (stretch.count == 0) {
+          continue;
+        }
+        call.base_instance = stretch.first;
+        call.instance_count = stretch.count;
+      }
+      instances += call.instance_count;
+      ++sent;
 
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
@@ -827,7 +846,7 @@ namespace other {
     if (culling || mirrored) {
       api->set_face_culling(false, false);
     }
-    OTHER_STAT_COUNT("draw.calls", draws.size());
+    OTHER_STAT_COUNT("draw.calls", sent);
     OTHER_STAT_COUNT("draw.instances", instances);
   }
 

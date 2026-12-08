@@ -44,6 +44,8 @@ namespace other {
     constexpr static inline natural_t kInstanceTag = FNV("instance");
     constexpr static inline natural_t kMaterialTag = FNV("material");
     constexpr static inline natural_t kPaletteTag = FNV("palette");
+    /// what the view that is being drawn draws of the frame's instances
+    constexpr static inline natural_t kVisibleTag = FNV("visible");
     constexpr static inline natural_t kLightTag = FNV("light");
     constexpr static inline natural_t kSimulationEnvironmentTag = FNV("simulation_environment");
     constexpr static inline natural_t kScreenTag = FNV("screen");

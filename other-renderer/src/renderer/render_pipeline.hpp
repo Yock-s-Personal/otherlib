@@ -4,6 +4,7 @@
 #ifndef OTHER_RENDERER_RENDERER_RENDER_PIPELINE_HPP
 #define OTHER_RENDERER_RENDERER_RENDER_PIPELINE_HPP
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -70,6 +71,10 @@ namespace other {
     bool pass_uses_material_binding(const pass_runtime& runtime) const;
     void apply_material_sampler_uniforms(const frame_node* node);
     void bind_material_textures(const render_data& data, size_t draw_index);
+
+    /// what a pass draws of the frame for the view that is being drawn. nullptr for a pass
+    ///  that draws every instance
+    const culled_draws* culled_draws_of(const pass_runtime& runtime) const;
 
     void register_texture_resource(const std::string_view name, resource_handle handle);
     void register_buffer_resource(const std::string_view name, resource_handle handle);
@@ -155,6 +160,12 @@ namespace other {
     /// the frame's materials as they are sent, kept between frames for its room
     ostd::vector<uint8_t> packed_materials;
 
+    /// what the view that is being drawn draws of the frame, by what its passes are tested
+    ///  against, and the list their ranges are places in. made again for each view, and
+    ///  kept between them for their room
+    std::array<culled_draws, static_cast<size_t>(cull_against::COUNT)> culled;
+    ostd::vector<uint32_t> visible_instances;
+
     using executor_fn = render_graph::pass_executor;
     ostd::map<std::string, executor_fn> executor_overrides;
 
@@ -194,6 +205,9 @@ namespace other {
     pass_runtime& build_pass_runtime(pass_runtime& runtime, render_pass* pass, const pipeline_pass_definition& pass_def);
 
     void upload_frame_materials(const render_data& data, resource_handle handle);
+    /// nothing for a volume that can not be made this frame (a view with no camera)
+    opt<frustum> cull_volume(cull_against against, const render_data& data) const;
+    void upload_visible_instances(const render_data& data, resource_handle handle);
     const ostd::vector<uint8_t>& packed_blob_for(const material* mat);
   };
 

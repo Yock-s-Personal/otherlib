@@ -16,6 +16,7 @@
 #include "renderer/render_pass.hpp"
 #include "renderer/resource_tag.hpp"
 #include "renderer/util/validation_result.hpp"
+#include "renderer/view_culling.hpp"
 
 namespace other {
 
@@ -141,6 +142,11 @@ namespace other {
     // source file of pipeline, empty if built in code
     filepath source_path;
   };
+
+  /// what a pass's draws are tested against. NOTHING for a pass that does not bind the
+  ///  frame's visible list: it draws every instance, as a file written before the list
+  ///  does. by_executor: what the pass's executor draws for, when it is no shadow map's
+  cull_against pass_cull_volume(const pipeline_definition& pipeline, const pipeline_pass_definition& pass, cull_against by_executor = cull_against::VIEW);
 
   executor_type executor_type_from_string(const std::string_view str);
   shader::compute_barrier_type compute_barrier_type_from_string(const std::string_view str);

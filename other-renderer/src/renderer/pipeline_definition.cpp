@@ -3,12 +3,39 @@
  **/
 #include "renderer/pipeline_definition.hpp"
 
+#include <algorithm>
+
 #include "core/profiler.hpp"
 
 #include "gpu_resource/renderer_resource.hpp"
 #include "renderer/gpu_structs.hpp"
 
 namespace other {
+
+  cull_against pass_cull_volume(const pipeline_definition& pipeline, const pipeline_pass_definition& pass, cull_against by_executor) {
+    const bool listed = std::ranges::any_of(pass.bindings, [](const frame_binding_definition& bd) -> bool {
+      return bd.scope == binding_scope::PER_FRAME && bd.tag.value() == resource_tag::kVisibleTag;
+    });
+    if (!listed) {
+      return cull_against::NOTHING;
+    }
+
+    /// the sun's shadow map is the texture some pass reads as OE_shadow_map: the pass that
+    ///  writes it draws what the sun sees, which is not what the camera does
+    for (const pipeline_pass_definition& reader : pipeline.passes) {
+      for (const pipeline_resource_reference& input : reader.inputs) {
+        if (input.uniform_name != "OE_shadow_map") {
+          continue;
+        }
+        for (const pipeline_resource_reference& output : pass.outputs) {
+          if (output.resource_name == input.resource_name) {
+            return cull_against::SUN_SHADOW;
+          }
+        }
+      }
+    }
+    return by_executor;
+  }
 
   executor_type executor_type_from_string(const std::string_view str) {
     natural_t hash = FNV(str);

@@ -25,6 +25,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/core/frame_statistics_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/engine_stats_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/bounding_box_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/frustum_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/euler_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/cli/cli_tool_tests.cpp
@@ -114,6 +115,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_scene_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/gpu_buffer_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/view_culling_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/model_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/texture_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_tests.cpp

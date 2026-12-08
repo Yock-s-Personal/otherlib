@@ -25,6 +25,8 @@ namespace other {
     per_pass_binding_state state;
     /// set for a pass whose executor may have nothing to do: asked before it is begun
     std::function<bool(const render_data&)> idle = nullptr;
+    /// what its draws are tested against, said once when the pipeline is built
+    cull_against cull = cull_against::NOTHING;
   };
 
 }  // namespace other

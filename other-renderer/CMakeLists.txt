@@ -37,6 +37,7 @@ target_sources(other_renderer
       src/renderer/render_stream_registry.cpp
       src/renderer/render_stream.cpp
       src/renderer/debug_draw.cpp
+      src/renderer/view_culling.cpp
       src/renderer/render_pipeline.cpp
       src/renderer/renderer.cpp
 

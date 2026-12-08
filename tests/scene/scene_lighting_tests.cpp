@@ -18,6 +18,7 @@
 #include "object/light_component.hpp"
 #include "object/sky_component.hpp"
 #include "scene/object_tags.hpp"
+#include "scene/object_transforms.hpp"
 #include "scene/scene.hpp"
 
 #include "asset/asset_handler.hpp"
@@ -115,9 +116,9 @@ namespace other {
     const ostd::vector<gpu::light> lights = lights_of(s);
     ASSERT_EQ(lights.size(), 2u);
     /// the order of the list is the registry's, not the order they were added in
-    const size_t lamp = lights[0].vector.y > 0.99f ? 1 : 0;
-    expect_near(lights[lamp].vector, glm::vec4(own, 0.f), "a light of no direction");
-    expect_near(lights[1 - lamp].vector, glm::vec4(0.f, 1.f, 0.f, 0.f), "a long direction");
+    const size_t lamp = lights[0].direction.y > 0.99f ? 1 : 0;
+    expect_near(lights[lamp].direction, glm::vec4(own, 0.f), "a light of no direction");
+    expect_near(lights[1 - lamp].direction, glm::vec4(0.f, 1.f, 0.f, 0.f), "a long direction");
   }
 
   TEST_F(scene_lighting_tests, a_lights_strength_is_its_intensity_and_not_its_alpha) {
@@ -143,6 +144,69 @@ namespace other {
     /// a strength below nothing is nothing
     sun.intensity = -3.f;
     EXPECT_EQ(environment_of(s).sun_color.w, 0.f);
+  }
+
+  TEST_F(scene_lighting_tests, a_lamp_has_its_place_and_a_range_that_is_never_nothing) {
+    /// what a scene's file from before a lamp had a range is read as
+    EXPECT_EQ(point_light{}.range, 10.f);
+
+    scene s("Lamp");
+    scene_object& object = s.create_object("Lamp");
+    s.set_transform(object.id, transform(glm::vec3(1.f, 2.f, 3.f)));
+    point_light& lamp = s.add_component<point_light_component>(&object).light;
+    lamp.position = { 0.f, 1.f, 0.f };
+    lamp.range = 4.f;
+
+    ostd::vector<gpu::light> lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 1u);
+    EXPECT_EQ(lights[0].light_type, gpu::light::kPoint);
+    expect_near(lights[0].position, glm::vec4(1.f, 3.f, 3.f, 1.f), "the lamp's place");
+    EXPECT_EQ(lights[0].range, 4.f);
+
+    /// the shaders divide by it
+    lamp.range = -2.f;
+    lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 1u);
+    EXPECT_GT(lights[0].range, 0.f);
+  }
+
+  TEST_F(scene_lighting_tests, a_spot_light_shines_from_its_object_the_way_it_faces) {
+    scene s("Spot");
+    scene_object& object = s.create_object("Spot");
+    s.set_transform(object.id, transform(glm::vec3(0.f, 5.f, 0.f)));
+    /// turned to face straight down
+    object_transforms::set_world_rotation(s, object.id, object_transforms::look_rotation({ 0.f, -1.f, 0.f }, { 0.f, 0.f, 1.f }));
+    spot_light_component& spot = s.add_component<spot_light_component>(&object);
+    spot.color = { 1.f, 0.5f, 0.25f, 0.f };
+    spot.intensity = 2.f;
+    spot.range = 8.f;
+    spot.angle = 60.f;
+    spot.inner_angle = 30.f;
+
+    ostd::vector<gpu::light> lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 1u);
+    EXPECT_EQ(lights[0].light_type, gpu::light::kSpot);
+    expect_near(lights[0].position, glm::vec4(0.f, 5.f, 0.f, 1.f), "the spot light's place");
+    expect_near(lights[0].direction, glm::vec4(0.f, -1.f, 0.f, 0.f), "the way it shines");
+    EXPECT_EQ(glm::vec3(lights[0].color), glm::vec3(2.f, 1.f, 0.5f));
+    EXPECT_EQ(lights[0].range, 8.f);
+    /// both angles are whole widths: the cone's edge is 30 degrees from its middle, and
+    ///  it is at full strength within 15
+    const float edge = std::cos(glm::radians(30.f));
+    EXPECT_NEAR(lights[0].cone_edge, edge, 1e-5f);
+    EXPECT_NEAR(lights[0].cone_scale, 1.f / (std::cos(glm::radians(15.f)) - edge), 1e-3f);
+
+    /// an inner part wider than the cone is the cone: a hard edge, and still a number
+    spot.inner_angle = 90.f;
+    lights = lights_of(s);
+    ASSERT_EQ(lights.size(), 1u);
+    EXPECT_NEAR(lights[0].cone_edge, edge, 1e-5f);
+    EXPECT_TRUE(std::isfinite(lights[0].cone_scale));
+    EXPECT_GT(lights[0].cone_scale, 1000.f);
+
+    /// switched off, it is dark
+    s.set_object_active(object.id, false);
+    EXPECT_TRUE(lights_of(s).empty());
   }
 
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {

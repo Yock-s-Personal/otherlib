@@ -73,7 +73,16 @@ namespace other {
       point_light_component light = {};
       light.light.position = glm::vec3(2.f, 4.f, 2.f);
       light.light.color = glm::vec4(1.f, 0.44f, 0.77f, 1.f);
+      light.light.range = 6.5f;
       s.add_component<point_light_component>(&child, std::move(light));
+
+      spot_light_component spot = {};
+      spot.color = glm::vec4(0.25f, 0.5f, 1.f, 1.f);
+      spot.intensity = 3.f;
+      spot.range = 12.f;
+      spot.angle = 70.f;
+      spot.inner_angle = 20.f;
+      s.add_component<spot_light_component>(&child, std::move(spot));
 
       s.get_storage().clear_color = glm::vec4(0.5f, 0.25f, 0.125f, 1.f);
     }
@@ -192,6 +201,15 @@ name = "Box"
       ASSERT_NE(light, nullptr);
       EXPECT_EQ(light->light.position, glm::vec3(2.f, 4.f, 2.f));
       EXPECT_EQ(light->light.color, glm::vec4(1.f, 0.44f, 0.77f, 1.f));
+      EXPECT_EQ(light->light.range, 6.5f);
+
+      spot_light_component* spot = s.try_get_component<spot_light_component>(child->id);
+      ASSERT_NE(spot, nullptr);
+      EXPECT_EQ(spot->color, glm::vec4(0.25f, 0.5f, 1.f, 1.f));
+      EXPECT_EQ(spot->intensity, 3.f);
+      EXPECT_EQ(spot->range, 12.f);
+      EXPECT_EQ(spot->angle, 70.f);
+      EXPECT_EQ(spot->inner_angle, 20.f);
 
       /// scene-level state
       EXPECT_EQ(s.get_storage().clear_color, glm::vec4(0.5f, 0.25f, 0.125f, 1.f));

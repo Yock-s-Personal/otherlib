@@ -733,6 +733,7 @@ namespace other {
       modified |= ui::inspector::property_vec3("Position", pl.position, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", pl.color, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_float("Intensity", pl.intensity, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Range", pl.range, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;

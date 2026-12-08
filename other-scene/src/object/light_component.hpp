@@ -15,6 +15,8 @@ namespace other {
     glm::vec3 position = { 0.f, 0.f, 0.f };
     glm::vec4 color = { 1.f, 1.f, 1.f, 1.f };
     float intensity = 1.f;
+    /// 10 is what a scene's file from before a lamp had a range is read as
+    float range = 10.f;
   };
 
   /// begins as the environment's own sun (gpu::simulation_environment_buffer), so that one
@@ -34,6 +36,16 @@ namespace other {
     direction_light light;
   };
 
+  /// shines from its object's place, the way its object faces (+z turned by the object)
+  struct spot_light_component {
+    glm::vec4 color = { 1.f, 1.f, 1.f, 1.f };
+    float intensity = 1.f;
+    float range = 10.f;
+    /// both are the whole width of a cone, in degrees
+    float angle = 45.f;
+    float inner_angle = 30.f;
+  };
+
 }  // namespace other
 
 OTHER_REFLECT(
@@ -41,7 +53,10 @@ OTHER_REFLECT(
   field(position, other::attr::serializable("Position"), other::attr::tooltip("Where it shines from, from its object's own place.")),
   field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f),
         other::attr::tooltip("Its alpha is not read: Intensity says how strong it is.")),
-  field(intensity, other::attr::serializable("Intensity"), other::attr::clamp<float>(0.0f, 100.0f), other::attr::tooltip("How strong it is: its colour is multiplied by this.")))
+  field(intensity, other::attr::serializable("Intensity"), other::attr::clamp<float>(0.0f, 100.0f),
+        other::attr::tooltip("How strong it is: its colour is multiplied by this. It is what a white surface facing the light shows one unit away.")),
+  field(range, other::attr::serializable("Range"), other::attr::clamp<float>(0.01f, 10000.0f),
+        other::attr::tooltip("How far it reaches. It falls off by the square of the distance and has come to nothing here.")))
 
 OTHER_REFLECT(
   other::direction_light,
@@ -59,5 +74,18 @@ OTHER_REFLECT(
 OTHER_REFLECT(
   other::direction_light_component,
   field(light, other::attr::serializable("Light")))
+
+OTHER_REFLECT(
+  other::spot_light_component,
+  field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f),
+        other::attr::tooltip("Its alpha is not read: Intensity says how strong it is.")),
+  field(intensity, other::attr::serializable("Intensity"), other::attr::clamp<float>(0.0f, 100.0f),
+        other::attr::tooltip("How strong it is: its colour is multiplied by this. It is what a white surface facing the light shows one unit away.")),
+  field(range, other::attr::serializable("Range"), other::attr::clamp<float>(0.01f, 10000.0f),
+        other::attr::tooltip("How far it reaches. It falls off by the square of the distance and has come to nothing here.")),
+  field(angle, other::attr::serializable("Angle"), other::attr::clamp<float>(1.0f, 179.0f),
+        other::attr::tooltip("The whole width of its cone, in degrees. It shines the way its object faces: turn the object to aim it.")),
+  field(inner_angle, other::attr::serializable("Inner Angle"), other::attr::clamp<float>(0.0f, 179.0f),
+        other::attr::tooltip("The width of the part of the cone that is at full strength, in degrees. From there to Angle it fades. Larger than Angle, it is read as Angle.")))
 
 #endif  // OTHER_SCENE_OBJECT_LIGHT_COMPONENT_HPP

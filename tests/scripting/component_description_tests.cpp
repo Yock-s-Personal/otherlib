@@ -183,6 +183,7 @@ namespace other {
     expect_described_as_compiled<grid_component>();
     expect_described_as_compiled<point_light_component>();
     expect_described_as_compiled<direction_light_component>();
+    expect_described_as_compiled<spot_light_component>();
     expect_described_as_compiled<animation_component>();
     expect_described_as_compiled<audio_source_component>();
     expect_described_as_compiled<audio_listener_component>();
@@ -295,6 +296,7 @@ namespace other {
       { "render_component", "tint" },
       { "point_light_component", "light.color" },
       { "direction_light_component", "light.color" },
+      { "spot_light_component", "color" },
       { "grid_component", "line_color" },
       { "grid_component", "major_line_color" },
       { "ui_image_component", "tint" },
@@ -360,6 +362,10 @@ namespace other {
       { "render_component", "material_asset_id" },
       { "point_light_component", "light.position" },
       { "direction_light_component", "light.direction" },
+      { "point_light_component", "light.range" },
+      { "spot_light_component", "range" },
+      { "spot_light_component", "angle" },
+      { "spot_light_component", "inner_angle" },
       { "animation_component", "animation_asset_id" },
       { "animation_component", "clip_name" },
       { "animation_component", "speed" },

@@ -1018,6 +1018,7 @@ namespace other {
     component_reg->register_component_type<character_controller_component>("Character Controller");
     component_reg->register_component_type<point_light_component>("Point Light");
     component_reg->register_component_type<direction_light_component>("Directional Light");
+    component_reg->register_component_type<spot_light_component>("Spot Light");
     component_reg->register_component_type<sky_component>("Sky");
     component_reg->register_component_type<camera_component>("Camera");
     component_reg->register_component_type<grid_component>("Grid");

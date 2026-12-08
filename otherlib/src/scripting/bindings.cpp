@@ -1043,6 +1043,7 @@ namespace other {
       bind_lua_component<grid_component>(lua_state, "__native_grid_component");
       bind_lua_component<point_light_component>(lua_state, "__native_point_light_component");
       bind_lua_component<direction_light_component>(lua_state, "__native_direction_light_component");
+      bind_lua_component<spot_light_component>(lua_state, "__native_spot_light_component");
       bind_lua_component<sky_component>(lua_state, "__native_sky_component");
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
@@ -1130,6 +1131,7 @@ namespace other {
     detail::describe_component<grid_component>("Grid", tint::kComponentGrid);
     detail::describe_component<point_light_component>("Point Light", tint::kComponentPointLight);
     detail::describe_component<direction_light_component>("Directional Light", tint::kComponentDirectionLight);
+    detail::describe_component<spot_light_component>("Spot Light", tint::kComponentPointLight);
     detail::describe_component<sky_component>("Sky", tint::kComponentDirectionLight);
     detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
     detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);

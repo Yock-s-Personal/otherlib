@@ -6,14 +6,6 @@
 uniform sampler3D OE_env_cubemap;
 uniform sampler3D OE_voxel_tex;
 
-#ifndef OE_SHADOW_MAX_STEPS
-#define OE_SHADOW_MAX_STEPS 48
-#endif
-
-#ifndef OE_SHADOW_NORMAL_BIAS
-#define OE_SHADOW_NORMAL_BIAS 1.5   // start offset along the surface normal, in voxels (anti-acne)
-#endif
-
 vec3 oe_environment_ambient_color(vec3 amb_col, vec3 N) {
   float up = clamp(normalize(N).y * 0.5 + 0.5, 0.0, 1.0);
   return mix(ground_color.rgb, amb_col, up);
@@ -22,39 +14,6 @@ vec3 oe_environment_ambient_color(vec3 amb_col, vec3 N) {
 vec3 oe_environment_ambient(vec3 world_pos, vec3 N) {
   vec3  amb_up = texture(OE_env_cubemap, oe_world_to_volume(world_pos)).rgb;
   return oe_environment_ambient_color(amb_up, N);
-}
-
-float oe_point_shadow(vec3 surface_pos, vec3 surface_normal, vec3 light_pos) {
-  vec3 to_light = light_pos - surface_pos;
-  float dist = length(to_light);
-  if (dist < 1e-4) {
-    return 1.0;
-  }
-  vec3  dir = to_light / dist;
-
-  ivec3 dim = textureSize(OE_voxel_tex, 0);
-  vec3  vsize = oe_voxel_size(dim);                       // world units per voxel
-  float vlen = max(max(vsize.x, vsize.y), vsize.z);
-
-  vec3 p = surface_pos + surface_normal * (vlen * OE_SHADOW_NORMAL_BIAS) + dir * (vlen * 0.5);
-  float remaining = dist - vlen * (OE_SHADOW_NORMAL_BIAS + 1.0);
-  if (remaining <= 0.0) {
-    return 1.0;
-  }
-
-  int steps = int(clamp(remaining / vlen, 1.0, float(OE_SHADOW_MAX_STEPS)));
-  float step_len = remaining / float(steps);
-
-  float trans = 1.0;
-  for (int i = 0; i < steps; ++i) {
-    float occ = texture(OE_voxel_tex, oe_world_to_voxel(p, dim)).r;
-    trans *= (1.0 - clamp(occ, 0.0, 1.0));
-    if (trans < 0.01) {
-      return 0.0;
-    }
-    p += dir * step_len;
-  }
-  return trans;
 }
 
 const float OE_PI = 3.14159265359;
@@ -106,15 +65,24 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
 
   vec3 direct = vec3(0.0);
   for (int i = 0; i < OE_num_lights; ++i) {
-    if (lights[i].type == 1.f) {
-      vec3 to_light = lights[i].vector.xyz - world_position;
-      float dist = max(length(to_light), 1e-4);
-      direct += oe_light_response(n, v, to_light / dist, lights[i].color.rgb * attenuate(dist), body, f0, a);
-    } else if (lights[i].type == 2.f) {
-      /// directional (gpu::light::kDirection): vector.xyz points TOWARD the light, with no
-      /// falling off and no shadow
-      direct += oe_light_response(n, v, normalize(lights[i].vector.xyz), lights[i].color.rgb, body, f0, a);
+    if (lights[i].type == 2.f) {
+      /// directional (gpu::light::kDirection): direction.xyz points TOWARD the light, with
+      /// no falling off and no shadow
+      direct += oe_light_response(n, v, normalize(lights[i].direction.xyz), lights[i].color.rgb, body, f0, a);
+      continue;
     }
+    /// a point or a spot light: nothing of it past its range, and a light of no kind has none
+    vec3 to_light = lights[i].position.xyz - world_position;
+    float dist = length(to_light);
+    if (dist >= lights[i].range) {
+      continue;
+    }
+    vec3 l = to_light / max(dist, 1e-4);
+    float reach = oe_light_falloff(dist, lights[i].range);
+    if (lights[i].type == 3.f) {
+      reach *= oe_spot_cone(lights[i].direction.xyz, -l, lights[i].cone_edge, lights[i].cone_scale);
+    }
+    direct += oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
   }
 
   /// the sun is the environment's, and the one light with a shadow map

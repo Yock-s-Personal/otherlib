@@ -107,18 +107,21 @@ namespace other {
       object objects[kMaxObjects];
     };
 
-    /// TODO: fix lighting
+    /// a light as the shaders read it (std430): four rows of four numbers
     GPU_ALIGN struct light {
-      glm::vec4 vector;  // depends on light type
-      glm::vec4 color;
-      // 1 = point, 2 = directional etc.
-      // float makes this easier to use on gpu
-      float light_type = 0;
+      glm::vec4 position = glm::vec4(0.f);   //< where a point or a spot light is
+      glm::vec4 direction = glm::vec4(0.f);  //< TOWARDS a directional light; the way a spot light shines
+      glm::vec4 color = glm::vec4(0.f);      //< rgb, as strong as it is
+      float range = 0.f;                     //< where a point or a spot light has come to nothing
+      float cone_edge = 0.f;                 //< a spot light's: the cosine of half its cone's width
+      float cone_scale = 0.f;                //< one over (the cosine of half its full-strength part - cone_edge)
+      float light_type = 0.f;                //< a float is the easier to read on the gpu
 
       constexpr static inline float kPoint = 1.0f;
       constexpr static inline float kDirection = 2.0f;
       constexpr static inline float kSpot = 3.0f;
     };
+    static_assert(sizeof(light) == 64, "a light is four rows of four numbers, as basic-lighting.glsl has it");
 
     constexpr size_t kMaxLights = 100;
     GPU_ALIGN struct light_buffer {

@@ -3,10 +3,12 @@
  **/
 #include "editor_driver.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
+#include <glm/gtc/constants.hpp>
 
 #include "core/profiler.hpp"
 #include "file/path_helpers.hpp"
@@ -24,6 +26,7 @@
 #include "object/physics_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
+#include "scene/object_transforms.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/systems/project_system.hpp"
@@ -529,6 +532,31 @@ namespace other {
             pl_comp != nullptr) {
           glm::vec4 world_light_pos = world_trans * glm::vec4(pl_comp->light.position, 1.f);
           in_world.sphere(glm::vec3(world_light_pos), 0.2, pl_comp->light.color, 32);
+          /// how far it reaches
+          in_world.sphere(glm::vec3(world_light_pos), std::max(pl_comp->light.range, 0.01f), pl_comp->light.color * glm::vec4(1.f, 1.f, 1.f, 0.35f), 32);
+        }
+
+        if (auto* spot = scene->try_get_component<spot_light_component>(obj.id);
+            spot != nullptr) {
+          /// its cone out to its range: the ring it ends on, and four edges from the light to it
+          constexpr int kRingSteps = 32;
+          const glm::vec3 from = glm::vec3(world_trans[3]);
+          const glm::vec3 along = glm::normalize(object_transforms::forward(*scene, obj.id));
+          const glm::vec3 across = glm::normalize(object_transforms::right(*scene, obj.id));
+          const glm::vec3 over = glm::normalize(object_transforms::up(*scene, obj.id));
+          const float half = glm::radians(std::clamp(spot->angle, 1.f, 179.f) * 0.5f);
+          const float range = std::max(spot->range, 0.01f);
+          const auto on_ring = [&](int step) -> glm::vec3 {
+            const float turn = glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(kRingSteps);
+            return from + (along * std::cos(half) + (across * std::cos(turn) + over * std::sin(turn)) * std::sin(half)) * range;
+          };
+          in_world.sphere(from, 0.2, spot->color, 32);
+          for (int step = 0; step < kRingSteps; ++step) {
+            in_world.line(on_ring(step), on_ring(step + 1), spot->color);
+            if (step % (kRingSteps / 4) == 0) {
+              in_world.line(from, on_ring(step), spot->color);
+            }
+          }
         }
 
         if (auto* camera_comp = scene->try_get_component<camera_component>(obj.id);

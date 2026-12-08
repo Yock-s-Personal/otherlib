@@ -855,6 +855,7 @@ namespace other {
         codecs.push_back(make_generic_codec<grid_component>("grid", "Grid", /*implicit=*/false));
         codecs.push_back(make_generic_codec<point_light_component>("point-light", "Point Light", /*implicit=*/false));
         codecs.push_back(make_generic_codec<direction_light_component>("direction-light", "Directional Light", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<spot_light_component>("spot-light", "Spot Light", /*implicit=*/false));
         codecs.push_back(make_generic_codec<sky_component>("sky", "Sky", /*implicit=*/false));
         codecs.push_back(make_generic_codec<animation_component>("animation", "Animation", /*implicit=*/false));
         codecs.push_back(make_generic_codec<audio_source_component>("audio-source", "Audio Source", /*implicit=*/false));

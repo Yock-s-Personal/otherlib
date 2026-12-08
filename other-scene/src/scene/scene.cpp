@@ -777,6 +777,20 @@ namespace other {
       return glm::vec4(glm::vec3(color) * std::max(intensity, 0.f), color.a);
     }
 
+    /// a lamp's range as the shaders divide by it
+    float light_range(float range) {
+      return std::max(range, 0.01f);
+    }
+
+    /// a spot light's cone as the shaders read it: the cosine of its edge, and one over what
+    ///  is between that and the cosine of its full-strength part. both angles are whole widths
+    glm::vec2 light_cone(float angle, float inner_angle) {
+      const float outer = std::clamp(angle, 1.f, 179.f);
+      const float edge = std::cos(glm::radians(outer * 0.5f));
+      const float full = std::cos(glm::radians(std::clamp(inner_angle, 0.f, outer) * 0.5f));
+      return { edge, 1.f / std::max(full - edge, 1e-4f) };
+    }
+
     extracted_geometry extract_render_geometry(const model_data& data) {
       PROFILE_SECTION("extract_render_geometry");
       extracted_geometry geo;
@@ -2415,9 +2429,27 @@ namespace other {
       }
       glm::vec3 world_pos = get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f);
       gpu::light l{
-        .vector = { world_pos.x, world_pos.y, world_pos.z, 0.f },
+        .position = { world_pos.x, world_pos.y, world_pos.z, 1.f },
         .color = light_color(light.light.color, light.light.intensity),
+        .range = light_range(light.light.range),
         .light_type = gpu::light::kPoint,
+      };
+      data.lights.push_back(l);
+    });
+
+    storage->registry.view<object_handle, spot_light_component>().each([&](const object_handle& handle, const spot_light_component& light) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      const glm::vec2 cone = light_cone(light.angle, light.inner_angle);
+      gpu::light l{
+        .position = glm::vec4(glm::vec3(get_world_transform(handle.id)[3]), 1.f),
+        .direction = glm::vec4(glm::normalize(object_transforms::forward(*this, handle.id)), 0.f),
+        .color = light_color(light.color, light.intensity),
+        .range = light_range(light.range),
+        .cone_edge = cone.x,
+        .cone_scale = cone.y,
+        .light_type = gpu::light::kSpot,
       };
       data.lights.push_back(l);
     });
@@ -2438,10 +2470,10 @@ namespace other {
         CORE_LOG_WARN("Multiple directional lights with the 'sun' tag detected. Using the first one as the scene ambient light.");
       }
 
-      /// every other directional light shades through the light buffer; vector.xyz keeps
+      /// every other directional light shades through the light buffer; direction.xyz keeps
       ///  the component's TO-the-light convention (the same one sim env's sun_direction uses)
       gpu::light l{
-        .vector = glm::vec4(light_direction(light.light.direction), 0.f),
+        .direction = glm::vec4(light_direction(light.light.direction), 0.f),
         .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kDirection,
       };

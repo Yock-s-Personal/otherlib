@@ -175,11 +175,6 @@ namespace other {
       shader::setting{ "MAX_VERTEX_BONE_INFLUENCE", "4" },
       shader::setting{ "MAX_BONES", std::to_string(kMaxBones) },
       shader::setting{ "MAX_LIGHTS", std::to_string(gpu::kMaxLights) },
-      shader::setting{ "POINT_LIGHT_INTENSITY", "1" },
-      shader::setting{ "DIST_FACTOR", "1.1f" },
-      shader::setting{ "CONSTANT", "1" },
-      shader::setting{ "LINEAR", "1" },
-      shader::setting{ "QUADRATIC", "0" },
     };
 
     for (const auto& setting : setting_definitions) {

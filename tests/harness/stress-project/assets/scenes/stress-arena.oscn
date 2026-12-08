@@ -186323,7 +186323,7 @@ k = [ -1.0, 0.0, 0.0 ]
 [objects.components.ui-rect]
 anchor_min = [ 0.0, 1.0 ]
 anchor_max = [ 0.0, 1.0 ]
-offset_min = [ 24.0, -120.0 ]
+offset_min = [ 24.0, -168.0 ]
 offset_max = [ 520.0, -24.0 ]
 [objects.components.ui-image]
 tint = [ 0.0, 0.0, 0.0, 0.6 ]
@@ -186342,7 +186342,7 @@ i = [ 0.0, 0.0, 1.0 ]
 j = [ 0.0, 1.0, 0.0 ]
 k = [ -1.0, 0.0, 0.0 ]
 [objects.components.ui-rect]
-anchor_min = [ 0.0, 0.0 ]
+anchor_min = [ 0.0, 0.5 ]
 anchor_max = [ 1.0, 1.0 ]
 offset_min = [ 0.0, 0.0 ]
 offset_max = [ 0.0, 0.0 ]
@@ -186357,6 +186357,34 @@ visible = true
 
 [[objects]]
 id = 7775
+parent = 7773
+name = "Fps"
+[objects.components.transform]
+local_position = [ 0, 0, 0 ]
+local_scale = [ 1, 1, 1 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.ui-rect]
+anchor_min = [ 0.0, 0.0 ]
+anchor_max = [ 1.0, 0.5 ]
+offset_min = [ 0.0, 0.0 ]
+offset_max = [ 0.0, 0.0 ]
+[objects.components.ui-text]
+text = "fps: not playing"
+size = 32.0
+color = [ 1.0, 1.0, 1.0, 1.0 ]
+align = "CENTER"
+vertical = "MIDDLE"
+wrap = true
+visible = true
+[objects.components.script]
+behaviors = [ "StressFps" ]
+
+[[objects]]
+id = 7776
 name = "Camera"
 tags = [ "main-camera" ]
 [objects.components.transform]

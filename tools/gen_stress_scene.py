@@ -229,13 +229,21 @@ def arena(made, scale):
                   "order = 0", "visible = true"]
     panel = scene.begin("Panel", parent=canvas)
     scene.transform((0, 0, 0))
-    scene.out += ["[objects.components.ui-rect]", "anchor_min = [ 0.0, 1.0 ]", "anchor_max = [ 0.0, 1.0 ]", "offset_min = [ 24.0, -120.0 ]", "offset_max = [ 520.0, -24.0 ]",
+    scene.out += ["[objects.components.ui-rect]", "anchor_min = [ 0.0, 1.0 ]", "anchor_max = [ 0.0, 1.0 ]", "offset_min = [ 24.0, -168.0 ]", "offset_max = [ 520.0, -24.0 ]",
                   "[objects.components.ui-image]", "tint = [ 0.0, 0.0, 0.0, 0.6 ]", "visible = true"]
     scene.begin("Label", parent=panel)
     scene.transform((0, 0, 0))
-    scene.out += ["[objects.components.ui-rect]", "anchor_min = [ 0.0, 0.0 ]", "anchor_max = [ 1.0, 1.0 ]", "offset_min = [ 0.0, 0.0 ]", "offset_max = [ 0.0, 0.0 ]",
+    scene.out += ["[objects.components.ui-rect]", "anchor_min = [ 0.0, 0.5 ]", "anchor_max = [ 1.0, 1.0 ]", "offset_min = [ 0.0, 0.0 ]", "offset_max = [ 0.0, 0.0 ]",
                   "[objects.components.ui-text]", f'text = "stress arena: {bodies} bodies"', "size = 32.0", "color = [ 1.0, 1.0, 1.0, 1.0 ]",
                   'align = "CENTER"', 'vertical = "MIDDLE"', "wrap = true", "visible = true"]
+    ## the line under it is written by its script while the scene plays: opened and left
+    ##  stopped, it says so
+    scene.begin("Fps", parent=panel)
+    scene.transform((0, 0, 0))
+    scene.out += ["[objects.components.ui-rect]", "anchor_min = [ 0.0, 0.0 ]", "anchor_max = [ 1.0, 0.5 ]", "offset_min = [ 0.0, 0.0 ]", "offset_max = [ 0.0, 0.0 ]",
+                  "[objects.components.ui-text]", 'text = "fps: not playing"', "size = 32.0", "color = [ 1.0, 1.0, 1.0, 1.0 ]",
+                  'align = "CENTER"', 'vertical = "MIDDLE"', "wrap = true", "visible = true"]
+    scene.script("StressFps")
 
   ## far enough back and up to see the whole floor
   eye = (0.0, half * 0.9 + 8.0, half * 1.7 + 10.0)

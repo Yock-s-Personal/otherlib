@@ -145,7 +145,8 @@ namespace other {
           cull_views(config.get_value<bool>("rendering.cull-views", true)),
           allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)),
           sun_shadow_distance(std::max(config.get_value<float>("rendering.shadow-distance", 150.f), 1.f)),
-          most_shadowed_lights(std::min(config.get_value<uint32_t>("rendering.shadowed-lights", 4u), 16u)) {}
+          most_shadowed_lights(std::min(config.get_value<uint32_t>("rendering.shadowed-lights", 4u), 16u)),
+          list_lights(config.get_value<bool>("rendering.light-lists", true)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -364,6 +365,9 @@ namespace other {
     /// how many lamps a view gives a shadow map (`[rendering] shadowed-lights`), the nearest
     ///  to its camera first. 0: no lamp has a shadow
     uint32_t shadowed_lights() const { return most_shadowed_lights; }
+    /// false when the config says so (`[rendering] light-lists`): the shading then goes
+    ///  through every light, for a frame to hold a listed one against
+    bool lists_lights() const { return list_lights; }
 
    private:
     friend struct frame_node;
@@ -376,6 +380,7 @@ namespace other {
     float allowed_detail_error = 0.002f;
     float sun_shadow_distance = 150.f;
     uint32_t most_shadowed_lights = 4;
+    bool list_lights = true;
     opt<glm::ivec2> cached_window_size;
     float render_scale = 1.f;
 

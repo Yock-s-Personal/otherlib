@@ -11,6 +11,7 @@
 #include "gpu_resource/imgui_fwd.hpp"
 #include "gpu_resource/renderer_resource.hpp"
 #include "renderer/frame_node.hpp"
+#include "renderer/light_lists.hpp"
 #include "renderer/light_shadows.hpp"
 #include "renderer/pass_runtime.hpp"
 #include "renderer/pipeline_definition.hpp"
@@ -175,6 +176,8 @@ namespace other {
     /// a scene with more lights than the shaders are given is told of once, not each frame
     bool told_of_lights_left_out = false;
     std::array<culled_draws, kMostLightShadowMaps> culled_lights;
+    /// which lights reach each part of this view, as the shading reads them
+    light_lists lights_by_cell;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 
@@ -225,6 +228,7 @@ namespace other {
     /// nothing for a volume that can not be made this frame (a view with no camera)
     opt<frustum> cull_volume(cull_against against, const render_data& data) const;
     void upload_visible_instances(const render_data& data, resource_handle handle);
+    void upload_light_lists(const render_data& data, resource_handle handle);
     const ostd::vector<uint8_t>& packed_blob_for(const material* mat);
   };
 

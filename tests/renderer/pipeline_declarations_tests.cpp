@@ -140,11 +140,11 @@ namespace other {
 
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
-    EXPECT_EQ(declared.buffers.size(), 7u);
+    EXPECT_EQ(declared.buffers.size(), 8u);
     EXPECT_EQ(declared.textures.size(), 22u);
     EXPECT_EQ(declared.shaders.size(), 17u);
     EXPECT_EQ(declared.passes.size(), 17u);
-    EXPECT_EQ(declared.required_tags.size(), 7u);
+    EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
     EXPECT_EQ(declared.materials->texture_slots.size(), 5u);
@@ -300,7 +300,7 @@ namespace other {
     EXPECT_EQ(area->tag, resource_tag_from_string("shadow_atlas"));
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
-    EXPECT_EQ(tagged->required_tags.size(), 7u);
+    EXPECT_EQ(tagged->required_tags.size(), 8u);
     EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 21);
   }
 

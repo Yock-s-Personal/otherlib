@@ -1366,11 +1366,14 @@ namespace other {
     }
 
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
-      gpu::light_buffer buf{};
-      for (size_t i = 0; i < d.lights.size() && i < gpu::kMaxLights; ++i) {
-        buf.lights[i] = d.lights[i];
+      /// a frame with no light still gives the block a buffer: an upload of nothing is refused
+      static const gpu::light kNoLight{};
+      if (d.lights.empty()) {
+        r.upload_to_handle(h, &kNoLight, sizeof(gpu::light));
+        return;
       }
-      r.upload_to_handle(h, &buf, sizeof(gpu::light_buffer));
+      /// the lights there are, and no more than the shaders are told of
+      r.upload_to_handle(h, d.lights.data(), std::min(d.lights.size(), gpu::kMaxLights) * sizeof(gpu::light));
     }
 
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {

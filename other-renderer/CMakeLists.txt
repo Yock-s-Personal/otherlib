@@ -40,6 +40,7 @@ target_sources(other_renderer
       src/renderer/view_culling.cpp
       src/renderer/shadow_cascades.cpp
       src/renderer/light_shadows.cpp
+      src/renderer/light_lists.cpp
       src/renderer/render_pipeline.cpp
       src/renderer/renderer.cpp
 

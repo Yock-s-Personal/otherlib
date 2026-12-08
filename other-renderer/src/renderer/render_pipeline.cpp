@@ -209,6 +209,13 @@ namespace other {
           continue;
         }
 
+        /// and which lights reach each part of it
+        if (bd.tag.value() == resource_tag::kLightListsTag) {
+          upload_light_lists(data, handle);
+          runtime.state.per_frame_handles[i] = handle;
+          continue;
+        }
+
         auto binder = reg.find_per_frame(bd.tag);
         if (binder == nullptr) {
           auto* resolver = renderer_ptr->get_pass_executor_resolver();
@@ -392,6 +399,33 @@ namespace other {
     upload_to_handle(handle, visible_instances.data(), visible_instances.size() * sizeof(uint32_t));
   }
 
+  void render_pipeline::upload_light_lists(const render_data& data, resource_handle handle) {
+    PROFILE_SECTION("render_pipeline::upload_light_lists");
+    lights_by_cell.grid = glm::uvec3{ 0 };
+    if (renderer_ptr->lists_lights() && data.primary_camera != nullptr) {
+      const gpu::camera_data seen = data.primary_camera->to_gpu_data();
+      const light_list_view view{
+        .view = seen.view_matrix,
+        .projection = seen.projection_matrix,
+        .near_plane = seen.camera_features.x,
+        .far_plane = seen.camera_features.y,
+      };
+      /// the lights the shaders are given, as in choose_shadowed_lights
+      const size_t given = std::min(data.lights.size(), gpu::kMaxLights);
+      make_light_lists(std::span<const gpu::light>{ data.lights.data(), given }, view, lights_by_cell);
+    }
+    const bool listed = lights_by_cell.grid.x != 0;
+    OTHER_STAT_COUNT("draw.lights-listed", listed ? lights_by_cell.listed : 0);
+
+    /// a view with no lists still gives the block a buffer: an upload of nothing is refused
+    static const uint32_t kNothing = 0;
+    if (!listed) {
+      upload_to_handle(handle, &kNothing, sizeof(uint32_t));
+      return;
+    }
+    upload_to_handle(handle, lights_by_cell.packed.data(), lights_by_cell.packed.size() * sizeof(uint32_t));
+  }
+
   const culled_draws* render_pipeline::culled_draws_of(const pass_runtime& runtime) const {
     if (runtime.cull == cull_against::SUN_SHADOW) {
       const culled_draws& lit = culled_cascades[std::min(drawing_cascade, kMostCascades - 1)];
@@ -540,6 +574,10 @@ namespace other {
             .set_uniform("OE_sun_dir", glm::normalize(glm::vec3(env.sun_direction)))
             /// no more than the buffer holds, or the shading reads past its end
             .set_uniform("OE_num_lights", static_cast<int32_t>(std::min(frame_render_data->lights.size(), gpu::kMaxLights)))
+            /// no cells across where this view has no lists: the shading goes through every light
+            .set_uniform("OE_light_grid", glm::vec4(glm::vec3(lights_by_cell.grid), 0.f))
+            .set_uniform("OE_light_grid_depth", glm::vec2(lights_by_cell.depth_scale, lights_by_cell.depth_bias))
+            .set_uniform("OE_light_grid_view", lights_by_cell.to_view)
             .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
         }
 
@@ -1364,9 +1402,10 @@ namespace other {
           break;
         case binding_scope::PER_FRAME:
           /// the material tag is filled by the pipeline itself when it declares a layout,
-          ///  and the visible list always
+          ///  and the visible list and the lights' lists always
           ok = !bd.tag.is_none() &&
             ((bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) || bd.tag.value() == resource_tag::kVisibleTag ||
+             bd.tag.value() == resource_tag::kLightListsTag ||
              reg.find_per_frame(bd.tag) != nullptr || renderer_ptr->frame_binder_resolves(bd.tag));
           break;
         default:

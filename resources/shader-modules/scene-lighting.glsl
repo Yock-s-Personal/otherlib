@@ -237,6 +237,47 @@ vec3 oe_light_response(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 body, vec3 f0
   return (body + highlight * OE_PI) * radiance * n_l;
 }
 
+/// which lights reach each part of the view (renderer/light_lists.hpp): two numbers a
+/// cell, where its lights begin in here and how many they are, then every cell's lights
+layout (std430) readonly buffer light_lists_buffer {
+  uint light_lists[];
+};
+/// how many cells across, down and deep (none across: the view has no lists), how deep a
+/// cell a depth is in, and world to the clip space of the view the lists were made for
+uniform vec4 OE_light_grid;
+uniform vec2 OE_light_grid_depth;
+uniform mat4 OE_light_grid_view;
+
+/// what one of the frame's lights sends to the eye off a place. body, f0 and a are the
+/// surface's, as calculate_lighting works them out
+vec3 oe_light_at(int i, vec3 world_position, vec3 n, vec3 v, vec3 body, vec3 f0, float a, float shadows) {
+  if (lights[i].type == 2.f) {
+    /// directional (gpu::light::kDirection): direction.xyz points TOWARD the light, with
+    /// no falling off and no shadow
+    return oe_light_response(n, v, normalize(lights[i].direction.xyz), lights[i].color.rgb, body, f0, a);
+  }
+  /// a point or a spot light: nothing of it past its range, and a light of no kind has none
+  vec3 to_light = lights[i].position.xyz - world_position;
+  float dist = length(to_light);
+  if (dist >= lights[i].range) {
+    return vec3(0.0);
+  }
+  vec3 l = to_light / max(dist, 1e-4);
+  float reach = oe_light_falloff(dist, lights[i].range);
+  /// the nearest few lamps to the camera have a shadow map
+  int map = int(lights[i].direction.w) - 1;
+  if (lights[i].type == 3.f) {
+    vec3 shines = normalize(lights[i].direction.xyz);
+    reach *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
+    if (map >= 0 && shadows > 0.0 && reach > 0.0) {
+      reach *= 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
+    }
+  } else if (lights[i].type == 1.f && map >= 0 && shadows > 0.0) {
+    reach *= 1.0 - oe_point_light_shadow(map, world_position, n, l, lights[i].position.xyz, lights[i].range);
+  }
+  return oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
+}
+
 /// rgb is the light a surface sends to the eye; a is how much of that is mirrored sky,
 /// which a see-through surface shows however thin it is. occlusion is how much of the light
 /// from all round reaches the place, by its material: a light's own beam is not dimmed by it.
@@ -252,34 +293,26 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   vec3 body = diffuse * (1.0 - metalness);
   vec3 f0 = mix(vec3(0.04), diffuse, metalness);
 
+  /// the lights that reach this part of the view, where the view has lists of them, and
+  /// every light where it has none: a loop each, so neither asks which it is at every
+  /// light. the cell is found by the same sums in light_list_tests
   vec3 direct = vec3(0.0);
-  for (int i = 0; i < OE_num_lights; ++i) {
-    if (lights[i].type == 2.f) {
-      /// directional (gpu::light::kDirection): direction.xyz points TOWARD the light, with
-      /// no falling off and no shadow
-      direct += oe_light_response(n, v, normalize(lights[i].direction.xyz), lights[i].color.rgb, body, f0, a);
-      continue;
+  if (OE_light_grid.x > 0.0) {
+    ivec3 cells = ivec3(OE_light_grid.xyz);
+    vec4 clip = OE_light_grid_view * vec4(world_position, 1.0);
+    float depth = max(clip.w, 1e-6);
+    ivec2 across = clamp(ivec2((clip.xy / depth * 0.5 + 0.5) * vec2(cells.xy)), ivec2(0), cells.xy - 1);
+    int deep = clamp(int(floor(log(depth) * OE_light_grid_depth.x + OE_light_grid_depth.y)), 0, cells.z - 1);
+    int cell = ((deep * cells.y + across.y) * cells.x + across.x) * 2;
+    int first = int(light_lists[cell]);
+    int count = int(light_lists[cell + 1]);
+    for (int k = 0; k < count; ++k) {
+      direct += oe_light_at(int(light_lists[first + k]), world_position, n, v, body, f0, a, shadows);
     }
-    /// a point or a spot light: nothing of it past its range, and a light of no kind has none
-    vec3 to_light = lights[i].position.xyz - world_position;
-    float dist = length(to_light);
-    if (dist >= lights[i].range) {
-      continue;
+  } else {
+    for (int i = 0; i < OE_num_lights; ++i) {
+      direct += oe_light_at(i, world_position, n, v, body, f0, a, shadows);
     }
-    vec3 l = to_light / max(dist, 1e-4);
-    float reach = oe_light_falloff(dist, lights[i].range);
-    /// the nearest few lamps to the camera have a shadow map
-    int map = int(lights[i].direction.w) - 1;
-    if (lights[i].type == 3.f) {
-      vec3 shines = normalize(lights[i].direction.xyz);
-      reach *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
-      if (map >= 0 && shadows > 0.0 && reach > 0.0) {
-        reach *= 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
-      }
-    } else if (lights[i].type == 1.f && map >= 0 && shadows > 0.0) {
-      reach *= 1.0 - oe_point_light_shadow(map, world_position, n, l, lights[i].position.xyz, lights[i].range);
-    }
-    direct += oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
   }
 
   /// the sun is the environment's, and the one light with a shadow map

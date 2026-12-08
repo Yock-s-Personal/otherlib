@@ -14,6 +14,9 @@ pipeline default-instancing {
 
   buffer camera_buffer                 uniform dynamic camera
   buffer light_buffer                  storage dynamic light
+  # which of them reach each part of the view that is being drawn: the shading goes through
+  # its own part's lights and not through all of them
+  buffer light_lists_buffer            storage dynamic light_lists
   buffer simulation_environment_buffer uniform dynamic simulation_environment
   # every posed object's bone matrices for the frame; as large as the frame needs
   buffer palette_buffer                storage dynamic palette
@@ -169,6 +172,9 @@ pipeline default-instancing {
   # palette_buffer beside instance_buffer
   binding camera                 per-frame uniform 208
   binding light                  per-frame storage 4800
+  # a pass that lights things and binds this goes through the lights that reach each part
+  # of its view. without it the pass goes through every light for every place
+  binding light_lists            per-frame storage
   binding simulation_environment per-frame uniform 128
   binding palette                per-frame storage
   binding instance               per-frame storage
@@ -303,6 +309,7 @@ pipeline default-instancing {
     run = fullscreen_quad
     bind light                  { at = 0 }
     bind simulation_environment { at = 1 }
+    bind light_lists            { at = 3 }
     read  color_texture      { as = "OE_gbuff_albedo"    at = 0 }
     read  normal_texture     { as = "OE_gbuff_normal"    at = 1 }
     read  position_texture   { as = "OE_gbuff_position"  at = 2 }
@@ -315,6 +322,7 @@ pipeline default-instancing {
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
+    read  light_lists_buffer            { at = 3 }
     write shaded_texture { attach = color }
   }
 
@@ -367,6 +375,7 @@ pipeline default-instancing {
     bind simulation_environment { at = 5 }
     bind palette                { at = 6 }
     bind visible                { at = 7 }
+    bind light_lists            { at = 1 }
     read  instance_buffer               { at = 0 }
     read  visible_buffer                { at = 7 }
     read  material_buffer               { at = 2 }
@@ -374,6 +383,7 @@ pipeline default-instancing {
     read  light_buffer                  { at = 4 }
     read  simulation_environment_buffer { at = 5 }
     read  palette_buffer                { at = 6 }
+    read  light_lists_buffer            { at = 1 }
     read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
     read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
     read  environment_map    { as = "OE_env_cubemap"  at = 2 }

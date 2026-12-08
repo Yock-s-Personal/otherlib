@@ -129,10 +129,7 @@ namespace other {
     static_assert(sizeof(light) == 64, "a light is four rows of four numbers, as basic-lighting.glsl has it");
 
     /// how many lights the shaders are given: a scene's lights past this many are not drawn
-    constexpr size_t kMaxLights = 256;
-    GPU_ALIGN struct light_buffer {
-      light lights[kMaxLights];
-    };
+    constexpr size_t kMaxLights = 1024;
 
     GPU_ALIGN struct simulation_environment_buffer {
       /// xyz = unit vector TO sun, w = angular radius in radians. what a scene that says

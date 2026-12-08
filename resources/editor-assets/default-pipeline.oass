@@ -37,9 +37,10 @@ pipeline default-instancing {
   # real depth attachment written by the geometry pass and shared by the in-scene overlay passes
   texture scene_depth      flat depthf
 
-  # the sun's shadow map covers the whole lighting volume, 55 units across: at the window's
-  # size a texel of it was a hand wide
+  # the sun's shadow map: at the window's size a texel of it was a hand wide
   texture ambient_shadow_map   flat   depthf  [4096, 4096]
+  # the shadow maps of the lamps that have one, each in its own part
+  texture light_shadow_map     flat   depthf  [2048, 2048]
   texture sun_depth_color      flat   rgba16f
   texture voxel_texture        volume rgba16f [128, 128, 128]
   texture environment_map      volume rgba16f [64, 64, 64]
@@ -259,6 +260,28 @@ pipeline default-instancing {
     write ambient_shadow_map            { attach = depth }
   }
 
+  # the nearest few spot lights to the camera that cast a shadow have a map each, in parts
+  # of the one texture: run once a lamp, and not begun in a frame with none
+  pass light-shadow-pass {
+    type = render
+    shader = shadow_map_shader
+    run = draw_scene
+    size = [2048, 2048]
+    with every_face 1
+    bind instance { at = 2 }
+    bind material { at = 1 }
+    bind palette { at = 4 }
+    bind visible { at = 7 }
+    read  instance_buffer               { at = 2 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 1 }
+    read  camera_buffer                 { at = 2 }
+    read  simulation_environment_buffer { at = 3 }
+    read  light_buffer                  { at = 0 }
+    read  palette_buffer                { at = 4 }
+    write light_shadow_map              { attach = depth }
+  }
+
   pass environment-map-pass {
     type = compute
     shader = environment_map_pass
@@ -288,6 +311,7 @@ pipeline default-instancing {
     read  voxel_texture      { as = "OE_voxel_tex"       at = 5 }
     read  environment_map    { as = "OE_env_cubemap"     at = 6 }
     read  emissive_texture   { as = "OE_gbuff_emissive"  at = 7 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 8 }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
@@ -353,6 +377,7 @@ pipeline default-instancing {
     read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
     read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
     read  environment_map    { as = "OE_env_cubemap"  at = 2 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }

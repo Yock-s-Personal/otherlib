@@ -141,9 +141,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 7u);
-    EXPECT_EQ(declared.textures.size(), 21u);
+    EXPECT_EQ(declared.textures.size(), 22u);
     EXPECT_EQ(declared.shaders.size(), 17u);
-    EXPECT_EQ(declared.passes.size(), 16u);
+    EXPECT_EQ(declared.passes.size(), 17u);
     EXPECT_EQ(declared.required_tags.size(), 7u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -192,6 +192,8 @@ namespace other {
         expected = cull_against::VIEW;
       } else if (pass.name == "shadow-map-pass") {
         expected = cull_against::SUN_SHADOW;
+      } else if (pass.name == "light-shadow-pass") {
+        expected = cull_against::LIGHT_SHADOW;
       } else if (pass.name == "voxelize-pass") {
         expected = cull_against::LIGHTING_VOLUME;
       }
@@ -200,6 +202,8 @@ namespace other {
       /// the pass that draws the sun's shadow map is run once a cascade, and no other is
       EXPECT_EQ(writes_sun_shadow_map(declared, pass), pass.name == "shadow-map-pass") << pass.name;
       EXPECT_EQ(pass.iterations_per_frame, pass.name == "shadow-map-pass" ? 4u : 1u) << pass.name;
+      /// and the one that draws the lamps' maps once a lamp that has one
+      EXPECT_EQ(writes_light_shadow_map(declared, pass), pass.name == "light-shadow-pass") << pass.name;
 
       /// and every pass that is given the frame's instances is given what its view draws of them
       const auto binds = [&pass](const natural_t tag) -> bool {
@@ -207,7 +211,7 @@ namespace other {
       };
       EXPECT_EQ(binds(resource_tag::kInstanceTag), binds(resource_tag::kVisibleTag)) << pass.name;
     }
-    EXPECT_EQ(tested, 4u);
+    EXPECT_EQ(tested, 5u);
   }
 
   /// a file written before the list: its pass draws every instance, as it did
@@ -235,7 +239,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 20);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 21);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -297,7 +301,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 7u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 20);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 21);
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
@@ -306,7 +310,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 15);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 16);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

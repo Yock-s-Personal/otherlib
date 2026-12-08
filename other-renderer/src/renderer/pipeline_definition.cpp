@@ -21,24 +21,40 @@ namespace other {
     }
 
     /// the pass that draws the sun's shadow map draws what the sun sees, which is not
-    ///  what the camera does
-    return writes_sun_shadow_map(pipeline, pass) ? cull_against::SUN_SHADOW : by_executor;
+    ///  what the camera does, and a lamp's what the lamp does
+    if (writes_sun_shadow_map(pipeline, pass)) {
+      return cull_against::SUN_SHADOW;
+    }
+    return writes_light_shadow_map(pipeline, pass) ? cull_against::LIGHT_SHADOW : by_executor;
   }
 
-  bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
-    for (const pipeline_pass_definition& reader : pipeline.passes) {
-      for (const pipeline_resource_reference& input : reader.inputs) {
-        if (input.uniform_name != "OE_shadow_map") {
-          continue;
-        }
-        for (const pipeline_resource_reference& output : pass.outputs) {
-          if (output.resource_name == input.resource_name) {
-            return true;
+  namespace {
+
+    /// the pass writes the texture some pass reads under a name
+    bool writes_what_is_read_as(const pipeline_definition& pipeline, const pipeline_pass_definition& pass, const std::string_view read_as) {
+      for (const pipeline_pass_definition& reader : pipeline.passes) {
+        for (const pipeline_resource_reference& input : reader.inputs) {
+          if (input.uniform_name != read_as) {
+            continue;
+          }
+          for (const pipeline_resource_reference& output : pass.outputs) {
+            if (output.resource_name == input.resource_name) {
+              return true;
+            }
           }
         }
       }
+      return false;
     }
-    return false;
+
+  }  // namespace
+
+  bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
+    return writes_what_is_read_as(pipeline, pass, "OE_shadow_map");
+  }
+
+  bool writes_light_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
+    return writes_what_is_read_as(pipeline, pass, "OE_light_shadow_map");
   }
 
   executor_type executor_type_from_string(const std::string_view str) {

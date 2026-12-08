@@ -29,6 +29,8 @@ namespace other {
     cull_against cull = cull_against::NOTHING;
     /// it draws the sun's shadow map: run once a cascade, each into its part of the texture
     bool sun_shadow = false;
+    /// it draws the lamps' shadow maps: run once a lamp that has one, each into its part
+    bool light_shadow = false;
   };
 
 }  // namespace other

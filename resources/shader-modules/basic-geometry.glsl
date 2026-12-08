@@ -11,7 +11,8 @@ layout (location = 5) in vec4 OE_bone_ids;
 layout (location = 6) in vec4 OE_bone_weights;
 
 /// one thing drawn this frame. place: x = the first matrix of its pose in palettes, y = how
-///  many joints (0 is not posed), z = which of the frame's materials it is drawn with
+///  many joints (0 is not posed), z = which of the frame's materials it is drawn with, w = 1
+///  for one no shadow falls on
 struct instance {
   mat4 model;
   vec4 tint;
@@ -50,12 +51,15 @@ bool has_bones() {
 
 flat out int OE_material_index;
 flat out vec4 OE_instance_tint;
+/// the instance's place.w: a fragment stage that reads it declares it
+flat out int OE_instance_flags;
 out vec2 OE_frag_uv;
 
 /// what the fragment stage needs of the instance: its material's place and its tint, and the
 /// uv for the material's texture slots
 void set_instance_id() {
   OE_material_index = instances[instance_index()].place.z;
+  OE_instance_flags = instances[instance_index()].place.w;
   OE_instance_tint = instances[instance_index()].tint;
   OE_frag_uv = OE_tex_coords;
 }

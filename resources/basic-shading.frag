@@ -10,7 +10,8 @@ void main() {
   vec4 albedo = texture(OE_gbuff_albedo, frag_tex_coords);        
   vec4 normal_metal = texture(OE_gbuff_normal, frag_tex_coords);
   vec3 normal = normal_metal.rgb;
-  vec3 position = texture(OE_gbuff_position, frag_tex_coords).rgb;
+  vec4 placed = texture(OE_gbuff_position, frag_tex_coords);
+  vec3 position = placed.rgb;
   vec4 emissive_occlusion = texture(OE_gbuff_emissive, frag_tex_coords);
 
 #ifndef COOL_SKY_EFFECT
@@ -20,7 +21,7 @@ void main() {
   } else {
 #endif
     /// an occlusion under 0 is an unlit surface: its colour came with what it gives off
-    vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a).rgb;
+    vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a, placed.a < 0.5 ? 0.0 : 1.0).rgb;
     frag_color = vec4(lit + emissive_occlusion.rgb, 1.0);
 #ifndef COOL_SKY_EFFECT
   }

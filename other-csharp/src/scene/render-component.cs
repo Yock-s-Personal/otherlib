@@ -150,6 +150,12 @@ namespace Other
     ///  not draw it; 0 draws it however small
     [NativeField("hidden_below")]
     public float HiddenBelow { get => GetF32(); set => SetF32(value); }
+    /// false: it shades nothing from the sun or from a lamp
+    [NativeField("casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
+    /// false: no shadow falls on it
+    [NativeField("receives_shadows")]
+    public bool ReceivesShadows { get => GetBool(); set => SetBool(value); }
   }
 #nullable disable
 }

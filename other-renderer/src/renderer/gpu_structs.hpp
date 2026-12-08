@@ -45,11 +45,14 @@ namespace other {
 
     /// one thing drawn this frame, as the shaders' instance_buffer has it (std430, 96 bytes).
     ///  place: x = the first matrix of its pose in the frame's palettes, y = how many joints
-    ///  (0 is not posed), z = which of the frame's materials it is drawn with
+    ///  (0 is not posed), z = which of the frame's materials it is drawn with, w = kUnshadowed
+    ///  for one no shadow falls on
     struct instance {
       glm::mat4 model{ 1.f };
       glm::vec4 tint{ 1.f };
       glm::ivec4 place{ 0 };
+
+      constexpr static inline int32_t kUnshadowed = 1;
     };
     static_assert(sizeof(instance) == 96, "the shaders' instance_buffer is a mat4, a vec4 and an ivec4 an instance");
 
@@ -110,7 +113,9 @@ namespace other {
     /// a light as the shaders read it (std430): four rows of four numbers
     GPU_ALIGN struct light {
       glm::vec4 position = glm::vec4(0.f);   //< where a point or a spot light is
-      glm::vec4 direction = glm::vec4(0.f);  //< TOWARDS a directional light; the way a spot light shines
+      /// TOWARDS a directional light; the way a spot light shines. w, the view's to say: one
+      ///  more than which of the lamps' shadow maps is its own, 0 for a light with none
+      glm::vec4 direction = glm::vec4(0.f);
       glm::vec4 color = glm::vec4(0.f);      //< rgb, as strong as it is
       float range = 0.f;                     //< where a point or a spot light has come to nothing
       float cone_edge = 0.f;                 //< a spot light's: the cosine of half its cone's width

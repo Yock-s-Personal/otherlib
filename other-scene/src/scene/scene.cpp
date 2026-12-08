@@ -2435,6 +2435,7 @@ namespace other {
         .light_type = gpu::light::kPoint,
       };
       data.lights.push_back(l);
+      data.light_casts.push_back(0);
     });
 
     storage->registry.view<object_handle, spot_light_component>().each([&](const object_handle& handle, const spot_light_component& light) {
@@ -2452,6 +2453,7 @@ namespace other {
         .light_type = gpu::light::kSpot,
       };
       data.lights.push_back(l);
+      data.light_casts.push_back(light.casts_shadows ? 1 : 0);
     });
 
     const direction_light* scene_ambient_light = nullptr;
@@ -2478,6 +2480,7 @@ namespace other {
         .light_type = gpu::light::kDirection,
       };
       data.lights.push_back(l);
+      data.light_casts.push_back(0);
     });
 
     {
@@ -2672,7 +2675,7 @@ namespace other {
           /// each instance has its own pose: the object's matrices go into the frame's palettes
           ///  once, at its first rigged submesh, and every instance of it says where they are.
           ///  an instance with none keeps its zeros and is drawn as it was modelled
-          glm::ivec4 place{ 0, 0, material_places[mesh_index], 0 };
+          glm::ivec4 place{ 0, 0, material_places[mesh_index], render.receives_shadows ? 0 : gpu::instance::kUnshadowed };
           if (sm.rigged && !draw_model->bone_matrices.empty()) {
             if (bone_range.y == 0) {
               const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
@@ -2689,6 +2692,7 @@ namespace other {
           const bool posed = place.y > 0 && posed_bound.bounded();
           instance_bound bound = posed ? posed_bound : bound_in_world(sm.bounds, world_transform);
           bound.hides_past = hides_past;
+          bound.casts = render.casts_shadows;
           met.push_back({
             .draw = static_cast<uint32_t>(mesh_index),
             .drawn = { .model = world_transform, .tint = render.tint, .place = place },
@@ -2722,6 +2726,7 @@ namespace other {
     if (scene_ambient_light != nullptr) {
       environment.sun_direction = glm::vec4(light_direction(scene_ambient_light->direction), environment.sun_direction.w);
       environment.sun_color = glm::vec4(glm::vec3(scene_ambient_light->color), std::max(scene_ambient_light->intensity, 0.f));
+      data.sun_casts_shadows = scene_ambient_light->casts_shadows;
     } else {
       environment.sun_direction = glm::vec4(glm::normalize(glm::vec3(environment.sun_direction)), environment.sun_direction.w);
     }

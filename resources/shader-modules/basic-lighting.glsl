@@ -1,7 +1,7 @@
 /// gpu::light, four rows of four numbers
 struct light {
   vec4 position;    // where a point or a spot light is
-  vec4 direction;   // towards a directional light; the way a spot light shines
+  vec4 direction;   // towards a directional light; the way a spot light shines. w: one more than which shadow map is its own, 0 for none
   vec4 color;       // rgb, as strong as it is
   float range;      // where a point or a spot light has come to nothing
   float cone_edge;  // a spot light's: the cosine of half its cone's width

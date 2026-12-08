@@ -26,6 +26,8 @@ namespace other {
     glm::vec3 direction = { 0.36f, 0.82f, 0.45f };
     glm::vec4 color = { 1.f, 0.95f, 0.86f, 1.f };
     float intensity = 1.6f;
+    /// read of the light tagged the sun, the one directional light with a shadow
+    bool casts_shadows = true;
   };
 
   struct point_light_component {
@@ -44,6 +46,8 @@ namespace other {
     /// both are the whole width of a cone, in degrees
     float angle = 45.f;
     float inner_angle = 30.f;
+    /// where a view gives it a shadow map: the nearest few lamps to its camera have one
+    bool casts_shadows = true;
   };
 
 }  // namespace other
@@ -65,7 +69,9 @@ OTHER_REFLECT(
   field(color, other::attr::serializable("Color"), other::attr::color(), other::attr::clamp<float>(0.0f, 1.0f),
         other::attr::tooltip("Its alpha is not read: Intensity says how strong it is.")),
   field(intensity, other::attr::serializable("Intensity"), other::attr::clamp<float>(0.0f, 100.0f),
-        other::attr::tooltip("How strong it is: its colour is multiplied by this. Tagged 'sun', it is the scene's sun, with the shadows and the sky's picture of it.")))
+        other::attr::tooltip("How strong it is: its colour is multiplied by this. Tagged 'sun', it is the scene's sun, with the shadows and the sky's picture of it.")),
+  field(casts_shadows, other::attr::serializable("Casts Shadows"),
+        other::attr::tooltip("Off on the light tagged 'sun', the sun casts no shadow. Only the sun has one: on any other directional light this does nothing.")))
 
 OTHER_REFLECT(
   other::point_light_component,
@@ -86,6 +92,8 @@ OTHER_REFLECT(
   field(angle, other::attr::serializable("Angle"), other::attr::clamp<float>(1.0f, 179.0f),
         other::attr::tooltip("The whole width of its cone, in degrees. It shines the way its object faces: turn the object to aim it.")),
   field(inner_angle, other::attr::serializable("Inner Angle"), other::attr::clamp<float>(0.0f, 179.0f),
-        other::attr::tooltip("The width of the part of the cone that is at full strength, in degrees. From there to Angle it fades. Larger than Angle, it is read as Angle.")))
+        other::attr::tooltip("The width of the part of the cone that is at full strength, in degrees. From there to Angle it fades. Larger than Angle, it is read as Angle.")),
+  field(casts_shadows, other::attr::serializable("Casts Shadows"),
+        other::attr::tooltip("What stands in its light shades what is behind it. Only the few lamps nearest a camera have a shadow there ([rendering] shadowed-lights, 4): the rest shine through.")))
 
 #endif  // OTHER_SCENE_OBJECT_LIGHT_COMPONENT_HPP

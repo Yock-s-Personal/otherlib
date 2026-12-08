@@ -26,6 +26,8 @@ namespace other {
     /// times a view's lens: how far from the view's camera the whole thing is too small
     ///  to be drawn there. 0 for never
     float hides_past = 0.f;
+    /// false for one that is in no shadow map
+    bool casts = true;
 
     constexpr bool bounded() const { return half_size.x >= 0.f; }
   };
@@ -57,6 +59,7 @@ namespace other {
     NOTHING,          /// every instance is drawn
     VIEW,             /// what the camera sees
     SUN_SHADOW,       /// what the sun's shadow map covers
+    LIGHT_SHADOW,     /// what a lamp's shadow map covers
     LIGHTING_VOLUME,  /// the box the voxels cover
 
     COUNT,
@@ -89,8 +92,9 @@ namespace other {
 
   /// each draw's instances that may be inside the volume, put side by side at the end of
   ///  visible as places in the frame's instances, in the order of the level the view draws
-  ///  each at. an instance bounds has nothing for passes, at its full detail
-  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out, const detail_view& view = {});
+  ///  each at. an instance bounds has nothing for passes, at its full detail.
+  ///  casters_only: for a shadow map, which one that does not cast is left out of
+  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out, const detail_view& view = {}, bool casters_only = false);
 
 }  // namespace other
 

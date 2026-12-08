@@ -152,6 +152,10 @@ namespace other {
   ///  some pass reads as OE_shadow_map. it is run once a cascade (its iterations)
   bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
 
+  /// true for the pass that draws the lamps' shadow maps: the one that writes the texture
+  ///  some pass reads as OE_light_shadow_map. it is run once a lamp that has a map
+  bool writes_light_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
   executor_type executor_type_from_string(const std::string_view str);
   shader::compute_barrier_type compute_barrier_type_from_string(const std::string_view str);
   std::string_view executor_type_to_string(executor_type type);

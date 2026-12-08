@@ -2,7 +2,8 @@
 
 layout (location = 0) out vec4 OE_gbuff_albedo;
 layout (location = 1) out vec4 OE_gbuff_normal;
-layout (location = 2) out vec3 OE_gbuff_position;
+/// a is 1 for a place a shadow may fall on, 0 for one of a thing that receives none
+layout (location = 2) out vec4 OE_gbuff_position;
 layout (location = 3) out float OE_gbuff_depth;
 /// rgb is the light the surface gives off; a is how much of the light from all round reaches it
 layout (location = 4) out vec4 OE_gbuff_emissive;
@@ -10,6 +11,7 @@ layout (location = 4) out vec4 OE_gbuff_emissive;
 in vec3 world_normal;
 in vec3 world_tangent;
 in vec3 world_position;
+flat in int OE_instance_flags;
 
 void main() {
   vec4 base_color = material_base_color();
@@ -36,7 +38,7 @@ void main() {
     }
   }
 
-  OE_gbuff_position = world_position;
+  OE_gbuff_position = vec4(world_position, (OE_instance_flags & 1) == 0 ? 1.0 : 0.0);
   /// metalness rides normal.a the same way roughness rides albedo.a; every other reader of
   /// this target consumes .xyz only
   OE_gbuff_normal = vec4(material_normal(world_normal, world_tangent, world_position), rough_metal.y);

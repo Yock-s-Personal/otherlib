@@ -129,6 +129,10 @@ namespace Other
     ///  is not read. tagged ObjectTags.kSun it is the scene's sun
     [NativeField("light.intensity")]
     public float Intensity { get => GetF32(); set => SetF32(value); }
+    /// false on the scene's sun, the sun casts no shadow. only the sun has one: on any
+    ///  other directional light it does nothing
+    [NativeField("light.casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
   }
 
   /// a light in a cone. it shines from its object's place the way its object faces
@@ -158,5 +162,9 @@ namespace Other
     ///  it fades
     [NativeField("inner_angle")]
     public float InnerAngle { get => GetF32(); set => SetF32(value); }
+    /// what stands in its light shades what is behind it, where a view gives it a shadow
+    ///  map: only the few lamps nearest a camera have one
+    [NativeField("casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
   }
 }

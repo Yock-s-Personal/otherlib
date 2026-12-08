@@ -81,7 +81,7 @@ namespace other {
     return bound;
   }
 
-  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out, const detail_view& view) {
+  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out, const detail_view& view, bool casters_only) {
     PROFILE_SECTION("cull_draws");
     /// every instance of every view, every frame, and an unoptimised build pays for each
     ///  call: the sides as plain numbers, each with its normal's sizes beside it, and the
@@ -130,6 +130,9 @@ namespace other {
       const uint32_t level_count = choosing && view.error > 0.f ? std::min<uint32_t>(calls[draw].level_count, kMostDetailLevels) : 0;
       std::array<uint32_t, kMostDetailLevels + 1> counts{};
       for (uint32_t i = calls[draw].base_instance; i < end; ++i) {
+        if (casters_only && i < bounded && !bound[i].casts) {
+          continue;
+        }
         bool inside = true;
         if (i < bounded && bound[i].half_size.x >= 0.f) {
           const glm::vec3& mid = bound[i].center;

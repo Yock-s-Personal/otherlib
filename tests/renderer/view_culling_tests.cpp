@@ -178,4 +178,30 @@ namespace other {
     EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 1u, 2u }));
   }
 
+  TEST_F(view_culling_tests, a_shadow_map_leaves_out_what_does_not_cast) {
+    const std::array<draw_call, 2> draws = {
+      draw_call{ .base_instance = 0, .instance_count = 3 },
+      draw_call{ .base_instance = 3, .instance_count = 2 },
+    };
+    std::array<instance_bound, 5> bounds = { at(0.f), at(0.5f), at(-0.5f), at(0.2f), instance_bound{} };
+    bounds[1].casts = false;
+    /// one with no bound that does not cast is left out as well
+    bounds[4].casts = false;
+
+    ostd::vector<uint32_t> visible;
+    culled_draws lit;
+    cull_draws(draws, bounds, near_the_origin(), visible, lit, {}, true);
+    EXPECT_EQ(lit.passed, 3u);
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 2u, 3u }));
+    ASSERT_EQ(lit.ranges.size(), 2u);
+    EXPECT_EQ(lit.ranges[0].count, 2u);
+    EXPECT_EQ(lit.ranges[1].first, 2u);
+    EXPECT_EQ(lit.ranges[1].count, 1u);
+
+    /// a view that is no shadow map draws them all
+    visible.clear();
+    cull_draws(draws, bounds, near_the_origin(), visible, lit);
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 1u, 2u, 3u, 4u }));
+  }
+
 }  // namespace other

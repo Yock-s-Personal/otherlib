@@ -91,6 +91,55 @@ float calculate_direction_light_shadow(vec3 world_position, vec3 world_normal) {
   return shadow;
 }
 
+/// the lamps' shadow maps, each in its own part of the one texture, which is cut into a
+/// grid. the same numbers are in renderer/light_shadows.hpp
+const int OE_MOST_SHADOWED_LIGHTS = 16;
+const float OE_LIGHT_SHADOW_MARGIN = 1.05;
+const float OE_WIDEST_LIGHT_SHADOW = 2.7925268;
+uniform sampler2D OE_light_shadow_map;
+uniform int OE_light_shadow_grid;
+uniform mat4 OE_light_shadow_to_map[OE_MOST_SHADOWED_LIGHTS];
+
+/// how much of a spot light a place is hidden from, 0 to 1. map: which of the maps is the
+/// light's; to_light: a unit; along: how far the place is from the light, the way it shines
+float oe_spot_light_shadow(int map, vec3 world_position, vec3 normal, vec3 to_light, float along, float cone_edge) {
+  int grid = max(OE_light_shadow_grid, 1);
+  float part = 1.0 / float(grid);
+  vec2 low = vec2(float(map % grid), float(map / grid)) * part;
+  vec2 high = low + part;
+  vec2 texel = 1.0 / vec2(textureSize(OE_light_shadow_map, 0));
+
+  /// a texel of the map is wider the farther from the lamp it falls. the place is looked up
+  /// that much off its surface and that much nearer the lamp, and more the more the
+  /// surface slants from it: a surface must not shade itself
+  float half_width = min(acos(clamp(cone_edge, -1.0, 1.0)) * OE_LIGHT_SHADOW_MARGIN, OE_WIDEST_LIGHT_SHADOW * 0.5);
+  float world_per_texel = 2.0 * tan(half_width) * max(along, 0.0) * texel.x * float(grid);
+  float facing = clamp(dot(normal, to_light), 0.0, 1.0);
+  vec3 lifted = world_position + normal * world_per_texel * (1.0 + 2.0 * (1.0 - facing)) + to_light * world_per_texel * 1.5;
+
+  vec4 placed = OE_light_shadow_to_map[map] * vec4(lifted, 1.0);
+  if (placed.w <= 0.0) {
+    return 0.0;
+  }
+  /// outside the map there is nothing to say a place is shaded
+  vec3 at = placed.xyz / placed.w;
+  if (at.z > 1.0 || any(lessThan(at.xy, low)) || any(greaterThan(at.xy, high))) {
+    return 0.0;
+  }
+
+  /// a texel of the next lamp's map is never read
+  low += texel * 0.5;
+  high -= texel * 0.5;
+  float shadow = 0.0;
+  for (int x = -1; x <= 1; ++x) {
+    for (int y = -1; y <= 1; ++y) {
+      float nearest = texture(OE_light_shadow_map, clamp(at.xy + vec2(x, y) * texel, low, high)).r;
+      shadow += at.z > nearest ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 9.0;
+}
+
 const float OE_PI = 3.14159265359;
 
 /// the three parts of the usual highlight off a rough surface (GGX), with a the roughness
@@ -126,8 +175,9 @@ vec3 oe_light_response(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 body, vec3 f0
 
 /// rgb is the light a surface sends to the eye; a is how much of that is mirrored sky,
 /// which a see-through surface shows however thin it is. occlusion is how much of the light
-/// from all round reaches the place, by its material: a light's own beam is not dimmed by it
-vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion) {
+/// from all round reaches the place, by its material: a light's own beam is not dimmed by it.
+/// shadows is 0 for a thing no shadow falls on, 1 for any other
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion, float shadows) {
   vec3 n = normalize(world_normal);
   vec3 v = normalize(camera_position.xyz - world_position);
 
@@ -155,13 +205,19 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
     vec3 l = to_light / max(dist, 1e-4);
     float reach = oe_light_falloff(dist, lights[i].range);
     if (lights[i].type == 3.f) {
-      reach *= oe_spot_cone(lights[i].direction.xyz, -l, lights[i].cone_edge, lights[i].cone_scale);
+      vec3 shines = normalize(lights[i].direction.xyz);
+      reach *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
+      /// the nearest few lamps to the camera have a shadow map
+      int map = int(lights[i].direction.w) - 1;
+      if (map >= 0 && shadows > 0.0 && reach > 0.0) {
+        reach *= 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
+      }
     }
     direct += oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
   }
 
   /// the sun is the environment's, and the one light with a shadow map
-  float in_sun = 1.0 - calculate_direction_light_shadow(world_position, n);
+  float in_sun = shadows > 0.0 ? 1.0 - calculate_direction_light_shadow(world_position, n) : 1.0;
   direct += in_sun * oe_light_response(n, v, normalize(sun_direction.xyz), sun_color.rgb * sun_color.w, body, f0, a);
 
   /// the sky lights what the sun does not reach: its light from all round on the body,
@@ -173,6 +229,10 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   vec3 mirror = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
 
   return vec4(direct + (body * sky_light + mirror * mirrored) * occlusion, (mirror.r + mirror.g + mirror.b) / 3.0);
+}
+
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion) {
+  return calculate_lighting(diffuse, world_position, world_normal, roughness, metalness, occlusion, 1.0);
 }
 
 vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness) {

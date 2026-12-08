@@ -54,6 +54,11 @@ namespace other {
     camera* primary_camera = nullptr;             //< tag = 'main-camera'
     gpu::light* sun_directional_light = nullptr;  //< tag = 'sun'
     ostd::frame_vector<gpu::light> lights;
+    /// beside lights: 1 for a light that casts a shadow where a view gives it a map.
+    ///  shorter than lights when the last do not
+    ostd::frame_vector<uint8_t> light_casts;
+    /// false when the scene's sun is told to cast none: its map is not drawn
+    bool sun_casts_shadows = true;
     gpu::simulation_environment_buffer simulation_environment;
 
     size_t num_draw_calls = 0;
@@ -139,7 +144,8 @@ namespace other {
         : config(config),
           cull_views(config.get_value<bool>("rendering.cull-views", true)),
           allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)),
-          sun_shadow_distance(std::max(config.get_value<float>("rendering.shadow-distance", 150.f), 1.f)) {}
+          sun_shadow_distance(std::max(config.get_value<float>("rendering.shadow-distance", 150.f), 1.f)),
+          most_shadowed_lights(std::min(config.get_value<uint32_t>("rendering.shadowed-lights", 4u), 16u)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -355,6 +361,9 @@ namespace other {
     /// how far from a camera the sun's shadows are drawn (`[rendering] shadow-distance`),
     ///  where the camera's own far plane is not nearer
     float shadow_distance() const { return sun_shadow_distance; }
+    /// how many lamps a view gives a shadow map (`[rendering] shadowed-lights`), the nearest
+    ///  to its camera first. 0: no lamp has a shadow
+    uint32_t shadowed_lights() const { return most_shadowed_lights; }
 
    private:
     friend struct frame_node;
@@ -366,6 +375,7 @@ namespace other {
     bool cull_views = true;
     float allowed_detail_error = 0.002f;
     float sun_shadow_distance = 150.f;
+    uint32_t most_shadowed_lights = 4;
     opt<glm::ivec2> cached_window_size;
     float render_scale = 1.f;
 

@@ -7,6 +7,7 @@
 in vec3 world_normal;
 in vec3 world_tangent;
 in vec3 world_position;
+flat in int OE_instance_flags;
 
 layout (location = 0) out vec4 OE_summed_color;
 layout (location = 1) out float OE_summed_cover;
@@ -25,7 +26,7 @@ void main() {
   vec2 rough_metal = material_roughness_metalness();
   vec3 normal = material_normal(world_normal, world_tangent, world_position);
 
-  vec4 lit = material_unlit() ? vec4(base.rgb, 0.0) : calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion());
+  vec4 lit = material_unlit() ? vec4(base.rgb, 0.0) : calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion(), (OE_instance_flags & 1) == 0 ? 1.0 : 0.0);
   lit.rgb += material_emission();
   /// what the surface mirrors is seen however clear it is: glass at a slant is a mirror
   float cover = clamp(mix(base.a, 1.0, lit.a), 0.0, 0.999);

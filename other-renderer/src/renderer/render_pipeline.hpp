@@ -11,6 +11,7 @@
 #include "gpu_resource/imgui_fwd.hpp"
 #include "gpu_resource/renderer_resource.hpp"
 #include "renderer/frame_node.hpp"
+#include "renderer/light_shadows.hpp"
 #include "renderer/pass_runtime.hpp"
 #include "renderer/pipeline_definition.hpp"
 #include "renderer/render_graph.hpp"
@@ -168,6 +169,10 @@ namespace other {
     /// the sun's shadow map is a volume a cascade, and the one that is being drawn
     std::array<culled_draws, kMostCascades> culled_cascades;
     uint32_t drawing_cascade = 0;
+    /// the lamps this view gives a shadow map, a volume each, and the one that is being drawn
+    light_shadows light_maps;
+    std::array<culled_draws, kMostShadowedLights> culled_lights;
+    uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 
     using executor_fn = render_graph::pass_executor;
@@ -183,7 +188,10 @@ namespace other {
     /// the sun's cascades for a view: as many as its shadow pass has iterations, fitted to
     ///  the view's camera
     shadow_cascades sun_cascades(const render_data& data) const;
-    glm::ivec2 shadow_map_size() const;
+    /// the size of the texture some pass reads under a name: the sun's map, or the lamps'
+    glm::ivec2 shadow_map_size(std::string_view read_as = "OE_shadow_map") const;
+    /// which lamps this view gives a shadow map, said to each light the shaders read
+    void choose_shadowed_lights(render_data& data);
 
     void override_pass_executor(const std::string_view pass_name, executor_fn&& fn);
 

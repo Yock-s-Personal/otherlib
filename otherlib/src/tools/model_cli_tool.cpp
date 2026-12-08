@@ -3,6 +3,7 @@
  **/
 #include "tools/model_cli_tool.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 
@@ -45,13 +46,18 @@ namespace other {
 
       tool_result info(tool_context& ctx, const filepath& input) {
         PROFILE_SECTION("model_tool::info");
-        model_import_result result = import(input);
+        /// the levels are made here and not by the import, so the time they take is known
+        const auto begun = std::chrono::steady_clock::now();
+        model_import_result result = import(input, { .detail_levels = false });
         for (const std::string& warning : result.warnings) {
           ctx.print("warning: {}", warning);
         }
         if (!result.data.has_value()) {
           return tool_result::error(result.error);
         }
+        const auto read = std::chrono::steady_clock::now();
+        make_detail_levels(*result.data);
+        const auto levelled = std::chrono::steady_clock::now();
 
         const model_data& data = *result.data;
         ctx.print("model '{}'", data.name);
@@ -62,7 +68,14 @@ namespace other {
         for (size_t i = 0; i < data.submeshes.size(); ++i) {
           const submesh& sm = data.submeshes[i];
           ctx.print("    [{}] '{}': {} vertices, {} indices, material {}{}", i, sm.name, sm.vert_cnt, sm.idx_cnt, sm.material_index, sm.rigged ? ", rigged" : "");
+          for (uint32_t level = 0; level < sm.level_count; ++level) {
+            ctx.print("      level {}: {} indices, {:.4f} of its size from its own shape", level + 1, sm.levels[level].idx_cnt, sm.levels[level].error);
+          }
         }
+        const auto ms = [](auto from, auto to) -> double {
+          return std::chrono::duration<double, std::milli>(to - from).count();
+        };
+        ctx.print("  coarser levels: {} triangles beside the model's {}, made in {:.1f} ms after {:.1f} ms of reading", data.detail_indices.size() / 3, data.indices.size(), ms(read, levelled), ms(begun, read));
 
         ctx.print("  nodes: {}", data.nodes.size());
 
@@ -130,7 +143,7 @@ namespace other {
 
       tool_result extract_clips(tool_context& ctx, const filepath& input, const filepath& output_dir) {
         PROFILE_SECTION("model_tool::extract_clips");
-        model_import_result result = import(input);
+        model_import_result result = import(input, { .detail_levels = false });
         for (const std::string& warning : result.warnings) {
           ctx.print("warning: {}", warning);
         }

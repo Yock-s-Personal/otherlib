@@ -812,11 +812,14 @@ namespace other {
     bool culling = false;
     bool mirrored = false;
     uint64_t instances = 0;
+    uint64_t triangles = 0;
     uint64_t sent = 0;
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
       draw_call call = scene_data->draw_calls[i];
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
+      /// how many of its stretch the view draws at each level, where the view has said
+      const std::array<uint32_t, kMostDetailLevels + 1>* at_level = nullptr;
       if (seen != nullptr) {
         OTHER_ASSERT(i < seen->ranges.size(), "draw {} is past the {} this view was tested for", i, seen->ranges.size());
         const culled_draws::range& stretch = seen->ranges[i];
@@ -825,9 +828,11 @@ namespace other {
         }
         call.base_instance = stretch.first;
         call.instance_count = stretch.count;
+        if (seen->levels[i][0] != stretch.count) {
+          at_level = &seen->levels[i];
+        }
       }
       instances += call.instance_count;
-      ++sent;
 
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
@@ -840,7 +845,29 @@ namespace other {
         culling = cull;
         mirrored = key.mirrored;
       }
-      api->execute_draw_call(key.render_state, key.draw_mode, call);
+      if (at_level == nullptr) {
+        api->execute_draw_call(key.render_state, key.draw_mode, call);
+        triangles += static_cast<uint64_t>(call.index_count / 3) * call.instance_count;
+        ++sent;
+        continue;
+      }
+      /// the stretch is in the order of the levels: a draw for each that has instances,
+      ///  with that level's run of the part's triangles
+      draw_call part = call;
+      for (uint32_t level = 0; level <= call.level_count && level <= kMostDetailLevels; ++level) {
+        part.instance_count = (*at_level)[level];
+        if (part.instance_count == 0) {
+          continue;
+        }
+        if (level > 0) {
+          part.index_offset = call.levels[level - 1].base_idx;
+          part.index_count = call.levels[level - 1].idx_cnt;
+        }
+        api->execute_draw_call(key.render_state, key.draw_mode, part);
+        triangles += static_cast<uint64_t>(part.index_count / 3) * part.instance_count;
+        ++sent;
+        part.base_instance += part.instance_count;
+      }
     }
     api->end_draw_calls();
     if (culling || mirrored) {
@@ -848,6 +875,7 @@ namespace other {
     }
     OTHER_STAT_COUNT("draw.calls", sent);
     OTHER_STAT_COUNT("draw.instances", instances);
+    OTHER_STAT_COUNT("draw.triangles", triangles);
   }
 
   renderer_backend* renderer::rendering() {

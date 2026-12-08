@@ -294,6 +294,14 @@ namespace other {
     visible_instances.clear();
     visible_instances.reserve(data.instances.size() * sets);
     const bool culling = renderer_ptr->culls_views();
+    /// the view's own camera chooses the level of each thing for all of its passes, so a
+    ///  thing's shadow and its light are of the shape that is seen
+    detail_view view;
+    if (data.primary_camera != nullptr) {
+      view.eye = data.primary_camera->position;
+      view.lens = std::abs(data.primary_camera->to_gpu_data().projection_matrix[1][1]);
+      view.error = renderer_ptr->detail_error();
+    }
     for (size_t set = 0; set < culled.size(); ++set) {
       culled[set].made = false;
       culled[set].passed = 0;
@@ -305,8 +313,10 @@ namespace other {
       if (!volume.has_value()) {
         continue;
       }
-      cull_draws(data.draw_calls, data.bounds, *volume, visible_instances, culled[set]);
+      cull_draws(data.draw_calls, data.bounds, *volume, visible_instances, culled[set], view);
     }
+    OTHER_STAT_COUNT("draw.coarser", culled[static_cast<size_t>(cull_against::VIEW)].coarser);
+    OTHER_STAT_COUNT("draw.hidden", culled[static_cast<size_t>(cull_against::VIEW)].hidden);
     OTHER_STAT_COUNT("draw.in-view", culled[static_cast<size_t>(cull_against::VIEW)].passed);
     OTHER_STAT_COUNT("draw.in-shadow", culled[static_cast<size_t>(cull_against::SUN_SHADOW)].passed);
     OTHER_STAT_COUNT("draw.in-lighting", culled[static_cast<size_t>(cull_against::LIGHTING_VOLUME)].passed);

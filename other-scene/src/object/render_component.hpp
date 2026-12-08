@@ -31,6 +31,10 @@ namespace other {
     ///  per-object-color use case without a material asset
     glm::vec4 tint = glm::vec4(1.f);
 
+    /// the share of a view's height the whole thing covers under which that view does not
+    ///  draw it, nor its shadow there. 0: drawn however small
+    float hidden_below = 0.f;
+
     /// what the ids above came to when the picture's data last asked, and the two counts
     ///  it asked under (asset_handler::tables_changed_count, the renderer's
     ///  resources_changed_count): while neither has moved it does not ask again
@@ -65,6 +69,8 @@ OTHER_REFLECT(
         other::attr::asset_identifier_field(other::asset::MODEL_SOURCE)),
   field(material_asset_id, other::attr::serializable("Material"),
         other::attr::asset_identifier_field(other::asset::MATERIAL),
-        other::attr::tooltip("Drawn with this material in place of the model's own. With none, the model's own are used.")))
+        other::attr::tooltip("Drawn with this material in place of the model's own. With none, the model's own are used.")),
+  field(hidden_below, other::attr::serializable("Hidden Below"), other::attr::clamp<float>(0.f, 1.f),
+        other::attr::tooltip("The share of a view's height the whole thing covers under which that view does not draw it. 0 draws it however small.")))
 
 #endif  // OTHER_SCENE_OBJECT_RENDER_COMPONENT_HPP

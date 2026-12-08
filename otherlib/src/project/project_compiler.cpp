@@ -1060,7 +1060,7 @@ namespace other {
       /// the dependency graph has a model's textures only for some formats. the importer the
       ///  game loads the model with names them for every format, so it is asked
       const std::string user = std::format("model '{}'", model.filename().string());
-      const model_import_result imported = import(model);
+      const model_import_result imported = import(model, { .detail_levels = false });
       if (!imported.data.has_value()) {
         warn(std::format("model '{}' could not be read, so the textures it names are not known: {}", model.string(), imported.error));
         return;

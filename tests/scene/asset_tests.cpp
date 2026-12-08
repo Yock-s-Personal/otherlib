@@ -1923,7 +1923,8 @@ worker_count = {}
   }
 
   /// beside each instance is its box in the world: its part's own box where its object's
-  ///  matrix puts it. a view draws the instances whose boxes may be in it
+  ///  matrix puts it. a view draws the instances whose boxes may be in it, each at the
+  ///  level of its part that the draw carries, and not under the size its object says
   TEST_F(animation_draw_tests, each_instance_keeps_a_bound_where_its_object_is) {
     dtor ___destructor_guard;
 
@@ -1961,6 +1962,8 @@ worker_count = {}
       render.model_asset_id = model_id;
       /// the tint says which object an instance is of
       render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
+      /// the second is not drawn where it covers under a quarter of a view's height
+      render.hidden_below = i == 1 ? 0.25f : 0.f;
       s.add_component<render_component>(&obj, std::move(render));
 
       transform moved = s.get_transform(obj.id);
@@ -1975,19 +1978,35 @@ worker_count = {}
     ASSERT_EQ(data.instances.size(), 9u);
     ASSERT_EQ(data.bounds.size(), data.instances.size());
 
-    const std::span<const submesh> parts = subsystem<renderer_backend>::get()->get_model_source(handler->get_asset_hash(model_id))->source_data().submeshes;
+    const model_data& model = subsystem<renderer_backend>::get()->get_model_source(handler->get_asset_hash(model_id))->source_data();
+    const std::span<const submesh> parts = model.submeshes;
+    bool levelled = false;
     for (const draw_call& call : data.draw_calls) {
       ASSERT_LT(call.submesh_index, parts.size());
+      /// a draw has its part's coarser levels, for a view to choose among
+      const submesh& part = parts[call.submesh_index];
+      ASSERT_EQ(call.level_count, part.level_count);
+      for (uint32_t level = 0; level < part.level_count; ++level) {
+        EXPECT_EQ(call.levels[level].base_idx, part.levels[level].base_idx);
+        EXPECT_EQ(call.levels[level].idx_cnt, part.levels[level].idx_cnt);
+        EXPECT_EQ(call.levels[level].error, part.levels[level].error);
+        levelled = true;
+      }
       for (uint32_t at = call.base_instance; at < call.base_instance + call.instance_count; ++at) {
         const size_t object = static_cast<size_t>(data.instances[at].tint.x);
         ASSERT_LT(object, objects.size());
-        const instance_bound expected = bound_in_world(parts[call.submesh_index].bounds, s.get_world_transform(objects[object]));
+        const glm::mat4 world = s.get_world_transform(objects[object]);
+        const instance_bound expected = bound_in_world(part.bounds, world);
         const instance_bound& bound = data.bounds[at];
         ASSERT_TRUE(bound.bounded());
         EXPECT_NEAR(glm::distance(bound.center, expected.center), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
         EXPECT_NEAR(glm::distance(bound.half_size, expected.half_size), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
+        /// how far away the whole model is the size its object is drawn down to
+        const float hides_past = object == 1 ? glm::length(bound_in_world(model.bounds, world).half_size) / 0.25f : 0.f;
+        EXPECT_NEAR(bound.hides_past, hides_past, 1e-3f) << "object " << object << " part " << call.submesh_index;
       }
     }
+    EXPECT_TRUE(levelled);
 
     handler = nullptr;
   }

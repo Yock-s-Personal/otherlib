@@ -48,6 +48,17 @@ target_sources(other_renderer
       src/text/font_maker.cpp
       src/text/font_source.cpp
       src/text/text_layout.cpp
+
+      ## meshoptimizer's simplifier and the allocator it needs, built in here: model
+      ##  importing is the one thing that calls it, so no driver has a library to link
+      ${OTHER_EXTERN_DIR}/meshoptimizer/simplifier.cpp
+      ${OTHER_EXTERN_DIR}/meshoptimizer/allocator.cpp
+)
+## not this module's code: none of its precompiled headers
+set_source_files_properties(
+  ${OTHER_EXTERN_DIR}/meshoptimizer/simplifier.cpp
+  ${OTHER_EXTERN_DIR}/meshoptimizer/allocator.cpp
+  PROPERTIES SKIP_PRECOMPILE_HEADERS ON
 )
 
 target_include_directories(other_renderer 
@@ -68,6 +79,8 @@ target_include_directories(other_renderer PRIVATE
   ${OTHER_EXTERN_DIR}/msdf-atlas-gen
   ${OTHER_EXTERN_DIR}/msdf-atlas-gen/msdfgen
 )
+## private too: model/model_importer.cpp is the one file that includes it
+target_include_directories(other_renderer PRIVATE ${OTHER_EXTERN_DIR}/meshoptimizer)
 
 ## gpu timestamp zones (gl_profiler.hpp) talk to the host image's tracy client directly;
 ##  renderer objects must never be pulled into an unloadable plugin image (the client's

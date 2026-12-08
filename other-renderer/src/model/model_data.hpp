@@ -50,6 +50,9 @@ namespace other {
 
     ostd::vector<vertex> vertices;
     ostd::vector<index> indices;
+    /// the triangles of every part's coarser levels (submesh::levels), a corner at a time.
+    ///  apart from indices, which stays the model's own shape for whoever reads it
+    ostd::vector<uint32_t> detail_indices;
     ostd::vector<submesh> submeshes;
     ostd::vector<mesh_node> nodes;
 

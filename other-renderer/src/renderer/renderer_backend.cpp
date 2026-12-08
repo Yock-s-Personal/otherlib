@@ -303,6 +303,8 @@ namespace other {
 
     ostd::vector<float> vertex_data = vertex::to_gpu_buffer(data.vertices);
     ostd::vector<uint32_t> index_data = index::to_gpu_buffer(data.indices);
+    /// the coarser levels after the model's own triangles, where each level says it is
+    index_data.insert(index_data.end(), data.detail_indices.begin(), data.detail_indices.end());
 
     resource_handle mesh_handle = api()->create_resource(name + "_vertex_buffer", resource_type::MESH);
     mesh* m = api()->get_resource_as<mesh>(mesh_handle);

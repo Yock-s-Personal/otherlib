@@ -146,6 +146,10 @@ namespace Other
     /// the material in place of the model's own, from one a script holds; null for none
     [NativeField("material_asset_id")]
     public AssetHold? MaterialAsset { set => SetAsset(value); }
+    /// the share of a view's height the whole thing covers under which that view does
+    ///  not draw it; 0 draws it however small
+    [NativeField("hidden_below")]
+    public float HiddenBelow { get => GetF32(); set => SetF32(value); }
   }
 #nullable disable
 }

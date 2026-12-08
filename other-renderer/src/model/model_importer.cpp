@@ -4,11 +4,14 @@
 #include "model/model_importer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <limits>
 #include <set>
 #include <string>
+#include <string_view>
 
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
@@ -17,6 +20,8 @@
 #include <assimp/matrix4x4.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+
+#include <meshoptimizer.h>
 
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
@@ -739,6 +744,109 @@ namespace other {
     return { .error = std::format("unsupported model format '{}'", extension) };
   }
 
+  void make_detail_levels(model_data& data) {
+    PROFILE_SECTION("model_importer::make_detail_levels");
+    static_assert(sizeof(index) == 3 * sizeof(uint32_t), "a triangle is read as its three corners");
+    /// the most a level may be from the one before, as a share of the part's size: past
+    ///  this the simplifier stops short, and a level that is not much shorter is not kept
+    constexpr float kMostStepError = 0.05f;
+    /// a level made across hard edges is lit wrongly at some corners, which the
+    ///  simplifier's measure of shape says nothing of: its error counts this many times
+    ///  over, so a view takes it only where the part is that much smaller
+    constexpr float kCrossedEdgeError = 4.f;
+
+    data.detail_indices.clear();
+    const size_t own = data.indices.size() * 3;
+    ostd::vector<uint32_t> from;
+    ostd::vector<uint32_t> made;
+    ostd::vector<uint32_t> same;
+    /// what makes two vertices one for the simplifier: where it is, its normal, its place
+    ///  in a texture and its joints. not its tangents, which are worked out a corner at a
+    ///  time and differ in their last digits
+    struct corner_values {
+      std::array<uint32_t, 16> words{};
+      bool operator==(const corner_values&) const = default;
+    };
+    struct corner_hash {
+      size_t operator()(const corner_values& values) const {
+        return std::hash<std::string_view>{}(std::string_view{ reinterpret_cast<const char*>(values.words.data()), sizeof(values.words) });
+      }
+    };
+    ostd::unordered_map<corner_values, uint32_t, corner_hash> first_of;
+    for (submesh& sm : data.submeshes) {
+      sm.levels = {};
+      sm.level_count = 0;
+      const bool whole =
+        sm.idx_cnt >= kLeastDetailTriangles * 3 && sm.idx_cnt % 3 == 0 && sm.base_idx % 3 == 0 &&
+        static_cast<size_t>(sm.base_idx) + sm.idx_cnt <= own &&
+        static_cast<size_t>(sm.base_vertex) + sm.vert_cnt <= data.vertices.size();
+      if (!whole) {
+        continue;
+      }
+      const uint32_t* const corners = &data.indices[sm.base_idx / 3].v0;
+      from.assign(corners, corners + sm.idx_cnt);
+      /// a corner that names no vertex of the part is bad data, which the simplifier asserts on
+      if (std::ranges::any_of(from, [&sm](uint32_t corner) -> bool { return corner >= sm.vert_cnt; })) {
+        continue;
+      }
+
+      /// many files give every triangle three vertices of its own, and the simplifier
+      ///  takes triangles to meet only where they name the same vertex: corners whose
+      ///  vertices are the same name the first of them. the part's own triangles and the
+      ///  vertices are left as they are
+      first_of.clear();
+      same.resize(sm.vert_cnt);
+      for (uint32_t v = 0; v < sm.vert_cnt; ++v) {
+        const vertex& one = data.vertices[sm.base_vertex + v];
+        corner_values values;
+        std::memcpy(&values.words[0], &one.position, sizeof(float) * 3);
+        std::memcpy(&values.words[3], &one.normal, sizeof(float) * 3);
+        std::memcpy(&values.words[6], &one.tex_coord, sizeof(float) * 2);
+        std::memcpy(&values.words[8], &one.bone_ids, sizeof(uint32_t) * 4);
+        std::memcpy(&values.words[12], &one.bone_weights, sizeof(float) * 4);
+        same[v] = first_of.try_emplace(values, v).first->second;
+      }
+      for (uint32_t& corner : from) {
+        corner = same[corner];
+      }
+
+      const float* const positions = &data.vertices[sm.base_vertex].position.x;
+      float error = 0.f;
+      /// set once a level could not be made with every hard edge and seam kept
+      uint32_t options = 0;
+      while (sm.level_count < kMostDetailLevels && from.size() >= kLeastDetailTriangles * 3) {
+        const size_t target = (from.size() / 6) * 3;
+        const size_t most = from.size() - from.size() / 4;
+        made.resize(from.size());
+        float step = 0.f;
+        size_t count = meshopt_simplify(made.data(), from.data(), from.size(), positions, sm.vert_cnt, sizeof(vertex), target, kMostStepError, options, &step);
+        /// a faceted part is all hard edges, each face with normals of its own, and none
+        ///  of it can go while they are kept: tried again with triangles let across them.
+        ///  a corner of such a level may be lit by the normal of the face beside it
+        if ((count == 0 || count > most) && options == 0) {
+          options = meshopt_SimplifyPermissive;
+          count = meshopt_simplify(made.data(), from.data(), from.size(), positions, sm.vert_cnt, sizeof(vertex), target, kMostStepError, options, &step);
+        }
+        /// less than a quarter taken away: a level that saves so little is not worth a
+        ///  draw of its own
+        if (count == 0 || count > most) {
+          break;
+        }
+        /// each level is made from the one before, so it is at most this far from the part
+        error += options != 0 ? step * kCrossedEdgeError : step;
+        sm.levels[sm.level_count++] = {
+          .base_idx = static_cast<uint32_t>(own + data.detail_indices.size()),
+          .idx_cnt = static_cast<uint32_t>(count),
+          .error = error,
+        };
+        data.detail_indices.insert(data.detail_indices.end(), made.begin(), made.begin() + static_cast<ptrdiff_t>(count));
+        made.resize(count);
+        from.swap(made);
+      }
+    }
+    data.detail_indices.shrink_to_fit();
+  }
+
   model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices, std::span<const mesh_part> parts) {
     PROFILE_SECTION("model_importer::build--from-vertices");
 
@@ -921,6 +1029,9 @@ namespace other {
 
       if (!data.valid()) {
         return { .error = std::format("'{}' contains no importable geometry", file_path.string()), .warnings = std::move(ctx.warnings) };
+      }
+      if (limits.detail_levels) {
+        make_detail_levels(data);
       }
 
       return { .data = std::move(data), .warnings = std::move(ctx.warnings) };

@@ -283,6 +283,9 @@ namespace Other.Editor
       drawing.Add(Line("In the sun's shadow map", $"{Stat("draw.in-shadow"):F0}"));
       drawing.Add(Line("In the lighting volume", $"{Stat("draw.in-lighting"):F0}"));
       drawing.Add(Line("Instances drawn, every pass", $"{Stat("draw.instances"):F0}"));
+      drawing.Add(Line("Triangles drawn, every pass", $"{Stat("draw.triangles"):N0}"));
+      drawing.Add(Line("At a coarser level, every view", $"{Stat("draw.coarser"):F0}"));
+      drawing.Add(Line("Hidden for their size, every view", $"{Stat("draw.hidden"):F0}"));
       drawing.Add(Line("Lights", $"{Stat("draw.lights"):F0}"));
       drawing.Add(Line("Game UI canvases", $"{Stat("ui.canvases"):F0} of {Stat("ui.elements"):F0} elements"));
 

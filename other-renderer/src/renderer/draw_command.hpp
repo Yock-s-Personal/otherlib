@@ -11,6 +11,7 @@
 
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/renderer_resource.hpp"
+#include "model/vertex.hpp"
 #include "renderer/gpu_structs.hpp"
 
 namespace other {
@@ -97,6 +98,11 @@ namespace other {
 
     uint32_t index_offset = 0;
     uint32_t index_count = 0;
+
+    /// its part's coarser runs of triangles, finest first: a view draws an instance that
+    ///  is small there with one of these in place of the run above
+    std::array<detail_level, kMostDetailLevels> levels{};
+    uint32_t level_count = 0;
 
     float line_thickness = 1.f;
   };

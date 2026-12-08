@@ -2583,6 +2583,14 @@ namespace other {
         glm::ivec4 bone_range{ 0 };
         /// and where the pose has moved its rigged parts to, for all of them
         instance_bound posed_bound;
+        /// how far from a view's camera the whole thing is under the size it is drawn
+        ///  down to, but for the view's lens: its bounding sphere's size over that share
+        float hides_past = 0.f;
+        if (render.hidden_below > 0.f) {
+          if (const instance_bound whole = bound_in_world(draw_model->source->source_data().bounds, world_transform); whole.bounded()) {
+            hides_past = glm::length(whole.half_size) / render.hidden_below;
+          }
+        }
         for (const auto& sm_idx : sm_idxs) {
           mesh_key key = {
             .model_source_handle = draw_model->source->get_mesh_handle(),
@@ -2615,6 +2623,8 @@ namespace other {
               .vertex_count = sm.vert_cnt,
               .index_offset = sm.base_idx,
               .index_count = sm.idx_cnt,
+              .levels = sm.levels,
+              .level_count = sm.level_count,
               .line_thickness = 1.f,
             };
             data.draw_materials.emplace_back() = draw_material;
@@ -2645,10 +2655,12 @@ namespace other {
           /// a posed part is where its pose has put it, which can be far from where it was
           ///  modelled; a pose that moves nothing leaves it there
           const bool posed = place.y > 0 && posed_bound.bounded();
+          instance_bound bound = posed ? posed_bound : bound_in_world(sm.bounds, world_transform);
+          bound.hides_past = hides_past;
           met.push_back({
             .draw = static_cast<uint32_t>(mesh_index),
             .drawn = { .model = world_transform, .tint = render.tint, .place = place },
-            .bound = posed ? posed_bound : bound_in_world(sm.bounds, world_transform),
+            .bound = bound,
           });
         }
       });

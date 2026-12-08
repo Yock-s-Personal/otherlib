@@ -5,6 +5,7 @@
 #ifndef OTHER_RENDERER_RENDERER_VIEW_CULLING_HPP
 #define OTHER_RENDERER_RENDERER_VIEW_CULLING_HPP
 
+#include <array>
 #include <span>
 
 #include <glm/glm.hpp>
@@ -22,9 +23,30 @@ namespace other {
   struct instance_bound {
     glm::vec3 center{ 0.f };
     glm::vec3 half_size{ -1.f };
+    /// times a view's lens: how far from the view's camera the whole thing is too small
+    ///  to be drawn there. 0 for never
+    float hides_past = 0.f;
 
     constexpr bool bounded() const { return half_size.x >= 0.f; }
   };
+
+  /// from where a view looks, and how it chooses among a draw's levels
+  struct detail_view {
+    glm::vec3 eye{ 0.f };
+    /// a length one unit away as a share of half the view's height: the projection's
+    ///  [1][1]. 0: nothing is chosen, every instance is at its full detail and none hidden
+    float lens = 0.f;
+    /// the most a level may be from its part's own shape as it is seen, as a share of the
+    ///  view's height. 0: every instance at its full detail
+    float error = 0.f;
+  };
+
+  /// what detail_level_of says of an instance too small to be drawn
+  constexpr uint32_t kDetailHidden = 0xFFFFFFFF;
+
+  /// which of its draw's levels an instance is drawn at in a view: 0 its part's own
+  ///  triangles, n the draw's levels[n - 1]. one with no bound is never chosen for
+  uint32_t detail_level_of(const draw_call& call, const instance_bound& bound, const detail_view& view);
 
   /// a box where a matrix puts it, still a box along the world's axes. no bound for a box
   ///  that holds nothing or has no end
@@ -48,14 +70,27 @@ namespace other {
     };
     /// by draw: where its passing instances begin in the visible list and how many they are
     ostd::vector<range> ranges;
+    /// by draw: how many of its stretch are drawn at each level, its own triangles first.
+    ///  the stretch is in that order
+    ostd::vector<std::array<uint32_t, kMostDetailLevels + 1>> levels;
     uint32_t passed = 0;
+    /// of those that passed, how many are at a coarser level than their own triangles
+    uint32_t coarser = 0;
+    /// inside the volume and too small there to be drawn
+    uint32_t hidden = 0;
     /// false when the volume could not be made: the passes tested against it draw everything
     bool made = false;
+
+    /// cull_draws's own, kept from one frame to the next: a draw's stretch and the level
+    ///  of each of it before it is put in the order of the levels
+    ostd::vector<uint32_t> unordered;
+    ostd::vector<uint8_t> picked;
   };
 
   /// each draw's instances that may be inside the volume, put side by side at the end of
-  ///  visible as places in the frame's instances. an instance bounds has nothing for passes
-  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out);
+  ///  visible as places in the frame's instances, in the order of the level the view draws
+  ///  each at. an instance bounds has nothing for passes, at its full detail
+  void cull_draws(std::span<const draw_call> draws, std::span<const instance_bound> bounds, const frustum& volume, ostd::vector<uint32_t>& visible, culled_draws& out, const detail_view& view = {});
 
 }  // namespace other
 

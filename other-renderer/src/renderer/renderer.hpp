@@ -4,6 +4,8 @@
 #ifndef OTHER_RENDERER_RENDERER_RENDERER_HPP
 #define OTHER_RENDERER_RENDERER_RENDERER_HPP
 
+#include <algorithm>
+
 #include <glm/glm.hpp>
 
 #include "core/config_table.hpp"
@@ -134,7 +136,9 @@ namespace other {
   class renderer {
    public:
     renderer(const config_table& config)
-        : config(config), cull_views(config.get_value<bool>("rendering.cull-views", true)) {}
+        : config(config),
+          cull_views(config.get_value<bool>("rendering.cull-views", true)),
+          allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -343,6 +347,10 @@ namespace other {
     /// false when the config says so (`[rendering] cull-views`): every view then draws
     ///  every instance, for a picture to hold a culled one against
     bool culls_views() const { return cull_views; }
+    /// the most a thing's coarser level may be from its own shape as a view sees it, as a
+    ///  share of the view's height (`[rendering] detail-error`). 0: everything at its full
+    ///  detail
+    float detail_error() const { return allowed_detail_error; }
 
    private:
     friend struct frame_node;
@@ -352,6 +360,7 @@ namespace other {
 
     config_table config;
     bool cull_views = true;
+    float allowed_detail_error = 0.002f;
     opt<glm::ivec2> cached_window_size;
     float render_scale = 1.f;
 

@@ -17,6 +17,8 @@ namespace other {
     float intensity = 1.f;
     /// 10 is what a scene's file from before a lamp had a range is read as
     float range = 10.f;
+    /// only the few lamps nearest a camera have a shadow map
+    bool casts_shadows = true;
   };
 
   /// begins as the environment's own sun (gpu::simulation_environment_buffer), so that one
@@ -60,7 +62,9 @@ OTHER_REFLECT(
   field(intensity, other::attr::serializable("Intensity"), other::attr::clamp<float>(0.0f, 100.0f),
         other::attr::tooltip("How strong it is: its colour is multiplied by this. It is what a white surface facing the light shows one unit away.")),
   field(range, other::attr::serializable("Range"), other::attr::clamp<float>(0.01f, 10000.0f),
-        other::attr::tooltip("How far it reaches. It falls off by the square of the distance and has come to nothing here.")))
+        other::attr::tooltip("How far it reaches. It falls off by the square of the distance and has come to nothing here.")),
+  field(casts_shadows, other::attr::serializable("Casts Shadows"),
+        other::attr::tooltip("What stands in its light shades what is behind it, all round. Only the few lamps nearest a camera have a shadow there ([rendering] shadowed-lights, 4), and a point light's is drawn six times: the rest shine through.")))
 
 OTHER_REFLECT(
   other::direction_light,

@@ -136,6 +136,7 @@ namespace other {
     const bool drawn = std::ranges::any_of(pass_runtimes, [](const auto& entry) -> bool { return entry.second.light_shadow; });
     light_shadow_view view;
     view.most = drawn ? renderer_ptr->shadowed_lights() : 0;
+    view.map_size = shadow_map_size("OE_light_shadow_map");
     const opt<frustum> seen = cull_volume(cull_against::VIEW, data);
     if (seen.has_value()) {
       view.seen = &*seen;
@@ -147,7 +148,7 @@ namespace other {
 
     /// the frame's lights are every view's: what the view before this one said is unsaid
     for (gpu::light& lit : data.lights) {
-      if (lit.light_type == gpu::light::kSpot) {
+      if (lit.light_type == gpu::light::kSpot || lit.light_type == gpu::light::kPoint) {
         lit.direction.w = 0.f;
       }
     }
@@ -355,16 +356,17 @@ namespace other {
       cull_draws(data.draw_calls, data.bounds, volume, visible_instances, culled_cascades[i], view, true);
       in_shadow += culled_cascades[i].passed;
     }
-    /// and each lamp's that has a map: what is inside its cone
+    /// and each of the lamps' maps: what is inside a spot light's cone, or a sixth of what
+    ///  is round a point light
     const bool lamps = culling && wanted[static_cast<size_t>(cull_against::LIGHT_SHADOW)];
-    for (uint32_t i = 0; i < kMostShadowedLights; ++i) {
+    for (uint32_t i = 0; i < kMostLightShadowMaps; ++i) {
       culled_lights[i].made = false;
       culled_lights[i].passed = 0;
-      if (!lamps || i >= light_maps.count) {
+      if (!lamps || i >= light_maps.map_count) {
         continue;
       }
       frustum volume;
-      volume.extract_from_matrix(light_maps.lights[i].light_space);
+      volume.extract_from_matrix(light_maps.maps[i].light_space);
       cull_draws(data.draw_calls, data.bounds, volume, visible_instances, culled_lights[i], view, true);
       in_shadow += culled_lights[i].passed;
     }
@@ -389,7 +391,7 @@ namespace other {
       return lit.made ? &lit : nullptr;
     }
     if (runtime.cull == cull_against::LIGHT_SHADOW) {
-      const culled_draws& lit = culled_lights[std::min(drawing_light, kMostShadowedLights - 1)];
+      const culled_draws& lit = culled_lights[std::min(drawing_light, kMostLightShadowMaps - 1)];
       return lit.made ? &lit : nullptr;
     }
     const culled_draws& of = culled[static_cast<size_t>(runtime.cull)];
@@ -447,7 +449,6 @@ namespace other {
       cascade_reaches[static_cast<glm::length_t>(i)] = cascades.cascades[i].reach;
     }
     constexpr std::array<std::string_view, kMostCascades> kCascadeNames = { "OE_cascade_to_map[0]", "OE_cascade_to_map[1]", "OE_cascade_to_map[2]", "OE_cascade_to_map[3]" };
-    const glm::ivec2 lamp_map_size = shadow_map_size("OE_light_shadow_map");
     // clang-format off
     constexpr std::array<std::string_view, kMostShadowedLights> kLampNames = {
       "OE_light_shadow_to_map[0]",  "OE_light_shadow_to_map[1]",  "OE_light_shadow_to_map[2]",  "OE_light_shadow_to_map[3]",
@@ -487,9 +488,9 @@ namespace other {
       /// the sun's shadow map is drawn once a cascade, each into its own part of the
       ///  texture: only the first clears it
       const bool cascaded = runtime.sun_shadow;
-      /// and the lamps' maps once a lamp that has one: not begun in a frame with none
+      /// and the lamps' once a map of theirs: not begun in a frame with none
       const bool lamps = !cascaded && runtime.light_shadow;
-      const uint32_t iters = cascaded ? cascades.count : lamps ? light_maps.count :
+      const uint32_t iters = cascaded ? cascades.count : lamps ? light_maps.map_count :
                                                                  std::max<uint32_t>(runtime.def->iterations_per_frame, 1u);
 
       for (uint32_t iter = 0; iter < iters; ++iter) {
@@ -500,8 +501,8 @@ namespace other {
         drawing_light = lamps ? iter : 0;
         n.start_pass(renderer_ptr, &runtime, !(cascaded || lamps) || iter == 0);
         if (lamps) {
-          const glm::vec4 cell = light_shadow_cell(iter, light_maps.grid) * glm::vec4(lamp_map_size, lamp_map_size);
-          renderer_ptr->rendering()->api()->set_viewport(static_cast<int32_t>(cell.x), static_cast<int32_t>(cell.y), static_cast<int32_t>(cell.z), static_cast<int32_t>(cell.w));
+          const glm::ivec4& cell = light_maps.maps[iter].cell;
+          renderer_ptr->rendering()->api()->set_viewport(cell.x, cell.y, cell.z, cell.w);
         }
         if (cascaded) {
           const glm::vec4 cell = cascade_cell(iter, cascades.count) * glm::vec4(shadow_size, shadow_size);
@@ -526,7 +527,7 @@ namespace other {
           lit.set_uniform("OE_cascade_count", static_cast<int32_t>(cascades.count))
             .set_uniform("OE_cascade_reach", cascade_reaches)
             .set_uniform("OE_light_shadow_grid", static_cast<int32_t>(light_maps.grid))
-            .set_uniform("OE_light_space_matrix", lamps ? light_maps.lights[drawing_light].light_space : cascades.cascades[drawing_cascade].light_space)
+            .set_uniform("OE_light_space_matrix", lamps ? light_maps.maps[drawing_light].light_space : cascades.cascades[drawing_cascade].light_space)
             /// the direction alone: the fourth number is the sun's size, and the shader's
             ///  uniform is three numbers
             .set_uniform("OE_sun_dir", glm::normalize(glm::vec3(env.sun_direction)))

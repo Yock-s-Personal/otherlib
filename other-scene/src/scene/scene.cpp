@@ -2435,7 +2435,7 @@ namespace other {
         .light_type = gpu::light::kPoint,
       };
       data.lights.push_back(l);
-      data.light_casts.push_back(0);
+      data.light_casts.push_back(light.light.casts_shadows ? 1 : 0);
     });
 
     storage->registry.view<object_handle, spot_light_component>().each([&](const object_handle& handle, const spot_light_component& light) {

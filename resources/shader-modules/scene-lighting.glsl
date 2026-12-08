@@ -91,11 +91,13 @@ float calculate_direction_light_shadow(vec3 world_position, vec3 world_normal) {
   return shadow;
 }
 
-/// the lamps' shadow maps, each in its own part of the one texture, which is cut into a
-/// grid. the same numbers are in renderer/light_shadows.hpp
+/// the lamps' shadow maps, each lamp's in its own part of the one texture, which is cut
+/// into a grid of whole texels. the same numbers are in renderer/light_shadows.hpp
 const int OE_MOST_SHADOWED_LIGHTS = 16;
+const float OE_LIGHT_SHADOW_NEAR = 0.05;
 const float OE_LIGHT_SHADOW_MARGIN = 1.05;
 const float OE_WIDEST_LIGHT_SHADOW = 2.7925268;
+const float OE_POINT_SHADOW_WIDEN = 1.02;
 uniform sampler2D OE_light_shadow_map;
 uniform int OE_light_shadow_grid;
 uniform mat4 OE_light_shadow_to_map[OE_MOST_SHADOWED_LIGHTS];
@@ -103,17 +105,18 @@ uniform mat4 OE_light_shadow_to_map[OE_MOST_SHADOWED_LIGHTS];
 /// how much of a spot light a place is hidden from, 0 to 1. map: which of the maps is the
 /// light's; to_light: a unit; along: how far the place is from the light, the way it shines
 float oe_spot_light_shadow(int map, vec3 world_position, vec3 normal, vec3 to_light, float along, float cone_edge) {
+  ivec2 size = textureSize(OE_light_shadow_map, 0);
   int grid = max(OE_light_shadow_grid, 1);
-  float part = 1.0 / float(grid);
-  vec2 low = vec2(float(map % grid), float(map / grid)) * part;
-  vec2 high = low + part;
-  vec2 texel = 1.0 / vec2(textureSize(OE_light_shadow_map, 0));
+  ivec2 part = size / grid;
+  vec2 texel = 1.0 / vec2(size);
+  vec2 low = vec2(ivec2(map % grid, map / grid) * part) * texel;
+  vec2 high = low + vec2(part) * texel;
 
   /// a texel of the map is wider the farther from the lamp it falls. the place is looked up
   /// that much off its surface and that much nearer the lamp, and more the more the
   /// surface slants from it: a surface must not shade itself
   float half_width = min(acos(clamp(cone_edge, -1.0, 1.0)) * OE_LIGHT_SHADOW_MARGIN, OE_WIDEST_LIGHT_SHADOW * 0.5);
-  float world_per_texel = 2.0 * tan(half_width) * max(along, 0.0) * texel.x * float(grid);
+  float world_per_texel = 2.0 * tan(half_width) * max(along, 0.0) / float(part.x);
   float facing = clamp(dot(normal, to_light), 0.0, 1.0);
   vec3 lifted = world_position + normal * world_per_texel * (1.0 + 2.0 * (1.0 - facing)) + to_light * world_per_texel * 1.5;
 
@@ -135,6 +138,67 @@ float oe_spot_light_shadow(int map, vec3 world_position, vec3 normal, vec3 to_li
     for (int y = -1; y <= 1; ++y) {
       float nearest = texture(OE_light_shadow_map, clamp(at.xy + vec2(x, y) * texel, low, high)).r;
       shadow += at.z > nearest ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 9.0;
+}
+
+/// how much of a point light a place is hidden from, 0 to 1. the light has six maps in its
+/// part of the texture, three across and two down, one each way along each axis: +x, -x,
+/// +y, -y, +z, -z. point_light_space in renderer/light_shadows.cpp draws them, and this
+/// finds a place in them from where the light is alone, so the two change together
+float oe_point_light_shadow(int map, vec3 world_position, vec3 normal, vec3 to_light, vec3 light_position, float range) {
+  ivec2 size = textureSize(OE_light_shadow_map, 0);
+  int grid = max(OE_light_shadow_grid, 1);
+  ivec2 part = size / grid;
+  ivec2 face_size = ivec2(part.x / 3, part.y / 2);
+
+  /// moved off its surface and towards the lamp by a texel where it is, as a spot light's
+  vec3 from = world_position - light_position;
+  vec3 wide = abs(from);
+  float world_per_texel = 2.0 * OE_POINT_SHADOW_WIDEN * max(wide.x, max(wide.y, wide.z)) / float(face_size.x);
+  float facing = clamp(dot(normal, to_light), 0.0, 1.0);
+  from += normal * world_per_texel * (1.0 + 2.0 * (1.0 - facing)) + to_light * world_per_texel * 1.5;
+
+  /// its map is the one along the axis it is farthest along. seen: where it is across
+  /// that map, right and up as the map was drawn, and how far along
+  wide = abs(from);
+  int face = 0;
+  vec3 seen = vec3(0.0);
+  if (wide.x >= wide.y && wide.x >= wide.z) {
+    face = from.x > 0.0 ? 0 : 1;
+    seen = vec3(from.x > 0.0 ? from.z : -from.z, from.y, wide.x);
+  } else if (wide.y >= wide.z) {
+    face = from.y > 0.0 ? 2 : 3;
+    seen = vec3(from.y > 0.0 ? from.x : -from.x, from.z, wide.y);
+  } else {
+    face = from.z > 0.0 ? 4 : 5;
+    seen = vec3(from.z > 0.0 ? -from.x : from.x, from.y, wide.z);
+  }
+  float begins = OE_LIGHT_SHADOW_NEAR;
+  float ends = max(range, begins * 2.0);
+  if (seen.z <= begins) {
+    return 0.0;
+  }
+  /// the depth the map holds of a place this far along
+  float depth = 0.5 + 0.5 * ((ends + begins) / (ends - begins) - 2.0 * ends * begins / ((ends - begins) * seen.z));
+  if (depth > 1.0) {
+    return 0.0;
+  }
+
+  vec2 texel = 1.0 / vec2(size);
+  vec2 low = vec2(ivec2(map % grid, map / grid) * part + ivec2(face % 3, face / 3) * face_size) * texel;
+  vec2 high = low + vec2(face_size) * texel;
+  vec2 at = low + (seen.xy / (seen.z * OE_POINT_SHADOW_WIDEN) * 0.5 + 0.5) * (high - low);
+
+  /// a texel of the next map is never read
+  low += texel * 0.5;
+  high -= texel * 0.5;
+  float shadow = 0.0;
+  for (int x = -1; x <= 1; ++x) {
+    for (int y = -1; y <= 1; ++y) {
+      float nearest = texture(OE_light_shadow_map, clamp(at + vec2(x, y) * texel, low, high)).r;
+      shadow += depth > nearest ? 1.0 : 0.0;
     }
   }
   return shadow / 9.0;
@@ -204,14 +268,16 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
     }
     vec3 l = to_light / max(dist, 1e-4);
     float reach = oe_light_falloff(dist, lights[i].range);
+    /// the nearest few lamps to the camera have a shadow map
+    int map = int(lights[i].direction.w) - 1;
     if (lights[i].type == 3.f) {
       vec3 shines = normalize(lights[i].direction.xyz);
       reach *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
-      /// the nearest few lamps to the camera have a shadow map
-      int map = int(lights[i].direction.w) - 1;
       if (map >= 0 && shadows > 0.0 && reach > 0.0) {
         reach *= 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
       }
+    } else if (lights[i].type == 1.f && map >= 0 && shadows > 0.0) {
+      reach *= 1.0 - oe_point_light_shadow(map, world_position, n, l, lights[i].position.xyz, lights[i].range);
     }
     direct += oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
   }

@@ -67,6 +67,10 @@ namespace Other
     ///  nothing here
     [NativeField("light.range")]
     public float Range { get => GetF32(); set => SetF32(value); }
+    /// whether what stands in its light shades what is behind it. on, it still needs a
+    ///  shadow map, drawn six times: only the few lamps nearest a camera have one
+    [NativeField("light.casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
   }
 
   [NativeComponent("direction_light_component")]

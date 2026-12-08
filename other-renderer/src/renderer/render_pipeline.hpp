@@ -169,9 +169,10 @@ namespace other {
     /// the sun's shadow map is a volume a cascade, and the one that is being drawn
     std::array<culled_draws, kMostCascades> culled_cascades;
     uint32_t drawing_cascade = 0;
-    /// the lamps this view gives a shadow map, a volume each, and the one that is being drawn
+    /// the lamps this view gives a shadow, a volume a map of theirs (a point light has
+    ///  six), and the map that is being drawn
     light_shadows light_maps;
-    std::array<culled_draws, kMostShadowedLights> culled_lights;
+    std::array<culled_draws, kMostLightShadowMaps> culled_lights;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

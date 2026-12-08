@@ -532,10 +532,20 @@ namespace other {
     edited.s.rename_object(edited.first, "Changed");
 
     EXPECT_FALSE(services.pending_scene_activation.has_value());
+    EXPECT_EQ(bindings::native_editor_scenes_opening(), 0u);
     EXPECT_EQ(probe("ProjectScenesListed"), 7);
     EXPECT_EQ(asked, 1u);
     ASSERT_TRUE(services.pending_scene_activation.has_value());
     EXPECT_EQ(*services.pending_scene_activation, 7u);
+
+    /// the one asked for is on its way from the click until it is the active one: it is
+    ///  not loaded while another is in the editor
+    EXPECT_EQ(bindings::native_editor_scenes_opening(), 7u);
+    services.opening_scene = *services.pending_scene_activation;
+    services.pending_scene_activation.reset();
+    EXPECT_EQ(bindings::native_editor_scenes_opening(), 7u);
+    services.opening_scene.reset();
+    EXPECT_EQ(bindings::native_editor_scenes_opening(), 0u);
 
     /// an index that is none is no scene
     natural_t id = 1;

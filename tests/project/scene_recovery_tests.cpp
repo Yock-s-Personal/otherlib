@@ -81,6 +81,46 @@ namespace other {
     }
   };
 
+  TEST_F(scene_recovery_tests, only_the_active_scene_is_wanted_until_an_edge_or_a_keeper_says_more) {
+    scene_graph_description graph;
+    for (const std::string_view name : { "Main", "Second", "Third" }) {
+      graph.scenes.push_back({ .name = std::string{ name }, .path = file_of(name).generic_string() });
+    }
+    graph.transitions.push_back({ .from = "Main", .to = "Second", .load_when_asked = false });
+    graph.transitions.push_back({ .from = "Main", .to = "Third" });
+    const auto wanted = [this]() -> ostd::vector<std::string> {
+      ostd::vector<std::string> out;
+      for (const project::scene& entry : scenes) {
+        if (entry.wanted) {
+          out.push_back(entry.name);
+        }
+      }
+      return out;
+    };
+
+    /// as a game has it: the scene and what its edges load with it
+    want_project_scenes(scenes, graph, { .active = id_of("Main") });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Main", "Second" }));
+    const std::vector<std::string> asked = { "Third" };
+    want_project_scenes(scenes, graph, { .active = id_of("Main"), .asked = asked });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Main", "Second", "Third" }));
+
+    /// as an editor has it while nothing plays: the scene alone, whatever its edges say
+    want_project_scenes(scenes, graph, { .active = id_of("Main"), .follow_edges = false, .asked = asked });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Main" }));
+
+    /// one that is kept is wanted with no edge to it, and so is the active one still
+    const std::vector<natural_t> kept = { id_of("Main"), 424242u };
+    want_project_scenes(scenes, graph, { .active = id_of("Third"), .follow_edges = false, .kept = kept });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Main", "Third" }));
+    want_project_scenes(scenes, graph, { .active = id_of("Third"), .follow_edges = false });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Third" }));
+
+    /// with no scene active none is wanted but the kept
+    want_project_scenes(scenes, graph, { .active = 0, .kept = kept });
+    EXPECT_EQ(wanted(), (ostd::vector<std::string>{ "Main" }));
+  }
+
   TEST_F(scene_recovery_tests, a_dropped_scene_leaves_the_scenes_and_its_error_says_why) {
     ASSERT_TRUE(drop_project_scene(lists(), id_of("Second"), "scene document failed to load"));
 

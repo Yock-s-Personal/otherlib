@@ -606,7 +606,7 @@ namespace other {
       std::bind_front(&asset_handler::notify_asset_unload_failed, this));
   }
 
-  natural_t asset_handler::hold_asset(const filepath& file_path, asset::type kind, std::string* why) {
+  natural_t asset_handler::hold_asset(const filepath& file_path, asset::type kind, std::string* why, bool by_script) {
     PROFILE_SECTION("asset_handler::hold_asset");
     const auto refused = [why](std::string said) -> natural_t {
       if (why != nullptr) {
@@ -637,21 +637,27 @@ namespace other {
       held.began_load = !was_known || was_released;
     }
     ++held.count;
-    if (play_holds) {
+    if (!by_script) {
+      ++held.not_script;
+    } else if (play_holds) {
       ++held.in_play;
     }
     return id;
   }
 
-  bool asset_handler::release_hold(natural_t asset_id) {
+  bool asset_handler::release_hold(natural_t asset_id, bool by_script) {
     PROFILE_SECTION("asset_handler::release_hold");
     const auto found = holds.find(asset_id);
-    if (found == holds.end()) {
+    /// a script lets go only what a script took, and an asset only what an asset took
+    if (found == holds.end() || (by_script ? found->second.count == found->second.not_script : found->second.not_script == 0)) {
       return false;
     }
     script_hold& held = found->second;
     --held.count;
-    held.in_play = std::min(held.in_play, held.count);
+    if (!by_script) {
+      --held.not_script;
+    }
+    held.in_play = std::min(held.in_play, held.count - held.not_script);
     if (held.count != 0) {
       return true;
     }

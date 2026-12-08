@@ -118,6 +118,10 @@ namespace other {
       CORE_LOG_ERROR("Buffer overflow: trying to write beyond buffer size.");
       return *this;
     }
+    if (!holds_bytes()) {
+      CORE_LOG_ERROR("A static vertex or index buffer gave up its bytes when they were sent: a part of it cannot be written, set its data whole.");
+      return *this;
+    }
     std::memcpy(buffer_data.data() + offset, data, size);
     dirty = true;
     return *this;
@@ -129,6 +133,10 @@ namespace other {
       CORE_LOG_ERROR("Buffer overflow: trying to write beyond buffer size.");
       return *this;
     }
+    if (!holds_bytes()) {
+      CORE_LOG_ERROR("A static vertex or index buffer gave up its bytes when they were sent: a part of it cannot be sent, set its data whole.");
+      return *this;
+    }
     std::memcpy(buffer_data.data() + start, data, size);
     subsystem<renderer_backend>::get()->api()->buffer_range(handle(), binding_point, start, get_data_size(), get_data());
     return *this;
@@ -136,8 +144,15 @@ namespace other {
 
   gpu_buffer& gpu_buffer::upload_buffer() {
     PROFILE_SECTION("gpu_buffer::upload_buffer");
+    /// the GPU has all there is: sent again from nothing it would be emptied
+    if (!holds_bytes()) {
+      return *this;
+    }
     subsystem<renderer_backend>::get()->api()->buffer_data(handle(), binding_point, get_data(), get_data_size());
     dirty = false;
+    if (sent_bytes_are_given_up()) {
+      ostd::vector<uint8_t>{}.swap(buffer_data);
+    }
     return *this;
   }
 

@@ -30,6 +30,7 @@ namespace other {
     void on_rendering_pipeline_unloaded(natural_t asset_id, render_pipeline* pipeline) override;
 
     void update_running() override;
+    bool edits_projects() const override { return true; }
     void on_scene_activated(natural_t scene_id) override;
     void on_scene_played(natural_t scene_id) override;
     void on_scene_paused(natural_t scene_id) override {}

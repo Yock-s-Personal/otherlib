@@ -205,9 +205,9 @@ namespace other {
     for (const natural_t id : unusable) {
       drop_scene(id, "scene file is missing or is not a scene document");
     }
-    /// what is loaded with the project: the starting scene and the scenes its edges lead
-    ///  to, or every scene for a driver that keeps them all
-    want_scenes_for(0);
+    /// what is loaded with the project: the starting scene and the scenes its edges load
+    ///  with it, or the starting scene alone for a driver that edits it
+    want_scenes_for(0, !edited);
     for (project::scene& scene_data : scenes_in_project) {
       if (scene_data.wanted) {
         scene_data.load_state = scene_load_state::LOADING;
@@ -695,46 +695,40 @@ namespace other {
     all_scenes_loaded = std::ranges::all_of(scenes_in_project, [](const scene& s) -> bool { return !s.wanted || s.scene_loaded; });
   }
 
-  void project::want_scenes_for(natural_t active_scene_id) {
+  void project::want_scenes_for(natural_t active_scene_id, bool follow_edges, std::span<const natural_t> kept) {
     PROFILE_SECTION("project::want_scenes_for");
-    if (load_every_scene) {
-      for (scene& entry : scenes_in_project) {
-        entry.wanted = true;
-      }
-      recount_scenes();
-      return;
-    }
-
     const natural_t active = active_scene_id != 0 ? active_scene_id : starting_scene_id;
-    /// two of the project's names can be one scene's: an edge from either leads on from it
-    ostd::vector<std::string> names;
-    for (const scene& entry : scenes_in_project) {
-      if (entry.scene_id == active && active != 0) {
-        names.push_back(entry.name);
-      }
-    }
-    std::erase_if(asked_scenes, [this, &names](const std::string& asked) -> bool {
-      return std::ranges::none_of(names, [&](const std::string& name) { return graph_description.transition(name, asked) != nullptr; });
+    std::erase_if(asked_scenes, [this, active](const std::string& asked) -> bool {
+      return std::ranges::none_of(scenes_in_project, [&](const scene& entry) -> bool {
+        return entry.scene_id == active && active != 0 && graph_description.transition(entry.name, asked) != nullptr;
+      });
     });
+    want_project_scenes(scenes_in_project, graph_description, { .active = active, .follow_edges = follow_edges, .asked = asked_scenes, .kept = kept });
+    recount_scenes();
+  }
 
-    ostd::vector<natural_t> wanted;
-    for (const std::string& name : names) {
-      for (const std::string& neighbour : scenes_wanted(graph_description, name, asked_scenes)) {
-        wanted.push_back(scene_id_of(neighbour));
+  void want_project_scenes(std::span<project::scene> scenes, const scene_graph_description& graph, const wanted_scenes& what) {
+    ostd::vector<natural_t> wanted(what.kept.begin(), what.kept.end());
+    if (what.follow_edges) {
+      /// two of the project's names can be one scene's: an edge from either leads on from it
+      for (const project::scene& entry : scenes) {
+        if (entry.scene_id != what.active || what.active == 0) {
+          continue;
+        }
+        for (const std::string& neighbour : scenes_wanted(graph, entry.name, what.asked)) {
+          const auto found = std::ranges::find(scenes, neighbour, &project::scene::name);
+          wanted.push_back(found != scenes.end() ? found->scene_id : 0);
+        }
       }
     }
-    for (scene& entry : scenes_in_project) {
-      entry.wanted = entry.scene_id != 0 && (entry.scene_id == active || std::ranges::contains(wanted, entry.scene_id));
+    for (project::scene& entry : scenes) {
+      entry.wanted = entry.scene_id != 0 && (entry.scene_id == what.active || std::ranges::contains(wanted, entry.scene_id));
     }
-    recount_scenes();
   }
 
   bool project::ask_for_scene(const std::string_view name, natural_t active_scene_id) {
     if (scene_id_of(name) == 0) {
       return false;
-    }
-    if (load_every_scene) {
-      return true;
     }
     const bool led_to = std::ranges::any_of(scenes_in_project, [&](const scene& entry) -> bool {
       return entry.scene_id == active_scene_id && active_scene_id != 0 && graph_description.transition(entry.name, name) != nullptr;
@@ -915,7 +909,7 @@ namespace other {
 
       /// a plugin for the editor's own windows is no part of a game: only a driver that
       ///  edits the project loads it
-      if (plugin_table->at_path("editor-only").value_or(false) && !load_every_scene) {
+      if (plugin_table->at_path("editor-only").value_or(false) && !edited) {
         CORE_LOG_DEBUG("Project plugin '{}' is for the editor only and is not loaded.", name_node.as_string()->get());
         continue;
       }

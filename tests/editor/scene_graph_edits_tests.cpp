@@ -57,7 +57,8 @@ namespace other {
     ASSERT_NE(edge, nullptr);
     EXPECT_TRUE(edge->on_exit.empty());
     EXPECT_TRUE(edge->on_enter.empty());
-    EXPECT_FALSE(edge->load_when_asked);
+    /// a new way loads its scene when it is asked for
+    EXPECT_TRUE(edge->load_when_asked);
     /// what was given is not what was changed
     EXPECT_EQ(graph.transitions.size(), 2u);
 
@@ -86,12 +87,12 @@ namespace other {
 
   TEST_F(scene_graph_edits_tests, when_a_scene_loads_is_a_thing_of_its_edge) {
     const scene_graph_description graph = three_scenes();
-    const scene_graph_edit asked = set_load_when_asked(graph, "Menu", "Level", true);
-    ASSERT_TRUE(asked);
-    EXPECT_TRUE(asked.graph->transition("Menu", "Level")->load_when_asked);
-    EXPECT_FALSE(asked.graph->transition("Level", "Menu")->load_when_asked);
-    EXPECT_FALSE(set_load_when_asked(*asked.graph, "Menu", "Level", false).graph->transition("Menu", "Level")->load_when_asked);
-    EXPECT_FALSE(set_load_when_asked(graph, "Menu", "Credits", true));
+    const scene_graph_edit with_scene = set_load_when_asked(graph, "Menu", "Level", false);
+    ASSERT_TRUE(with_scene);
+    EXPECT_FALSE(with_scene.graph->transition("Menu", "Level")->load_when_asked);
+    EXPECT_TRUE(with_scene.graph->transition("Level", "Menu")->load_when_asked);
+    EXPECT_TRUE(set_load_when_asked(*with_scene.graph, "Menu", "Level", true).graph->transition("Menu", "Level")->load_when_asked);
+    EXPECT_FALSE(set_load_when_asked(graph, "Menu", "Credits", false));
   }
 
   TEST_F(scene_graph_edits_tests, the_starting_scene_is_one_of_the_projects) {
@@ -273,7 +274,7 @@ namespace other {
     scene_graph_description graph = read_scene_graph(toml::parse(kFile)).graph;
     graph = *add_transition(graph, "Menu", "Level").graph;
     graph = *add_function(graph, { .scene = "Menu", .leads_to = "Level" }, { .written_in = language::DOTNET, .name = "Levels.Begin" }).graph;
-    graph = *set_load_when_asked(graph, "Menu", "Level", true).graph;
+    graph = *set_load_when_asked(graph, "Menu", "Level", false).graph;
     graph = *rename_scene(graph, "Level", "First \"Level\"").graph;
     graph = *set_starting_scene(graph, "First \"Level\"").graph;
 

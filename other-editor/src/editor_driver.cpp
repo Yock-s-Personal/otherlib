@@ -83,26 +83,28 @@ namespace other {
       const project& current_project = kernel.get_core_system<project_system>().get_project();
       const natural_t starting_scene_id = current_project.get_starting_scene_id();
       const scene* active = get_active_scene();
-      for (const auto& node : kernel.get_core_system<scene_system>().get_scene_graph()) {
-        if (node.value == nullptr) {
+      auto& graph = kernel.get_core_system<scene_system>().get_scene_graph();
+      /// two of the project's names can be one scene's: the first is what it is listed as
+      for (const project::scene& entry : current_project.get_scenes()) {
+        if (entry.scene_id == 0 || std::ranges::contains(listed, entry.scene_id, &editor_services::scene_listing::id)) {
+          continue;
+        }
+        listed.push_back({
+          .id = entry.scene_id,
+          .name = entry.name,
+          .scene_name = entry.path.filename().stem().string(),
+          .active = active != nullptr && active->id == entry.scene_id,
+          .starting = starting_scene_id != 0 && starting_scene_id == entry.scene_id,
+          .loaded = entry.load_state == scene_load_state::LOADED && graph.has_scene(entry.scene_id),
+        });
+      }
+      /// one loaded from a file by hand is none of the project's, and has its file's name
+      for (const auto& node : graph) {
+        if (node.value == nullptr || std::ranges::contains(listed, node.value->id, &editor_services::scene_listing::id)) {
           continue;
         }
         const scene& s = *node.value;
-        /// the project names a scene apart from its file; with no name there, the file's
-        std::string name = s.name;
-        for (const project::scene& entry : current_project.get_scenes()) {
-          if (entry.scene_id == s.id) {
-            name = entry.name;
-            break;
-          }
-        }
-        listed.push_back({
-          .id = s.id,
-          .name = std::move(name),
-          .scene_name = s.name,
-          .active = active != nullptr && active->id == s.id,
-          .starting = starting_scene_id != 0 && starting_scene_id == s.id,
-        });
+        listed.push_back({ .id = s.id, .name = s.name, .scene_name = s.name, .active = active != nullptr && active->id == s.id, .starting = false, .loaded = true });
       }
     };
     /// a small picture is a texture of the editor's own, never an asset
@@ -331,6 +333,13 @@ namespace other {
       context.current_selection.scene_ptr = get_active_scene();
       OTHER_ASSERT(context.current_selection.scene_ptr != nullptr, "Active scene pointer is null in scene.activated event listener.");
       context.reset_scene_edit_tracking();
+      /// one that was left with edits that are not saved is not saved still. it is loaded
+      ///  while it is the active one, kept or not
+      const natural_t entered = data;
+      if (std::erase(context.unsaved_scenes, entered) > 0) {
+        context.forget_edit_history(/*now_unsaved=*/true);
+        get_kernel().get_core_system<scene_system>().keep_scene(entered, false);
+      }
     });
     get_event_system()->add_listener("scene.deactivated", [this](const value& data) {
       OTHER_ASSERT(data.type() == value_type::UINT64, "Expected scene.deactivated event data to be of type UINT64 representing the active scene ID.");
@@ -338,7 +347,19 @@ namespace other {
       ///  unrelated objects in the one that comes
       context.current_selection.objects.clear();
       context.current_selection.scene_ptr = nullptr;
+      /// its edits are only in the scene: one that is not saved stays loaded until it is
+      const natural_t left = data;
+      auto& projects = get_kernel().get_core_system<project_system>();
+      if (context.has_unsaved_scene_edits() && projects.has_project() && projects.get_project().is_loaded() && !std::ranges::contains(context.unsaved_scenes, left)) {
+        context.unsaved_scenes.push_back(left);
+        get_kernel().get_core_system<scene_system>().keep_scene(left, true);
+      }
       context.reset_scene_edit_tracking();
+    });
+    get_event_system()->add_listener("project.unloaded", [this](const value&) {
+      context.unsaved_scenes.clear();
+      context.opening_scene.reset();
+      context.pending_scene_activation.reset();
     });
 
     /// undo, redo, save and the rest are commands, added by the editor's C# API now that
@@ -576,18 +597,49 @@ namespace other {
     auto& kernel = get_kernel();
     auto& rendering_sys = kernel.get_core_system<rendering_system>();
 
+    auto& scenes = kernel.get_core_system<scene_system>();
+    /// a scene that is unsaved is kept for that, whatever else asked for it
+    const auto let_go = [this, &scenes](natural_t scene_id) -> void {
+      if (!std::ranges::contains(context.unsaved_scenes, scene_id)) {
+        scenes.keep_scene(scene_id, false);
+      }
+    };
     if (context.pending_scene_activation.has_value()) {
       const natural_t scene_id = *context.pending_scene_activation;
       context.pending_scene_activation.reset();
+      /// one asked for while another was on its way takes its place
+      if (context.opening_scene.has_value() && *context.opening_scene != scene_id) {
+        let_go(*context.opening_scene);
+        context.opening_scene.reset();
+      }
 
-      /// the scene can leave the graph between the click and this update
-      auto& scenes = kernel.get_core_system<scene_system>();
-      if (scenes.get_scene_graph().has_scene(scene_id)) {
+      /// the scene can leave the project between the click and this update
+      const bool loaded_by_hand = scenes.get_scene_graph().has_scene(scene_id) && scenes.load_state_of(scene_id) == scene_load_state::UNKNOWN;
+      if (loaded_by_hand) {
+        context.current_selection.objects.clear();
+        scenes.set_scene_to_active(scene_id);
+      } else if (scenes.load_state_of(scene_id) == scene_load_state::UNKNOWN) {
+        CORE_LOG_WARN("Scene with ID {} is no longer one of the project's; not activating it.", scene_id);
+      } else {
+        /// only the scene in the editor is loaded: this one is loaded first, kept for it
+        context.opening_scene = scene_id;
+        scenes.keep_scene(scene_id, true);
+      }
+    }
+    if (context.opening_scene.has_value()) {
+      const natural_t scene_id = *context.opening_scene;
+      const scene_load_state state = scenes.load_state_of(scene_id);
+      if (state == scene_load_state::LOADED && scenes.get_scene_graph().has_scene(scene_id)) {
+        context.opening_scene.reset();
         /// object ids are per scene, a kept selection would point at unrelated objects
         context.current_selection.objects.clear();
         scenes.set_scene_to_active(scene_id);
-      } else {
-        CORE_LOG_WARN("Scene with ID {} is no longer in the scene graph; not activating it.", scene_id);
+        /// the scene that was left is unloaded now, unless it is kept for its edits
+        let_go(scene_id);
+      } else if (state == scene_load_state::FAILED || state == scene_load_state::UNKNOWN) {
+        CORE_LOG_ERROR("The scene with ID {} could not be loaded; the scene in the editor stays as it is.", scene_id);
+        context.opening_scene.reset();
+        let_go(scene_id);
       }
     }
 

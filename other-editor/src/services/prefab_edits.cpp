@@ -459,7 +459,10 @@ namespace other {
           ostd::vector<editor_services::scene_listing> listed = {};
           editor.list_scenes(listed);
           for (const editor_services::scene_listing& one : listed) {
-            scenes.push_back(one.id);
+            /// one that is not loaded is made from its file, and the file's prefabs, when it is
+            if (one.loaded) {
+              scenes.push_back(one.id);
+            }
           }
           /// a scene that is no longer open is owed nothing
           std::erase_if(editor.prefab_changes.owed, [&scenes](const auto& owed) -> bool {

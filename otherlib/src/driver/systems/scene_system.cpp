@@ -211,6 +211,8 @@ namespace other {
 
   void scene_system::load_project_scene_graph(project& p) {
     PROFILE_SECTION("scene_system::load_project_scene_graph");
+    /// what was kept was the last project's
+    kept_scenes.clear();
     for (auto& scene_data : p.get_scenes()) {
       /// the rest are loaded as the active scene comes to have an edge to them
       if (!scene_data.wanted) {
@@ -396,7 +398,15 @@ namespace other {
     }
 
     const natural_t active_id = active_scene != nullptr ? active_scene->id : 0;
-    open.want_scenes_for(active_id);
+    /// edges are the game's: a driver that edits has the scene it edits alone, until it
+    ///  plays it. the scene a play began in stays for the stop to come back to
+    const bool plays = active_scene != nullptr && (active_scene->is_playing() || active_scene->is_paused());
+    const bool follow_edges = !get_driver().edits_projects() || plays || waiting_change.has_value();
+    ostd::vector<natural_t> kept = kept_scenes;
+    if (play_began_in != 0) {
+      kept.push_back(play_began_in);
+    }
+    open.want_scenes_for(active_id, follow_edges, kept);
 
     bool changed = false;
     ostd::vector<natural_t> seen;
@@ -421,7 +431,7 @@ namespace other {
         if (loaded == nullptr || loaded->asset_id == 0) {
           continue;
         }
-        CORE_LOG_INFO("[SCENE] '{}' is being unloaded: no edge leads to it from the active scene.", entry.name);
+        CORE_LOG_INFO("[SCENE] '{}' is being unloaded: the active scene does not load it and nothing asks for it.", entry.name);
         open.set_scene_load_state(id, scene_load_state::UNLOADING);
         get_driver().begin_asset_unload(loaded->asset_id);
         changed = true;
@@ -484,6 +494,28 @@ namespace other {
       return scene_load_state::UNKNOWN;
     }
     return kernel.get_core_system<project_system>().get_project().load_state_of(scene_name);
+  }
+
+  scene_load_state scene_system::load_state_of(natural_t scene_id) {
+    auto& kernel = get_driver().get_kernel();
+    if (scene_id == 0 || !kernel.has_core_system<project_system>() || !kernel.get_core_system<project_system>().has_project()) {
+      return scene_load_state::UNKNOWN;
+    }
+    const project& open = kernel.get_core_system<project_system>().get_project();
+    const std::string name = open.scene_name_of(scene_id);
+    return name.empty() ? scene_load_state::UNKNOWN : open.load_state_of(name);
+  }
+
+  void scene_system::keep_scene(natural_t scene_id, bool keep) {
+    if (scene_id == 0 || keep == keeps_scene(scene_id)) {
+      return;
+    }
+    if (keep) {
+      kept_scenes.push_back(scene_id);
+    } else {
+      std::erase(kept_scenes, scene_id);
+    }
+    graph_stale = true;
   }
 
   void scene_system::settle_waiting_change() {
@@ -1201,6 +1233,8 @@ namespace other {
       }
       active_scene->play();
       get_driver().on_scene_played(active_scene->id);
+      /// what its edges load with it is loaded now, for a driver that had it alone
+      graph_stale = true;
     } else if (command == "pause") {
       active_scene->pause();
       get_driver().on_scene_paused(active_scene->id);
@@ -1228,6 +1262,8 @@ namespace other {
       /// what the play's scripts set for a pipeline's passes is not the next play's
       script_pipelines::clear_values();
       get_driver().on_scene_stopped(active_scene->id);
+      /// what the play loaded goes, for a driver that edits
+      graph_stale = true;
     } else if (command == "debug-physics-on") {
       active_scene->enable_physics_debug_rendering();
     } else if (command == "debug-physics-off") {

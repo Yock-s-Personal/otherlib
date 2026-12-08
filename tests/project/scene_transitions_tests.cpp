@@ -26,7 +26,7 @@ namespace other {
       "  { name = \"Credits\", path = \"game/scenes/credits.oscn\" },\n"
       "]\n"
       "transitions = [\n"
-      "  { from = \"Menu\", to = \"Level\", on-exit = [ { lua = \"fade_out\" }, { ocmd = \"count_exit\" } ], on-enter = [ { dotnet = \"Game.Levels.Begin\" } ] },\n"
+      "  { from = \"Menu\", to = \"Level\", on-exit = [ { lua = \"fade_out\" }, { ocmd = \"count_exit\" } ], on-enter = [ { dotnet = \"Game.Levels.Begin\" } ], load = \"with-scene\" },\n"
       "  { from = \"Level\", to = \"Menu\" },\n"
       "  { from = \"Menu\", to = \"Credits\", load = \"when-asked\" },\n"
       "]\n"
@@ -127,10 +127,10 @@ namespace other {
     ASSERT_EQ(reading.problems.size(), 1u);
     EXPECT_TRUE(reading.problems[0].contains("does not lead to itself")) << reading.problems[0];
 
-    reading = problems_of(replaced("{ from = \"Level\", to = \"Menu\" }", "{ from = \"Menu\", to = \"Credits\" }"));
+    reading = problems_of(replaced("{ from = \"Level\", to = \"Menu\" }", "{ from = \"Menu\", to = \"Credits\", load = \"with-scene\" }"));
     ASSERT_EQ(reading.problems.size(), 1u);
     EXPECT_TRUE(reading.problems[0].contains("written twice")) << reading.problems[0];
-    /// the first of the two is the one that is kept: here the one that says nothing of loading
+    /// the first of the two is the one that is kept: here the one that loads with its scene
     EXPECT_FALSE(reading.graph.transition("Menu", "Credits")->load_when_asked);
 
     reading = problems_of(replaced("{ from = \"Level\", to = \"Menu\" }", "{ from = \"Level\" }"));
@@ -140,7 +140,8 @@ namespace other {
     reading = problems_of(replaced("load = \"when-asked\"", "load = \"sometimes\""));
     ASSERT_EQ(reading.problems.size(), 1u);
     EXPECT_TRUE(reading.problems[0].contains("with-scene")) << reading.problems[0];
-    EXPECT_FALSE(reading.graph.transition("Menu", "Credits")->load_when_asked);
+    /// what is neither is read as an edge that says nothing: when asked
+    EXPECT_TRUE(reading.graph.transition("Menu", "Credits")->load_when_asked);
 
     /// a function is one name under one language
     reading = problems_of(replaced("{ ocmd = \"count_exit\" }", "{ ocmd = \"count_exit\", lua = \"too\" }, { python = \"no\" }, \"bare\", { lua = \"\" }"));
@@ -318,12 +319,15 @@ namespace other {
     EXPECT_FALSE(write_scene_graph(kProject, wrong).has_value());
   }
 
-  TEST_F(scene_transitions_tests, what_is_loaded_is_the_active_scene_and_what_its_edges_lead_to) {
+  TEST_F(scene_transitions_tests, what_is_loaded_is_the_active_scene_and_what_its_edges_load_with_it) {
     const scene_graph_description graph = read(kProject).graph;
-    /// the edge to Credits loads only when asked
+    /// the edge to Level says it loads with its scene; the one to Credits loads only when asked
     EXPECT_EQ(scenes_wanted(graph, "Menu"), (ostd::vector<std::string>{ "Menu", "Level" }));
-    /// in the order the project lists its scenes, whichever is active
-    EXPECT_EQ(scenes_wanted(graph, "Level"), (ostd::vector<std::string>{ "Menu", "Level" }));
+    /// an edge that says nothing of loading loads nothing: the way back to Menu is one
+    EXPECT_EQ(scenes_wanted(graph, "Level"), (ostd::vector<std::string>{ "Level" }));
+    /// asked for, it is loaded, in the order the project lists its scenes
+    const std::vector<std::string> back = { "Menu" };
+    EXPECT_EQ(scenes_wanted(graph, "Level", back), (ostd::vector<std::string>{ "Menu", "Level" }));
     /// an edge has a direction: nothing leads on from Credits
     EXPECT_EQ(scenes_wanted(graph, "Credits"), (ostd::vector<std::string>{ "Credits" }));
     EXPECT_TRUE(scenes_wanted(graph, "Cellar").empty());
@@ -335,7 +339,7 @@ namespace other {
     const std::vector<std::string> asked = { "Credits", "Cellar" };
     EXPECT_EQ(scenes_wanted(graph, "Menu", asked), (ostd::vector<std::string>{ "Menu", "Level", "Credits" }));
     /// from Level no edge leads to it, asked for or not
-    EXPECT_EQ(scenes_wanted(graph, "Level", asked), (ostd::vector<std::string>{ "Menu", "Level" }));
+    EXPECT_EQ(scenes_wanted(graph, "Level", asked), (ostd::vector<std::string>{ "Level" }));
     /// asking for what is loaded anyway changes nothing
     const std::vector<std::string> already = { "Level" };
     EXPECT_EQ(scenes_wanted(graph, "Menu", already), (ostd::vector<std::string>{ "Menu", "Level" }));
@@ -353,10 +357,10 @@ namespace other {
                                             "  { name = \"Side\", path = \"side.oscn\" },\n"
                                             "]\n"
                                             "transitions = [\n"
-                                            "  { from = \"One\", to = \"Two\" },\n"
-                                            "  { from = \"Two\", to = \"Three\" },\n"
-                                            "  { from = \"Three\", to = \"Four\" },\n"
-                                            "  { from = \"Two\", to = \"Side\", load = \"when-asked\" },\n"
+                                            "  { from = \"One\", to = \"Two\", load = \"with-scene\" },\n"
+                                            "  { from = \"Two\", to = \"Three\", load = \"with-scene\" },\n"
+                                            "  { from = \"Three\", to = \"Four\", load = \"with-scene\" },\n"
+                                            "  { from = \"Two\", to = \"Side\" },\n"
                                             "]\n")
                                             .graph;
     EXPECT_EQ(scenes_wanted(graph, "One"), (ostd::vector<std::string>{ "One", "Two" }));

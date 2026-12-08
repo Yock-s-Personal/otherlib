@@ -224,6 +224,9 @@ namespace other {
     EXPECT_EQ(data.indices.size(), kTriangles);
     EXPECT_EQ(data.vertices.size(), size_t{ kTriangles } * 3);
     EXPECT_GT(data.vertices.size() * sizeof(vertex), arena::kLargestBlockRequest);
+    /// held for as long as the model is loaded, so with no room to spare
+    EXPECT_EQ(data.vertices.capacity(), data.vertices.size());
+    EXPECT_EQ(data.indices.capacity(), data.indices.size());
     /// the last triangle is as it was written, with its points where they were written
     const index& last = data.indices.back();
     EXPECT_LT(last.v2, data.vertices.size());

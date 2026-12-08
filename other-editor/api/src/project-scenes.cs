@@ -18,7 +18,7 @@ namespace Other.Editor
     public bool IsStarting { get; internal set; }
   }
 
-  /// the scenes of the project that are loaded, kept: read again only when the project or
+  /// the scenes of the project, loaded or not, kept: read again only when the project or
   ///  the scene in the editor changes
   public static unsafe class ProjectScenes
   {
@@ -30,6 +30,8 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<int, byte*> NativeSceneName;
     [NativeFunction("EditorScenesActivate")]
     internal static delegate* unmanaged[Cdecl]<ulong, void> NativeActivate;
+    [NativeFunction("EditorScenesOpening")]
+    internal static delegate* unmanaged[Cdecl]<ulong> NativeOpening;
 
     private static readonly List<ProjectScene> all = new();
     private static ulong revision;
@@ -58,9 +60,13 @@ namespace Other.Editor
       }
     }
 
-    /// asks for that scene to be the one in the editor. it is after the frame, when no
-    ///  window is in the middle of drawing the scene that goes; what is selected is not
-    ///  carried over
+    /// the id of the scene that was asked for and is being loaded. 0 for none
+    public static ulong Opening => NativeOpening();
+
+    /// asks for that scene to be the one in the editor. only the scene in the editor is
+    ///  loaded, so it is loaded first and is the one in the editor once it is; the scene
+    ///  that was is unloaded then, unless it has edits that are not saved. what is selected
+    ///  is not carried over
     public static void Activate(ProjectScene scene)
     {
       NativeActivate(scene.Id);

@@ -473,7 +473,7 @@ namespace other {
     if (!subsystem<renderer_backend>::inert && !is_packaged_build()) {
       subsystem<renderer_backend>::get()->set_kept_fonts_folder(project_file.parent_path() / ".other" / "fonts");
     }
-    loaded_project->set_load_every_scene(get_driver().loads_every_scene());
+    loaded_project->set_edited(get_driver().edits_projects());
     loaded_project->load_from_file(kernel, project_file);
     last_loaded_project_file = project_file;
     /// where its scripts keep what they keep, from this project on

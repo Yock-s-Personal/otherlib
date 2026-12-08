@@ -397,6 +397,19 @@ namespace other {
       PROFILE_SECTION("model_importer::import_assimp--process-meshes");
       const aiScene* scene = ctx.scene;
 
+      /// room for what the meshes hold and no more: grown a point at a time a vector ends
+      ///  with up to half as much again, and a model keeps that for as long as it is loaded
+      size_t points = 0;
+      size_t faces = 0;
+      for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
+        if (ctx.submesh_of_mesh[i] != assimp_import_ctx::kSkipped) {
+          points += scene->mMeshes[i]->mNumVertices;
+          faces += scene->mMeshes[i]->mNumFaces;
+        }
+      }
+      data.vertices.reserve(points);
+      data.indices.reserve(faces);
+
       for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
         if (ctx.submesh_of_mesh[i] == assimp_import_ctx::kSkipped) {
           continue;

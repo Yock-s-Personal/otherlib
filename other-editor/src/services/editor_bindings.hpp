@@ -160,8 +160,11 @@ namespace other {
     int32_t native_editor_scenes_read();
     const char* native_editor_scenes_at(int32_t index, natural_t* out_id, nbool32* out_active, nbool32* out_starting);
     const char* native_editor_scenes_scene_name(int32_t index);
-    /// asks for that scene to be the active one; it is, after the frame
+    /// asks for that scene to be the active one; it is after the frame, or once it is
+    ///  loaded where it was not
     void native_editor_scenes_activate(natural_t scene_id);
+    /// the scene that was asked for and is being loaded. 0 for none
+    natural_t native_editor_scenes_opening();
 
     /// what EditorCompileText and EditorCompileCount are asked for: the first five, the
     ///  two sizes and the scripts' configuration are one text each, the rest are lists.

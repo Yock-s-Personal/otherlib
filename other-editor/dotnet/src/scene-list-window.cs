@@ -12,6 +12,7 @@ namespace Other.Editor
     private readonly List<string> labels = new();
     private bool read;
     private ulong shown_revision;
+    private ulong shown_opening;
 
     protected override void OnRenderBody()
     {
@@ -23,11 +24,13 @@ namespace Other.Editor
       }
 
       IReadOnlyList<ProjectScene> scenes = ProjectScenes.All;
-      if (!read || ProjectScenes.Revision != shown_revision)
+      ulong opening = ProjectScenes.Opening;
+      if (!read || ProjectScenes.Revision != shown_revision || opening != shown_opening)
       {
         read = true;
         shown_revision = ProjectScenes.Revision;
-        RefreshLabels(scenes);
+        shown_opening = opening;
+        RefreshLabels(scenes, opening);
       }
 
       UIWidgets.BeginDisabled(loading);
@@ -46,7 +49,7 @@ namespace Other.Editor
       }
     }
 
-    private void RefreshLabels(IReadOnlyList<ProjectScene> scenes)
+    private void RefreshLabels(IReadOnlyList<ProjectScene> scenes, ulong opening)
     {
       labels.Clear();
       for (int i = 0; i < scenes.Count; i++)
@@ -61,6 +64,10 @@ namespace Other.Editor
         if (scene.IsStarting)
         {
           label += "  [start]";
+        }
+        if (scene.Id == opening && !scene.IsActive)
+        {
+          label += "  [loading]";
         }
         /// what follows ### is the row's id, the same while the tags in its text change
         labels.Add($"{label}###scene-{scene.Id}");

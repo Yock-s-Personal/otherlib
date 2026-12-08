@@ -528,10 +528,6 @@ namespace other {
     return get_config_value<bool>("application.auto-play-loaded-scenes", true);
   }
 
-  bool driver::loads_every_scene() const {
-    return get_config_value<bool>("application.load-every-scene", false);
-  }
-
   bool driver::project_loaded() const {
     OTHER_ASSERT(driver_kernel_ptr != nullptr, "Driver kernel is not initialized.");
     return driver_kernel_ptr->get_core_system<project_system>().project_loaded();

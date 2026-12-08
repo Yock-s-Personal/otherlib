@@ -59,6 +59,10 @@ namespace other {
     void unbind();
     void finalize_buffer();
 
+    /// how much of it is held on the CPU: all of it, or nothing once a mesh's static
+    ///  bytes are sent
+    size_t cpu_bytes() const { return buffer_data.size(); }
+
    private:
     size_t current_size = 0;
     uint32_t binding_point = 0;
@@ -70,6 +74,11 @@ namespace other {
     usage buf_usage = usage::STATIC;
     buf_type buffer_type = buf_type::UNIFORM_BUFFER;
     ostd::vector<uint8_t> buffer_data;
+
+    /// a mesh's static bytes are read by nothing here once the GPU has them, and a model's
+    ///  are in its source as well: a second copy of every model for as long as it is loaded
+    bool sent_bytes_are_given_up() const { return buf_usage == usage::STATIC && (buffer_type == VERTEX_BUFFER || buffer_type == INDEX_BUFFER); }
+    bool holds_bytes() const { return buffer_data.size() == current_size; }
 
     uint8_t* get_data();
     size_t get_data_size();

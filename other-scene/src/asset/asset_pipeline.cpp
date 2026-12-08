@@ -649,11 +649,14 @@ namespace other {
           if (fs != nullptr && fs->deep_search_for_mount(abs).is_valid()) {
             abs = absolute_of(virtualize(abs));  /// canonical form, byte-identical with resolver dispatch
           }
-          const natural_t texture_id = handler->load_asset(abs);
+          /// held, not only loaded: no scene's file names it, so it goes when the model does
+          std::string why;
+          const natural_t texture_id = handler->hold_asset(abs, asset::type::TEXTURE, &why, /*by_script=*/false);
           if (texture_id == 0) {
-            CORE_LOG_WARN("model '{}': texture '{}' could not begin loading; slot binds a 1x1 fallback", asset_ptr->load_path.string(), abs.string());
+            CORE_LOG_WARN("model '{}': texture '{}' could not begin loading ({}); slot binds a 1x1 fallback", asset_ptr->load_path.string(), abs.string(), why);
             return;
           }
+          asset_ptr->held_assets.push_back(texture_id);
           const natural_t hash = FNV(slot_name);
           mat.texture_paths[hash] = authored;
           mat.texture_hashes[hash] = handler->get_asset_hash(texture_id);
@@ -1270,6 +1273,11 @@ namespace other {
       OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in unload_scene");
 
       renderer->remove_model_source(asset_ptr->path_hash);
+      /// its textures go with it, but for one something else still has
+      for (const natural_t held : asset_ptr->held_assets) {
+        handler->release_hold(held, /*by_script=*/false);
+      }
+      asset_ptr->held_assets.clear();
       call_pipeline_fn<model_source_pipeline>(pipeline, on_success);
       co_return;
     }

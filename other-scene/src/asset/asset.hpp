@@ -88,6 +88,10 @@ namespace other {
     filepath virtual_path = "";
     filepath absolute_path = "";
 
+    /// what its load began and holds, a hold each: a model's textures, which no scene's
+    ///  file names. let go when it is unloaded
+    ostd::vector<natural_t> held_assets = {};
+
     /// what a file of declarations declares: the kind of its asset, as the command language
     ///  names it, and the asset's name
     struct declared {

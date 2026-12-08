@@ -125,6 +125,7 @@ namespace other {
       bind<native_editor_scenes_at>(host, "EditorScenesAt", refused);
       bind<native_editor_scenes_scene_name>(host, "EditorScenesSceneName", refused);
       bind<native_editor_scenes_activate>(host, "EditorScenesActivate", refused);
+      bind<native_editor_scenes_opening>(host, "EditorScenesOpening", refused);
       /// Commands.
       bind<native_editor_set_frame_function>(host, "EditorSetFrameFunction", refused);
       bind<native_editor_set_command_functions>(host, "EditorSetCommandFunctions", refused);
@@ -493,6 +494,14 @@ namespace other {
       if (editor != nullptr && scene_id != 0) {
         editor->pending_scene_activation = scene_id;
       }
+    }
+
+    natural_t native_editor_scenes_opening() {
+      if (editor == nullptr) {
+        return 0;
+      }
+      /// asked for this frame, it is on its way from the next
+      return editor->pending_scene_activation.value_or(editor->opening_scene.value_or(0));
     }
 
     void native_editor_set_frame_function(void* fn) {

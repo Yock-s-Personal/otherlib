@@ -172,6 +172,8 @@ namespace other {
     /// the lamps this view gives a shadow, a volume a map of theirs (a point light has
     ///  six), and the map that is being drawn
     light_shadows light_maps;
+    /// a scene with more lights than the shaders are given is told of once, not each frame
+    bool told_of_lights_left_out = false;
     std::array<culled_draws, kMostLightShadowMaps> culled_lights;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;

@@ -144,7 +144,14 @@ namespace other {
     if (data.primary_camera != nullptr) {
       view.eye = data.primary_camera->position;
     }
-    light_maps = choose_light_shadows(data.lights, data.light_casts, view);
+    /// the shaders are given no more than their buffer holds: a light past that is not
+    ///  drawn, so it has no shadow map either
+    const size_t given = std::min(data.lights.size(), gpu::kMaxLights);
+    if (data.lights.size() > gpu::kMaxLights && !told_of_lights_left_out) {
+      CORE_LOG_WARN("the scene has {} lights and no more than {} are drawn: {} are left out", data.lights.size(), gpu::kMaxLights, data.lights.size() - gpu::kMaxLights);
+    }
+    told_of_lights_left_out = data.lights.size() > gpu::kMaxLights;
+    light_maps = choose_light_shadows(std::span<const gpu::light>{ data.lights.data(), given }, data.light_casts, view);
 
     /// the frame's lights are every view's: what the view before this one said is unsaid
     for (gpu::light& lit : data.lights) {
@@ -531,7 +538,8 @@ namespace other {
             /// the direction alone: the fourth number is the sun's size, and the shader's
             ///  uniform is three numbers
             .set_uniform("OE_sun_dir", glm::normalize(glm::vec3(env.sun_direction)))
-            .set_uniform("OE_num_lights", static_cast<int32_t>(frame_render_data->lights.size()))
+            /// no more than the buffer holds, or the shading reads past its end
+            .set_uniform("OE_num_lights", static_cast<int32_t>(std::min(frame_render_data->lights.size(), gpu::kMaxLights)))
             .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
         }
 

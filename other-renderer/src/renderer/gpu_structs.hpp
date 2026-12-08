@@ -128,7 +128,8 @@ namespace other {
     };
     static_assert(sizeof(light) == 64, "a light is four rows of four numbers, as basic-lighting.glsl has it");
 
-    constexpr size_t kMaxLights = 100;
+    /// how many lights the shaders are given: a scene's lights past this many are not drawn
+    constexpr size_t kMaxLights = 256;
     GPU_ALIGN struct light_buffer {
       light lights[kMaxLights];
     };

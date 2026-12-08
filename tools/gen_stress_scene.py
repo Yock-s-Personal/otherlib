@@ -44,7 +44,8 @@ HEAVY = {
   "bodies": 5400, "layers": 8, "lights": 100, "sounds": 16, "dancers": 250, "ui": True, "scripted_size": 0.5,
   "csharp": ("StressSpin", 1200), "lua": ("StressBob", 800),
 }
-## the engine draws no more lights than this (gpu::kMaxLights)
+## the arena has no more lights than this, whatever its scale, so that its measures can be
+##  held against the ones before. the engine draws 256 (gpu::kMaxLights)
 MOST_LIGHTS = 100
 ## a scene holds no more objects than this, and the engine ends when one more is asked
 ##  for (kDefaultPoolObjects; bodies and script objects have the same limit each)

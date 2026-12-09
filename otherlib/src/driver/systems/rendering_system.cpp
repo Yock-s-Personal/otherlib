@@ -366,6 +366,7 @@ namespace other {
       get_driver().on_begin_frame(data_ptr);
       if (data_ptr != nullptr) {
         draw_camera_targets(*active_scene, *asset_mgr);
+        draw_reflection_probes(*active_scene, *data_ptr);
       }
 
       {
@@ -426,6 +427,38 @@ namespace other {
       if (texture.id != 0) {
         renderer_ptr->render_to_texture(held->camera, pipeline, texture);
       }
+    }
+  }
+
+  void rendering_system::draw_reflection_probes(const scene& drawn, render_data& data) {
+    const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
+    const render_pipeline* drawn_by = renderer_ptr->get_pipeline(pipeline);
+    /// a pipeline written before there were probes makes none, and reads none
+    if (drawn_by == nullptr || !drawn_by->is_valid() || !drawn_by->makes_probes()) {
+      return;
+    }
+    PROFILE_SECTION("rendering_system::draw_reflection_probes");
+    probe_slots& slots = renderer_ptr->reflection_probes();
+    /// another scene's objects may have the ids and the places this one's had: what was
+    ///  drawn for those is not these probes' light
+    if (probes_scene != &drawn) {
+      probes_scene = &drawn;
+      slots.forget();
+    }
+    const probe_face face = slots.next_face(data.probes, renderer_ptr->rendering()->resources_changed_count());
+    data.lit_probes = slots.shaded();
+    if (slots.left_out() > 0 && !probes_left_out_said) {
+      CORE_LOG_WARN("[RENDERING] the scene has {} reflection probes more than the {} the pipeline '{}' keeps: the last are not used.", slots.left_out(), kMostProbes, pipeline);
+      probes_left_out_said = true;
+    }
+    if (!face.active) {
+      return;
+    }
+    OTHER_STAT_TIME("draw.probes");
+    /// as far as the game's own camera sees, and from nearer than a wall a probe may stand by
+    const float far_plane = data.primary_camera != nullptr ? data.primary_camera->clip.far_plane : 1000.f;
+    if (renderer_ptr->render_probe_face(face, pipeline, 0.05f, far_plane)) {
+      slots.face_drawn();
     }
   }
 

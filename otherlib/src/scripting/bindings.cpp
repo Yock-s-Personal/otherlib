@@ -17,6 +17,7 @@
 #include "object/network_settings_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/script_component.hpp"
 #include "object/sky_component.hpp"
 #include "object/transform.hpp"
@@ -1045,6 +1046,7 @@ namespace other {
       bind_lua_component<direction_light_component>(lua_state, "__native_direction_light_component");
       bind_lua_component<spot_light_component>(lua_state, "__native_spot_light_component");
       bind_lua_component<sky_component>(lua_state, "__native_sky_component");
+      bind_lua_component<reflection_probe_component>(lua_state, "__native_reflection_probe_component");
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
       bind_lua_component<audio_listener_component>(lua_state, "__native_audio_listener_component");
@@ -1133,6 +1135,7 @@ namespace other {
     detail::describe_component<direction_light_component>("Directional Light", tint::kComponentDirectionLight);
     detail::describe_component<spot_light_component>("Spot Light", tint::kComponentPointLight);
     detail::describe_component<sky_component>("Sky", tint::kComponentDirectionLight);
+    detail::describe_component<reflection_probe_component>("Reflection Probe", tint::kComponentDirectionLight);
     detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
     detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);
     detail::describe_component<audio_listener_component>("Audio Listener", tint::kComponentAudio);

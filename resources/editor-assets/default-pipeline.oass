@@ -59,6 +59,21 @@ pipeline default-instancing {
     mips = 6
   }
   texture sky_round_cube       cube rgba16f [32, 32]
+  # the reflection probes' light: the six faces of the one being drawn, with their smaller
+  # levels, and the sky's two cubes over again for each of eight probes
+  texture probe_capture {
+    type = cube
+    format = rgba16f
+    size = [256, 256]
+    mips = 9
+  }
+  texture probe_cubes {
+    type = cube-array
+    format = rgba16f
+    size = [256, 256, 8]
+    mips = 6
+  }
+  texture probe_round_cubes    cube-array rgba16f [32, 32, 8]
   # how much of the sky's light reaches each place on the screen past what is near it: as
   # it is found, and smoothed
   texture screen_occlusion_raw flat   r8
@@ -118,6 +133,8 @@ pipeline default-instancing {
   }
   shader environment_map_pass { compute = "engine://resources/basic-environment-map.comp" }
   shader sky_light_shader { compute = "engine://resources/sky-light.comp" }
+  shader probe_capture_shader { compute = "engine://resources/probe-capture.comp" }
+  shader probe_light_shader { compute = "engine://resources/probe-light.comp" }
   shader screen_occlusion_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/screen-occlusion.frag"
@@ -476,6 +493,8 @@ pipeline default-instancing {
     read  sky_cube           { as = "OE_sky_cube"        at = 9 }
     read  sky_round_cube     { as = "OE_sky_round_cube"  at = 10 }
     read  screen_occlusion   { as = "OE_screen_occlusion"  at = 11 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 12  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 13  access = kept }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
@@ -583,6 +602,8 @@ pipeline default-instancing {
     read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
     read  sky_cube           { as = "OE_sky_cube"     at = 4 }
     read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }
@@ -596,6 +617,101 @@ pipeline default-instancing {
     read  transparent_color_texture { as = "OE_summed_color"  at = 1 }
     read  transparent_cover_texture { as = "OE_summed_cover"  at = 2 }
     write composited_texture { attach = color }
+  }
+
+  # a reflection probe (the Reflection Probe component). while one is being drawn the
+  # engine draws a view a frame from its place, one for each face of a cube, and these
+  # passes run in those views alone: the first takes the face from the lit picture, and
+  # after the sixth the others make the probe's light by the sums the sky's is made by,
+  # into its cube of the eight. the shading reads the cubes as kept: what was made when a
+  # probe was last drawn, so these passes are not put before it
+  pass probe-capture-pass {
+    type = compute
+    shader = probe_capture_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [16, 16, 1]
+    bind camera { at = 0 }
+    read  camera_buffer      { at = 0 }
+    read  composited_texture { as = "OE_probe_picture"  at = 1  access = sample }
+    write probe_capture      { as = "OE_probe_capture_out"  at = 0  mip = 0 }
+  }
+
+  pass probe-cube-pass-0 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [16, 16, 6]
+    set OE_probe_cube_rough 0.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 0 }
+  }
+
+  pass probe-cube-pass-1 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [8, 8, 6]
+    set OE_probe_cube_rough 0.2
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 1 }
+  }
+
+  pass probe-cube-pass-2 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [4, 4, 6]
+    set OE_probe_cube_rough 0.4
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 2 }
+  }
+
+  pass probe-cube-pass-3 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 0.6
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 3 }
+  }
+
+  pass probe-cube-pass-4 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_probe_cube_rough 0.8
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 4 }
+  }
+
+  pass probe-cube-pass-5 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_probe_cube_rough 1.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 5 }
+  }
+
+  pass probe-round-cube-pass {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 2.0
+    read  probe_capture     { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_round_cubes { as = "OE_probe_cubes_out"  at = 0 }
   }
 
   # anti-aliasing and post-processing passes

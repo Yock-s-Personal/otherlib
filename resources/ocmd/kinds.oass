@@ -3,10 +3,10 @@
 
 enum buffer-type   { uniform, storage, draw-indirect }
 enum buffer-usage  { static, dynamic, stream }
-enum texture-type  { line, flat, volume, cube }
+enum texture-type  { line, flat, volume, cube, cube-array }
 enum pass-type     { render, compute }
 enum attachment    { color, depth, stencil, depth-stencil }
-enum access        { read, write, read-write, sample }
+enum access        { read, write, read-write, sample, kept }
 # default: whatever the pass's framebuffer clears
 enum clear-bit     { default, color, depth, stencil, all }
 # per-draw and per-instance are read by nothing: they are words still so that a pipeline

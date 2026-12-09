@@ -99,6 +99,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/sky-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/reflection-probe-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/joint-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/physics-component.cs

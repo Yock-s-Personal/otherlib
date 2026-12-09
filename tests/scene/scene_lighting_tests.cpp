@@ -16,6 +16,7 @@
 #include "renderer/renderer.hpp"
 
 #include "object/light_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
 #include "scene/object_tags.hpp"
 #include "scene/object_transforms.hpp"
@@ -227,6 +228,41 @@ namespace other {
     EXPECT_EQ(data.sky_texture, 0u);
     EXPECT_EQ(data.sky_rotation, 0.f);
     EXPECT_EQ(data.sky_intensity, 1.f);
+  }
+
+  TEST_F(scene_lighting_tests, a_reflection_probe_is_its_objects_place_and_a_box_square_to_the_world) {
+    const reflection_probe_component own;
+    EXPECT_EQ(own.box_size, glm::vec3(10.f));
+    EXPECT_EQ(own.fade, 1.f);
+    EXPECT_EQ(own.intensity, 1.f);
+
+    scene s("Probes");
+    scene_object& off = s.create_object("Off");
+    s.add_component<reflection_probe_component>(&off);
+    s.set_object_active(off.id, false);
+    scene_object& room = s.create_object("Room");
+    reflection_probe_component& probe = s.add_component<reflection_probe_component>(&room);
+    probe.box_size = { 4.f, 6.f, 8.f };
+    probe.fade = 0.5f;
+    probe.intensity = 2.f;
+    probe.captures = 3;
+    object_transforms::set_world_position(s, room.id, { 1.f, 2.f, 3.f });
+    /// its turn is nothing to its box
+    object_transforms::turn_by(s, room.id, { 0.f, 1.f, 0.f }, 30.f);
+
+    scope<asset_handler> assets = nullptr;
+    const render_data data = s.prepare_render_data(assets);
+    ASSERT_EQ(data.probes.size(), 1u);
+    const probe_source& got = data.probes.front();
+    EXPECT_EQ(got.object, room.id);
+    expect_near(glm::vec4(got.place, 0.f), glm::vec4(1.f, 2.f, 3.f, 0.f), "place");
+    EXPECT_EQ(got.half_size, glm::vec3(2.f, 3.f, 4.f));
+    EXPECT_EQ(got.fade, 0.5f);
+    EXPECT_EQ(got.intensity, 2.f);
+    EXPECT_EQ(got.asked, 3u);
+    /// none has its light made until the renderer has drawn it
+    EXPECT_TRUE(data.lit_probes.empty());
+    EXPECT_FALSE(data.drawing_probe.active);
   }
 
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {

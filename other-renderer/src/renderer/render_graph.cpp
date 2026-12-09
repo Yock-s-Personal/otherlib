@@ -247,7 +247,7 @@ namespace other {
           auto& e2 = edges[n2.id];
 
           for (const auto& [slot, texture] : n1.output_textures) {
-            if (auto itr = std::ranges::find_if(n2.input_textures, [&](const auto pair) -> bool { return pair.second.handle == texture.handle; });
+            if (auto itr = std::ranges::find_if(n2.input_textures, [&](const auto pair) -> bool { return pair.second.handle == texture.handle && !(pair.second.flags & KEPT); });
                 itr != n2.input_textures.end() &&  // if n2 reads from a texture that n1 writes to
                 !e2.contains(n1.id)) {             // and there is not already a backwards edge from n2 to n1
               e1.insert(n2.id);

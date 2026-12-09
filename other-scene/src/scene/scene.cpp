@@ -32,6 +32,7 @@
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
@@ -2751,6 +2752,21 @@ namespace other {
         data.sky_intensity = std::max(scene_sky->intensity, 0.f);
       }
     }
+
+    /// the reflection probes, in the order the scene has them
+    storage->registry.view<object_handle, reflection_probe_component>().each([&](const object_handle& handle, const reflection_probe_component& probe) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      data.probes.push_back({
+        .object = handle.id,
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(probe.box_size, glm::vec3(0.01f)) * 0.5f,
+        .fade = std::max(probe.fade, 0.f),
+        .intensity = std::max(probe.intensity, 0.f),
+        .asked = probe.captures,
+      });
+    });
 
     /// average of all light contributions for now, we can do something more complex later if needed
     data.simulation_environment.ambient_color = glm::vec4(0.f);

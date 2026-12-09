@@ -735,7 +735,7 @@ room hall {
     for (const std::string_view kind : { "buffer", "texture", "shader", "binding", "material-layout", "lighting", "param", "slot", "pass", "read", "write", "bind", "set", "with" }) {
       EXPECT_EQ(parts_of(pipeline, kind), parts_of(declared, kind)) << kind;
     }
-    EXPECT_EQ(parts_of(pipeline, "pass"), 28);
+    EXPECT_EQ(parts_of(pipeline, "pass"), 36);
     EXPECT_EQ(pipeline.edges.size(), 7);
 
     /// what the declaration left to its struct is written out
@@ -951,8 +951,8 @@ room hall {
     ASSERT_TRUE(display != nullptr);
     EXPECT_EQ(display->how, ASSET_FIELD_REF);
     EXPECT_EQ(display->value.text, "smaa_texture");
-    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("pass"), &footprint_node::kind), 28);
-    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("texture"), &footprint_node::kind), 29);
+    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("pass"), &footprint_node::kind), 36);
+    EXPECT_EQ(std::ranges::count(pipeline->parts, asset_hash("texture"), &footprint_node::kind), 32);
     EXPECT_EQ(pipeline->edges.size(), 7);
     /// none of it is in the 64 KB the device holds
     EXPECT_LT(obin_program_bytes(bytes).size(), 64);
@@ -976,17 +976,17 @@ room hall {
     EXPECT_EQ(pipeline.kind, "pipeline");
     EXPECT_EQ(pipeline.name, "default-instancing");
     EXPECT_EQ(parts_of(pipeline, "buffer"), 8);
-    EXPECT_EQ(parts_of(pipeline, "texture"), 29);
-    EXPECT_EQ(parts_of(pipeline, "shader"), 22);
+    EXPECT_EQ(parts_of(pipeline, "texture"), 32);
+    EXPECT_EQ(parts_of(pipeline, "shader"), 24);
     EXPECT_EQ(parts_of(pipeline, "binding"), 8);
     EXPECT_EQ(parts_of(pipeline, "param"), 11);
     EXPECT_EQ(parts_of(pipeline, "slot"), 5);
-    EXPECT_EQ(parts_of(pipeline, "pass"), 28);
-    EXPECT_EQ(parts_of(pipeline, "read"), 97);
-    EXPECT_EQ(parts_of(pipeline, "write"), 40);
-    EXPECT_EQ(parts_of(pipeline, "bind"), 37);
-    EXPECT_EQ(parts_of(pipeline, "set"), 18);
-    EXPECT_EQ(parts_of(pipeline, "with"), 21);
+    EXPECT_EQ(parts_of(pipeline, "pass"), 36);
+    EXPECT_EQ(parts_of(pipeline, "read"), 110);
+    EXPECT_EQ(parts_of(pipeline, "write"), 48);
+    EXPECT_EQ(parts_of(pipeline, "bind"), 38);
+    EXPECT_EQ(parts_of(pipeline, "set"), 25);
+    EXPECT_EQ(parts_of(pipeline, "with"), 37);
     EXPECT_EQ(pipeline.edges.size(), 7);
   }
 

@@ -1,5 +1,6 @@
 #include "shader-modules/simulation-environment.glsl"
 #include "shader-modules/sky-light.glsl"
+#include "shader-modules/cube-faces.glsl"
 
 /// makes one level of the sky's light kept as a cube, or the cube of the light from all
 /// round. it is not run each frame, only when the sky is another one
@@ -9,19 +10,6 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 layout(rgba16f) uniform writeonly imageCube OE_sky_cube_out;
 /// the roughness this level is of. 0 is the sky itself, and above 1 the light from all round
 uniform float OE_sky_cube_rough;
-
-/// the direction of a place on a face, as the graphics API finds the face and the place
-/// of a direction
-vec3 oe_cube_direction(int face, vec2 at) {
-  switch (face) {
-    case 0: return vec3(1.0, -at.y, -at.x);
-    case 1: return vec3(-1.0, -at.y, at.x);
-    case 2: return vec3(at.x, 1.0, at.y);
-    case 3: return vec3(at.x, -1.0, -at.y);
-    case 4: return vec3(at.x, -at.y, 1.0);
-    default: return vec3(-at.x, -at.y, -1.0);
-  }
-}
 
 void main() {
   ivec3 texel = ivec3(gl_GlobalInvocationID);

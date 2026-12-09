@@ -1,0 +1,44 @@
+#define OE_SKY_SOURCE_GIVEN
+#include "shader-modules/sky-light.glsl"
+#include "shader-modules/cube-faces.glsl"
+
+/// makes a reflection probe's light from its six faces, by the sums the sky's is made by:
+/// one level of what a surface of a roughness mirrors, or the light from all round. run
+/// when the sixth face is in, into the probe's cube of the pipeline's array of them
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rgba16f) uniform writeonly imageCubeArray OE_probe_cubes_out;
+/// the six faces, with their smaller levels
+uniform samplerCube OE_probe_capture;
+/// the roughness this level is of. 0 is the faces themselves, and above 1 the light from
+/// all round
+uniform float OE_probe_cube_rough;
+uniform int OE_probe_slot;
+
+/// what the probe saw along a direction. part is how much of all round the direction
+/// stands for: the faces are read as coarse as that is wide
+vec3 oe_sky_source(vec3 dir, float part) {
+  float across = float(textureSize(OE_probe_capture, 0).x);
+  float texel_part = 4.0 * OE_PI / (6.0 * across * across);
+  return textureLod(OE_probe_capture, dir, max(0.5 * log2(part / texel_part) + 1.0, 0.0)).rgb;
+}
+
+void main() {
+  ivec3 texel = ivec3(gl_GlobalInvocationID);
+  ivec2 dim = imageSize(OE_probe_cubes_out).xy;
+  if (texel.x >= dim.x || texel.y >= dim.y || texel.z >= 6) {
+    return;
+  }
+
+  vec3 n = normalize(oe_cube_direction(texel.z, (vec2(texel.xy) + 0.5) / vec2(dim) * 2.0 - 1.0));
+  vec3 made;
+  if (OE_probe_cube_rough > 1.5) {
+    made = oe_sky_round(n);
+  } else if (OE_probe_cube_rough < 0.01) {
+    made = textureLod(OE_probe_capture, n, 0.0).rgb;
+  } else {
+    made = oe_sky_blurred(n, OE_probe_cube_rough);
+  }
+  imageStore(OE_probe_cubes_out, ivec3(texel.xy, OE_probe_slot * 6 + texel.z), vec4(made, 1.0));
+}

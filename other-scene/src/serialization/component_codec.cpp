@@ -20,6 +20,7 @@
 #include "object/network_settings_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/script_component.hpp"
 #include "object/sky_component.hpp"
@@ -857,6 +858,7 @@ namespace other {
         codecs.push_back(make_generic_codec<direction_light_component>("direction-light", "Directional Light", /*implicit=*/false));
         codecs.push_back(make_generic_codec<spot_light_component>("spot-light", "Spot Light", /*implicit=*/false));
         codecs.push_back(make_generic_codec<sky_component>("sky", "Sky", /*implicit=*/false));
+        codecs.push_back(make_generic_codec<reflection_probe_component>("reflection-probe", "Reflection Probe", /*implicit=*/false));
         codecs.push_back(make_generic_codec<animation_component>("animation", "Animation", /*implicit=*/false));
         codecs.push_back(make_generic_codec<audio_source_component>("audio-source", "Audio Source", /*implicit=*/false));
         codecs.push_back(make_generic_codec<audio_listener_component>("audio-listener", "Audio Listener", /*implicit=*/false));

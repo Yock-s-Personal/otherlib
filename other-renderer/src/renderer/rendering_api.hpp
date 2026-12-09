@@ -176,6 +176,8 @@ namespace other {
     virtual void update_texture(const resource_handle& handle, texture::tex_type type, texture::format format, const glm::ivec4& rect, bool generate_mipmaps, const void* data, size_t data_size) = 0;
     virtual void bind_image(const resource_handle& handle, uint32_t index, uint32_t level, bool layered, int32_t layer = 0, texture::format frmt = texture::format::RGBA32F, access_flags flags = access_flags::READ_WRITE) = 0;
     virtual void* get_texture_gpu_resource(const resource_handle& handle) = 0;
+    /// a texture's smaller levels made from its largest, after a pass wrote that
+    virtual void make_texture_mips(const resource_handle& handle) = 0;
     virtual void blit_texture(const blit_data& src, const blit_data& dest, const glm::ivec3& size) = 0;
     /// copies a rectangle of one texture (x, y, width, height, in its pixels) over the
     ///  whole of another of another size, smoothly: a small picture of a large one. the

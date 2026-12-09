@@ -1,5 +1,7 @@
 /// the sums the sky's light is made by (sky-light.comp): the sky as a surface of a
-/// roughness mirrors it, and the light from all round
+/// roughness mirrors it, and the light from all round. a reflection probe's light is made
+/// by the same sums of what the probe saw (probe-light.comp), which says
+/// OE_SKY_SOURCE_GIVEN and has an oe_sky_source of its own
 
 const float OE_PI = 3.14159265359;
 /// how many directions of the sky go into each texel
@@ -11,6 +13,9 @@ const uint OE_SKY_SAMPLES = 64u;
 /// coarse as that is wide (read fine, a small bright sun would be in some texels and not
 /// in others), and the line between sky and ground is smeared by it, which read sharp
 /// left rings in what a rough ball mirrors
+#ifdef OE_SKY_SOURCE_GIVEN
+vec3 oe_sky_source(vec3 dir, float part);
+#else
 vec3 oe_sky_source(vec3 dir, float part) {
   if (OE_sky_picture.x > 0.5) {
     ivec2 picture = textureSize(OE_sky_map, 0);
@@ -19,6 +24,7 @@ vec3 oe_sky_source(vec3 dir, float part) {
   }
   return oe_sky_color(dir, min(sqrt(part / OE_PI), 0.15));
 }
+#endif
 
 /// points spread evenly over a square, the same ones for every texel
 vec2 oe_spread(uint i, uint count) {

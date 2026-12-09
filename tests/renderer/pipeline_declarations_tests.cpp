@@ -162,6 +162,66 @@ namespace other {
     EXPECT_EQ(levels_written, 0b111111u);
   }
 
+  /// a reflection probe's light is the sky's two cubes over again, one of each a probe:
+  ///  its faces are taken by one pass, its light made by seven, and the shading reads the
+  ///  cubes as they were left, which puts none of those passes before it
+  TEST_F(pipeline_declarations_tests, the_probes_light_is_kept_as_cubes_of_an_array) {
+    const pipeline_definition cubes = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto kept = std::ranges::find(cubes.textures, "probe_cubes", &pipeline_texture_definition::name);
+    ASSERT_NE(kept, cubes.textures.end());
+    EXPECT_EQ(kept->type, texture::tex_type::TEXTURE_CUBE_ARRAY);
+    EXPECT_EQ(kept->fixed_size, (glm::ivec2{ 256, 256 }));
+    EXPECT_EQ(kept->depth, kMostProbes);
+    EXPECT_EQ(kept->mip_levels, 6u);
+    const auto round = std::ranges::find(cubes.textures, "probe_round_cubes", &pipeline_texture_definition::name);
+    ASSERT_NE(round, cubes.textures.end());
+    EXPECT_EQ(round->type, texture::tex_type::TEXTURE_CUBE_ARRAY);
+    EXPECT_EQ(round->depth, kMostProbes);
+
+    uint32_t takers = 0;
+    uint32_t makers = 0;
+    uint32_t levels_written = 0;
+    for (const pipeline_pass_definition& pass : cubes.passes) {
+      takers += writes_probe_capture(cubes, pass) ? 1 : 0;
+      if (!writes_probe_light(cubes, pass)) {
+        continue;
+      }
+      ++makers;
+      ASSERT_EQ(pass.outputs.size(), 1u);
+      if (pass.outputs.front().resource_name == "probe_cubes") {
+        levels_written |= 1u << pass.outputs.front().mip_level;
+      }
+    }
+    EXPECT_EQ(takers, 1u);
+    EXPECT_EQ(makers, 7u);
+    EXPECT_EQ(levels_written, 0b111111u);
+
+    uint32_t readers = 0;
+    for (const pipeline_pass_definition& pass : cubes.passes) {
+      for (const pipeline_resource_reference& input : pass.inputs) {
+        if (input.uniform_name == "OE_probe_cubes" || input.uniform_name == "OE_probe_round_cubes") {
+          ++readers;
+          EXPECT_EQ(input.access, static_cast<access_flags>(access_flags::SAMPLE | access_flags::KEPT)) << pass.name;
+        }
+      }
+    }
+    EXPECT_EQ(readers, 4u);
+  }
+
+  TEST_F(pipeline_declarations_tests, an_array_of_cubes_says_how_many_and_is_square) {
+    constexpr std::string_view kDeclared = "texture probe_round_cubes    cube-array rgba16f [32, 32, 8]";
+    const opt<pipeline_definition> three = read_pipeline_declarations(changed("three-cubes.oass", kDeclared, "texture probe_round_cubes    cube-array rgba16f [16, 16, 3]"));
+    ASSERT_TRUE(three.has_value());
+    const auto round = std::ranges::find(three->textures, "probe_round_cubes", &pipeline_texture_definition::name);
+    ASSERT_NE(round, three->textures.end());
+    EXPECT_EQ(round->fixed_size, (glm::ivec2{ 16, 16 }));
+    EXPECT_EQ(round->depth, 3u);
+
+    EXPECT_FALSE(read_pipeline_declarations(changed("no-count.oass", kDeclared, "texture probe_round_cubes    cube-array rgba16f [32, 32]")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("not-square.oass", kDeclared, "texture probe_round_cubes    cube-array rgba16f [32, 16, 8]")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("no-cubes.oass", kDeclared, "texture probe_round_cubes    cube-array rgba16f [32, 32, 0]")).has_value());
+  }
+
   /// the screen's occlusion: found from the depth and the normals, smoothed, and then read
   ///  by the shading, which is told the pipeline makes it
   TEST_F(pipeline_declarations_tests, the_screens_occlusion_is_found_smoothed_and_read_by_the_shading) {
@@ -285,9 +345,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 29u);
-    EXPECT_EQ(declared.shaders.size(), 22u);
-    EXPECT_EQ(declared.passes.size(), 28u);
+    EXPECT_EQ(declared.textures.size(), 32u);
+    EXPECT_EQ(declared.shaders.size(), 24u);
+    EXPECT_EQ(declared.passes.size(), 36u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -299,10 +359,13 @@ namespace other {
     /// every part of it came to something: none was dropped on the way
     EXPECT_GT(lines_of(declared).size(), 150);
 
-    /// what it leaves unsaid is what the renderer has for it. the one texture with levels
-    ///  is the sky's light, a level a roughness, and each is written by a pass of its own
+    /// what it leaves unsaid is what the renderer has for it. the textures with levels are
+    ///  the sky's light and the probes', a level a roughness and each written by a pass of
+    ///  its own, and the faces a probe's light is summed from
     for (const pipeline_texture_definition& texture : declared.textures) {
-      EXPECT_EQ(texture.mip_levels, texture.name == "sky_cube" ? 6u : 1u) << texture.name;
+      const uint32_t levels = texture.name == "sky_cube" || texture.name == "probe_cubes" ? 6u : texture.name == "probe_capture" ? 9u :
+                                                                                                                                   1u;
+      EXPECT_EQ(texture.mip_levels, levels) << texture.name;
       EXPECT_FALSE(texture.generate_mips) << texture.name;
       EXPECT_EQ(texture.tag, resource_tag::none()) << texture.name;
     }
@@ -312,7 +375,7 @@ namespace other {
         EXPECT_EQ(input.mip_level, 0u) << pass.name << " reads " << input.resource_name;
       }
       for (const pipeline_resource_reference& output : pass.outputs) {
-        if (output.resource_name != "sky_cube") {
+        if (output.resource_name != "sky_cube" && output.resource_name != "probe_cubes") {
           EXPECT_EQ(output.mip_level, 0u) << pass.name << " writes " << output.resource_name;
         }
       }
@@ -388,7 +451,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 27);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 28);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -450,7 +513,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 28);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 31);
   }
 
   TEST_F(pipeline_declarations_tests, a_texture_of_the_window_says_what_its_size_is_divided_by) {
@@ -460,11 +523,11 @@ namespace other {
     ASSERT_NE(mirrored, declared.textures.end());
     EXPECT_TRUE(mirrored->use_window_size);
     EXPECT_EQ(mirrored->divide, 2u);
-    EXPECT_EQ(std::ranges::count(declared.textures, 1u, &pipeline_texture_definition::divide), 28);
+    EXPECT_EQ(std::ranges::count(declared.textures, 1u, &pipeline_texture_definition::divide), 31);
 
     const opt<pipeline_definition> whole = read_pipeline_declarations(changed("whole.oass", "divide = 2", "divide = 1"));
     ASSERT_TRUE(whole.has_value());
-    EXPECT_EQ(std::ranges::count(whole->textures, 1u, &pipeline_texture_definition::divide), 29);
+    EXPECT_EQ(std::ranges::count(whole->textures, 1u, &pipeline_texture_definition::divide), 32);
 
     /// by a whole number that is not nothing, and only a size that is the window's
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "divide = 2", "divide = 0")).has_value());
@@ -478,7 +541,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 27);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 35);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

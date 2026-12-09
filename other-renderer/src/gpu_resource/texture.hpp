@@ -27,6 +27,9 @@ namespace other {
       TEXTURE_CUBE_FACE_NEGATIVE_Y,
       TEXTURE_CUBE_FACE_POSITIVE_Z,
       TEXTURE_CUBE_FACE_NEGATIVE_Z,
+      /// as many cubes as its depth, each with its own levels. after the faces: the
+      ///  numbers of the others are what they were
+      TEXTURE_CUBE_ARRAY,
 
       NUM_TEXTURE_TYPES
     };
@@ -148,6 +151,8 @@ namespace other {
                                   const std::tuple<wrap, wrap, wrap>& wraps = { CLAMP_TO_EDGE, CLAMP_TO_EDGE, CLAMP_TO_EDGE }, uint32_t mip_levels = 1, bool generate_mips = false, uint32_t width = 0, uint32_t height = 0);
     // advanced, cube map texture creation, mip levels, and mip map generation options
     static resource_handle create3d(const std::string& name, format frmt = format::RGBA8, const glm::vec3& dimensions = glm::vec3(0));
+    /// cubes side by side in one texture, that passes write: no bytes are sent
+    static resource_handle create_cube_array(const std::string& name, format frmt, const std::pair<filter, filter>& filters, uint32_t mip_levels, uint32_t across, uint32_t cubes);
     // advanced 3D texture creation, mip levels, and mip map generation options
     static resource_handle create3d(const std::string& name, format frmt = format::RGBA8, const std::pair<filter, filter>& filters = { LINEAR, LINEAR },
                                     const std::tuple<wrap, wrap, wrap>& wraps = { CLAMP_TO_EDGE, CLAMP_TO_EDGE, CLAMP_TO_EDGE },

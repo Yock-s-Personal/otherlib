@@ -118,7 +118,8 @@ namespace other {
     /// CUBE stands in for a cube's sampler that a pass does not bind
     enum class fallback_texture : uint8_t { WHITE,
                                             FLAT_NORMAL,
-                                            CUBE };
+                                            CUBE,
+                                            CUBE_ARRAY };
     /// 1x1 stand-ins for material texture slots with no loaded texture (samples white * params,
     ///  so zero shader variants); created lazily on first use, destroyed in unload_backend
     resource_handle get_fallback_texture(fallback_texture kind);
@@ -144,6 +145,7 @@ namespace other {
     resource_handle fallback_white = {};
     resource_handle fallback_flat_normal = {};
     resource_handle fallback_cube = {};
+    resource_handle fallback_cube_array = {};
 
     struct {
       bool backend_loaded = false;

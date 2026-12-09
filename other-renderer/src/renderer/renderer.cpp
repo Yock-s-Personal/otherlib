@@ -224,6 +224,39 @@ namespace other {
     return true;
   }
 
+  bool renderer::render_probe_face(const probe_face& face, const std::string_view pipeline, const float near_plane, const float far_plane) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::render_probe_face");
+    render_pipeline* drawn_by = get_pipeline(pipeline);
+    if (scene_data == nullptr || drawn_by == nullptr || !drawn_by->is_valid() || !face.active) {
+      return false;
+    }
+    OTHER_STAT_COUNT("draw.views-drawn", 1);
+    OTHER_STAT_COUNT("draw.probe-faces-drawn", 1);
+    rendering()->api()->debug_group_begin("Render Probe Face");
+
+    /// a quarter turn wide and as high: six of them are everything round the place. the
+    ///  pipeline draws at the window's size, and its pass brings the picture to the cube's
+    camera from;
+    from.fov = 90.f;
+    from.clip = { .near_plane = near_plane, .far_plane = far_plane };
+    from.look(face.place, face.place + probe_face_direction(face.face));
+    from.set_viewport_size(glm::vec2(1.f));
+    from.calculate_matrices(glm::ivec2(1));
+
+    camera* const scenes_camera = scene_data->primary_camera;
+    scene_data->primary_camera = &from;
+    scene_data->game_picture = false;
+    scene_data->drawing_probe = face;
+    render_current_scene(scene_data, drawn_by->get_name());
+    scene_data->drawing_probe = {};
+    scene_data->primary_camera = scenes_camera;
+    scene_data->game_picture = true;
+
+    rendering()->api()->debug_group_end();
+    return true;
+  }
+
   void renderer::present_texture(const resource_handle& handle) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("renderer::present_texture");
@@ -312,6 +345,8 @@ namespace other {
     for (const texture_link& link : texture_links) {
       apply_texture_link(link);
     }
+    /// the cubes the probes' light was in are other textures now
+    probes.forget();
   }
 
   void renderer::register_buffer_resource(const std::string_view pipeline, const std::string_view name, resource_handle handle) {

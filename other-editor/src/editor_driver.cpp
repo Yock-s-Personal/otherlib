@@ -24,6 +24,7 @@
 #include "object/camera_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
 #include "scene/object_transforms.hpp"
@@ -534,6 +535,19 @@ namespace other {
           in_world.sphere(glm::vec3(world_light_pos), 0.2, pl_comp->light.color, 32);
           /// how far it reaches
           in_world.sphere(glm::vec3(world_light_pos), std::max(pl_comp->light.range, 0.01f), pl_comp->light.color * glm::vec4(1.f, 1.f, 1.f, 0.35f), 32);
+        }
+
+        if (auto* probe = scene->try_get_component<reflection_probe_component>(obj.id);
+            probe != nullptr) {
+          /// the box its light is in, and inside it where its light is whole
+          const glm::vec3 middle = glm::vec3(world_trans[3]);
+          const glm::vec3 half = glm::max(probe->box_size, glm::vec3(0.01f)) * 0.5f;
+          in_world.sphere(middle, 0.2, basic_colors::kWhite, 32);
+          in_world.aabb(middle - half, middle + half, basic_colors::kWhite);
+          const glm::vec3 whole = half - glm::vec3(std::max(probe->fade, 0.f));
+          if (probe->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
+            in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
+          }
         }
 
         if (auto* spot = scene->try_get_component<spot_light_component>(obj.id);

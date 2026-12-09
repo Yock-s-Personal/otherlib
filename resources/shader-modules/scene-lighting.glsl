@@ -52,6 +52,65 @@ vec3 oe_sky_mirrored(vec3 dir, float rough) {
   return mix(sharp, blurred, clamp(rough / first * 2.0 - 1.0, 0.0, 1.0));
 }
 
+/// the reflection probes whose light is made: inside a probe's box, what was drawn from
+/// its place stands in for the sky. the cubes are the sky's two over again, one of each a
+/// probe (probe-light.comp makes them): what roughness 0 to 1 mirrors in even steps, and
+/// the light from all round. kMostProbes in reflection_probes.hpp says how many
+#define OE_MOST_PROBES 8
+uniform samplerCubeArray OE_probe_cubes;
+uniform samplerCubeArray OE_probe_round_cubes;
+uniform int OE_probe_count;
+/// the middle of a probe's box and how far inside its side its light gives way to the
+/// sky's; from the middle to a side and which cube; where it was drawn from and its
+/// strength
+uniform vec4 OE_probe_place[OE_MOST_PROBES];
+uniform vec4 OE_probe_box[OE_MOST_PROBES];
+uniform vec4 OE_probe_from[OE_MOST_PROBES];
+
+/// the probe a place is deepest inside the box of, and how much of its light the place
+/// takes: none outside the box, all of it further in than the fade
+float oe_probe_at(vec3 world_position, out int which) {
+  which = 0;
+  float most = 0.0;
+  float taken = 0.0;
+  for (int i = 0; i < OE_MOST_PROBES; ++i) {
+    if (i >= OE_probe_count) {
+      break;
+    }
+    vec3 inside = OE_probe_box[i].xyz - abs(world_position - OE_probe_place[i].xyz);
+    float deep = min(inside.x, min(inside.y, inside.z));
+    if (deep > most) {
+      most = deep;
+      which = i;
+      taken = clamp(deep / max(OE_probe_place[i].w, 1e-4), 0.0, 1.0);
+    }
+  }
+  return taken;
+}
+
+/// the way to read a probe's cube for what is seen along a direction from a place: toward
+/// where the direction leaves the box, from where the probe was drawn. read along the
+/// direction alone, a room's walls would be mirrored as if they were as far off as the sky
+vec3 oe_probe_direction(int which, vec3 world_position, vec3 dir) {
+  vec3 from_middle = world_position - OE_probe_place[which].xyz;
+  vec3 safe = mix(dir, vec3(1e-6), lessThan(abs(dir), vec3(1e-6)));
+  vec3 to_side = (sign(safe) * OE_probe_box[which].xyz - from_middle) / safe;
+  float along = max(min(to_side.x, min(to_side.y, to_side.z)), 0.0);
+  return world_position + dir * along - OE_probe_from[which].xyz;
+}
+
+/// what a probe saw as a surface of a roughness mirrors it along a direction from a place
+vec3 oe_probe_mirrored(int which, vec3 world_position, vec3 dir, float rough) {
+  float most = float(max(textureQueryLevels(OE_probe_cubes) - 1, 1));
+  vec3 toward = oe_probe_direction(which, world_position, dir);
+  return textureLod(OE_probe_cubes, vec4(toward, OE_probe_box[which].w), rough * most).rgb * OE_probe_from[which].w;
+}
+
+/// a probe's light from all round on a matt surface that faces n
+vec3 oe_probe_round(int which, vec3 n) {
+  return texture(OE_probe_round_cubes, vec4(n, OE_probe_box[which].w)).rgb * OE_probe_from[which].w;
+}
+
 vec3 oe_environment_ambient(vec3 world_pos, vec3 N) {
   vec3  amb_up = texture(OE_env_cubemap, oe_world_to_volume(world_pos)).rgb;
   return oe_environment_ambient_color(amb_up, N);
@@ -378,6 +437,14 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
     /// a pipeline that does not make the sky's light: the sky's three colours summed
     sky_light = oe_environment_ambient_color(env.rgb, n) * env.a;
     mirrored = oe_sky_color(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
+  }
+  /// inside a reflection probe's box, what the probe saw in the sky's stead. it has what
+  /// stands over the place in it already, so the volume's shade is not taken from it
+  int probe = 0;
+  float in_probe = oe_probe_at(world_position, probe);
+  if (in_probe > 0.0) {
+    sky_light = mix(sky_light, oe_probe_round(probe, n), in_probe);
+    mirrored = mix(mirrored, oe_probe_mirrored(probe, world_position, reflect(-v, n), rough), in_probe);
   }
   vec3 mirror = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
 

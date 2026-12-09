@@ -20,6 +20,7 @@
 #include "renderer/gpu_structs.hpp"
 #include "renderer/pass_executor_resolver.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/reflection_probes.hpp"
 #include "renderer/render_executor_registry.hpp"
 #include "renderer/render_graph.hpp"
 #include "renderer/render_pipeline.hpp"
@@ -66,6 +67,12 @@ namespace other {
     /// how far the picture is turned about up, in radians, and how strong it is drawn
     float sky_rotation = 0.f;
     float sky_intensity = 1.f;
+    /// the scene's reflection probes, in the order the scene has them
+    ostd::frame_vector<probe_source> probes;
+    /// the probes whose light is made, for the shading: the renderer's, said each frame
+    std::span<const shaded_probe> lit_probes;
+    /// set while a face of a probe is drawn: the view is that face
+    probe_face drawing_probe;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;
@@ -178,6 +185,12 @@ namespace other {
     ///  named, and puts that one's picture into a texture of any size. after begin_frame and
     ///  before render. false where there is no scene, no such pipeline or no texture
     bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target);
+    /// which probe each of a pipeline's cubes holds, and which is to be drawn
+    probe_slots& reflection_probes() { return probes; }
+    /// draws the scene once more as a face of a probe sees it, through every pipeline up
+    ///  to the one named, whose passes take the picture into the probe's cube. after
+    ///  begin_frame and before render. false where there is no scene or no such pipeline
+    bool render_probe_face(const probe_face& face, const std::string_view pipeline, float near_plane, float far_plane);
     void present_texture(const resource_handle& handle);
     void end_frame();
 
@@ -402,6 +415,7 @@ namespace other {
     render_stream draw_streams;
     ostd::vector<grid_draw_data> pending_grids;
     ostd::vector<grid_draw_data> pending_debug_grids;
+    probe_slots probes;
 
     ostd::map<natural_t, resource_handle> stream_meshes;
     ostd::map<natural_t, resource_handle> stream_shaders;

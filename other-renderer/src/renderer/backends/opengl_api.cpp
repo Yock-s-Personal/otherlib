@@ -997,6 +997,12 @@ namespace other {
             glTexStorage2D(gl_type, levels, gl_iformat, img_size.x, img_size.y);
           }
           break;
+        /// cubes side by side, six faces each
+        case GL_TEXTURE_CUBE_MAP_ARRAY:
+          if (has_storage == GL_FALSE) {
+            glTexStorage3D(gl_type, levels, gl_iformat, img_size.x, img_size.y, static_cast<GLsizei>(std::max(depth, 1u) * 6));
+          }
+          break;
         default:
           CORE_LOG_ERROR("Unsupported texture type for OpenGL texture: {}", gl_type);
           glBindTexture(gl_type, 0);
@@ -1034,6 +1040,17 @@ namespace other {
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    CHECKGL();
+  }
+
+  void opengl_api::make_texture_mips(const resource_handle& handle) {
+    PROFILE_SECTION("opengl_api::make_texture_mips");
+    auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Texture resource with ID {} not found. Can't make its smaller levels", handle.id);
+      return;
+    }
+    glGenerateTextureMipmap(itr->second);
     CHECKGL();
   }
 
@@ -2228,6 +2245,9 @@ namespace other {
 
       case texture::tex_type::TEXTURE_CUBE:
         return GL_TEXTURE_CUBE_MAP;
+
+      case texture::tex_type::TEXTURE_CUBE_ARRAY:
+        return GL_TEXTURE_CUBE_MAP_ARRAY;
 
       case texture::tex_type::TEXTURE_CUBE_FACE_POSITIVE_X:
         return GL_TEXTURE_CUBE_MAP_POSITIVE_X;

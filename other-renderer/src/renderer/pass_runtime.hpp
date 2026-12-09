@@ -38,6 +38,13 @@ namespace other {
     ///  API refuses the draw
     bool reads_sky_cube = false;
     bool reads_sky_round_cube = false;
+    /// it takes a face of a reflection probe from the picture: run in a view that is one
+    bool probe_capture = false;
+    /// it makes a probe's light from its six faces: run after the sixth is taken
+    bool probe_light = false;
+    /// it binds the probes' light. one that does not has its samplers pointed at a unit
+    ///  of their own, as the sky's are
+    bool reads_probe_cubes = false;
   };
 
 }  // namespace other

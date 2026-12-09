@@ -27,6 +27,8 @@ namespace other {
   constexpr uint32_t kSkyTextureUnit = 15;
   /// and where a sampler of the sky's light is pointed in a pass that does not bind it
   constexpr uint32_t kNoSkyCubeUnit = 14;
+  /// and the samplers of the reflection probes' light
+  constexpr uint32_t kNoProbeCubesUnit = 13;
 
   struct render_data;
   class renderer;
@@ -104,6 +106,8 @@ namespace other {
     const pipeline_definition& get_definition() const { return definition; }
     const std::string& get_name() const { return definition.name; }
     inline bool is_valid() const { return valid; }
+    /// whether its passes take a reflection probe's faces and make its light
+    bool makes_probes() const { return makes_probe_light; }
 
     void upload_buffer(resource_handle handle, const void* data, size_t size);
     void upload_to_handle(resource_handle handle, const void* data, size_t size);
@@ -190,6 +194,9 @@ namespace other {
     ///  was last made from
     bool makes_sky_light = false;
     opt<sky_light_source> sky_light_made;
+    /// whether passes of this pipeline make a reflection probe's light: a file written
+    ///  before there were probes has none, and none is drawn for it
+    bool makes_probe_light = false;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

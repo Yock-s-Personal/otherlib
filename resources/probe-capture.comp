@@ -1,0 +1,43 @@
+#include "shader-modules/camera.glsl"
+#include "shader-modules/cube-faces.glsl"
+
+/// takes a face of a reflection probe from the picture of a view drawn for it: the camera
+/// stands at the probe, looks the way the face does and sees a quarter turn each way. run
+/// only in such a view, a face a frame
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rgba16f) uniform writeonly imageCube OE_probe_capture_out;
+/// the lit picture, before the tone curve
+uniform sampler2D OE_probe_picture;
+uniform int OE_probe_face;
+
+/// places read in each texel, each way: the picture is many pixels to a texel
+const int OE_PROBE_TAPS = 4;
+/// brighter than this is cut down: one pixel of the sun's shine in a face would be a blot
+/// in everything rough that the probe lights
+const float OE_PROBE_BRIGHTEST = 64.0;
+
+void main() {
+  ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+  ivec2 dim = imageSize(OE_probe_capture_out);
+  if (texel.x >= dim.x || texel.y >= dim.y) {
+    return;
+  }
+
+  mat4 to_picture = projection_matrix * view_matrix;
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < OE_PROBE_TAPS; ++y) {
+    for (int x = 0; x < OE_PROBE_TAPS; ++x) {
+      vec2 at = (vec2(texel) + (vec2(x, y) + 0.5) / float(OE_PROBE_TAPS)) / vec2(dim) * 2.0 - 1.0;
+      vec4 clip = to_picture * vec4(camera_position.xyz + oe_cube_direction(OE_probe_face, at), 1.0);
+      vec3 seen = textureLod(OE_probe_picture, clamp(clip.xy / max(clip.w, 1e-6) * 0.5 + 0.5, 0.0, 1.0), 0.0).rgb;
+      /// a number that is none would be in every level made from this one
+      if (any(isnan(seen)) || any(isinf(seen))) {
+        seen = vec3(0.0);
+      }
+      sum += min(seen, vec3(OE_PROBE_BRIGHTEST));
+    }
+  }
+  imageStore(OE_probe_capture_out, ivec3(texel, OE_probe_face), vec4(sum / float(OE_PROBE_TAPS * OE_PROBE_TAPS), 1.0));
+}

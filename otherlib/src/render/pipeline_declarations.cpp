@@ -112,6 +112,7 @@ namespace other {
       { "flat", texture::TEXTURE_2D },
       { "volume", texture::TEXTURE_3D },
       { "cube", texture::TEXTURE_CUBE },
+      { "cube-array", texture::TEXTURE_CUBE_ARRAY },
     };
     constexpr named<render_pass::type> kPassTypes[] = {
       { "render", render_pass::RENDER_PASS },
@@ -128,6 +129,7 @@ namespace other {
       { "write", access_flags::WRITE },
       { "read-write", access_flags::READ_WRITE },
       { "sample", access_flags::SAMPLE },
+      { "kept", static_cast<access_flags>(access_flags::SAMPLE | access_flags::KEPT) },
     };
     constexpr named<framebuffer::clear_mask_bit> kClearBits[] = {
       { "color", framebuffer::COLOR_BIT },
@@ -207,6 +209,9 @@ namespace other {
                      size.size());
         } else {
           made.divide = static_cast<uint32_t>(divide);
+        }
+        if (*type == texture::TEXTURE_CUBE_ARRAY && (size.size() != 3 || size[0].integer != size[1].integer || size[2].integer < 1)) {
+          state.fail("{}: an array of cubes has three numbers of size, how far across a face is twice and how many cubes there are", label(part, "texture"));
         }
         if (!size.empty()) {
           made.fixed_size = { static_cast<int32_t>(size[0].integer), static_cast<int32_t>(size[1].integer) };

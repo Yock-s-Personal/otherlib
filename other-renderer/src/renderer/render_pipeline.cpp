@@ -498,6 +498,11 @@ namespace other {
       "OE_light_shadow_to_map[8]",  "OE_light_shadow_to_map[9]",  "OE_light_shadow_to_map[10]", "OE_light_shadow_to_map[11]",
       "OE_light_shadow_to_map[12]", "OE_light_shadow_to_map[13]", "OE_light_shadow_to_map[14]", "OE_light_shadow_to_map[15]",
     };
+    constexpr std::array<std::array<std::string_view, kMostProbes>, 3> kProbeNames = { {
+      { "OE_probe_place[0]", "OE_probe_place[1]", "OE_probe_place[2]", "OE_probe_place[3]", "OE_probe_place[4]", "OE_probe_place[5]", "OE_probe_place[6]", "OE_probe_place[7]" },
+      { "OE_probe_box[0]",   "OE_probe_box[1]",   "OE_probe_box[2]",   "OE_probe_box[3]",   "OE_probe_box[4]",   "OE_probe_box[5]",   "OE_probe_box[6]",   "OE_probe_box[7]" },
+      { "OE_probe_from[0]",  "OE_probe_from[1]",  "OE_probe_from[2]",  "OE_probe_from[3]",  "OE_probe_from[4]",  "OE_probe_from[5]",  "OE_probe_from[6]",  "OE_probe_from[7]" },
+    } };
     // clang-format on
 
     /// the sky's picture, or white for a sky of three colours: the sampler is never without
@@ -520,6 +525,9 @@ namespace other {
     bool made_sky_light = false;
     const glm::vec2 sky_turn{ std::cos(sky_picture.y), std::sin(sky_picture.y) };
     const resource_handle no_cube = backend->get_fallback_texture(renderer_backend::fallback_texture::CUBE);
+    const resource_handle no_cubes = backend->get_fallback_texture(renderer_backend::fallback_texture::CUBE_ARRAY);
+    const probe_face probe = frame_render_data->drawing_probe;
+    const std::span<const shaded_probe> lit_probes = frame_render_data->lit_probes;
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -543,6 +551,11 @@ namespace other {
       }
       /// the sky's light is as it was made while the sky is the one it was made from
       if (runtime.sky_light && sky_light_made.has_value() && *sky_light_made == sky_source) {
+        continue;
+      }
+      /// a probe's face is taken from the picture of a view that is that face, and its
+      ///  light is made once the sixth is in
+      if ((runtime.probe_capture && !probe.active) || (runtime.probe_light && !(probe.active && probe.last))) {
         continue;
       }
 
@@ -624,6 +637,23 @@ namespace other {
           if (!runtime.reads_sky_round_cube) {
             lit.set_uniform("OE_sky_round_cube", static_cast<int32_t>(kNoSkyCubeUnit));
           }
+          if (runtime.reads_probe_cubes) {
+            const uint32_t count = static_cast<uint32_t>(std::min<size_t>(lit_probes.size(), kMostProbes));
+            lit.set_uniform("OE_probe_count", static_cast<int32_t>(count));
+            for (uint32_t i = 0; i < count; ++i) {
+              lit.set_uniform(kProbeNames[0][i], lit_probes[i].place_fade)
+                .set_uniform(kProbeNames[1][i], lit_probes[i].half_size_slot)
+                .set_uniform(kProbeNames[2][i], lit_probes[i].from_intensity);
+            }
+          } else {
+            renderer_ptr->get_resource<texture>(no_cubes).bind(kNoProbeCubesUnit);
+            lit.set_uniform("OE_probe_count", 0)
+              .set_uniform("OE_probe_cubes", static_cast<int32_t>(kNoProbeCubesUnit))
+              .set_uniform("OE_probe_round_cubes", static_cast<int32_t>(kNoProbeCubesUnit));
+          }
+          if (runtime.probe_capture || runtime.probe_light) {
+            lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));
+          }
         }
 
         {
@@ -640,6 +670,15 @@ namespace other {
         n.end_pass(renderer_ptr);
       }
       made_sky_light = made_sky_light || runtime.sky_light;
+      /// the light is summed from the six faces read coarse: their smaller levels are
+      ///  made when the last is in
+      if (runtime.probe_capture && probe.last) {
+        for (const pipeline_resource_reference& taken : runtime.def->outputs) {
+          if (const opt<resource_handle> cube = find_texture_by_name(taken.resource_name); cube.has_value()) {
+            renderer_ptr->rendering()->api()->make_texture_mips(*cube);
+          }
+        }
+      }
     }
     /// said after every pass: more than one may make it, a level of a cube each
     if (made_sky_light) {
@@ -1005,6 +1044,8 @@ namespace other {
     /// the textures are new ones: the sky's light is made again
     makes_sky_light = false;
     sky_light_made.reset();
+    bool made_probe_capture = false;
+    bool made_probe_light = false;
 
     for (const auto& pass_def : definition.passes) {
       natural_t pass_name_hash = FNV(pass_def.name);
@@ -1033,10 +1074,16 @@ namespace other {
       makes_sky_light = makes_sky_light || runtime.sky_light;
       runtime.reads_sky_cube = reads_texture_as(pass_def, "OE_sky_cube");
       runtime.reads_sky_round_cube = reads_texture_as(pass_def, "OE_sky_round_cube");
+      runtime.probe_capture = writes_probe_capture(definition, pass_def);
+      runtime.probe_light = writes_probe_light(definition, pass_def);
+      made_probe_capture = made_probe_capture || runtime.probe_capture;
+      made_probe_light = made_probe_light || runtime.probe_light;
+      runtime.reads_probe_cubes = reads_texture_as(pass_def, "OE_probe_cubes") && reads_texture_as(pass_def, "OE_probe_round_cubes");
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }
     }
+    makes_probe_light = made_probe_capture && made_probe_light;
   }
 
   void render_pipeline::report_unattached_blocks() {
@@ -1119,6 +1166,10 @@ namespace other {
         handle = texture::create(get_pipeline_name(tex_def.name), tex_def.type, tex_def.format,
                                  tex_def.filters.value_or(std::pair{ mips > 1 ? texture::LINEAR_MIPMAP_LINEAR : texture::LINEAR, texture::LINEAR }),
                                  tex_def.wraps.value_or(std::tuple{ texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE }), mips, false, size.x, size.y);
+      } else if (tex_def.type == texture::tex_type::TEXTURE_CUBE_ARRAY) {
+        handle = texture::create_cube_array(get_pipeline_name(tex_def.name), tex_def.format,
+                                            tex_def.filters.value_or(std::pair{ mips > 1 ? texture::LINEAR_MIPMAP_LINEAR : texture::LINEAR, texture::LINEAR }), mips,
+                                            static_cast<uint32_t>(size.x), tex_def.depth);
       } else if (tex_def.type == texture::tex_type::TEXTURE_3D) {
         glm::vec3 dimensions(size.x, size.y, tex_def.depth > 0 ? tex_def.depth : 1);
         handle = texture::create3d(get_pipeline_name(tex_def.name), tex_def.format,

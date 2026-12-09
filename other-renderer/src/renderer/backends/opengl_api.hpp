@@ -85,6 +85,7 @@ namespace other {
     void update_texture(const resource_handle& handle, texture::tex_type type, texture::format format, const glm::ivec4& rect, bool generate_mipmaps, const void* data, size_t data_size) override;
     void bind_image(const resource_handle& handle, uint32_t index, uint32_t level, bool layered, int32_t layer, texture::format frmt, access_flags flags) override;
     void* get_texture_gpu_resource(const resource_handle& handle) override;
+    void make_texture_mips(const resource_handle& handle) override;
     void blit_texture(const blit_data& src, const blit_data& dest, const glm::ivec3& size) override;
     void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows) override;
     void present_texture(const resource_handle& handle) override;

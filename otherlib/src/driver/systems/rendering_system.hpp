@@ -152,6 +152,12 @@ namespace other {
     ///  texture in a view shows this frame's
     void draw_camera_targets(scene& drawn, asset_handler& assets);
     bool target_pipeline_missing = false;
+    /// the next face of a reflection probe that is to be drawn, if any, and the probes
+    ///  whose light is made said to the frame
+    void draw_reflection_probes(const scene& drawn, render_data& data);
+    bool probes_left_out_said = false;
+    /// the scene the probes' light was drawn for: told from another by where it is, never read
+    const scene* probes_scene = nullptr;
 
     scope<renderer> renderer_ptr = nullptr;
     scope<pass_executor_resolver> pass_resolver_ptr = nullptr;

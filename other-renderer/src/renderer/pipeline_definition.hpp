@@ -163,6 +163,10 @@ namespace other {
   ///  as OE_sky_cube or OE_sky_round_cube. it is run when the sky is another one, not each
   ///  frame. a file with no such pass is lit by the sky's three colours summed
   bool writes_sky_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  /// whether a pass writes the cube a reflection probe's six faces are taken into, and
+  ///  whether it writes the probes' light that the shading reads
+  bool writes_probe_capture(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  bool writes_probe_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
 
   /// true when the pass reads a texture under the name
   bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as);

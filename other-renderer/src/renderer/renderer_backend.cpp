@@ -214,6 +214,10 @@ namespace other {
         texture::destroy_texture(fallback_cube);
         fallback_cube = {};
       }
+      if (fallback_cube_array.id != 0) {
+        texture::destroy_texture(fallback_cube_array);
+        fallback_cube_array = {};
+      }
 
       bool should_shutdown_imgui = !state_flags.forced_api_set;
       rendering_api_instance->shutdown_ui_context();
@@ -554,6 +558,13 @@ namespace other {
         OTHER_ASSERT(fallback_cube.id != 0, "Failed to create a cube sampler's fallback texture.");
       }
       return fallback_cube;
+    }
+    if (kind == fallback_texture::CUBE_ARRAY) {
+      if (fallback_cube_array.id == 0) {
+        fallback_cube_array = texture::create_cube_array("__sampler_fallback_cube_array", texture::format::RGBA8, std::pair{ texture::filter::LINEAR, texture::filter::LINEAR }, 1, 1, 1);
+        OTHER_ASSERT(fallback_cube_array.id != 0, "Failed to create the fallback texture of a sampler of cubes.");
+      }
+      return fallback_cube_array;
     }
 
     resource_handle& handle = kind == fallback_texture::FLAT_NORMAL ? fallback_flat_normal : fallback_white;

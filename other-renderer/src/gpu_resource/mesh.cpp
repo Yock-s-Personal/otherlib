@@ -170,9 +170,21 @@ namespace other {
     return *this;
   }
 
+  mesh& mesh::add_part(const part& one) {
+    parts.push_back(one);
+    return *this;
+  }
+
   void mesh::draw() {
     if (vertex_buffer_handle.id == 0) {
       CORE_LOG_ERROR("Vertex buffer not uploaded, cannot draw mesh.");
+      return;
+    }
+
+    if (!parts.empty() && index_buffer_handle.has_value() && index_buffer_handle->id != 0) {
+      for (const part& one : parts) {
+        subsystem<renderer_backend>::get()->api()->draw_mesh_part(handle(), prim_type, one.first_index, one.index_count, one.base_vertex);
+      }
       return;
     }
 

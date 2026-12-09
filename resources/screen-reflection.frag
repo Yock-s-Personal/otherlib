@@ -24,7 +24,7 @@ uniform float OE_screen_reflection_strength;
 uniform float OE_screen_reflection_rough;
 
 const int OE_SSR_STEPS = 48;
-const int OE_SSR_FINDS = 6;
+const int OE_SSR_FINDS = 8;
 /// steps are short near the place and long far from it: what a thing stands on is near
 const float OE_SSR_SPREAD = 1.5;
 
@@ -96,7 +96,6 @@ void main() {
   float met = -1.0;
   float shallow = 1.0;
   float t_before = 0.0;
-  float z_before = start.z;
   /// a ray that is behind what is drawn and met nothing there is out of sight: it meets
   /// nothing until it has come before what is drawn again
   bool hidden = false;
@@ -107,9 +106,11 @@ void main() {
     at = clamp(ivec2(p0 + across * t), ivec2(0), size - 1);
     float kept = texelFetch(OE_depth, at, 0).r;
     float drawn = oe_view_depth(kept);
-    /// behind what is drawn here at some point of this step, and not far behind it
+    /// behind what is drawn here, having been before what was drawn a step ago: the ray
+    /// went behind something in this step. how far behind it is here says nothing of
+    /// whether it met it, on a floor seen from low over it: that is asked where it went
     bool behind = kept > 0.0 && kept < 1.0 && z <= drawn;
-    if (behind && !hidden && max(z, z_before) >= drawn - oe_thick(drawn)) {
+    if (behind && !hidden) {
       /// where between the last step and this one the ray first goes behind
       float before = t_before;
       float after = t;
@@ -139,7 +140,6 @@ void main() {
     }
     hidden = behind;
     t_before = t;
-    z_before = z;
   }
   if (met < 0.0) {
     frag_reflection = vec4(0.0);

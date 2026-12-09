@@ -326,6 +326,11 @@ namespace other {
       .finalize_mesh();
 
     OTHER_ASSERT(m->index_handle().has_value(), "Mesh must have an index buffer handle.");
+    /// whoever draws the mesh whole (an outline, a script's wire shape) draws the model's
+    ///  own triangles, each part over its own vertices, and none of the coarser levels
+    for (const submesh& sm : data.submeshes) {
+      m->add_part({ .base_vertex = sm.base_vertex, .first_index = sm.base_idx, .index_count = sm.idx_cnt });
+    }
 
     source.mesh_handle = m->handle();
     source.vertex_buffer_handle = m->vertex_handle();

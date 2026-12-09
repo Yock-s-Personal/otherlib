@@ -1418,6 +1418,24 @@ namespace other {
     CHECKGL();
   }
 
+  void opengl_api::draw_mesh_part(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_index, size_t index_count, size_t base_vertex) {
+    PROFILE_SECTION("opengl_api::draw_mesh_part");
+    PROFILE_GPU_SECTION("opengl_api::draw_mesh_part");
+    auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Mesh resource with ID {} not found.", handle.id);
+      return;
+    }
+
+    glBindVertexArray(itr->second);
+    glDrawElementsBaseVertex(get_gl_prim_type(prim_type), static_cast<GLsizei>(index_count), GL_UNSIGNED_INT,
+                             reinterpret_cast<const void*>(first_index * sizeof(uint32_t)), static_cast<GLint>(base_vertex));
+    CHECKGL();
+
+    glBindVertexArray(0);
+    CHECKGL();
+  }
+
   void opengl_api::draw_mesh_range(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_vertex, size_t vertex_count) {
     PROFILE_SECTION("opengl_api::draw_mesh_range");
     PROFILE_GPU_SECTION("opengl_api::draw_mesh_range");

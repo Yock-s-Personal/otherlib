@@ -197,6 +197,8 @@ namespace other {
     virtual void unbind_mesh_resource(const resource_handle& handle) = 0;
     virtual void set_mesh_vertex_attributes(const resource_handle& handle, const std::span<const vertex_attribute> attributes) = 0;
     virtual void draw_mesh(const resource_handle& handle, mesh::primitive_type prim_type, size_t vertex_count, size_t index_count = 0, mesh::attribute_type index_type = mesh::UNSIGNED_BYTE) = 0;
+    /// a run of a mesh's indices, each counted from base_vertex: one part of a model
+    virtual void draw_mesh_part(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_index, size_t index_count, size_t base_vertex) = 0;
     /// a run of a mesh's vertices, with no indices: what is kept in one buffer and drawn
     ///  in parts, each with its own texture
     virtual void draw_mesh_range(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_vertex, size_t vertex_count) = 0;

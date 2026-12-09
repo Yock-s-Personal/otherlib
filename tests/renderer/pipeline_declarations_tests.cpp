@@ -259,6 +259,42 @@ namespace other {
     EXPECT_TRUE(std::ranges::any_of(tone->uniforms, [](const auto& uniform) -> bool { return uniform.second.name == "OE_exposure"; }));
   }
 
+  /// a camera's depth of field is one pass under a name of its own, which is what has it
+  ///  not begun for a camera with no lens; the tone pass and the bloom read its picture.
+  ///  an exposure taken from the picture is one pass that reads what it kept the frame
+  ///  before and writes it again, a place a view
+  TEST_F(pipeline_declarations_tests, focus_and_the_pictures_own_exposure_are_a_pass_each_that_the_tone_pass_reads) {
+    const pipeline_definition post = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto focus = std::ranges::find(post.passes, "focus-pass", &pipeline_pass_definition::name);
+    const auto meter = std::ranges::find(post.passes, "exposure-pass", &pipeline_pass_definition::name);
+    const auto source = std::ranges::find(post.passes, "bloom-source-pass", &pipeline_pass_definition::name);
+    const auto tone = std::ranges::find(post.passes, "tonemap-pass", &pipeline_pass_definition::name);
+    ASSERT_NE(focus, post.passes.end());
+    ASSERT_NE(meter, post.passes.end());
+    ASSERT_NE(source, post.passes.end());
+    ASSERT_NE(tone, post.passes.end());
+
+    EXPECT_EQ(focus->executor.name, "depth_of_field");
+    ASSERT_EQ(focus->outputs.size(), 1u);
+    EXPECT_EQ(focus->outputs.front().resource_name, "focused_texture");
+    EXPECT_TRUE(std::ranges::contains(source->inputs, "focused_texture", &pipeline_resource_reference::resource_name));
+    EXPECT_TRUE(std::ranges::contains(tone->inputs, "OE_focused_texture", &pipeline_resource_reference::uniform_name));
+
+    EXPECT_EQ(meter->executor.name, "auto_exposure");
+    ASSERT_EQ(meter->outputs.size(), 1u);
+    EXPECT_EQ(meter->outputs.front().resource_name, "exposure_texture");
+    const auto was = std::ranges::find(meter->inputs, "exposure_texture", &pipeline_resource_reference::resource_name);
+    ASSERT_NE(was, meter->inputs.end());
+    /// as kept: read before it is written, and not a pass that waits for itself
+    EXPECT_EQ(was->access, static_cast<access_flags>(access_flags::SAMPLE | access_flags::KEPT));
+    EXPECT_TRUE(std::ranges::contains(tone->inputs, "OE_exposure_texture", &pipeline_resource_reference::uniform_name));
+
+    const auto kept = std::ranges::find(post.textures, "exposure_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(kept, post.textures.end());
+    EXPECT_FALSE(kept->use_window_size);
+    EXPECT_EQ(kept->fixed_size, glm::ivec2(static_cast<int32_t>(kExposureViews), 1));
+  }
+
   /// the grid's probes have their faces taken by the reflection probes' pass and their
   ///  light from all round made by one of their own, which no reflection probe runs
   TEST_F(pipeline_declarations_tests, the_grids_light_is_a_cube_a_probe_made_by_one_pass) {
@@ -432,9 +468,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 34u);
-    EXPECT_EQ(declared.shaders.size(), 26u);
-    EXPECT_EQ(declared.passes.size(), 39u);
+    EXPECT_EQ(declared.textures.size(), 36u);
+    EXPECT_EQ(declared.shaders.size(), 28u);
+    EXPECT_EQ(declared.passes.size(), 41u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -538,7 +574,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 29);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 31);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -600,21 +636,22 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 33);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 35);
   }
 
   TEST_F(pipeline_declarations_tests, a_texture_of_the_window_says_what_its_size_is_divided_by) {
     const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
-    /// what the screen mirrors is found at every second pixel each way, and nothing else is small
+    /// what the screen mirrors is found at every second pixel each way; the bloom's picture
+    ///  and what a camera's depth of field spreads are made as small
     const auto mirrored = std::ranges::find(declared.textures, "screen_reflection", &pipeline_texture_definition::name);
     ASSERT_NE(mirrored, declared.textures.end());
     EXPECT_TRUE(mirrored->use_window_size);
     EXPECT_EQ(mirrored->divide, 2u);
-    EXPECT_EQ(std::ranges::count(declared.textures, 1u, &pipeline_texture_definition::divide), 32);
+    EXPECT_EQ(std::ranges::count(declared.textures, 1u, &pipeline_texture_definition::divide), 33);
 
     const opt<pipeline_definition> whole = read_pipeline_declarations(changed("whole.oass", "divide = 2", "divide = 1"));
     ASSERT_TRUE(whole.has_value());
-    EXPECT_EQ(std::ranges::count(whole->textures, 1u, &pipeline_texture_definition::divide), 33);
+    EXPECT_EQ(std::ranges::count(whole->textures, 1u, &pipeline_texture_definition::divide), 34);
 
     /// by a whole number that is not nothing, and only a size that is the window's
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "divide = 2", "divide = 0")).has_value());
@@ -628,7 +665,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 38);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 40);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

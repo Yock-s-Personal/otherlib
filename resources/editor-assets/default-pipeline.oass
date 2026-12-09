@@ -178,6 +178,23 @@ pipeline default-instancing {
     vertex = "engine://resources/smaa-blend.vert"
     fragment = "engine://resources/smaa-blend.frag"
   }
+  # what a camera's depth of field spreads of the lit picture, and by how many pixels, at
+  # half its size each way: made only for a camera that has a defocus angle, and taken
+  # then over the lit picture
+  texture focused_texture {
+    type = flat
+    format = rgba16f
+    divide = 2
+  }
+  # each view's exposure as its own picture asks for it, one place a view, kept from
+  # frame to frame: where a scene's Post Effects asks for an exposure of the picture's own
+  texture exposure_texture flat r32f [16, 1]
+
+  shader depth_of_field_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/depth-of-field.frag"
+  }
+  shader auto_exposure_shader { compute = "engine://resources/auto-exposure.comp" }
   shader bloom_source_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/bloom-source.frag"
@@ -791,13 +808,42 @@ pipeline default-instancing {
     write scene_depth  { attach = depth }
   }
 
+  # a camera's depth of field (its Defocus Angle and Focus Distance): what is nearer or
+  # farther than it is focused, spread. not begun for a camera with no defocus angle,
+  # which the Scene view's is, or in a probe's view
+  pass focus-pass {
+    type = render
+    shader = depth_of_field_shader
+    run = depth_of_field
+    read  composited_texture { as = "OE_lit"    at = 0 }
+    read  depth_texture      { as = "OE_depth"  at = 1 }
+    read  camera_buffer      { at = 0 }
+    write focused_texture { attach = color }
+  }
+
+  # an exposure taken from the picture: how bright a view's lit picture is, and the
+  # view's own exposure moved toward what that asks for. not begun unless a scene's Post
+  # Effects asks (Auto Exposure), or in a probe's view. it reads what it kept the frame
+  # before and writes it again
+  pass exposure-pass {
+    type = compute
+    shader = auto_exposure_shader
+    run = auto_exposure
+    with barrier all
+    with groups [1, 1, 1]
+    read  composited_texture { as = "OE_lit"           at = 1  access = sample }
+    read  exposure_texture   { as = "OE_exposure_was"  at = 2  access = kept }
+    write exposure_texture   { as = "OE_exposure_out"  at = 0 }
+  }
+
   # bloom: the bright part of the lit picture, then its smaller levels. neither is begun
   # in a scene whose Post Effects has no bloom, or with no Post Effects, or in a probe's view
   pass bloom-source-pass {
     type = render
     shader = bloom_source_shader
     run = bloom_source
-    read  composited_texture { as = "OE_lit"  at = 0 }
+    read  composited_texture { as = "OE_lit"      at = 0 }
+    read  focused_texture    { as = "OE_focused"  at = 1 }
     write bloom_texture { attach = color }
   }
 
@@ -819,6 +865,8 @@ pipeline default-instancing {
     set OE_gamma 2.2
     read  composited_texture { as = "OE_texture"  at = 0 }
     read  bloom_texture      { as = "OE_bloom_texture"  at = 1 }
+    read  focused_texture    { as = "OE_focused_texture"  at = 2 }
+    read  exposure_texture   { as = "OE_exposure_texture"  at = 3 }
     write tonemapped_texture { attach = color }
   }
 

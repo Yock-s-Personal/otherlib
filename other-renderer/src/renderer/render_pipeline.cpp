@@ -537,7 +537,16 @@ namespace other {
       frame_render_data->view_post = frame_render_data->post;
       frame_render_data->view_fog = frame_render_data->fog;
     }
-    const post_uniforms post = post_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active, frames_drawn++);
+    post_uniforms post = post_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active, frames_drawn++);
+    if (meters_exposure(frame_render_data->view_post, probe.active)) {
+      const uint32_t view = std::min(frame_render_data->view_index, kExposureViews - 1);
+      const auto now = std::chrono::steady_clock::now();
+      const float since = exposure_taken[view].has_value() ? std::chrono::duration<float>(now - *exposure_taken[view]).count() : -1.f;
+      exposure_taken[view] = now;
+      exposure_uniforms_of(post, frame_render_data->view_post, probe.active, view, since);
+    }
+    const camera* lens = frame_render_data->primary_camera;
+    const glm::vec4 focus = lens != nullptr ? focus_uniforms_of(lens->defocus_angle, lens->focus_dist, lens->fov, probe.active) : glm::vec4(0.f);
     const fog_uniforms fog = fog_uniforms_of(frame_render_data->view_fog);
 
     for (const natural_t id : sort) {
@@ -678,6 +687,7 @@ namespace other {
             lit.set_uniform("OE_exposure", frame_render_data->view_post.exposure);
           }
           lit.set_uniform("OE_post_bloom", post.bloom).set_uniform("OE_post_grade", post.grade).set_uniform("OE_post_filter", post.filter).set_uniform("OE_post_finish", post.finish);
+          lit.set_uniform("OE_post_exposure", post.exposure).set_uniform("OE_post_exposure_range", post.exposure_range).set_uniform("OE_post_focus", focus);
           lit.set_uniform("OE_fog_color", fog.color).set_uniform("OE_fog_shape", fog.shape).set_uniform("OE_fog_more", fog.more);
           if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {
             lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));

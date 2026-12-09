@@ -597,6 +597,25 @@ namespace other {
       }
     }
 
+    void native_camera_component_get_focus(natural_t object_id, float* out_defocus_angle, float* out_focus_dist) {
+      ASSERT_MAIN_THREAD();
+      OTHER_ASSERT(out_defocus_angle != nullptr && out_focus_dist != nullptr, "Output focus pointers are null.");
+      *out_defocus_angle = 0.f;
+      *out_focus_dist = 0.f;
+      if (camera_component* comp = resolve_script_component<camera_component>(object_id, "camera"); comp != nullptr) {
+        *out_defocus_angle = comp->camera.defocus_angle;
+        *out_focus_dist = comp->camera.focus_dist;
+      }
+    }
+
+    void native_camera_component_set_focus(natural_t object_id, float defocus_angle, float focus_dist) {
+      ASSERT_MAIN_THREAD();
+      if (camera_component* comp = resolve_script_component<camera_component>(object_id, "camera"); comp != nullptr) {
+        comp->camera.defocus_angle = std::max(defocus_angle, 0.f);
+        comp->camera.focus_dist = std::max(focus_dist, 0.01f);
+      }
+    }
+
     void native_point_light_get_position(natural_t object_id, float* out_position) {
       ASSERT_MAIN_THREAD();
       OTHER_ASSERT(out_position != nullptr, "Output position pointer is null.");

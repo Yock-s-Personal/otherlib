@@ -4,6 +4,7 @@
 #include "renderer/post_effects.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace other {
 
@@ -39,6 +40,53 @@ namespace other {
     return made;
   }
 
+  bool meters_exposure(const post_settings& post, const bool probe_view) {
+    return post.auto_exposure > 0.f && !probe_view;
+  }
+
+  float exposure_ease(const float seconds, const float speed) {
+    if (seconds < 0.f || seconds >= 1.f) {
+      return 1.f;
+    }
+    return 1.f - std::exp(-seconds * std::max(speed, 0.f));
+  }
+
+  void exposure_uniforms_of(post_uniforms& made, const post_settings& post, const bool probe_view, const uint32_t view, const float seconds) {
+    if (!meters_exposure(post, probe_view)) {
+      made.exposure = glm::vec4(0.f);
+      return;
+    }
+    const float least = std::max(post.exposure_min, 1e-4f);
+    made.exposure = {
+      std::clamp(post.auto_exposure, 0.f, 1.f),
+      static_cast<float>(std::min(view, kExposureViews - 1)),
+      exposure_ease(seconds, post.exposure_speed),
+      std::max(post.exposure, 1e-4f) * kExposureMean,
+    };
+    made.exposure_range = { least, std::max(post.exposure_max, least), 0.f, 0.f };
+  }
+
+  bool draws_focus(const float defocus_angle, const bool probe_view) {
+    return defocus_angle > 0.f && !probe_view;
+  }
+
+  glm::vec4 focus_uniforms_of(const float defocus_angle, const float focus_dist, const float fov, const bool probe_view) {
+    if (!draws_focus(defocus_angle, probe_view)) {
+      return glm::vec4(0.f);
+    }
+    /// the lens is as wide as the angle makes it at the focus distance, and a thing
+    ///  endlessly far is spread over as much of the picture as the lens is of the view
+    ///  there: half the angle's tangent over half the field of view's, of half the height
+    const float lens = std::tan(glm::radians(std::min(defocus_angle, 90.f)) * 0.5f);
+    const float view = std::tan(glm::radians(std::clamp(fov, 1.f, 179.f)) * 0.5f);
+    return { std::max(focus_dist, 1e-3f), 0.5f * lens / view, kFocusMostSpread, 0.f };
+  }
+
+  float focus_spread(const glm::vec4& focus, const float distance) {
+    const float far_off = std::max(distance, 1e-3f);
+    return std::min(std::abs(far_off - focus.x) / far_off * focus.y, focus.z);
+  }
+
   float volume_weight(const post_volume& volume, const glm::vec3& eye) {
     const glm::vec3 inside = volume.half_size - glm::abs(eye - volume.place);
     const float nearest = std::min({ inside.x, inside.y, inside.z });
@@ -71,6 +119,10 @@ namespace other {
       mixed.vignette = glm::mix(mixed.vignette, to.vignette, by);
       mixed.vignette_size = glm::mix(mixed.vignette_size, to.vignette_size, by);
       mixed.grain = glm::mix(mixed.grain, to.grain, by);
+      mixed.auto_exposure = glm::mix(mixed.auto_exposure, to.auto_exposure, by);
+      mixed.exposure_min = glm::mix(mixed.exposure_min, to.exposure_min, by);
+      mixed.exposure_max = glm::mix(mixed.exposure_max, to.exposure_max, by);
+      mixed.exposure_speed = glm::mix(mixed.exposure_speed, to.exposure_speed, by);
     }
     return mixed;
   }

@@ -730,6 +730,8 @@ namespace other {
       .bind<bindings::native_camera_component_set_fov>("CameraSetFov")
       .bind<bindings::native_camera_component_get_clip_planes>("CameraGetClipPlanes")
       .bind<bindings::native_camera_component_set_clip_planes>("CameraSetClipPlanes")
+      .bind<bindings::native_camera_component_get_focus>("CameraGetFocus")
+      .bind<bindings::native_camera_component_set_focus>("CameraSetFocus")
       .bind<bindings::native_point_light_get_position>("PointLightGetPosition")
       .bind<bindings::native_point_light_set_position>("PointLightSetPosition")
       .bind<bindings::native_point_light_get_color>("PointLightGetColor")

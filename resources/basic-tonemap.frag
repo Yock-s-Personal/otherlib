@@ -1,5 +1,6 @@
 #include "shader-modules/basic-textured-quad-fragment.glsl"
 #include "shader-modules/color-correction.glsl"
+#include "shader-modules/focus.glsl"
 
 in vec2 frag_tex_coords;
 out vec4 frag_color;
@@ -13,6 +14,14 @@ uniform vec4 OE_post_bloom;
 uniform vec4 OE_post_grade;
 uniform vec4 OE_post_filter;
 uniform vec4 OE_post_finish;
+/// what the camera's depth of field spreads (depth-of-field.frag), taken over the lit
+/// picture where the camera has one: OE_post_focus says so
+uniform sampler2D OE_focused_texture;
+uniform vec4 OE_post_focus;
+/// each view's exposure as its own picture asks for it (auto-exposure.comp), read in
+/// place of the scene's where the scene asks: how far toward it, and the view's place
+uniform sampler2D OE_exposure_texture;
+uniform vec4 OE_post_exposure;
 
 /// the glow at a place of the picture: the levels summed, the small ones for more the
 /// wider the spread
@@ -41,14 +50,19 @@ void main() {
   /// light less than none is a fault upstream, and the curves below are only right from
   ///  zero up: fed a negative they give back a bright colour, which is how one such fault
   ///  came to look like bands of red and green. it is shown as the black it is
-  vec3 hdr = max(get_color(frag_tex_coords), vec3(0.0));
+  vec3 hdr = get_color(frag_tex_coords);
+  if (OE_post_focus.y > 0.0) {
+    hdr = oe_focused(OE_focused_texture, hdr, frag_tex_coords);
+  }
+  hdr = max(hdr, vec3(0.0));
   if (OE_post_bloom.x > 0.0) {
     hdr += oe_bloom(frag_tex_coords) * OE_post_bloom.x;
   }
   /// one curve, not two: the exposure is how bright the scene is taken to be, and the
   /// curve after it is what brings the brightest of it down into what a screen can show.
   /// with a curve for each the picture was flattened twice and its colours washed out
-  hdr *= OE_exposure * OE_post_filter.rgb;
+  float exposure = OE_post_exposure.x > 0.0 ? texelFetch(OE_exposure_texture, ivec2(int(OE_post_exposure.y), 0), 0).r : OE_exposure;
+  hdr *= exposure * OE_post_filter.rgb;
   vec3 mapped = OE_post_grade.z < 0.5 ? oe_tonemap_aces(hdr) : OE_post_grade.z < 1.5 ? oe_tonemap_reinhard(hdr) : min(hdr, vec3(1.0));
   vec3 display = oe_linear_to_gamma(mapped, OE_gamma);
   /// contrast about the middle grey and saturation about each colour's own brightness,

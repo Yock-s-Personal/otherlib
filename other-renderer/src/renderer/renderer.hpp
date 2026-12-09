@@ -133,6 +133,9 @@ namespace other {
     /// the view that is drawn is the game's picture: the canvases of the screen are flat
     ///  over it. another view shows them where they are in the world
     bool game_picture = true;
+    /// which of the views drawn this is: one keeps an exposure of its own from frame to
+    ///  frame, taken from its own picture
+    uint32_t view_index = 0;
   };
 
   struct viewport {

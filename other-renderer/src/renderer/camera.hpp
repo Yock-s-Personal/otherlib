@@ -72,6 +72,8 @@ namespace other {
 
     glm::vec2 image_size = { 1920.f, 1080.f };  /// width, height
 
+    /// its depth of field. the angle, in degrees, is how wide its lens is seen from where
+    ///  it is focused: at 0 everything is sharp. the distance is how far before it that is
     real_t defocus_angle = 0;
     real_t focus_dist = 10;
 
@@ -118,8 +120,10 @@ OTHER_REFLECT(
   field(world_up, other::attr::serializable("World Up"), other::attr::tooltip("The way that is up in its picture.")),
   field(basis, other::attr::serializable("Basis")),
 
-  field(defocus_angle, other::attr::serializable("Defocus Angle")),
-  field(focus_dist, other::attr::serializable("Focus Distance")),
+  field(defocus_angle, other::attr::serializable("Defocus Angle"), other::attr::clamp<float>(0.0f, 20.0f),
+        other::attr::tooltip("Its depth of field, in degrees: how wide its lens is seen from the place it is focused on. At 0 everything is sharp and it costs nothing; 1 to 3 is a strong look.")),
+  field(focus_dist, other::attr::serializable("Focus Distance"), other::attr::clamp<float>(0.01f, 100000.0f),
+        other::attr::tooltip("How far before it a thing is sharp, where it has a defocus angle. What is nearer or farther is spread the more.")),
 
   field(image_width, other::attr::serializable("Image Width")),
   field(aspect_ratio, other::attr::serializable("Aspect Ratio")),

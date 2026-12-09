@@ -158,8 +158,10 @@ world_to_screen = "Camera.WorldToScreenPoint"
 world_to_screen_of = "CameraComponent.WorldToScreenPoint"
 
 [device.camera.csharp-only]
+CameraComponent.DefocusAngle = "@component-field"
 CameraComponent.Direction = "@component-field"
 CameraComponent.FarPlane = "@component-field"
+CameraComponent.FocusDistance = "@component-field"
 CameraComponent.Fov = "@component-field"
 CameraComponent.Look = "@no-row"
 CameraComponent.LookAt = "@no-row"

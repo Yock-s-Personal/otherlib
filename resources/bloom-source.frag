@@ -1,3 +1,5 @@
+#include "shader-modules/focus.glsl"
+
 /// the bright part of the lit picture at half its size: where the glow about what is
 /// bright begins. bloom-down.comp makes its smaller levels and the tone pass sums them
 /// into the picture. run only where a scene's Post Effects asks for bloom
@@ -9,6 +11,10 @@ out vec4 frag_color;
 uniform sampler2D OE_lit;
 /// the bloom's strength, threshold, spread and levels
 uniform vec4 OE_post_bloom;
+/// what the camera's depth of field spreads, taken over it where the camera has one: a
+/// bright thing out of focus glows as the disc it is drawn as
+uniform sampler2D OE_focused;
+uniform vec4 OE_post_focus;
 
 /// how much of a colour is over the threshold, eased in from under it: a place that
 /// passes it as the camera moves comes alight and does not snap alight
@@ -29,7 +35,11 @@ void main() {
   float weights = 0.0;
   for (int corner = 0; corner < 4; ++corner) {
     vec2 at = frag_tex_coords + (vec2(float(corner & 1), float(corner >> 1)) * 2.0 - 1.0) * texel;
-    vec3 seen = max(textureLod(OE_lit, at, 0.0).rgb, vec3(0.0));
+    vec3 seen = textureLod(OE_lit, at, 0.0).rgb;
+    if (OE_post_focus.y > 0.0) {
+      seen = oe_focused(OE_focused, seen, at);
+    }
+    seen = max(seen, vec3(0.0));
     /// a number that is none would be in every level made from this one
     if (any(isnan(seen)) || any(isinf(seen))) {
       seen = vec3(0.0);

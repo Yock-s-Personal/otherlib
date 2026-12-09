@@ -50,5 +50,16 @@ namespace Other
     /// how strong the film grain in the game's picture is
     [NativeField("grain")]
     public float Grain { get => GetF32(); set => SetF32(value); }
+    /// how far the exposure goes toward the one each view's own picture asks for. 0: none
+    [NativeField("auto_exposure")]
+    public float AutoExposure { get => GetF32(); set => SetF32(value); }
+    /// the least and the most the exposure taken from the picture may be
+    [NativeField("exposure_min")]
+    public float ExposureMin { get => GetF32(); set => SetF32(value); }
+    [NativeField("exposure_max")]
+    public float ExposureMax { get => GetF32(); set => SetF32(value); }
+    /// how fast the exposure follows the picture
+    [NativeField("exposure_speed")]
+    public float ExposureSpeed { get => GetF32(); set => SetF32(value); }
   }
 }

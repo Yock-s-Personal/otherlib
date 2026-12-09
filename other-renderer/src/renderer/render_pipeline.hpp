@@ -5,6 +5,7 @@
 #define OTHER_RENDERER_RENDERER_RENDER_PIPELINE_HPP
 
 #include <array>
+#include <chrono>
 #include <string>
 #include <string_view>
 
@@ -15,6 +16,7 @@
 #include "renderer/light_shadows.hpp"
 #include "renderer/pass_runtime.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/post_effects.hpp"
 #include "renderer/render_graph.hpp"
 #include "renderer/resource_tag.hpp"
 #include "renderer/shadow_cascades.hpp"
@@ -205,6 +207,9 @@ namespace other {
     bool makes_grid_light = false;
     /// how many times a view was drawn: the film grain's pattern is another each time
     uint32_t frames_drawn = 0;
+    /// when each view's exposure was last taken from its picture: how long ago says how
+    ///  far it goes this time. none for a view it was never taken for
+    std::array<opt<std::chrono::steady_clock::time_point>, kExposureViews> exposure_taken;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

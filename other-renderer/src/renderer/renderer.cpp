@@ -209,9 +209,13 @@ namespace other {
     camera* const scenes_camera = scene_data->primary_camera;
     scene_data->primary_camera = &from;
     scene_data->game_picture = false;
+    /// the last of the places a view keeps its exposure in: it is not a view of those
+    ///  drawn to the screen, and at one of theirs it would pull that view's about
+    scene_data->view_index = kExposureViews - 1;
     render_current_scene(scene_data, drawn_by->get_name());
     scene_data->primary_camera = scenes_camera;
     scene_data->game_picture = true;
+    scene_data->view_index = 0;
 
     const resource_handle picture = drawn_by->get_screen_texture();
     const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
@@ -1000,8 +1004,12 @@ namespace other {
   void renderer::render_scene_to_viewports(std::span<viewport> viewports, render_data* data) {
     OTHER_ASSERT(viewports.size() > 0, "viewports must not be empty in render_scene_to_viewports");
 
+    uint32_t view_index = 0;
     for (auto& vp : viewports) {
       OTHER_ASSERT(vp.pipeline != nullptr, "Viewport pipeline must not be null in render_scene_to_viewports");
+      /// a view's place is its place among them all, drawn or not: a view that is hidden
+      ///  for a while comes back to its own
+      const uint32_t view_place = view_index++;
       /// a view nobody can see costs a whole drawing of the scene: it keeps its last picture
       if (vp.cam == nullptr || !vp.visible) {
         continue;
@@ -1027,6 +1035,7 @@ namespace other {
         restore_cam = scene_data->primary_camera;
         scene_data->primary_camera = vp.cam;
         scene_data->game_picture = vp.game_ui;
+        scene_data->view_index = view_place;
       }
 
       render_current_scene(scene_data, vp.pipeline->get_name());
@@ -1053,6 +1062,7 @@ namespace other {
       if (restore_cam != nullptr) {
         scene_data->primary_camera = restore_cam;
         scene_data->game_picture = true;
+        scene_data->view_index = 0;
       }
       rendering()->api()->debug_group_end();
     }

@@ -2787,6 +2787,10 @@ namespace other {
         .vignette = post.vignette,
         .vignette_size = post.vignette_size,
         .grain = post.grain,
+        .auto_exposure = post.auto_exposure,
+        .exposure_min = post.exposure_min,
+        .exposure_max = post.exposure_max,
+        .exposure_speed = post.exposure_speed,
       };
     };
     const auto fog_of = [](const fog_component& fog) -> fog_settings {

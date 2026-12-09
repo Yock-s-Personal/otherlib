@@ -26,6 +26,10 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, float*, void> NativeCameraGetClipPlanes;
     [NativeFunction("CameraSetClipPlanes")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, void> NativeCameraSetClipPlanes;
+    [NativeFunction("CameraGetFocus")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, float*, void> NativeCameraGetFocus;
+    [NativeFunction("CameraSetFocus")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, void> NativeCameraSetFocus;
     [NativeFunction("CameraSetTarget")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, UInt64, NativeBool32> NativeCameraSetTarget;
     [NativeFunction("CameraTarget")]
@@ -140,6 +144,51 @@ namespace Other
           float near = 0f, far = 0f;
           NativeCameraGetClipPlanes(ObjectId, &near, &far);
           NativeCameraSetClipPlanes(ObjectId, near, value);
+        }
+      }
+    }
+
+    /// its depth of field, in degrees: how wide its lens is seen from the place it is
+    ///  focused on. at 0 everything is sharp
+    public float DefocusAngle {
+      get
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          return angle;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          NativeCameraSetFocus(ObjectId, value, distance);
+        }
+      }
+    }
+
+    /// how far before it a thing is sharp, where it has a defocus angle
+    public float FocusDistance {
+      get
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          return distance;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          NativeCameraSetFocus(ObjectId, angle, value);
         }
       }
     }

@@ -32,6 +32,10 @@ namespace other {
     float vignette = 0.f;
     float vignette_size = 0.5f;
     float grain = 0.f;
+    float auto_exposure = 0.f;
+    float exposure_min = 0.1f;
+    float exposure_max = 4.f;
+    float exposure_speed = 2.f;
   };
 
 }  // namespace other
@@ -61,6 +65,14 @@ OTHER_REFLECT(
   field(vignette_size, other::attr::serializable("Vignette Size"), other::attr::clamp<float>(0.0f, 1.0f),
         other::attr::tooltip("How far from the picture's middle the darkening begins: 0 at the middle, 1 at the corners.")),
   field(grain, other::attr::serializable("Grain"), other::attr::clamp<float>(0.0f, 1.0f),
-        other::attr::tooltip("How strong the film grain is. In the game's picture only, not in the Scene view, and under the game's UI.")))
+        other::attr::tooltip("How strong the film grain is. In the game's picture only, not in the Scene view, and under the game's UI.")),
+  field(auto_exposure, other::attr::serializable("Auto Exposure"), other::attr::clamp<float>(0.0f, 1.0f),
+        other::attr::tooltip("How far the exposure goes from the one set toward the one each view's own picture asks for: a dark place is drawn brighter and a bright one darker. At 0 it is the Exposure set and costs nothing. Exposure still makes the whole brighter or darker.")),
+  field(exposure_min, other::attr::serializable("Exposure Min"), other::attr::clamp<float>(0.001f, 64.0f),
+        other::attr::tooltip("The least the exposure taken from the picture may be: how far a bright place is darkened.")),
+  field(exposure_max, other::attr::serializable("Exposure Max"), other::attr::clamp<float>(0.001f, 64.0f),
+        other::attr::tooltip("The most the exposure taken from the picture may be: how far a dark place is brightened.")),
+  field(exposure_speed, other::attr::serializable("Exposure Speed"), other::attr::clamp<float>(0.0f, 60.0f),
+        other::attr::tooltip("How fast the exposure follows the picture. At 2 it has closed most of a change in half a second.")))
 
 #endif  // OTHER_SCENE_OBJECT_POST_EFFECTS_COMPONENT_HPP

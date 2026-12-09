@@ -3,7 +3,8 @@
  * how a scene's lit picture is finished: its exposure and tone curve, bloom, colour
  * grading, vignette and grain. a scene says them (the Post Effects component); this is
  * what a frame carries of them and what the shaders are told. and the scene's fog, and
- * the boxes in which a camera has other values of either than the scene's
+ * the boxes in which a camera has other values of either than the scene's. and a camera's
+ * focus, and an exposure taken from the picture itself
  **/
 #ifndef OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
 #define OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
@@ -26,6 +27,15 @@ namespace other {
   /// the levels of the bloom's picture, each half the one before: the default pipeline's
   ///  file gives its texture as many
   constexpr uint32_t kBloomLevels = 6;
+  /// how many views keep an exposure of their own, taken from their own picture: the
+  ///  default pipeline's file gives its texture as many places
+  constexpr uint32_t kExposureViews = 16;
+  /// the mean brightness of a picture that is drawn alike with the exposure taken from it
+  ///  or not
+  constexpr float kExposureMean = 0.3f;
+  /// the most a thing out of focus is spread to each side, as a share of the picture's
+  ///  height: what bounds the cost of it, and keeps a thing against the lens a thing
+  constexpr float kFocusMostSpread = 0.016f;
 
   struct post_settings {
     /// the scene says them. without that the exposure is the pipeline's file's, and the
@@ -49,6 +59,15 @@ namespace other {
     float vignette = 0.f;
     float vignette_size = 0.5f;
     float grain = 0.f;
+    /// how far the exposure goes from the one above toward the one the view's own
+    ///  picture asks for. 0: not at all, and the picture is not measured
+    float auto_exposure = 0.f;
+    /// what the exposure taken from the picture is kept between
+    float exposure_min = 0.1f;
+    float exposure_max = 4.f;
+    /// how fast it follows the picture: about how many times a second it closes most of
+    ///  what is left
+    float exposure_speed = 2.f;
   };
 
   /// what the shaders are given of them, for one view
@@ -62,6 +81,12 @@ namespace other {
     /// the vignette's strength and size, the grain's strength and a number that is
     ///  another every frame
     glm::vec4 finish{ 0.f, 0.5f, 0.f, 0.f };
+    /// how far toward the picture's own exposure, the view's place in the kept
+    ///  exposures, how much of the way it goes this frame, and what the picture's mean
+    ///  brightness is drawn as
+    glm::vec4 exposure{ 0.f };
+    /// the least and the most the picture's own exposure may be
+    glm::vec4 exposure_range{ 0.1f, 4.f, 0.f, 0.f };
   };
 
   /// what the light is multiplied by for a temperature: 1 at 0, bluer under, redder over
@@ -72,6 +97,29 @@ namespace other {
   /// game_picture: the view is the game's own picture, which alone has the vignette and
   ///  the grain. frame: a count of frames, for the grain's pattern
   post_uniforms post_uniforms_of(const post_settings& post, bool game_picture, bool probe_view, uint32_t frame);
+
+  /// whether a view's exposure is taken from its own picture. a probe's view has the
+  ///  exposure of none: what a probe takes is the lit picture before any
+  bool meters_exposure(const post_settings& post, bool probe_view);
+  /// how much of the way to the exposure its picture asks for a view goes in a frame so
+  ///  long after its last: the same over a second at any frame rate. all of it for a view
+  ///  not drawn for a second or more, or never
+  float exposure_ease(float seconds, float speed);
+  /// the exposure's part of what the shaders are given: view is the view's place in the
+  ///  kept exposures, seconds how long ago it was last measured (under 0: never)
+  void exposure_uniforms_of(post_uniforms& made, const post_settings& post, bool probe_view, uint32_t view, float seconds);
+
+  /// whether a camera's picture has a depth of field: one with a defocus angle, and not
+  ///  a probe's view
+  bool draws_focus(float defocus_angle, bool probe_view);
+  /// what the shaders are given of a camera's focus: how far before it a thing is sharp;
+  ///  how far to each side a thing endlessly far is spread, as a share of the picture's
+  ///  height; the most anything is spread, as the same share. all 0 with no depth of
+  ///  field. the angles are in degrees, fov from the picture's top to its bottom
+  glm::vec4 focus_uniforms_of(float defocus_angle, float focus_dist, float fov, bool probe_view);
+  /// how far to each side a thing so far before the camera is spread, as a share of the
+  ///  picture's height: what the shader does with the values above
+  float focus_spread(const glm::vec4& focus, float distance);
 
   /// fog between a camera and what it sees. a scene says it (the Fog component); as it
   ///  stands here there is none

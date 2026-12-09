@@ -845,6 +845,10 @@ namespace other {
     ///  the same work under names of their own, so that they are not begun with no bloom
     reg.register_executor("bloom_source", &detail::make_fullscreen_quad);
     reg.register_executor("bloom_chain", &detail::make_downsample_chain);
+    /// a camera's depth of field, and an exposure taken from the picture: the same
+    ///  again, not begun for a camera with no lens or a scene that sets its exposure
+    reg.register_executor("depth_of_field", &detail::make_fullscreen_quad);
+    reg.register_executor("auto_exposure", &detail::make_compute_dispatch);
     reg.register_executor("debug_overlay", &detail::make_debug_overlay);
     reg.register_executor("debug_overlay_blit", &detail::make_debug_overlay_blit);
     reg.register_executor("debug_overlay_occluded", &detail::make_debug_overlay_occluded);
@@ -867,6 +871,12 @@ namespace other {
     });
     reg.register_idle_check("bloom_chain", [](const render_data& data) -> bool {
       return !draws_bloom(data.view_post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("depth_of_field", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || !draws_focus(data.primary_camera->defocus_angle, data.drawing_probe.active);
+    });
+    reg.register_idle_check("auto_exposure", [](const render_data& data) -> bool {
+      return !meters_exposure(data.view_post, data.drawing_probe.active);
     });
     /// what lights a place can be behind the camera: the voxels are filled from everything
     ///  in their own box

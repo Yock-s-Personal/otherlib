@@ -349,6 +349,10 @@ namespace other {
     post.vignette = 0.4f;
     post.vignette_size = 0.25f;
     post.grain = 0.125f;
+    post.auto_exposure = 0.5f;
+    post.exposure_min = 0.25f;
+    post.exposure_max = 2.f;
+    post.exposure_speed = 3.f;
 
     const render_data data = s.prepare_render_data(assets);
     ASSERT_TRUE(data.post.from_scene);
@@ -364,6 +368,10 @@ namespace other {
     EXPECT_EQ(data.post.vignette, 0.4f);
     EXPECT_EQ(data.post.vignette_size, 0.25f);
     EXPECT_EQ(data.post.grain, 0.125f);
+    EXPECT_EQ(data.post.auto_exposure, 0.5f);
+    EXPECT_EQ(data.post.exposure_min, 0.25f);
+    EXPECT_EQ(data.post.exposure_max, 2.f);
+    EXPECT_EQ(data.post.exposure_speed, 3.f);
 
     /// a number that is no curve is the first curve
     post.tone_curve = 99;

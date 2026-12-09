@@ -6,6 +6,7 @@
  * probe's view. and what a camera in a box of other values is drawn with
  **/
 #include <array>
+#include <cmath>
 
 #include <glm/glm.hpp>
 #include <gtest/gtest.h>
@@ -33,6 +34,88 @@ namespace other {
     EXPECT_EQ(told.filter, glm::vec4(1.f));
     EXPECT_EQ(told.finish.x, 0.f);
     EXPECT_EQ(told.finish.z, 0.f);
+    /// and its exposure is the one set: its picture is not measured
+    EXPECT_FALSE(meters_exposure(none, false));
+    EXPECT_EQ(told.exposure, glm::vec4(0.f));
+  }
+
+  TEST_F(post_effects_tests, an_exposure_is_taken_from_the_picture_where_a_scene_asks_and_never_for_a_probe) {
+    post_settings post;
+    post.from_scene = true;
+    post.exposure = 0.8f;
+    post.auto_exposure = 0.75f;
+    post.exposure_min = 0.2f;
+    post.exposure_max = 3.f;
+    post.exposure_speed = 2.f;
+    EXPECT_TRUE(meters_exposure(post, false));
+    EXPECT_FALSE(meters_exposure(post, true));
+
+    post_uniforms told;
+    exposure_uniforms_of(told, post, false, 3, 0.1f);
+    EXPECT_EQ(told.exposure.x, 0.75f);
+    EXPECT_EQ(told.exposure.y, 3.f);
+    EXPECT_NEAR(told.exposure.z, 1.f - std::exp(-0.2f), 1e-6f);
+    /// a picture of the mean brightness asks for the exposure that is set
+    EXPECT_NEAR(told.exposure.w / kExposureMean, 0.8f, 1e-6f);
+    EXPECT_EQ(told.exposure_range, glm::vec4(0.2f, 3.f, 0.f, 0.f));
+
+    /// more views than are kept share the last place, and a most under the least is the least
+    post.exposure_max = 0.1f;
+    exposure_uniforms_of(told, post, false, 99, 0.1f);
+    EXPECT_EQ(told.exposure.y, static_cast<float>(kExposureViews - 1));
+    EXPECT_EQ(told.exposure_range.y, 0.2f);
+
+    exposure_uniforms_of(told, post, true, 3, 0.1f);
+    EXPECT_EQ(told.exposure, glm::vec4(0.f));
+  }
+
+  TEST_F(post_effects_tests, the_exposure_goes_as_far_in_a_second_at_any_frame_rate) {
+    /// what is left after a second of frames: the same for thirty as for a hundred and twenty
+    const auto left_after = [](const int frames, const float speed) -> float {
+      float left = 1.f;
+      for (int frame = 0; frame < frames; ++frame) {
+        left *= 1.f - exposure_ease(1.f / static_cast<float>(frames), speed);
+      }
+      return left;
+    };
+    EXPECT_NEAR(left_after(30, 2.f), std::exp(-2.f), 1e-4f);
+    EXPECT_NEAR(left_after(120, 2.f), std::exp(-2.f), 1e-4f);
+    EXPECT_LT(left_after(60, 4.f), left_after(60, 1.f));
+
+    /// a view never measured, or not for a second, takes its exposure at once
+    EXPECT_EQ(exposure_ease(-1.f, 2.f), 1.f);
+    EXPECT_EQ(exposure_ease(1.5f, 2.f), 1.f);
+    EXPECT_EQ(exposure_ease(0.016f, 0.f), 0.f);
+  }
+
+  TEST_F(post_effects_tests, a_camera_with_no_defocus_angle_has_no_depth_of_field_and_nor_has_a_probe) {
+    EXPECT_FALSE(draws_focus(0.f, false));
+    EXPECT_TRUE(draws_focus(2.f, false));
+    EXPECT_FALSE(draws_focus(2.f, true));
+    EXPECT_EQ(focus_uniforms_of(0.f, 10.f, 60.f, false), glm::vec4(0.f));
+    EXPECT_EQ(focus_uniforms_of(2.f, 10.f, 60.f, true), glm::vec4(0.f));
+  }
+
+  TEST_F(post_effects_tests, a_thing_is_sharp_at_the_focus_distance_and_spread_the_more_the_farther_from_it) {
+    const glm::vec4 focus = focus_uniforms_of(2.f, 10.f, 60.f, false);
+    EXPECT_EQ(focus.x, 10.f);
+    EXPECT_EQ(focus.z, kFocusMostSpread);
+    /// a thing endlessly far: half the lens's angle over half the field of view's, of
+    ///  half the picture's height
+    EXPECT_NEAR(focus.y, 0.5f * std::tan(glm::radians(1.f)) / std::tan(glm::radians(30.f)), 1e-6f);
+
+    EXPECT_EQ(focus_spread(focus, 10.f), 0.f);
+    EXPECT_GT(focus_spread(focus, 20.f), 0.f);
+    EXPECT_GT(focus_spread(focus, 40.f), focus_spread(focus, 20.f));
+    EXPECT_GT(focus_spread(focus, 5.f), focus_spread(focus, 8.f));
+    /// as far again behind as half as far in front
+    EXPECT_NEAR(focus_spread(focus, 5.f), focus_spread(focus, 1e9f), 1e-6f);
+    /// and never more than the most
+    EXPECT_EQ(focus_spread(focus, 0.01f), kFocusMostSpread);
+
+    /// a wider lens spreads more, and so does a narrower field of view
+    EXPECT_GT(focus_uniforms_of(4.f, 10.f, 60.f, false).y, focus.y);
+    EXPECT_GT(focus_uniforms_of(2.f, 10.f, 30.f, false).y, focus.y);
   }
 
   TEST_F(post_effects_tests, bloom_is_drawn_where_it_has_a_strength_and_never_for_a_probe) {
@@ -134,6 +217,10 @@ namespace other {
     boxes[0].post.saturation = 0.f;
     boxes[0].post.bloom = 2.f;
     boxes[0].post.curve = tone_curve::NONE;
+    boxes[0].post.auto_exposure = 1.f;
+    boxes[0].post.exposure_min = 0.5f;
+    boxes[0].post.exposure_max = 8.f;
+    boxes[0].post.exposure_speed = 6.f;
     /// a box with no Post Effects of its own changes none
     boxes[1].half_size = glm::vec3(100.f);
     boxes[1].has_fog = true;
@@ -154,6 +241,11 @@ namespace other {
     EXPECT_FLOAT_EQ(entering.exposure, 1.5f);
     EXPECT_FLOAT_EQ(entering.saturation, 0.75f);
     EXPECT_FLOAT_EQ(entering.bloom, 0.5f);
+    /// and a quarter of the way to an exposure from the picture
+    EXPECT_FLOAT_EQ(entering.auto_exposure, 0.25f);
+    EXPECT_FLOAT_EQ(entering.exposure_min, 0.2f);
+    EXPECT_FLOAT_EQ(entering.exposure_max, 5.f);
+    EXPECT_FLOAT_EQ(entering.exposure_speed, 3.f);
     EXPECT_EQ(entering.curve, tone_curve::ACES);
     EXPECT_EQ(post_at(scene, boxes, { 3.f, 0.f, 0.f }).curve, tone_curve::NONE);
 

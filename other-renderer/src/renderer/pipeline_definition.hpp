@@ -42,6 +42,9 @@ namespace other {
     /// the window's size times the render scale, or the window's size itself when unscaled
     bool use_window_size = true;
     bool unscaled = false;
+    /// a texture of the window's size may be that size divided by a whole number, for what
+    ///  can be made from fewer pixels: a pass that writes it draws at its size
+    uint32_t divide = 1;
     glm::ivec2 fixed_size = { 1080, 720 };
     uint32_t depth = 0;  // For 3D textures, store the depth separately
     texture::tex_type type = texture::tex_type::TEXTURE_2D;

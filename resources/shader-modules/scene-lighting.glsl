@@ -322,8 +322,10 @@ vec3 oe_light_at(int i, vec3 world_position, vec3 n, vec3 v, vec3 body, vec3 f0,
 /// rgb is the light a surface sends to the eye; a is how much of that is mirrored sky,
 /// which a see-through surface shows however thin it is. occlusion is how much of the light
 /// from all round reaches the place, by its material: a light's own beam is not dimmed by it.
-/// shadows is 0 for a thing no shadow falls on, 1 for any other
-vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion, float shadows) {
+/// shadows is 0 for a thing no shadow falls on, 1 for any other. sky_mirror is the part
+/// of rgb that is the sky's mirror image, for a pass that puts what the screen mirrors in
+/// its place
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion, float shadows, out vec3 sky_mirror) {
   vec3 n = normalize(world_normal);
   vec3 v = normalize(camera_position.xyz - world_position);
 
@@ -379,7 +381,13 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   }
   vec3 mirror = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
 
-  return vec4(direct + (body * sky_light + mirror * mirrored) * occlusion, (mirror.r + mirror.g + mirror.b) / 3.0);
+  sky_mirror = mirror * mirrored * occlusion;
+  return vec4(direct + body * sky_light * occlusion + sky_mirror, (mirror.r + mirror.g + mirror.b) / 3.0);
+}
+
+vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion, float shadows) {
+  vec3 sky_mirror;
+  return calculate_lighting(diffuse, world_position, world_normal, roughness, metalness, occlusion, shadows, sky_mirror);
 }
 
 vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion) {

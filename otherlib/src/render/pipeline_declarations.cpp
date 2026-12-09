@@ -202,6 +202,12 @@ namespace other {
         if (made.unscaled && !size.empty()) {
           state.fail("{}: unscaled is for a texture of the window's size, and this one has a size of its own", label(part, "texture"));
         }
+        if (const int64_t divide = integer_of(part, "divide", 1); divide < 1 || divide > 16 || (divide != 1 && !size.empty())) {
+          state.fail("{}: divide is the whole number, 1 to 16, that a texture of the window's size is divided by; it is {}, and the texture has {} number(s) of size", label(part, "texture"), divide,
+                     size.size());
+        } else {
+          made.divide = static_cast<uint32_t>(divide);
+        }
         if (!size.empty()) {
           made.fixed_size = { static_cast<int32_t>(size[0].integer), static_cast<int32_t>(size[1].integer) };
           made.depth = size.size() == 3 ? static_cast<uint32_t>(size[2].integer) : 0;

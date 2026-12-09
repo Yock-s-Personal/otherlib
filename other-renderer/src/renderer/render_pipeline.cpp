@@ -1104,7 +1104,7 @@ namespace other {
       PROFILE_SECTION("render_pipeline::create_resources_from_def--texture");
       glm::ivec2 size = tex_def.fixed_size;
       if (tex_def.use_window_size) {
-        size = tex_def.unscaled ? window_size : render_size;
+        size = glm::max((tex_def.unscaled ? window_size : render_size) / static_cast<int32_t>(tex_def.divide), glm::ivec2(1));
       }
 
       uint32_t mips = tex_def.mip_levels;
@@ -1406,8 +1406,9 @@ namespace other {
     }
     for (const auto& ref : pass_def.outputs) {
       const auto written = std::ranges::find(definition.textures, ref.resource_name, &pipeline_texture_definition::name);
-      if (written != definition.textures.end() && written->use_window_size && written->unscaled) {
-        return get_renderer()->get_window_size();
+      if (written != definition.textures.end() && written->use_window_size && (written->unscaled || written->divide > 1)) {
+        const glm::ivec2 whole = written->unscaled ? get_renderer()->get_window_size() : get_renderer()->get_render_size();
+        return glm::max(whole / static_cast<int32_t>(written->divide), glm::ivec2(1));
       }
     }
     return get_renderer()->get_render_size();

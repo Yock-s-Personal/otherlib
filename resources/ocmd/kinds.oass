@@ -37,6 +37,9 @@ struct texture(type, format, size) {
   int[]          size = []
   # the window's size whatever the render scale: the picture that is shown, and the UI over it
   bool           unscaled = false
+  # the window's size divided by this each way, 1 to 16, for what can be made from fewer
+  # pixels: a pass that writes it draws at its size
+  int            divide = 1
   # a file whose bytes it starts as
   text           seed = ""
   # how many levels it has: 1 is no smaller ones, 0 is every one down to a single texel

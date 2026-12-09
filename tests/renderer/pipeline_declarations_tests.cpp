@@ -206,6 +206,46 @@ namespace other {
     EXPECT_EQ(format_of("screen_occlusion"), texture::format::R8);
   }
 
+  TEST_F(pipeline_declarations_tests, what_the_screen_mirrors_is_marched_and_put_into_the_lit_picture) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto pass_named = [&declared](const std::string_view name) -> const pipeline_pass_definition* {
+      const auto found = std::ranges::find(declared.passes, name, &pipeline_pass_definition::name);
+      return found == declared.passes.end() ? nullptr : &*found;
+    };
+    const auto read_as = [](const pipeline_pass_definition& pass, const std::string_view name) -> std::string {
+      const auto found = std::ranges::find(pass.inputs, name, &pipeline_resource_reference::uniform_name);
+      return found == pass.inputs.end() ? std::string{} : found->resource_name;
+    };
+
+    const pipeline_pass_definition* shading = pass_named("shading-pass");
+    const pipeline_pass_definition* marched = pass_named("screen-reflection-pass");
+    const pipeline_pass_definition* put = pass_named("screen-reflection-resolve-pass");
+    ASSERT_NE(shading, nullptr);
+    ASSERT_NE(marched, nullptr);
+    ASSERT_NE(put, nullptr);
+
+    /// the shading keeps the part that is the sky's mirror image beside the lit picture
+    ASSERT_EQ(shading->outputs.size(), 2u);
+    EXPECT_EQ(shading->outputs[0].resource_name, "lit_texture");
+    EXPECT_EQ(shading->outputs[1].resource_name, "sky_mirror_texture");
+
+    EXPECT_EQ(read_as(*marched, "OE_depth"), "depth_texture");
+    EXPECT_EQ(read_as(*marched, "OE_lit"), "lit_texture");
+    ASSERT_EQ(marched->outputs.size(), 1u);
+    EXPECT_EQ(marched->outputs.front().resource_name, "screen_reflection");
+    /// how far a ray goes, how much is taken and the roughness it ends at are said on the pass
+    EXPECT_EQ(marched->uniforms.size(), 3u);
+
+    EXPECT_EQ(read_as(*put, "OE_lit"), "lit_texture");
+    EXPECT_EQ(read_as(*put, "OE_sky_mirror"), "sky_mirror_texture");
+    EXPECT_EQ(read_as(*put, "OE_reflection"), "screen_reflection");
+    /// the roughness it ends at is said to both
+    EXPECT_EQ(put->uniforms.size(), 1u);
+    /// the passes after it draw onto what it puts together
+    ASSERT_EQ(put->outputs.size(), 1u);
+    EXPECT_EQ(put->outputs.front().resource_name, "shaded_texture");
+  }
+
   TEST_F(pipeline_declarations_tests, the_skys_light_is_made_again_when_its_picture_or_a_colour_is_another) {
     gpu::simulation_environment_buffer sky;
     const sky_light_source colours = sky_light_source_of(sky, 0);
@@ -245,9 +285,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 26u);
-    EXPECT_EQ(declared.shaders.size(), 20u);
-    EXPECT_EQ(declared.passes.size(), 26u);
+    EXPECT_EQ(declared.textures.size(), 29u);
+    EXPECT_EQ(declared.shaders.size(), 22u);
+    EXPECT_EQ(declared.passes.size(), 28u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -348,7 +388,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 24);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 27);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -410,7 +450,26 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 25);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 28);
+  }
+
+  TEST_F(pipeline_declarations_tests, a_texture_of_the_window_says_what_its_size_is_divided_by) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    /// what the screen mirrors is found at every second pixel each way, and nothing else is small
+    const auto mirrored = std::ranges::find(declared.textures, "screen_reflection", &pipeline_texture_definition::name);
+    ASSERT_NE(mirrored, declared.textures.end());
+    EXPECT_TRUE(mirrored->use_window_size);
+    EXPECT_EQ(mirrored->divide, 2u);
+    EXPECT_EQ(std::ranges::count(declared.textures, 1u, &pipeline_texture_definition::divide), 28);
+
+    const opt<pipeline_definition> whole = read_pipeline_declarations(changed("whole.oass", "divide = 2", "divide = 1"));
+    ASSERT_TRUE(whole.has_value());
+    EXPECT_EQ(std::ranges::count(whole->textures, 1u, &pipeline_texture_definition::divide), 29);
+
+    /// by a whole number that is not nothing, and only a size that is the window's
+    EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "divide = 2", "divide = 0")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("many.oass", "divide = 2", "divide = 17")).has_value());
+    EXPECT_FALSE(read_pipeline_declarations(changed("sized.oass", "seed = \"engine://resources/smaa-area-tex.bin\"", "seed = \"engine://resources/smaa-area-tex.bin\"  divide = 2")).has_value());
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
@@ -419,7 +478,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 25);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 27);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

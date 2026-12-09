@@ -8,16 +8,32 @@ uniform sampler3D OE_voxel_tex;
 
 uniform float OE_ao_strength;
 
+/// how much of the sky reaches a place past what stands over it, as coarsely as the
+/// voxels say: five ways up from it, one straight and four leaning half way over, each
+/// shut or not by what it meets from four voxels off to eighteen, the straight one weighing
+/// most. what is nearer is finer than a voxel can say and is the screen's occlusion's to
+/// shade: counted here, one way straight up, it made the floor under a ball a dark block
+/// as square as the voxels under the ball
+const vec3 OE_SKY_WAYS[5] = vec3[5](
+  vec3(0.0, 1.0, 0.0), vec3(0.71, 1.0, 0.71), vec3(-0.71, 1.0, 0.71), vec3(0.71, 1.0, -0.71), vec3(-0.71, 1.0, -0.71));
+const float OE_SKY_WAY_WEIGHTS[5] = float[5](1.0, 0.71, 0.71, 0.71, 0.71);
+const float OE_SKY_NEAREST = 4.0;
+const int OE_SKY_STEPS = 8;
+
 float oe_sky_ao(vec3 world_pos) {
   ivec3 dim = textureSize(OE_voxel_tex, 0);
   vec3 vs = oe_voxel_size(dim);
-  float occ = 0.0;
-  vec3  p = world_pos + vec3(0, vs.y, 0);
-  for (int i = 0; i < 6; ++i) { 
-    occ = max(occ, texture(OE_voxel_tex, oe_world_to_volume(p)).r); 
-    p.y += vs.y; 
+  float shut = 0.0;
+  for (int way = 0; way < 5; ++way) {
+    float occ = 0.0;
+    /// two voxels a step: a voxel is read with its neighbours, so none is stepped over
+    for (int i = 0; i < OE_SKY_STEPS; ++i) {
+      vec3 p = world_pos + OE_SKY_WAYS[way] * vs * (OE_SKY_NEAREST + 2.0 * float(i));
+      occ = max(occ, texture(OE_voxel_tex, oe_world_to_volume(p)).r);
+    }
+    shut += clamp(occ, 0.0, 1.0) * OE_SKY_WAY_WEIGHTS[way];
   }
-  return mix(1.0, 1.0 - clamp(occ, 0.0, 1.0), OE_ao_strength);
+  return mix(1.0, 1.0 - shut / 3.84, OE_ao_strength);
 }
 
 void main() {

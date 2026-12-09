@@ -63,6 +63,17 @@ pipeline default-instancing {
   # it is found, and smoothed
   texture screen_occlusion_raw flat   r8
   texture screen_occlusion     flat   r8
+  # the lit picture, the part of it that is the sky's mirror image, and what each place of
+  # the screen mirrors of the lit picture: put together into shaded_texture. what is
+  # mirrored is found at every second pixel each way, which is a quarter of the work;
+  # divide = 1 finds it at every pixel
+  texture lit_texture          flat   rgba16f
+  texture sky_mirror_texture   flat   rgba16f
+  texture screen_reflection {
+    type = flat
+    format = rgba16f
+    divide = 2
+  }
   texture shaded_texture       flat   rgba16f
   # the see-through surfaces, summed: their weighted colour, and how much they cover between them
   texture transparent_color_texture flat rgba16f
@@ -118,6 +129,14 @@ pipeline default-instancing {
   shader shading_pass_shader {
     vertex = "engine://resources/basic-shading.vert"
     fragment = "engine://resources/basic-shading.frag"
+  }
+  shader screen_reflection_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-reflection.frag"
+  }
+  shader screen_reflection_resolve_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-reflection-resolve.frag"
   }
   shader smaa_edges_shader {
     vertex = "engine://resources/smaa-edges.vert"
@@ -461,6 +480,42 @@ pipeline default-instancing {
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
     read  light_lists_buffer            { at = 3 }
+    write lit_texture        { attach = color }
+    write sky_mirror_texture { attach = color }
+  }
+
+  # what each place on the screen mirrors of the lit picture, found by a march through the
+  # depth: how far a ray goes (the world's units), how much of it is taken (0 is none) and
+  # the roughness from which nothing is mirrored. where nothing is met the sky's mirror
+  # image stays; the roughness is said to both passes. without the two passes the shading
+  # writes shaded_texture itself
+  pass screen-reflection-pass {
+    type = render
+    shader = screen_reflection_shader
+    run = fullscreen_quad
+    set OE_screen_reflection_reach 40.0
+    set OE_screen_reflection_strength 1.0
+    set OE_screen_reflection_rough 0.6
+    read  depth_texture  { as = "OE_depth"   at = 0 }
+    read  normal_texture { as = "OE_normal"  at = 1 }
+    read  color_texture  { as = "OE_albedo"  at = 2 }
+    read  lit_texture    { as = "OE_lit"     at = 3 }
+    read  camera_buffer  { at = 0 }
+    write screen_reflection { attach = color }
+  }
+
+  pass screen-reflection-resolve-pass {
+    type = render
+    shader = screen_reflection_resolve_shader
+    run = fullscreen_quad
+    set OE_screen_reflection_rough 0.6
+    read  lit_texture        { as = "OE_lit"         at = 0 }
+    read  sky_mirror_texture { as = "OE_sky_mirror"  at = 1 }
+    read  screen_reflection  { as = "OE_reflection"  at = 2 }
+    read  color_texture      { as = "OE_albedo"      at = 3 }
+    read  normal_texture     { as = "OE_normal"      at = 4 }
+    read  depth_texture      { as = "OE_depth"       at = 5 }
+    read  camera_buffer      { at = 0 }
     write shaded_texture { attach = color }
   }
 

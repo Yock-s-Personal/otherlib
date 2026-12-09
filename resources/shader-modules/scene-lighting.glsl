@@ -111,6 +111,58 @@ vec3 oe_probe_round(int which, vec3 n) {
   return texture(OE_probe_round_cubes, vec4(n, OE_probe_box[which].w)).rgb * OE_probe_from[which].w;
 }
 
+/// the scene's grid of probes, where it is made (OE_grid_counts.w above a half): a box cut
+/// into cells with a probe in the middle of each, and each probe's light from all round
+/// in a cube of its own (probe-light.comp makes them). the box's least corner and how far
+/// inside its side the light gives way to the sky's; how far across it is and its
+/// strength; its cells each way. a cell's cube is x + cells.x * (y + cells.y * z)
+uniform samplerCubeArray OE_grid_cubes;
+uniform vec4 OE_grid_corner;
+uniform vec4 OE_grid_size;
+uniform vec4 OE_grid_counts;
+
+/// how much of the grid's light a place takes: none outside its box, all of it further
+/// in than the fade
+float oe_grid_at(vec3 world_position) {
+  if (OE_grid_counts.w < 0.5) {
+    return 0.0;
+  }
+  vec3 inside = min(world_position - OE_grid_corner.xyz, OE_grid_corner.xyz + OE_grid_size.xyz - world_position);
+  return clamp(min(inside.x, min(inside.y, inside.z)) / max(OE_grid_corner.w, 1e-4), 0.0, 1.0);
+}
+
+/// the grid's light from all round on a matt surface at a place that faces n: the eight
+/// probes about the place, each by how near it is. one that stands behind the surface
+/// counts for less: its light may be from the far side of the wall the place is on.
+/// along_mirror is the same light about the way the surface mirrors, and how much of
+/// what comes from about that way is open sky
+vec3 oe_grid_round(vec3 world_position, vec3 n, vec3 mirrored_way, out vec4 along_mirror) {
+  vec3 cells = OE_grid_counts.xyz;
+  vec3 cell = OE_grid_size.xyz / cells;
+  /// in cells from the first probe, which stands half a cell in from the corner
+  vec3 at = clamp((world_position - OE_grid_corner.xyz) / cell - 0.5, vec3(0.0), cells - 1.0);
+  vec3 low = floor(at);
+  vec3 part = at - low;
+  vec3 sum = vec3(0.0);
+  vec4 mirror_sum = vec4(0.0);
+  float weights = 0.0;
+  for (int corner = 0; corner < 8; ++corner) {
+    vec3 which = vec3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1));
+    vec3 probe = min(low + which, cells - 1.0);
+    vec3 nearness = mix(1.0 - part, part, which);
+    vec3 probe_place = OE_grid_corner.xyz + (probe + 0.5) * cell;
+    vec3 to_probe = probe_place - world_position;
+    float facing = dot(to_probe, n) / max(length(to_probe), 1e-4) * 0.5 + 0.5;
+    float weight = nearness.x * nearness.y * nearness.z * (facing * facing + 0.05);
+    float cube = probe.x + cells.x * (probe.y + cells.y * probe.z);
+    sum += texture(OE_grid_cubes, vec4(n, cube)).rgb * weight;
+    mirror_sum += texture(OE_grid_cubes, vec4(mirrored_way, cube)) * weight;
+    weights += weight;
+  }
+  along_mirror = mirror_sum / max(weights, 1e-5);
+  return sum / max(weights, 1e-5) * OE_grid_size.w;
+}
+
 vec3 oe_environment_ambient(vec3 world_pos, vec3 N) {
   vec3  amb_up = texture(OE_env_cubemap, oe_world_to_volume(world_pos)).rgb;
   return oe_environment_ambient_color(amb_up, N);
@@ -429,14 +481,30 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   vec3 cell = world_extent() / vec3(textureSize(OE_env_cubemap, 0));
   vec4 env = texture(OE_env_cubemap, oe_world_to_volume(world_position + n * max(cell.x, max(cell.y, cell.z))));
   vec3 sky_light;
-  vec3 mirrored;
+  /// the sky's mirror image with nothing standing over the place
+  vec3 sky_mirror_open;
   if (OE_sky_light_made > 0.5) {
     sky_light = texture(OE_sky_round_cube, oe_sky_turned(n)).rgb * oe_sky_strength() * world_max.w * env.a;
-    mirrored = oe_sky_mirrored(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
+    sky_mirror_open = oe_sky_mirrored(reflect(-v, n), rough) * world_max.w;
   } else {
     /// a pipeline that does not make the sky's light: the sky's three colours summed
     sky_light = oe_environment_ambient_color(env.rgb, n) * env.a;
-    mirrored = oe_sky_color(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
+    sky_mirror_open = oe_sky_color(reflect(-v, n), rough) * world_max.w;
+  }
+  vec3 mirrored = sky_mirror_open * mix(1.0, env.a, 0.5);
+  /// inside the grid's box, the light from all round of the probes about the place in the
+  /// sky's stead. the grid has no mirror image: the sky's stays for as much of the sky as
+  /// the probes see about the mirrored way, beside what an open place sees that way (all
+  /// of it upward, half at the horizon), and the rest is the grid's light from about that
+  /// way. under a roof that is the room, blurred; out of its open side, the sky
+  float in_grid = oe_grid_at(world_position);
+  if (in_grid > 0.0) {
+    vec3 mirrored_way = reflect(-v, n);
+    vec4 grid_along;
+    vec3 grid_light = oe_grid_round(world_position, n, mirrored_way, grid_along);
+    float open_sky = clamp(grid_along.a / max(0.5 + 0.5 * mirrored_way.y, 0.25), 0.0, 1.0);
+    sky_light = mix(sky_light, grid_light, in_grid);
+    mirrored = mix(mirrored, mix(grid_along.rgb * OE_grid_size.w, sky_mirror_open, open_sky), in_grid);
   }
   /// inside a reflection probe's box, what the probe saw in the sky's stead. it has what
   /// stands over the place in it already, so the volume's shade is not taken from it

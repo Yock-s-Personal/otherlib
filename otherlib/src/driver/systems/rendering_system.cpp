@@ -434,31 +434,53 @@ namespace other {
     const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
     const render_pipeline* drawn_by = renderer_ptr->get_pipeline(pipeline);
     /// a pipeline written before there were probes makes none, and reads none
-    if (drawn_by == nullptr || !drawn_by->is_valid() || !drawn_by->makes_probes()) {
+    if (drawn_by == nullptr || !drawn_by->is_valid() || !(drawn_by->makes_probes() || drawn_by->makes_grid())) {
       return;
     }
     PROFILE_SECTION("rendering_system::draw_reflection_probes");
     probe_slots& slots = renderer_ptr->reflection_probes();
+    probe_grid& grid = renderer_ptr->grid_probes();
     /// another scene's objects may have the ids and the places this one's had: what was
     ///  drawn for those is not these probes' light
     if (probes_scene != &drawn) {
       probes_scene = &drawn;
       slots.forget();
+      grid.forget();
     }
-    const probe_face face = slots.next_face(data.probes, renderer_ptr->rendering()->resources_changed_count());
+    const uint64_t loaded = renderer_ptr->rendering()->resources_changed_count();
+    const probe_face face = drawn_by->makes_probes() ? slots.next_face(data.probes, loaded) : probe_face{};
     data.lit_probes = slots.shaded();
+    grid.update(drawn_by->makes_grid() ? data.grid : std::nullopt, loaded);
+    data.lit_grid = grid.shaded();
+    if (grid.cut_down() && !grid_cut_down_said) {
+      CORE_LOG_WARN("[RENDERING] the scene's probe grid asks for more than the {} probes the pipeline '{}' keeps: it is drawn with fewer cells.", kMostGridProbes, pipeline);
+      grid_cut_down_said = true;
+    }
     if (slots.left_out() > 0 && !probes_left_out_said) {
       CORE_LOG_WARN("[RENDERING] the scene has {} reflection probes more than the {} the pipeline '{}' keeps: the last are not used.", slots.left_out(), kMostProbes, pipeline);
       probes_left_out_said = true;
     }
-    if (!face.active) {
+    /// the faces of a probe are taken into one cube whichever kind it is: one that is
+    ///  begun is finished before another kind is begun, and a reflection probe goes first
+    const bool grids_turn = grid.part_drawn() || !face.active;
+    if (!face.active && !grid.next_face().active) {
       return;
     }
     OTHER_STAT_TIME("draw.probes");
     /// as far as the game's own camera sees, and from nearer than a wall a probe may stand by
     const float far_plane = data.primary_camera != nullptr ? data.primary_camera->clip.far_plane : 1000.f;
-    if (renderer_ptr->render_probe_face(face, pipeline, 0.05f, far_plane)) {
-      slots.face_drawn();
+    if (!grids_turn) {
+      if (renderer_ptr->render_probe_face(face, pipeline, 0.05f, far_plane)) {
+        slots.face_drawn();
+      }
+      return;
+    }
+    for (uint32_t i = 0; i < kGridFacesAFrame; ++i) {
+      const probe_face of_grid = grid.next_face();
+      if (!of_grid.active || !renderer_ptr->render_probe_face(of_grid, pipeline, 0.05f, far_plane)) {
+        break;
+      }
+      grid.face_drawn();
     }
   }
 

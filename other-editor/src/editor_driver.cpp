@@ -18,12 +18,14 @@
 #include "gpu_resource/texture.hpp"
 #include "model/vertex.hpp"
 #include "renderer/colors.hpp"
+#include "renderer/probe_grid.hpp"
 #include "renderer/renderer_backend.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "object/camera_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
+#include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
@@ -547,6 +549,21 @@ namespace other {
           const glm::vec3 whole = half - glm::vec3(std::max(probe->fade, 0.f));
           if (probe->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
             in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
+          }
+        }
+
+        if (auto* grid = scene->try_get_component<probe_grid_component>(obj.id);
+            grid != nullptr) {
+          /// its box, and a mark where each probe stands
+          const grid_source placed{
+            .place = glm::vec3(world_trans[3]),
+            .half_size = glm::max(grid->size, glm::vec3(0.01f)) * 0.5f,
+            .counts = { grid->count_x, grid->count_y, grid->count_z },
+          };
+          in_world.aabb(placed.place - placed.half_size, placed.place + placed.half_size, basic_colors::kWhite);
+          const glm::uvec3 cells = grid_counts(placed.counts);
+          for (uint32_t slot = 0; slot < cells.x * cells.y * cells.z; ++slot) {
+            in_world.sphere(grid_probe_place(placed, slot), 0.1, basic_colors::kWhite, 8);
           }
         }
 

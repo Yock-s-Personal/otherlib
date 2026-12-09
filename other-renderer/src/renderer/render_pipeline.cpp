@@ -528,6 +528,7 @@ namespace other {
     const resource_handle no_cubes = backend->get_fallback_texture(renderer_backend::fallback_texture::CUBE_ARRAY);
     const probe_face probe = frame_render_data->drawing_probe;
     const std::span<const shaded_probe> lit_probes = frame_render_data->lit_probes;
+    const shaded_grid& lit_grid = frame_render_data->lit_grid;
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -555,7 +556,11 @@ namespace other {
       }
       /// a probe's face is taken from the picture of a view that is that face, and its
       ///  light is made once the sixth is in
-      if ((runtime.probe_capture && !probe.active) || (runtime.probe_light && !(probe.active && probe.last))) {
+      if ((runtime.probe_capture && !probe.active) || (runtime.probe_light && !(probe.active && probe.last && !probe.grid))) {
+        continue;
+      }
+      /// and of a probe of the grid, the light from all round alone
+      if (runtime.grid_light && !(probe.active && probe.last && probe.grid)) {
         continue;
       }
 
@@ -651,7 +656,13 @@ namespace other {
               .set_uniform("OE_probe_cubes", static_cast<int32_t>(kNoProbeCubesUnit))
               .set_uniform("OE_probe_round_cubes", static_cast<int32_t>(kNoProbeCubesUnit));
           }
-          if (runtime.probe_capture || runtime.probe_light) {
+          if (runtime.reads_grid_cubes) {
+            lit.set_uniform("OE_grid_corner", lit_grid.corner_fade).set_uniform("OE_grid_size", lit_grid.size_intensity).set_uniform("OE_grid_counts", lit_grid.counts_made);
+          } else {
+            renderer_ptr->get_resource<texture>(no_cubes).bind(kNoGridCubesUnit);
+            lit.set_uniform("OE_grid_counts", glm::vec4(0.f)).set_uniform("OE_grid_cubes", static_cast<int32_t>(kNoGridCubesUnit));
+          }
+          if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {
             lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));
           }
         }
@@ -1046,6 +1057,7 @@ namespace other {
     sky_light_made.reset();
     bool made_probe_capture = false;
     bool made_probe_light = false;
+    bool made_grid_light = false;
 
     for (const auto& pass_def : definition.passes) {
       natural_t pass_name_hash = FNV(pass_def.name);
@@ -1078,12 +1090,16 @@ namespace other {
       runtime.probe_light = writes_probe_light(definition, pass_def);
       made_probe_capture = made_probe_capture || runtime.probe_capture;
       made_probe_light = made_probe_light || runtime.probe_light;
+      runtime.grid_light = writes_grid_light(definition, pass_def);
+      made_grid_light = made_grid_light || runtime.grid_light;
+      runtime.reads_grid_cubes = reads_texture_as(pass_def, "OE_grid_cubes");
       runtime.reads_probe_cubes = reads_texture_as(pass_def, "OE_probe_cubes") && reads_texture_as(pass_def, "OE_probe_round_cubes");
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }
     }
     makes_probe_light = made_probe_capture && made_probe_light;
+    makes_grid_light = made_probe_capture && made_grid_light;
   }
 
   void render_pipeline::report_unattached_blocks() {

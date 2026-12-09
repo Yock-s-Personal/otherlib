@@ -167,6 +167,8 @@ namespace other {
   ///  whether it writes the probes' light that the shading reads
   bool writes_probe_capture(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
   bool writes_probe_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  /// whether it writes the light of the grid's probes
+  bool writes_grid_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
 
   /// true when the pass reads a texture under the name
   bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as);

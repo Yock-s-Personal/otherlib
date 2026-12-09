@@ -74,6 +74,9 @@ pipeline default-instancing {
     mips = 6
   }
   texture probe_round_cubes    cube-array rgba16f [32, 32, 8]
+  # the light from all round of each probe of the scene's grid of them (the Probe Grid
+  # component): 64 probes at most
+  texture grid_cubes           cube-array rgba16f [32, 32, 64]
   # how much of the sky's light reaches each place on the screen past what is near it: as
   # it is found, and smoothed
   texture screen_occlusion_raw flat   r8
@@ -495,6 +498,7 @@ pipeline default-instancing {
     read  screen_occlusion   { as = "OE_screen_occlusion"  at = 11 }
     read  probe_cubes        { as = "OE_probe_cubes"        at = 12  access = kept }
     read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 13  access = kept }
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 14  access = kept }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
@@ -604,6 +608,7 @@ pipeline default-instancing {
     read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
     read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
     read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 8  access = kept }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }
@@ -634,6 +639,7 @@ pipeline default-instancing {
     bind camera { at = 0 }
     read  camera_buffer      { at = 0 }
     read  composited_texture { as = "OE_probe_picture"  at = 1  access = sample }
+    read  normal_texture     { as = "OE_probe_normal"   at = 2  access = sample }
     write probe_capture      { as = "OE_probe_capture_out"  at = 0  mip = 0 }
   }
 
@@ -712,6 +718,21 @@ pipeline default-instancing {
     set OE_probe_cube_rough 2.0
     read  probe_capture     { as = "OE_probe_capture"  at = 1  access = sample }
     write probe_round_cubes { as = "OE_probe_cubes_out"  at = 0 }
+  }
+
+  # a probe of the scene's grid (the Probe Grid component) is drawn as a reflection probe
+  # is, two faces a frame, and its faces taken by the same pass. after the sixth this
+  # makes its light from all round into its cube of the grid's, and the passes above,
+  # which make a reflection probe's mirror image, do not run
+  pass grid-round-cube-pass {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 2.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write grid_cubes    { as = "OE_probe_cubes_out"  at = 0 }
   }
 
   # anti-aliasing and post-processing passes

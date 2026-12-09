@@ -29,6 +29,9 @@ namespace other {
   constexpr uint32_t kNoSkyCubeUnit = 14;
   /// and the samplers of the reflection probes' light
   constexpr uint32_t kNoProbeCubesUnit = 13;
+  /// and the sampler of the grid's light: past the sky's picture, so that it is no unit
+  ///  a pass that reads the probes' light has them at
+  constexpr uint32_t kNoGridCubesUnit = 17;
 
   struct render_data;
   class renderer;
@@ -108,6 +111,8 @@ namespace other {
     inline bool is_valid() const { return valid; }
     /// whether its passes take a reflection probe's faces and make its light
     bool makes_probes() const { return makes_probe_light; }
+    /// and whether they make the light of a grid of probes
+    bool makes_grid() const { return makes_grid_light; }
 
     void upload_buffer(resource_handle handle, const void* data, size_t size);
     void upload_to_handle(resource_handle handle, const void* data, size_t size);
@@ -197,6 +202,7 @@ namespace other {
     /// whether passes of this pipeline make a reflection probe's light: a file written
     ///  before there were probes has none, and none is drawn for it
     bool makes_probe_light = false;
+    bool makes_grid_light = false;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

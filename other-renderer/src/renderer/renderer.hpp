@@ -20,6 +20,7 @@
 #include "renderer/gpu_structs.hpp"
 #include "renderer/pass_executor_resolver.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/probe_grid.hpp"
 #include "renderer/reflection_probes.hpp"
 #include "renderer/render_executor_registry.hpp"
 #include "renderer/render_graph.hpp"
@@ -73,6 +74,10 @@ namespace other {
     std::span<const shaded_probe> lit_probes;
     /// set while a face of a probe is drawn: the view is that face
     probe_face drawing_probe;
+    /// the scene's grid of probes, if it has one, and what the shading reads of it once
+    ///  it is made: the renderer's, said each frame
+    opt<grid_source> grid;
+    shaded_grid lit_grid;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;
@@ -187,6 +192,7 @@ namespace other {
     bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target);
     /// which probe each of a pipeline's cubes holds, and which is to be drawn
     probe_slots& reflection_probes() { return probes; }
+    probe_grid& grid_probes() { return grid_of_probes; }
     /// draws the scene once more as a face of a probe sees it, through every pipeline up
     ///  to the one named, whose passes take the picture into the probe's cube. after
     ///  begin_frame and before render. false where there is no scene or no such pipeline
@@ -416,6 +422,7 @@ namespace other {
     ostd::vector<grid_draw_data> pending_grids;
     ostd::vector<grid_draw_data> pending_debug_grids;
     probe_slots probes;
+    probe_grid grid_of_probes;
 
     ostd::map<natural_t, resource_handle> stream_meshes;
     ostd::map<natural_t, resource_handle> stream_shaders;

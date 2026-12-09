@@ -347,6 +347,7 @@ namespace other {
     }
     /// the cubes the probes' light was in are other textures now
     probes.forget();
+    grid_of_probes.forget();
   }
 
   void renderer::register_buffer_resource(const std::string_view pipeline, const std::string_view name, resource_handle handle) {

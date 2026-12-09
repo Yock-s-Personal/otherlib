@@ -16,6 +16,7 @@
 #include "renderer/renderer.hpp"
 
 #include "object/light_component.hpp"
+#include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
 #include "scene/object_tags.hpp"
@@ -263,6 +264,48 @@ namespace other {
     /// none has its light made until the renderer has drawn it
     EXPECT_TRUE(data.lit_probes.empty());
     EXPECT_FALSE(data.drawing_probe.active);
+  }
+
+  TEST_F(scene_lighting_tests, the_first_probe_grid_that_is_switched_on_is_the_scenes) {
+    const probe_grid_component own;
+    EXPECT_EQ(own.size, glm::vec3(20.f, 5.f, 20.f));
+    EXPECT_EQ(own.count_x * own.count_y * own.count_z, 32u);
+    EXPECT_EQ(own.fade, 1.f);
+    EXPECT_EQ(own.intensity, 1.f);
+
+    scene s("Grids");
+    scope<asset_handler> assets = nullptr;
+    EXPECT_FALSE(s.prepare_render_data(assets).grid.has_value());
+
+    scene_object& off = s.create_object("Off");
+    s.add_component<probe_grid_component>(&off);
+    s.set_object_active(off.id, false);
+    EXPECT_FALSE(s.prepare_render_data(assets).grid.has_value());
+
+    scene_object& yard = s.create_object("Yard");
+    probe_grid_component& grid = s.add_component<probe_grid_component>(&yard);
+    grid.size = { 8.f, 2.f, 4.f };
+    grid.count_x = 3;
+    grid.count_y = 1;
+    grid.count_z = 2;
+    grid.fade = 0.5f;
+    grid.intensity = 2.f;
+    grid.captures = 3;
+    object_transforms::set_world_position(s, yard.id, { 1.f, 2.f, 3.f });
+    /// its turn is nothing to its box
+    object_transforms::turn_by(s, yard.id, { 0.f, 1.f, 0.f }, 30.f);
+
+    const render_data data = s.prepare_render_data(assets);
+    ASSERT_TRUE(data.grid.has_value());
+    EXPECT_EQ(data.grid->object, yard.id);
+    expect_near(glm::vec4(data.grid->place, 0.f), glm::vec4(1.f, 2.f, 3.f, 0.f), "place");
+    EXPECT_EQ(data.grid->half_size, glm::vec3(4.f, 1.f, 2.f));
+    EXPECT_EQ(data.grid->counts, glm::uvec3(3, 1, 2));
+    EXPECT_EQ(data.grid->fade, 0.5f);
+    EXPECT_EQ(data.grid->intensity, 2.f);
+    EXPECT_EQ(data.grid->asked, 3u);
+    /// nothing of it is read until the renderer has drawn it
+    EXPECT_EQ(data.lit_grid.counts_made.w, 0.f);
   }
 
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {

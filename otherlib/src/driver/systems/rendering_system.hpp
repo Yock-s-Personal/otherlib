@@ -156,6 +156,7 @@ namespace other {
     ///  whose light is made said to the frame
     void draw_reflection_probes(const scene& drawn, render_data& data);
     bool probes_left_out_said = false;
+    bool grid_cut_down_said = false;
     /// the scene the probes' light was drawn for: told from another by where it is, never read
     const scene* probes_scene = nullptr;
 

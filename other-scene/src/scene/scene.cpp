@@ -32,6 +32,7 @@
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
@@ -2766,6 +2767,22 @@ namespace other {
         .intensity = std::max(probe.intensity, 0.f),
         .asked = probe.captures,
       });
+    });
+
+    /// the first grid of probes that is switched on is the scene's
+    storage->registry.view<object_handle, probe_grid_component>().each([&](const object_handle& handle, const probe_grid_component& grid) {
+      if (data.grid.has_value() || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      data.grid = grid_source{
+        .object = handle.id,
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(grid.size, glm::vec3(0.01f)) * 0.5f,
+        .counts = { grid.count_x, grid.count_y, grid.count_z },
+        .fade = std::max(grid.fade, 0.f),
+        .intensity = std::max(grid.intensity, 0.f),
+        .asked = grid.captures,
+      };
     });
 
     /// average of all light contributions for now, we can do something more complex later if needed

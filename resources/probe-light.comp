@@ -24,6 +24,29 @@ vec3 oe_sky_source(vec3 dir, float part) {
   return textureLod(OE_probe_capture, dir, max(0.5 * log2(part / texel_part) + 1.0, 0.0)).rgb;
 }
 
+/// how much of what a matt surface that faces n takes in is open sky: the faces' fourth
+/// number summed as the light from all round is, from a level of 8 texels a face
+float oe_sky_seen(vec3 n) {
+  const int kLevel = 5;
+  int across = max(textureSize(OE_probe_capture, kLevel).x, 1);
+  float sum = 0.0;
+  float weights = 0.0;
+  for (int face = 0; face < 6; ++face) {
+    for (int y = 0; y < across; ++y) {
+      for (int x = 0; x < across; ++x) {
+        vec3 way = oe_cube_direction(face, (vec2(x, y) + 0.5) / float(across) * 2.0 - 1.0);
+        float far = dot(way, way);
+        vec3 dir = way / sqrt(far);
+        /// how much of all round the texel is, by how squarely the surface faces it
+        float weight = max(dot(dir, n), 0.0) / (far * sqrt(far));
+        sum += textureLod(OE_probe_capture, dir, float(kLevel)).a * weight;
+        weights += weight;
+      }
+    }
+  }
+  return sum / max(weights, 1e-5);
+}
+
 void main() {
   ivec3 texel = ivec3(gl_GlobalInvocationID);
   ivec2 dim = imageSize(OE_probe_cubes_out).xy;
@@ -33,12 +56,14 @@ void main() {
 
   vec3 n = normalize(oe_cube_direction(texel.z, (vec2(texel.xy) + 0.5) / vec2(dim) * 2.0 - 1.0));
   vec3 made;
+  float sky_seen = 1.0;
   if (OE_probe_cube_rough > 1.5) {
     made = oe_sky_round(n);
+    sky_seen = oe_sky_seen(n);
   } else if (OE_probe_cube_rough < 0.01) {
     made = textureLod(OE_probe_capture, n, 0.0).rgb;
   } else {
     made = oe_sky_blurred(n, OE_probe_cube_rough);
   }
-  imageStore(OE_probe_cubes_out, ivec3(texel.xy, OE_probe_slot * 6 + texel.z), vec4(made, 1.0));
+  imageStore(OE_probe_cubes_out, ivec3(texel.xy, OE_probe_slot * 6 + texel.z), vec4(made, sky_seen));
 }

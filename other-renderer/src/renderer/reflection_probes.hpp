@@ -48,6 +48,9 @@ namespace other {
     /// the sixth: the probe's light is made from the six after it
     bool last = false;
     glm::vec3 place{ 0.f };
+    /// a probe of the scene's grid, and slot a cube of the grid's: its light from all
+    ///  round is made, and no mirror image
+    bool grid = false;
   };
 
   /// a probe whose light is made, as the shading reads it

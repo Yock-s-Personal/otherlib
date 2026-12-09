@@ -45,6 +45,10 @@ namespace other {
     /// it binds the probes' light. one that does not has its samplers pointed at a unit
     ///  of their own, as the sky's are
     bool reads_probe_cubes = false;
+    /// it makes the light of a probe of the grid: run after the sixth face of one is taken
+    bool grid_light = false;
+    /// it binds the grid's light
+    bool reads_grid_cubes = false;
   };
 
 }  // namespace other

@@ -69,6 +69,10 @@ namespace other {
     return writes_what_is_read_as(pipeline, pass, "OE_probe_cubes") || writes_what_is_read_as(pipeline, pass, "OE_probe_round_cubes");
   }
 
+  bool writes_grid_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
+    return writes_what_is_read_as(pipeline, pass, "OE_grid_cubes");
+  }
+
   bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as) {
     return std::ranges::any_of(pass.inputs, [read_as](const pipeline_resource_reference& input) -> bool { return input.uniform_name == read_as; });
   }

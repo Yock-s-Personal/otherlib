@@ -19,6 +19,7 @@
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
 #include "object/ui_button_component.hpp"
@@ -1022,6 +1023,7 @@ namespace other {
     component_reg->register_component_type<spot_light_component>("Spot Light");
     component_reg->register_component_type<sky_component>("Sky");
     component_reg->register_component_type<reflection_probe_component>("Reflection Probe");
+    component_reg->register_component_type<probe_grid_component>("Probe Grid");
     component_reg->register_component_type<camera_component>("Camera");
     component_reg->register_component_type<grid_component>("Grid");
     component_reg->register_component_type<animation_component>("Animation");

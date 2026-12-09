@@ -21,7 +21,7 @@ void main() {
 #ifndef COOL_SKY_EFFECT
   if (dot(normal, normal) < 0.5) {
     vec3 dir  = oe_view_ray(frag_tex_coords);
-    frag_color = vec4(oe_sky_radiance(dir) * world_max.w, 1.0);
+    frag_color = vec4(oe_fogged(oe_sky_radiance(dir) * world_max.w, oe_fog_sky_cover(camera_position.xyz, dir)), 1.0);
     frag_sky_mirror = vec4(0.0);
   } else {
 #endif
@@ -31,8 +31,11 @@ void main() {
     /// an occlusion under 0 is an unlit surface: its colour came with what it gives off
     vec3 sky_mirror = vec3(0.0);
     vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a * reaches, placed.a < 0.5 ? 0.0 : 1.0, sky_mirror).rgb;
-    frag_color = vec4(lit + emissive_occlusion.rgb, 1.0);
-    frag_sky_mirror = vec4(sky_mirror, emissive_occlusion.a < 0.0 ? 0.0 : 1.0);
+    /// the fog before a surface hides its light, and as much of the part of it that is
+    /// the sky's mirror image: what puts the screen's in its place takes out what is here
+    float fog = oe_fog_cover(camera_position.xyz, position);
+    frag_color = vec4(oe_fogged(lit + emissive_occlusion.rgb, fog), 1.0);
+    frag_sky_mirror = vec4(sky_mirror * (1.0 - fog), emissive_occlusion.a < 0.0 ? 0.0 : 1.0);
 #ifndef COOL_SKY_EFFECT
   }
 #endif

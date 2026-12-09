@@ -1,7 +1,8 @@
 /// canonical scene lighting for material-driven passes: the deferred shading resolve and the
 /// forward transparent pass compile this against the same light/environment data, so surfaces
 /// shade identically on both paths. flat include convention (stb_include has no guards) - the
-/// includer pulls in camera.glsl, simulation-environment.glsl, and basic-lighting.glsl first.
+/// includer pulls in camera.glsl, simulation-environment.glsl, basic-lighting.glsl and
+/// fog.glsl first.
 
 uniform sampler3D OE_env_cubemap;
 uniform sampler3D OE_voxel_tex;
@@ -491,6 +492,9 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
     sky_light = oe_environment_ambient_color(env.rgb, n) * env.a;
     sky_mirror_open = oe_sky_color(reflect(-v, n), rough) * world_max.w;
   }
+  /// the fog between the place and the sky is in the sky's mirror image, as it is over the
+  /// sky itself: a floor does not mirror a sun the fog hides
+  sky_mirror_open = oe_fogged(sky_mirror_open, oe_fog_sky_cover(world_position, reflect(-v, n)));
   vec3 mirrored = sky_mirror_open * mix(1.0, env.a, 0.5);
   /// inside the grid's box, the light from all round of the probes about the place in the
   /// sky's stead. the grid has no mirror image: the sky's stays for as much of the sky as

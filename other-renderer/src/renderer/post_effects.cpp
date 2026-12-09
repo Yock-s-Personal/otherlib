@@ -39,4 +39,74 @@ namespace other {
     return made;
   }
 
+  float volume_weight(const post_volume& volume, const glm::vec3& eye) {
+    const glm::vec3 inside = volume.half_size - glm::abs(eye - volume.place);
+    const float nearest = std::min({ inside.x, inside.y, inside.z });
+    if (nearest <= 0.f) {
+      return 0.f;
+    }
+    const float weight = std::clamp(volume.weight, 0.f, 1.f);
+    return volume.fade > 0.f ? weight * std::min(nearest / volume.fade, 1.f) : weight;
+  }
+
+  post_settings post_at(const post_settings& scene, const std::span<const post_volume> volumes, const glm::vec3& eye) {
+    post_settings mixed = scene;
+    for (const post_volume& volume : volumes) {
+      const float by = volume.has_post ? volume_weight(volume, eye) : 0.f;
+      if (by <= 0.f) {
+        continue;
+      }
+      const post_settings& to = volume.post;
+      mixed.from_scene = true;
+      mixed.exposure = glm::mix(mixed.exposure, to.exposure, by);
+      /// a curve is one or another: it changes over half way in
+      mixed.curve = by >= 0.5f ? to.curve : mixed.curve;
+      mixed.bloom = glm::mix(mixed.bloom, to.bloom, by);
+      mixed.bloom_threshold = glm::mix(mixed.bloom_threshold, to.bloom_threshold, by);
+      mixed.bloom_spread = glm::mix(mixed.bloom_spread, to.bloom_spread, by);
+      mixed.contrast = glm::mix(mixed.contrast, to.contrast, by);
+      mixed.saturation = glm::mix(mixed.saturation, to.saturation, by);
+      mixed.color_filter = glm::mix(mixed.color_filter, to.color_filter, by);
+      mixed.temperature = glm::mix(mixed.temperature, to.temperature, by);
+      mixed.vignette = glm::mix(mixed.vignette, to.vignette, by);
+      mixed.vignette_size = glm::mix(mixed.vignette_size, to.vignette_size, by);
+      mixed.grain = glm::mix(mixed.grain, to.grain, by);
+    }
+    return mixed;
+  }
+
+  fog_settings fog_at(const fog_settings& scene, const std::span<const post_volume> volumes, const glm::vec3& eye) {
+    fog_settings mixed = scene;
+    for (const post_volume& volume : volumes) {
+      const float by = volume.has_fog ? volume_weight(volume, eye) : 0.f;
+      if (by <= 0.f) {
+        continue;
+      }
+      fog_settings to = volume.fog;
+      if (mixed.density <= 0.f) {
+        mixed = to;
+        mixed.density = 0.f;
+      } else if (to.density <= 0.f) {
+        to = mixed;
+        to.density = 0.f;
+      }
+      mixed.color = glm::mix(mixed.color, to.color, by);
+      mixed.density = glm::mix(mixed.density, to.density, by);
+      mixed.start = glm::mix(mixed.start, to.start, by);
+      mixed.height = glm::mix(mixed.height, to.height, by);
+      mixed.height_falloff = glm::mix(mixed.height_falloff, to.height_falloff, by);
+      mixed.max_cover = glm::mix(mixed.max_cover, to.max_cover, by);
+      mixed.sky = glm::mix(mixed.sky, to.sky, by);
+    }
+    return mixed;
+  }
+
+  fog_uniforms fog_uniforms_of(const fog_settings& fog) {
+    return {
+      .color = glm::vec4(glm::max(fog.color, glm::vec3(0.f)), std::clamp(fog.max_cover, 0.f, 1.f)),
+      .shape = { std::max(fog.density, 0.f), std::max(fog.start, 0.f), std::max(fog.height_falloff, 0.f), fog.height },
+      .more = { std::clamp(fog.sky, 0.f, 1.f), 0.f, 0.f, 0.f },
+    };
+  }
+
 }  // namespace other

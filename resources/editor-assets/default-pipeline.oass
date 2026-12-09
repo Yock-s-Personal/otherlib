@@ -621,7 +621,9 @@ pipeline default-instancing {
     read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
     read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
     read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
-    read  grid_cubes         { as = "OE_grid_cubes"         at = 8  access = kept }
+    # past the units a material's maps are at (8 to 12) and those the engine keeps (13 to
+    # 15, 17): two kinds of sampler at one unit and no draw of the pass is made
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 16  access = kept }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }

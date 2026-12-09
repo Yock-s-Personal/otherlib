@@ -863,10 +863,10 @@ namespace other {
       return !detail::draws_a_canvas(data, true);
     });
     reg.register_idle_check("bloom_source", [](const render_data& data) -> bool {
-      return !draws_bloom(data.post, data.drawing_probe.active);
+      return !draws_bloom(data.view_post, data.drawing_probe.active);
     });
     reg.register_idle_check("bloom_chain", [](const render_data& data) -> bool {
-      return !draws_bloom(data.post, data.drawing_probe.active);
+      return !draws_bloom(data.view_post, data.drawing_probe.active);
     });
     /// what lights a place can be behind the camera: the voxels are filled from everything
     ///  in their own box

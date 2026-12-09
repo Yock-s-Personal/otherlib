@@ -211,6 +211,29 @@ namespace other {
   /// bloom is the bright part of the lit picture at half size, five smaller levels, and
   ///  a read in the tone pass. its two passes run under names of their own, which is
   ///  what has them not begun in a scene with no bloom
+  /// a pass that draws with materials has their maps at the units the layout says. what
+  ///  the pass reads itself stands clear of them and of the sky's picture, which every
+  ///  pass has: two kinds of sampler at one unit and no draw of the pass is made
+  TEST_F(pipeline_declarations_tests, a_pass_that_draws_materials_reads_nothing_at_a_unit_of_theirs) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    ASSERT_TRUE(declared.materials.has_value());
+    uint32_t drawing = 0;
+    for (const pipeline_pass_definition& pass : declared.passes) {
+      const bool materials = std::ranges::contains(pass.inputs, "material_buffer", &pipeline_resource_reference::resource_name);
+      drawing += materials ? 1u : 0u;
+      for (const pipeline_resource_reference& input : pass.inputs) {
+        if (input.uniform_name.empty()) {
+          continue;
+        }
+        EXPECT_NE(input.binding, kSkyTextureUnit) << pass.name << " reads " << input.resource_name;
+        if (materials) {
+          EXPECT_FALSE(std::ranges::contains(declared.materials->texture_slots, input.binding, &material_layout::texture_slot::unit)) << pass.name << " reads " << input.resource_name;
+        }
+      }
+    }
+    EXPECT_GT(drawing, 0u);
+  }
+
   TEST_F(pipeline_declarations_tests, bloom_is_a_picture_of_levels_two_passes_and_a_read_in_the_tone_pass) {
     const pipeline_definition post = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
     const auto levels = std::ranges::find(post.textures, "bloom_texture", &pipeline_texture_definition::name);

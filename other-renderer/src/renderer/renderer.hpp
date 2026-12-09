@@ -81,6 +81,14 @@ namespace other {
     shaded_grid lit_grid;
     /// how the lit picture is finished: the scene's Post Effects, or as it stands here
     post_settings post;
+    /// the scene's fog, or none
+    fog_settings fog;
+    /// the boxes in which a camera has other values of the two, by priority
+    ostd::frame_vector<post_volume> volumes;
+    /// the two as the view being drawn has them, its camera's place in the boxes taken
+    ///  in: the pipeline's, said as each view is begun
+    post_settings view_post;
+    fog_settings view_fog;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;

@@ -25,6 +25,7 @@
 #include "object/camera_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
@@ -548,6 +549,18 @@ namespace other {
           in_world.aabb(middle - half, middle + half, basic_colors::kWhite);
           const glm::vec3 whole = half - glm::vec3(std::max(probe->fade, 0.f));
           if (probe->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
+            in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
+          }
+        }
+
+        if (auto* volume = scene->try_get_component<post_volume_component>(obj.id);
+            volume != nullptr) {
+          /// the box a camera has its values in, and inside it where they are whole
+          const glm::vec3 middle = glm::vec3(world_trans[3]);
+          const glm::vec3 half = glm::max(volume->box_size, glm::vec3(0.01f)) * 0.5f;
+          in_world.aabb(middle - half, middle + half, basic_colors::kWhite);
+          const glm::vec3 whole = half - glm::vec3(std::max(volume->fade, 0.f));
+          if (volume->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
             in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
           }
         }

@@ -15,11 +15,13 @@
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/character_controller_component.hpp"
+#include "object/fog_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_joint_component.hpp"
 #include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
@@ -1026,6 +1028,8 @@ namespace other {
     component_reg->register_component_type<reflection_probe_component>("Reflection Probe");
     component_reg->register_component_type<probe_grid_component>("Probe Grid");
     component_reg->register_component_type<post_effects_component>("Post Effects");
+    component_reg->register_component_type<post_volume_component>("Post Volume");
+    component_reg->register_component_type<fog_component>("Fog");
     component_reg->register_component_type<camera_component>("Camera");
     component_reg->register_component_type<grid_component>("Grid");
     component_reg->register_component_type<animation_component>("Animation");

@@ -29,10 +29,12 @@
 #include "object/animation_component.hpp"
 #include "object/camera_component.hpp"
 #include "object/character_controller_component.hpp"
+#include "object/fog_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
 #include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
@@ -2770,12 +2772,8 @@ namespace other {
       });
     });
 
-    /// the first Post Effects that is switched on says how the picture is finished
-    storage->registry.view<object_handle, post_effects_component>().each([&](const object_handle& handle, const post_effects_component& post) {
-      if (data.post.from_scene || (handle.object != nullptr && !handle.object->active_in_scene)) {
-        return;
-      }
-      data.post = post_settings{
+    const auto post_of = [](const post_effects_component& post) -> post_settings {
+      return {
         .from_scene = true,
         .exposure = std::max(post.exposure, 0.f),
         .curve = post.tone_curve <= static_cast<uint32_t>(tone_curve::NONE) ? static_cast<tone_curve>(post.tone_curve) : tone_curve::ACES,
@@ -2790,7 +2788,61 @@ namespace other {
         .vignette_size = post.vignette_size,
         .grain = post.grain,
       };
+    };
+    const auto fog_of = [](const fog_component& fog) -> fog_settings {
+      return {
+        .color = fog.color,
+        .density = std::max(fog.density, 0.f),
+        .start = std::max(fog.start, 0.f),
+        .height = fog.height,
+        .height_falloff = std::max(fog.height_falloff, 0.f),
+        .max_cover = fog.max_cover,
+        .sky = fog.sky,
+      };
+    };
+
+    /// the first Post Effects that is switched on says how the picture is finished, and
+    ///  the first Fog what the scene's fog is. one on an object with a Post Volume is not
+    ///  the scene's: it is for a camera in that box
+    storage->registry.view<object_handle, post_effects_component>(entt::exclude<post_volume_component>).each([&](const object_handle& handle, const post_effects_component& post) {
+      if (data.post.from_scene || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      data.post = post_of(post);
     });
+    bool has_fog = false;
+    storage->registry.view<object_handle, fog_component>(entt::exclude<post_volume_component>).each([&](const object_handle& handle, const fog_component& fog) {
+      if (has_fog || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      has_fog = true;
+      data.fog = fog_of(fog);
+    });
+    storage->registry.view<object_handle, post_volume_component>().each([&](const entt::entity entity, const object_handle& handle, const post_volume_component& box) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      post_volume volume{
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(box.box_size, glm::vec3(0.01f)) * 0.5f,
+        .fade = std::max(box.fade, 0.f),
+        .weight = std::clamp(box.weight, 0.f, 1.f),
+        .priority = box.priority,
+      };
+      if (const post_effects_component* post = storage->registry.try_get<post_effects_component>(entity); post != nullptr) {
+        volume.has_post = true;
+        volume.post = post_of(*post);
+      }
+      if (const fog_component* fog = storage->registry.try_get<fog_component>(entity); fog != nullptr) {
+        volume.has_fog = true;
+        volume.fog = fog_of(*fog);
+      }
+      /// a box with neither changes nothing
+      if (volume.has_post || volume.has_fog) {
+        data.volumes.push_back(volume);
+      }
+    });
+    std::ranges::stable_sort(data.volumes, {}, &post_volume::priority);
 
     /// the first grid of probes that is switched on is the scene's
     storage->registry.view<object_handle, probe_grid_component>().each([&](const object_handle& handle, const probe_grid_component& grid) {

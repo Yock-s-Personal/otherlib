@@ -12,6 +12,7 @@
 
 #include "object/camera_component.hpp"
 #include "object/light_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
@@ -399,6 +400,9 @@ namespace other {
       add(handle.id, view_icon::POINT_LIGHT, glm::vec3(s->get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f)));
     });
     s->each_component<spot_light_component>([&](const auto& handle, const spot_light_component&) -> void {
+      add(handle.id, view_icon::POINT_LIGHT, glm::vec3(s->get_world_transform(handle.id)[3]));
+    });
+    s->each_component<post_volume_component>([&](const auto& handle, const post_volume_component&) -> void {
       add(handle.id, view_icon::POINT_LIGHT, glm::vec3(s->get_world_transform(handle.id)[3]));
     });
     s->each_component<probe_grid_component>([&](const auto& handle, const probe_grid_component&) -> void {

@@ -11,6 +11,7 @@
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/character_controller_component.hpp"
+#include "object/fog_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/network_component.hpp"
@@ -18,6 +19,7 @@
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
 #include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/script_component.hpp"
@@ -1051,6 +1053,8 @@ namespace other {
       bind_lua_component<reflection_probe_component>(lua_state, "__native_reflection_probe_component");
       bind_lua_component<probe_grid_component>(lua_state, "__native_probe_grid_component");
       bind_lua_component<post_effects_component>(lua_state, "__native_post_effects_component");
+      bind_lua_component<post_volume_component>(lua_state, "__native_post_volume_component");
+      bind_lua_component<fog_component>(lua_state, "__native_fog_component");
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
       bind_lua_component<audio_listener_component>(lua_state, "__native_audio_listener_component");
@@ -1142,6 +1146,8 @@ namespace other {
     detail::describe_component<reflection_probe_component>("Reflection Probe", tint::kComponentDirectionLight);
     detail::describe_component<probe_grid_component>("Probe Grid", tint::kComponentDirectionLight);
     detail::describe_component<post_effects_component>("Post Effects", tint::kComponentCamera);
+    detail::describe_component<post_volume_component>("Post Volume", tint::kComponentCamera);
+    detail::describe_component<fog_component>("Fog", tint::kComponentCamera);
     detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
     detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);
     detail::describe_component<audio_listener_component>("Audio Listener", tint::kComponentAudio);

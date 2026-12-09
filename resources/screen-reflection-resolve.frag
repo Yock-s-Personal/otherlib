@@ -1,5 +1,6 @@
 #include "shader-modules/camera.glsl"
 #include "shader-modules/screen-depth.glsl"
+#include "shader-modules/fog.glsl"
 
 /// the lit picture with what the screen mirrors in place of the sky's mirror image, by how
 /// sure each meeting is. what was met may be made at fewer pixels than the picture has:
@@ -87,5 +88,8 @@ void main() {
   vec3 f0 = mix(vec3(0.04), albedo.rgb, normal_metal.a);
   vec3 mirror = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - max(dot(n, to_eye), 0.0), 5.0);
 
-  frag_color = vec4(max(lit.rgb + mirror * met.rgb - sky_part.rgb * met.a, vec3(0.0)), lit.a);
+  /// the fog before the surface hides what it mirrors as it hides its own light: the
+  /// sky's image came here with that taken off already
+  float clear = 1.0 - oe_fog_cover(camera_position.xyz, (inverse(view_matrix) * vec4(place, 1.0)).xyz);
+  frag_color = vec4(max(lit.rgb + mirror * met.rgb * clear - sky_part.rgb * met.a, vec3(0.0)), lit.a);
 }

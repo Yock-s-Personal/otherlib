@@ -529,7 +529,16 @@ namespace other {
     const probe_face probe = frame_render_data->drawing_probe;
     const std::span<const shaded_probe> lit_probes = frame_render_data->lit_probes;
     const shaded_grid& lit_grid = frame_render_data->lit_grid;
-    const post_uniforms post = post_uniforms_of(frame_render_data->post, frame_render_data->game_picture, probe.active, frames_drawn++);
+    /// a view's own camera says which boxes of other values it is in
+    if (const camera* seen = frame_render_data->primary_camera; seen != nullptr) {
+      frame_render_data->view_post = post_at(frame_render_data->post, frame_render_data->volumes, seen->position);
+      frame_render_data->view_fog = fog_at(frame_render_data->fog, frame_render_data->volumes, seen->position);
+    } else {
+      frame_render_data->view_post = frame_render_data->post;
+      frame_render_data->view_fog = frame_render_data->fog;
+    }
+    const post_uniforms post = post_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active, frames_drawn++);
+    const fog_uniforms fog = fog_uniforms_of(frame_render_data->view_fog);
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -665,10 +674,11 @@ namespace other {
           }
           /// how the picture is finished. the exposure is the scene's where it says one,
           ///  and the one the pipeline's file set just now where it does not
-          if (frame_render_data->post.from_scene) {
-            lit.set_uniform("OE_exposure", frame_render_data->post.exposure);
+          if (frame_render_data->view_post.from_scene) {
+            lit.set_uniform("OE_exposure", frame_render_data->view_post.exposure);
           }
           lit.set_uniform("OE_post_bloom", post.bloom).set_uniform("OE_post_grade", post.grade).set_uniform("OE_post_filter", post.filter).set_uniform("OE_post_finish", post.finish);
+          lit.set_uniform("OE_fog_color", fog.color).set_uniform("OE_fog_shape", fog.shape).set_uniform("OE_fog_more", fog.more);
           if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {
             lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));
           }

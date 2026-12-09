@@ -1,6 +1,7 @@
 #include "shader-modules/camera.glsl"
 #include "shader-modules/simulation-environment.glsl"
 #include "shader-modules/basic-lighting.glsl"
+#include "shader-modules/fog.glsl"
 #include "shader-modules/scene-lighting.glsl"
 
 /// deferred resolve inputs: the lighting itself lives in scene-lighting.glsl, shared with the

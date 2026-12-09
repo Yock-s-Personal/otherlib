@@ -15,8 +15,10 @@
 #include "renderer/gpu_structs.hpp"
 #include "renderer/renderer.hpp"
 
+#include "object/fog_component.hpp"
 #include "object/light_component.hpp"
 #include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
@@ -366,6 +368,97 @@ namespace other {
     /// a number that is no curve is the first curve
     post.tone_curve = 99;
     EXPECT_EQ(s.prepare_render_data(assets).post.curve, tone_curve::ACES);
+  }
+
+  TEST_F(scene_lighting_tests, a_scenes_fog_is_its_fog_component_and_a_scene_with_none_has_none) {
+    scene s("Fog");
+    scope<asset_handler> assets = nullptr;
+    EXPECT_EQ(s.prepare_render_data(assets).fog.density, 0.f);
+
+    scene_object& off = s.create_object("Off");
+    s.add_component<fog_component>(&off).density = 5.f;
+    s.set_object_active(off.id, false);
+    EXPECT_EQ(s.prepare_render_data(assets).fog.density, 0.f);
+
+    /// one just added shows
+    fog_component& fog = s.add_component<fog_component>(&s.create_object("Mist"));
+    EXPECT_GT(s.prepare_render_data(assets).fog.density, 0.f);
+
+    fog.color = { 0.1f, 0.2f, 0.3f };
+    fog.density = 0.25f;
+    fog.start = 2.f;
+    fog.height = 4.f;
+    fog.height_falloff = 0.5f;
+    fog.max_cover = 0.75f;
+    fog.sky = 0.5f;
+    const render_data data = s.prepare_render_data(assets);
+    EXPECT_EQ(data.fog.color, glm::vec3(0.1f, 0.2f, 0.3f));
+    EXPECT_EQ(data.fog.density, 0.25f);
+    EXPECT_EQ(data.fog.start, 2.f);
+    EXPECT_EQ(data.fog.height, 4.f);
+    EXPECT_EQ(data.fog.height_falloff, 0.5f);
+    EXPECT_EQ(data.fog.max_cover, 0.75f);
+    EXPECT_EQ(data.fog.sky, 0.5f);
+    EXPECT_TRUE(data.volumes.empty());
+  }
+
+  TEST_F(scene_lighting_tests, what_is_on_an_object_with_a_post_volume_is_for_its_box_and_not_the_scenes) {
+    scene s("Volumes");
+    scope<asset_handler> assets = nullptr;
+
+    /// a box with neither a Post Effects nor a Fog is no volume
+    scene_object& bare = s.create_object("Bare");
+    s.add_component<post_volume_component>(&bare);
+    EXPECT_TRUE(s.prepare_render_data(assets).volumes.empty());
+
+    scene_object& cave = s.create_object("Cave");
+    object_transforms::set_world_position(s, cave.id, { 3.f, 4.f, 5.f });
+    post_volume_component& box = s.add_component<post_volume_component>(&cave);
+    box.box_size = { 8.f, 6.f, 4.f };
+    box.fade = 1.5f;
+    box.weight = 0.5f;
+    box.priority = 2;
+    s.add_component<post_effects_component>(&cave).saturation = 0.25f;
+    s.add_component<fog_component>(&cave).density = 0.5f;
+
+    scene_object& hall = s.create_object("Hall");
+    s.add_component<post_volume_component>(&hall).priority = 1;
+    s.add_component<fog_component>(&hall).density = 0.125f;
+
+    scene_object& gone = s.create_object("Gone");
+    s.add_component<post_volume_component>(&gone);
+    s.add_component<fog_component>(&gone);
+    s.set_object_active(gone.id, false);
+
+    const render_data data = s.prepare_render_data(assets);
+    /// neither is the scene's
+    EXPECT_FALSE(data.post.from_scene);
+    EXPECT_EQ(data.fog.density, 0.f);
+    /// by priority, the lower first
+    ASSERT_EQ(data.volumes.size(), 2u);
+    EXPECT_EQ(data.volumes[0].priority, 1);
+    EXPECT_FALSE(data.volumes[0].has_post);
+    ASSERT_TRUE(data.volumes[0].has_fog);
+    EXPECT_EQ(data.volumes[0].fog.density, 0.125f);
+    EXPECT_EQ(data.volumes[1].priority, 2);
+    EXPECT_EQ(data.volumes[1].place, glm::vec3(3.f, 4.f, 5.f));
+    EXPECT_EQ(data.volumes[1].half_size, glm::vec3(4.f, 3.f, 2.f));
+    EXPECT_EQ(data.volumes[1].fade, 1.5f);
+    EXPECT_EQ(data.volumes[1].weight, 0.5f);
+    ASSERT_TRUE(data.volumes[1].has_post);
+    EXPECT_EQ(data.volumes[1].post.saturation, 0.25f);
+    ASSERT_TRUE(data.volumes[1].has_fog);
+    EXPECT_EQ(data.volumes[1].fog.density, 0.5f);
+
+    /// a Post Effects and a Fog on an object with no box are the scene's still
+    scene_object& world = s.create_object("World");
+    s.add_component<post_effects_component>(&world).exposure = 2.f;
+    s.add_component<fog_component>(&world).density = 0.0625f;
+    const render_data both = s.prepare_render_data(assets);
+    EXPECT_TRUE(both.post.from_scene);
+    EXPECT_EQ(both.post.exposure, 2.f);
+    EXPECT_EQ(both.fog.density, 0.0625f);
+    EXPECT_EQ(both.volumes.size(), 2u);
   }
 
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {

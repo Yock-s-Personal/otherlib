@@ -20,6 +20,7 @@
 #include "renderer/gpu_structs.hpp"
 #include "renderer/pass_executor_resolver.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/post_effects.hpp"
 #include "renderer/probe_grid.hpp"
 #include "renderer/reflection_probes.hpp"
 #include "renderer/render_executor_registry.hpp"
@@ -78,6 +79,8 @@ namespace other {
     ///  it is made: the renderer's, said each frame
     opt<grid_source> grid;
     shaded_grid lit_grid;
+    /// how the lit picture is finished: the scene's Post Effects, or as it stands here
+    post_settings post;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;

@@ -32,6 +32,7 @@
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/post_effects_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
@@ -2767,6 +2768,28 @@ namespace other {
         .intensity = std::max(probe.intensity, 0.f),
         .asked = probe.captures,
       });
+    });
+
+    /// the first Post Effects that is switched on says how the picture is finished
+    storage->registry.view<object_handle, post_effects_component>().each([&](const object_handle& handle, const post_effects_component& post) {
+      if (data.post.from_scene || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      data.post = post_settings{
+        .from_scene = true,
+        .exposure = std::max(post.exposure, 0.f),
+        .curve = post.tone_curve <= static_cast<uint32_t>(tone_curve::NONE) ? static_cast<tone_curve>(post.tone_curve) : tone_curve::ACES,
+        .bloom = std::max(post.bloom, 0.f),
+        .bloom_threshold = std::max(post.bloom_threshold, 0.f),
+        .bloom_spread = post.bloom_spread,
+        .contrast = post.contrast,
+        .saturation = post.saturation,
+        .color_filter = post.color_filter,
+        .temperature = post.temperature,
+        .vignette = post.vignette,
+        .vignette_size = post.vignette_size,
+        .grain = post.grain,
+      };
     });
 
     /// the first grid of probes that is switched on is the scene's

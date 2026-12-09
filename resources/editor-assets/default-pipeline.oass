@@ -119,6 +119,14 @@ pipeline default-instancing {
     unscaled = true
   }
   texture tonemapped_texture flat rgba16f
+  # the bright part of the lit picture at half its size, and five levels each half the one
+  # before: the glow about what is bright, where a scene's Post Effects asks for bloom
+  texture bloom_texture {
+    type = flat
+    format = rgba16f
+    divide = 2
+    mips = 6
+  }
 
   shader voxel_clear_shader { compute = "engine://resources/voxel-clear.comp" }
   shader geometry_pass_shader {
@@ -170,6 +178,11 @@ pipeline default-instancing {
     vertex = "engine://resources/smaa-blend.vert"
     fragment = "engine://resources/smaa-blend.frag"
   }
+  shader bloom_source_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/bloom-source.frag"
+  }
+  shader bloom_down_shader { compute = "engine://resources/bloom-down.comp" }
   shader tonemap_pass_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/basic-tonemap.frag"
@@ -776,6 +789,26 @@ pipeline default-instancing {
     write scene_depth  { attach = depth }
   }
 
+  # bloom: the bright part of the lit picture, then its smaller levels. neither is begun
+  # in a scene whose Post Effects has no bloom, or with no Post Effects, or in a probe's view
+  pass bloom-source-pass {
+    type = render
+    shader = bloom_source_shader
+    run = bloom_source
+    read  composited_texture { as = "OE_lit"  at = 0 }
+    write bloom_texture { attach = color }
+  }
+
+  pass bloom-chain-pass {
+    type = compute
+    shader = bloom_down_shader
+    run = bloom_chain
+    with groups [8, 8, 1]
+    write bloom_texture { as = "OE_smaller"  at = 1 }
+  }
+
+  # the lit picture finished: bloom, exposure, the tone curve, grading and the vignette.
+  # the exposure here is a scene's with no Post Effects; one with it is drawn with its own
   pass tonemap-pass {
     type = render
     shader = tonemap_pass_shader
@@ -783,6 +816,7 @@ pipeline default-instancing {
     set OE_exposure 0.6
     set OE_gamma 2.2
     read  composited_texture { as = "OE_texture"  at = 0 }
+    read  bloom_texture      { as = "OE_bloom_texture"  at = 1 }
     write tonemapped_texture { attach = color }
   }
 
@@ -790,4 +824,5 @@ pipeline default-instancing {
   voxel-clear-pass |> voxelize-pass
   shading-pass |> world-canvas-pass |> grid-pass |> scene-overlay-pass |> transparent-pass |> transparent-composite-pass
   smaa-blend |> ui-pass
+  bloom-source-pass |> bloom-chain-pass |> tonemap-pass
 }

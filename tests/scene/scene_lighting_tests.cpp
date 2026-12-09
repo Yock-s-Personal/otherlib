@@ -16,6 +16,7 @@
 #include "renderer/renderer.hpp"
 
 #include "object/light_component.hpp"
+#include "object/post_effects_component.hpp"
 #include "object/probe_grid_component.hpp"
 #include "object/reflection_probe_component.hpp"
 #include "object/sky_component.hpp"
@@ -306,6 +307,65 @@ namespace other {
     EXPECT_EQ(data.grid->asked, 3u);
     /// nothing of it is read until the renderer has drawn it
     EXPECT_EQ(data.lit_grid.counts_made.w, 0.f);
+  }
+
+  TEST_F(scene_lighting_tests, the_first_post_effects_that_is_switched_on_says_how_the_picture_is_finished) {
+    /// one just added changes nothing: its values are those of a scene with none
+    const post_effects_component own;
+    const post_settings none;
+    EXPECT_EQ(own.exposure, none.exposure);
+    EXPECT_EQ(own.tone_curve, static_cast<uint32_t>(none.curve));
+    EXPECT_EQ(own.bloom, 0.f);
+    EXPECT_EQ(own.contrast, 1.f);
+    EXPECT_EQ(own.saturation, 1.f);
+    EXPECT_EQ(own.color_filter, glm::vec3(1.f));
+    EXPECT_EQ(own.temperature, 0.f);
+    EXPECT_EQ(own.vignette, 0.f);
+    EXPECT_EQ(own.grain, 0.f);
+
+    scene s("Post");
+    scope<asset_handler> assets = nullptr;
+    EXPECT_FALSE(s.prepare_render_data(assets).post.from_scene);
+    EXPECT_EQ(s.prepare_render_data(assets).post.exposure, 0.6f);
+
+    scene_object& off = s.create_object("Off");
+    s.add_component<post_effects_component>(&off).bloom = 2.f;
+    s.set_object_active(off.id, false);
+    EXPECT_FALSE(s.prepare_render_data(assets).post.from_scene);
+
+    scene_object& look = s.create_object("Look");
+    post_effects_component& post = s.add_component<post_effects_component>(&look);
+    post.exposure = 1.5f;
+    post.tone_curve = static_cast<uint32_t>(tone_curve::REINHARD);
+    post.bloom = 0.5f;
+    post.bloom_threshold = 2.f;
+    post.bloom_spread = 0.75f;
+    post.contrast = 1.25f;
+    post.saturation = 0.5f;
+    post.color_filter = { 1.f, 0.5f, 0.25f };
+    post.temperature = -0.5f;
+    post.vignette = 0.4f;
+    post.vignette_size = 0.25f;
+    post.grain = 0.125f;
+
+    const render_data data = s.prepare_render_data(assets);
+    ASSERT_TRUE(data.post.from_scene);
+    EXPECT_EQ(data.post.exposure, 1.5f);
+    EXPECT_EQ(data.post.curve, tone_curve::REINHARD);
+    EXPECT_EQ(data.post.bloom, 0.5f);
+    EXPECT_EQ(data.post.bloom_threshold, 2.f);
+    EXPECT_EQ(data.post.bloom_spread, 0.75f);
+    EXPECT_EQ(data.post.contrast, 1.25f);
+    EXPECT_EQ(data.post.saturation, 0.5f);
+    EXPECT_EQ(data.post.color_filter, glm::vec3(1.f, 0.5f, 0.25f));
+    EXPECT_EQ(data.post.temperature, -0.5f);
+    EXPECT_EQ(data.post.vignette, 0.4f);
+    EXPECT_EQ(data.post.vignette_size, 0.25f);
+    EXPECT_EQ(data.post.grain, 0.125f);
+
+    /// a number that is no curve is the first curve
+    post.tone_curve = 99;
+    EXPECT_EQ(s.prepare_render_data(assets).post.curve, tone_curve::ACES);
   }
 
   TEST_F(scene_lighting_tests, the_first_sky_that_is_switched_on_says_what_the_sky_is) {

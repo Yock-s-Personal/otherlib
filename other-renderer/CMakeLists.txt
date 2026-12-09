@@ -39,6 +39,7 @@ target_sources(other_renderer
       src/renderer/debug_draw.cpp
       src/renderer/reflection_probes.cpp
       src/renderer/probe_grid.cpp
+      src/renderer/post_effects.cpp
       src/renderer/view_culling.cpp
       src/renderer/shadow_cascades.cpp
       src/renderer/light_shadows.cpp

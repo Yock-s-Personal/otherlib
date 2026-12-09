@@ -529,6 +529,7 @@ namespace other {
     const probe_face probe = frame_render_data->drawing_probe;
     const std::span<const shaded_probe> lit_probes = frame_render_data->lit_probes;
     const shaded_grid& lit_grid = frame_render_data->lit_grid;
+    const post_uniforms post = post_uniforms_of(frame_render_data->post, frame_render_data->game_picture, probe.active, frames_drawn++);
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -662,6 +663,12 @@ namespace other {
             renderer_ptr->get_resource<texture>(no_cubes).bind(kNoGridCubesUnit);
             lit.set_uniform("OE_grid_counts", glm::vec4(0.f)).set_uniform("OE_grid_cubes", static_cast<int32_t>(kNoGridCubesUnit));
           }
+          /// how the picture is finished. the exposure is the scene's where it says one,
+          ///  and the one the pipeline's file set just now where it does not
+          if (frame_render_data->post.from_scene) {
+            lit.set_uniform("OE_exposure", frame_render_data->post.exposure);
+          }
+          lit.set_uniform("OE_post_bloom", post.bloom).set_uniform("OE_post_grade", post.grade).set_uniform("OE_post_filter", post.filter).set_uniform("OE_post_finish", post.finish);
           if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {
             lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));
           }
@@ -1173,6 +1180,9 @@ namespace other {
       uint32_t mips = tex_def.mip_levels;
       if (mips == 0) {
         mips = get_renderer()->rendering()->api()->full_mip_chain_count(size, tex_def.type, tex_def.depth);
+      } else if (tex_def.use_window_size && mips > 1) {
+        /// a window too small for the levels asked for has as many as it can
+        mips = std::min(mips, get_renderer()->rendering()->api()->full_mip_chain_count(size, tex_def.type, tex_def.depth));
       }
 
       resource_handle handle;
@@ -1195,6 +1205,11 @@ namespace other {
       } else if (tex_def.filters.has_value() && tex_def.wraps.has_value()) {
         handle = texture::create(get_pipeline_name(tex_def.name), tex_def.type, tex_def.format, *tex_def.filters, *tex_def.wraps,
                                  mips, tex_def.generate_mips, size.x, size.y);
+      } else if (mips > 1) {
+        /// a flat texture with levels that a pass makes: read between two of them
+        handle = texture::create(get_pipeline_name(tex_def.name), tex_def.type, tex_def.format,
+                                 tex_def.filters.value_or(std::pair{ texture::LINEAR_MIPMAP_LINEAR, texture::LINEAR }),
+                                 tex_def.wraps.value_or(std::tuple{ texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE }), mips, tex_def.generate_mips, size.x, size.y);
       } else {
         handle = texture::create(get_pipeline_name(tex_def.name), tex_def.type, tex_def.format, size.x, size.y);
       }

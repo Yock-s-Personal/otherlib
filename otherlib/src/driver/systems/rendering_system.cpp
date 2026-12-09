@@ -841,6 +841,10 @@ namespace other {
     reg.register_executor("window_sized_compute_dispatch", &detail::make_window_sized_compute_dispatch);
     reg.register_executor("voxelize", &detail::make_voxelize);
     reg.register_executor("downsample_chain", &detail::make_downsample_chain);
+    /// the bloom's two passes, the bright part of the picture and its smaller levels:
+    ///  the same work under names of their own, so that they are not begun with no bloom
+    reg.register_executor("bloom_source", &detail::make_fullscreen_quad);
+    reg.register_executor("bloom_chain", &detail::make_downsample_chain);
     reg.register_executor("debug_overlay", &detail::make_debug_overlay);
     reg.register_executor("debug_overlay_blit", &detail::make_debug_overlay_blit);
     reg.register_executor("debug_overlay_occluded", &detail::make_debug_overlay_occluded);
@@ -857,6 +861,12 @@ namespace other {
     });
     reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, true);
+    });
+    reg.register_idle_check("bloom_source", [](const render_data& data) -> bool {
+      return !draws_bloom(data.post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("bloom_chain", [](const render_data& data) -> bool {
+      return !draws_bloom(data.post, data.drawing_probe.active);
     });
     /// what lights a place can be behind the camera: the voxels are filled from everything
     ///  in their own box
@@ -1149,9 +1159,13 @@ namespace other {
         auto& r = ctx.get_renderer();
         auto& tex = r.get_resource<texture>(target);
         const uint32_t levels = tex.mip_levels;  // public field; getter optional
+        glm::ivec2 sz = tex.get_size();          // base-level size
+        /// a texture of the window's size has one level when the window is a pixel across
+        if (levels <= 1 && sz.x <= 1 && sz.y <= 1) {
+          return;
+        }
         OTHER_ASSERT(levels > 1, "downsample_chain: target of pass '{}' has <= 1 mip level", pass_name);
 
-        glm::ivec2 sz = tex.get_size();  // base-level size
         const texture::format fmt = tex.get_format();
         for (uint32_t i = 0; i + 1 < levels; ++i) {
           const glm::ivec2 dst = { std::max(1, sz.x >> 1), std::max(1, sz.y >> 1) };
@@ -1161,7 +1175,8 @@ namespace other {
           ctx.dispatch({ (dst.x + gs.x - 1) / gs.x, (dst.y + gs.y - 1) / gs.y, 1u }, shader::compute_barrier_type::SHADER_IMAGE_ACCESS);
           sz = dst;
         }
-        // if later pass samples pyramid, it needs to request TEXTURE_FETCH barrier. image-access alone doesn't order texture fetches.
+        /// what reads the levels next reads them as a texture: image access alone does not order that
+        r.rendering()->api()->memory_barrier(shader::compute_barrier_type::TEXTURE_FETCH);
       };
     }
 

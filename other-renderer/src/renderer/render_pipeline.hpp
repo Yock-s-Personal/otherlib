@@ -203,6 +203,8 @@ namespace other {
     ///  before there were probes has none, and none is drawn for it
     bool makes_probe_light = false;
     bool makes_grid_light = false;
+    /// how many times a view was drawn: the film grain's pattern is another each time
+    uint32_t frames_drawn = 0;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

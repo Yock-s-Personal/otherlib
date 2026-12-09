@@ -208,6 +208,34 @@ namespace other {
     EXPECT_EQ(readers, 4u);
   }
 
+  /// bloom is the bright part of the lit picture at half size, five smaller levels, and
+  ///  a read in the tone pass. its two passes run under names of their own, which is
+  ///  what has them not begun in a scene with no bloom
+  TEST_F(pipeline_declarations_tests, bloom_is_a_picture_of_levels_two_passes_and_a_read_in_the_tone_pass) {
+    const pipeline_definition post = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto levels = std::ranges::find(post.textures, "bloom_texture", &pipeline_texture_definition::name);
+    ASSERT_NE(levels, post.textures.end());
+    EXPECT_TRUE(levels->use_window_size);
+    EXPECT_EQ(levels->divide, 2u);
+    EXPECT_EQ(levels->mip_levels, kBloomLevels);
+
+    const auto source = std::ranges::find(post.passes, "bloom-source-pass", &pipeline_pass_definition::name);
+    const auto chain = std::ranges::find(post.passes, "bloom-chain-pass", &pipeline_pass_definition::name);
+    const auto tone = std::ranges::find(post.passes, "tonemap-pass", &pipeline_pass_definition::name);
+    ASSERT_NE(source, post.passes.end());
+    ASSERT_NE(chain, post.passes.end());
+    ASSERT_NE(tone, post.passes.end());
+    EXPECT_EQ(source->executor.name, "bloom_source");
+    EXPECT_EQ(chain->executor.name, "bloom_chain");
+    ASSERT_EQ(source->outputs.size(), 1u);
+    EXPECT_EQ(source->outputs.front().resource_name, "bloom_texture");
+    ASSERT_EQ(chain->outputs.size(), 1u);
+    EXPECT_EQ(chain->outputs.front().resource_name, "bloom_texture");
+    EXPECT_TRUE(std::ranges::contains(tone->inputs, "OE_bloom_texture", &pipeline_resource_reference::uniform_name));
+    /// the exposure of a scene with no Post Effects is still the file's
+    EXPECT_TRUE(std::ranges::any_of(tone->uniforms, [](const auto& uniform) -> bool { return uniform.second.name == "OE_exposure"; }));
+  }
+
   /// the grid's probes have their faces taken by the reflection probes' pass and their
   ///  light from all round made by one of their own, which no reflection probe runs
   TEST_F(pipeline_declarations_tests, the_grids_light_is_a_cube_a_probe_made_by_one_pass) {
@@ -381,9 +409,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 33u);
-    EXPECT_EQ(declared.shaders.size(), 24u);
-    EXPECT_EQ(declared.passes.size(), 37u);
+    EXPECT_EQ(declared.textures.size(), 34u);
+    EXPECT_EQ(declared.shaders.size(), 26u);
+    EXPECT_EQ(declared.passes.size(), 39u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -397,10 +425,10 @@ namespace other {
 
     /// what it leaves unsaid is what the renderer has for it. the textures with levels are
     ///  the sky's light and the probes', a level a roughness and each written by a pass of
-    ///  its own, and the faces a probe's light is summed from
+    ///  its own, the faces a probe's light is summed from, and the bloom's picture
     for (const pipeline_texture_definition& texture : declared.textures) {
-      const uint32_t levels = texture.name == "sky_cube" || texture.name == "probe_cubes" ? 6u : texture.name == "probe_capture" ? 9u :
-                                                                                                                                   1u;
+      const uint32_t levels = texture.name == "sky_cube" || texture.name == "probe_cubes" || texture.name == "bloom_texture" ? 6u : texture.name == "probe_capture" ? 9u :
+                                                                                                                                                                      1u;
       EXPECT_EQ(texture.mip_levels, levels) << texture.name;
       EXPECT_FALSE(texture.generate_mips) << texture.name;
       EXPECT_EQ(texture.tag, resource_tag::none()) << texture.name;
@@ -549,7 +577,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 32);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 33);
   }
 
   TEST_F(pipeline_declarations_tests, a_texture_of_the_window_says_what_its_size_is_divided_by) {
@@ -577,7 +605,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 36);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 38);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

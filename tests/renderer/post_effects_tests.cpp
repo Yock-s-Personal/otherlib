@@ -39,6 +39,45 @@ namespace other {
     EXPECT_EQ(told.exposure, glm::vec4(0.f));
   }
 
+  TEST_F(post_effects_tests, what_moved_is_spread_in_the_games_own_picture_only_and_no_further_than_the_most) {
+    post_settings post;
+    post.from_scene = true;
+    /// a scene that says none has none: nothing is kept or drawn for it
+    EXPECT_FALSE(draws_motion(post, true, false));
+    EXPECT_FALSE(keeps_motion(post, {}));
+    EXPECT_EQ(motion_uniforms_of(post, true, false), glm::vec4(0.f));
+
+    post.motion_blur = 0.5f;
+    EXPECT_TRUE(draws_motion(post, true, false));
+    /// not the Scene view or a camera's own target, and not a probe's view
+    EXPECT_FALSE(draws_motion(post, false, false));
+    EXPECT_FALSE(draws_motion(post, true, true));
+    EXPECT_EQ(motion_uniforms_of(post, false, false), glm::vec4(0.f));
+    EXPECT_EQ(motion_uniforms_of(post, true, true), glm::vec4(0.f));
+    EXPECT_TRUE(keeps_motion(post, {}));
+
+    const glm::vec4 told = motion_uniforms_of(post, true, false);
+    EXPECT_EQ(told, glm::vec4(0.5f, kMotionMostBlur, 0.f, 0.f));
+    /// a shutter open half the frame, about its middle: a quarter of the way to each side
+    EXPECT_FLOAT_EQ(motion_spread(told, 40.f), 10.f);
+    EXPECT_EQ(motion_spread(told, 0.f), 0.f);
+    EXPECT_EQ(motion_spread(told, 10000.f), kMotionMostBlur);
+
+    /// more than a whole frame is a whole frame
+    post.motion_blur = 3.f;
+    EXPECT_EQ(motion_uniforms_of(post, true, false).x, 1.f);
+
+    /// a box that asks in a scene that does not: what moved is kept for a camera in it
+    post.motion_blur = 0.f;
+    std::array<post_volume, 2> boxes;
+    boxes[0].has_fog = true;
+    boxes[0].post.motion_blur = 1.f;
+    boxes[1].has_post = true;
+    EXPECT_FALSE(keeps_motion(post, boxes));
+    boxes[1].post.motion_blur = 0.25f;
+    EXPECT_TRUE(keeps_motion(post, boxes));
+  }
+
   TEST_F(post_effects_tests, an_exposure_is_taken_from_the_picture_where_a_scene_asks_and_never_for_a_probe) {
     post_settings post;
     post.from_scene = true;
@@ -221,6 +260,7 @@ namespace other {
     boxes[0].post.exposure_min = 0.5f;
     boxes[0].post.exposure_max = 8.f;
     boxes[0].post.exposure_speed = 6.f;
+    boxes[0].post.motion_blur = 1.f;
     /// a box with no Post Effects of its own changes none
     boxes[1].half_size = glm::vec3(100.f);
     boxes[1].has_fog = true;
@@ -246,6 +286,7 @@ namespace other {
     EXPECT_FLOAT_EQ(entering.exposure_min, 0.2f);
     EXPECT_FLOAT_EQ(entering.exposure_max, 5.f);
     EXPECT_FLOAT_EQ(entering.exposure_speed, 3.f);
+    EXPECT_FLOAT_EQ(entering.motion_blur, 0.25f);
     EXPECT_EQ(entering.curve, tone_curve::ACES);
     EXPECT_EQ(post_at(scene, boxes, { 3.f, 0.f, 0.f }).curve, tone_curve::NONE);
 

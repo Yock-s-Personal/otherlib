@@ -7,10 +7,16 @@ layout (location = 2) out vec4 OE_gbuff_position;
 layout (location = 3) out float OE_gbuff_depth;
 /// rgb is the light the surface gives off; a is how much of the light from all round reaches it
 layout (location = 4) out vec4 OE_gbuff_emissive;
+/// rg is how far across the picture the pixel moved in the frame, 1 the picture's width
+/// and its height. a is 2 wherever something is drawn, which a cleared pixel never holds:
+/// the sky has no pixel of its own in these targets, and by this a pass knows it
+layout (location = 5) out vec4 OE_gbuff_moved;
 
 in vec3 world_normal;
 in vec3 world_tangent;
 in vec3 world_position;
+in vec4 clip_now;
+in vec4 clip_before;
 flat in int OE_instance_flags;
 
 void main() {
@@ -47,6 +53,13 @@ void main() {
   /// already treats .a as a scalar shading factor)
   OE_gbuff_albedo.a = rough_metal.x;
   OE_gbuff_depth = gl_FragCoord.z;
+  /// what was behind the camera the frame before has no place in the picture to have
+  /// moved from
+  vec2 moved = vec2(0.0);
+  if (clip_now.w > 0.0 && clip_before.w > 0.0) {
+    moved = (clip_now.xy / clip_now.w - clip_before.xy / clip_before.w) * 0.5;
+  }
+  OE_gbuff_moved = vec4(moved, 0.0, 2.0);
   /// an unlit surface takes no light: the shading pass is told so by an occlusion under 0,
   /// and is handed the surface's colour with what it gives off
   OE_gbuff_emissive = material_unlit() ? vec4(base_color.rgb + material_emission(), -1.0) : vec4(material_emission(), material_occlusion());

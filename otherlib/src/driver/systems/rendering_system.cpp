@@ -62,6 +62,8 @@ namespace other {
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_palette_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_instance_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
+    void upload_instance_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
+    void upload_palette_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
 
     inline void no_op_upload_per_frame(render_pipeline&, const render_data&, resource_handle) {}
 
@@ -826,6 +828,8 @@ namespace other {
     /// no material producer here: the frame's materials are packed against the owning
     ///  pipeline's declared layout, in render_pipeline::upload_frame_materials
     reg.register_per_frame(resource_tag(resource_tag::kInstanceTag), &detail::upload_instance_buffer_per_frame);
+    reg.register_per_frame(resource_tag(resource_tag::kInstanceBeforeTag), &detail::upload_instance_before_buffer_per_frame);
+    reg.register_per_frame(resource_tag(resource_tag::kPaletteBeforeTag), &detail::upload_palette_before_buffer_per_frame);
   }
 
   void rendering_system::register_builtin_render_executors() {
@@ -849,6 +853,10 @@ namespace other {
     ///  again, not begun for a camera with no lens or a scene that sets its exposure
     reg.register_executor("depth_of_field", &detail::make_fullscreen_quad);
     reg.register_executor("auto_exposure", &detail::make_compute_dispatch);
+    /// what moved, spread along its way: the fastest movement about each place, then
+    ///  the blur. neither is begun in a view with no motion blur
+    reg.register_executor("motion_tiles", &detail::make_fullscreen_quad);
+    reg.register_executor("motion_blur", &detail::make_fullscreen_quad);
     reg.register_executor("debug_overlay", &detail::make_debug_overlay);
     reg.register_executor("debug_overlay_blit", &detail::make_debug_overlay_blit);
     reg.register_executor("debug_overlay_occluded", &detail::make_debug_overlay_occluded);
@@ -877,6 +885,12 @@ namespace other {
     });
     reg.register_idle_check("auto_exposure", [](const render_data& data) -> bool {
       return !meters_exposure(data.view_post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("motion_tiles", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || !draws_motion(data.view_post, data.game_picture, data.drawing_probe.active);
+    });
+    reg.register_idle_check("motion_blur", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || !draws_motion(data.view_post, data.game_picture, data.drawing_probe.active);
     });
     /// what lights a place can be behind the camera: the voxels are filled from everything
     ///  in their own box
@@ -1478,6 +1492,39 @@ namespace other {
         return;
       }
       r.upload_to_handle(h, d.instances.data(), d.instances.size() * sizeof(gpu::instance));
+    }
+
+    void upload_instance_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      /// a frame nothing is blurred in sends one matrix: the block has its buffer and no
+      ///  shader reads it
+      static const glm::mat4 kStill{ 1.f };
+      if (d.instances.empty() || !keeps_motion(d.post, d.volumes)) {
+        r.upload_to_handle(h, &kStill, sizeof(glm::mat4));
+        return;
+      }
+      if (d.instances_before.size() == d.instances.size()) {
+        r.upload_to_handle(h, d.instances_before.data(), d.instances_before.size() * sizeof(glm::mat4));
+        return;
+      }
+      /// an instance with none has not moved
+      ostd::frame_vector<glm::mat4> whole;
+      whole.reserve(d.instances.size());
+      for (size_t at = 0; at < d.instances.size(); ++at) {
+        whole.push_back(at < d.instances_before.size() ? d.instances_before[at] : d.instances[at].model);
+      }
+      r.upload_to_handle(h, whole.data(), whole.size() * sizeof(glm::mat4));
+    }
+
+    void upload_palette_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      static const glm::mat4 kNoPose{ 1.f };
+      if (d.palettes.empty() || !keeps_motion(d.post, d.volumes)) {
+        r.upload_to_handle(h, &kNoPose, sizeof(glm::mat4));
+        return;
+      }
+      /// poses with none of the frame before have not moved: this frame's stand for them
+      const bool kept = d.palettes_before.size() == d.palettes.size();
+      const ostd::frame_vector<glm::mat4>& sent = kept ? d.palettes_before : d.palettes;
+      r.upload_to_handle(h, sent.data(), sent.size() * sizeof(glm::mat4));
     }
 
   }  // namespace detail

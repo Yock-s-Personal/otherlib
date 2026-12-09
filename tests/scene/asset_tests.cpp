@@ -30,6 +30,7 @@
 #include "renderer/renderer_backend.hpp"
 
 #include "object/animation_component.hpp"
+#include "object/post_effects_component.hpp"
 #include "object/render_component.hpp"
 #include "scene/scene.hpp"
 
@@ -2067,6 +2068,79 @@ worker_count = {}
     for (const natural_t paint : paints) {
       EXPECT_TRUE(drawn_with.contains(backend->get_material(handler->get_asset_hash(paint))));
     }
+
+    handler = nullptr;
+  }
+
+  /// how far a thing moved: a frame carries where each instance was the frame before, at
+  ///  the instance's own place, once a Post Effects of the scene asks for motion blur
+  TEST_F(animation_draw_tests, a_frame_says_where_each_thing_was_the_frame_before_once_a_scene_asks) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const made_mesh one = make_triangles(1);
+    const natural_t mesh_id = handler->add_model_source_asset("leaf", one.vertices, one.indices);
+    ASSERT_NE(mesh_id, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(mesh_id); });
+
+    scene s("Moving Scene");
+    scene_object& still = s.create_object("Still");
+    scene_object& mover = s.create_object("Mover");
+    for (scene_object* obj : { &still, &mover }) {
+      render_component render = {};
+      render.model_asset_id = mesh_id;
+      s.add_component<render_component>(obj, std::move(render));
+    }
+    s.set_transform(still.id, transform(glm::vec3(0.f, 5.f, 0.f)));
+    s.set_transform(mover.id, transform(glm::vec3(1.f, 0.f, 0.f)));
+    const auto place_of = [](const render_data& data, const std::span<const glm::mat4> matrices, const float height) -> glm::vec3 {
+      for (size_t at = 0; at < data.instances.size(); ++at) {
+        if (data.instances[at].model[3].y == height) {
+          return glm::vec3(matrices[at][3]);
+        }
+      }
+      ADD_FAILURE() << "no instance at height " << height;
+      return glm::vec3(0.f);
+    };
+
+    /// no Post Effects asks: nothing is kept of the frame before
+    EXPECT_TRUE(s.prepare_render_data(handler).instances_before.empty());
+
+    scene_object& finish = s.create_object("Post");
+    post_effects_component& post = s.add_component<post_effects_component>(&finish);
+    post.motion_blur = 0.5f;
+
+    /// the first frame that asks: nothing has moved
+    const render_data first = s.prepare_render_data(handler);
+    ASSERT_EQ(first.instances.size(), 2u);
+    ASSERT_EQ(first.instances_before.size(), 2u);
+    EXPECT_EQ(place_of(first, first.instances_before, 0.f), glm::vec3(1.f, 0.f, 0.f));
+
+    s.set_transform(mover.id, transform(glm::vec3(4.f, 0.f, 0.f)));
+    const render_data second = s.prepare_render_data(handler);
+    ASSERT_EQ(second.instances_before.size(), 2u);
+    EXPECT_EQ(place_of(second, second.instances_before, 0.f), glm::vec3(1.f, 0.f, 0.f));
+    EXPECT_EQ(place_of(second, second.instances_before, 5.f), glm::vec3(0.f, 5.f, 0.f));
+
+    /// it stands: the frame before it was where it is
+    const render_data third = s.prepare_render_data(handler);
+    EXPECT_EQ(place_of(third, third.instances_before, 0.f), glm::vec3(4.f, 0.f, 0.f));
+
+    /// hidden for a frame and shown somewhere else: it was not drawn the frame before,
+    ///  so it has not moved, and is not blurred across the picture
+    s.get_component<render_component>(&mover)->visible = false;
+    EXPECT_EQ(s.prepare_render_data(handler).instances.size(), 1u);
+    s.get_component<render_component>(&mover)->visible = true;
+    s.set_transform(mover.id, transform(glm::vec3(-9.f, 0.f, 0.f)));
+    const render_data shown = s.prepare_render_data(handler);
+    EXPECT_EQ(place_of(shown, shown.instances_before, 0.f), glm::vec3(-9.f, 0.f, 0.f));
 
     handler = nullptr;
   }

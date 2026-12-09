@@ -548,6 +548,19 @@ namespace other {
     const camera* lens = frame_render_data->primary_camera;
     const glm::vec4 focus = lens != nullptr ? focus_uniforms_of(lens->defocus_angle, lens->focus_dist, lens->fov, probe.active) : glm::vec4(0.f);
     const fog_uniforms fog = fog_uniforms_of(frame_render_data->view_fog);
+    /// what moved: the camera's own part of it is this view's camera matrix of the frame
+    ///  before, kept a place a view. a view first drawn so, or not for a while, has not moved
+    glm::vec4 motion = frame_render_data->primary_camera != nullptr ? motion_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active) : glm::vec4(0.f);
+    glm::mat4 view_before{ 1.f };
+    if (motion.x > 0.f) {
+      const uint32_t view = std::min(frame_render_data->view_index, kExposureViews - 1);
+      const auto now = std::chrono::steady_clock::now();
+      const gpu::camera_data seen_by = frame_render_data->primary_camera->to_gpu_data();
+      const glm::mat4 view_now = seen_by.projection_matrix * seen_by.view_matrix;
+      const opt<view_kept>& kept = views_before[view];
+      view_before = kept.has_value() && std::chrono::duration<float>(now - kept->taken).count() < kMotionViewKept ? kept->matrix : view_now;
+      views_before[view] = view_kept{ .matrix = view_now, .taken = now };
+    }
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -689,6 +702,10 @@ namespace other {
           lit.set_uniform("OE_post_bloom", post.bloom).set_uniform("OE_post_grade", post.grade).set_uniform("OE_post_filter", post.filter).set_uniform("OE_post_finish", post.finish);
           lit.set_uniform("OE_post_exposure", post.exposure).set_uniform("OE_post_exposure_range", post.exposure_range).set_uniform("OE_post_focus", focus);
           lit.set_uniform("OE_fog_color", fog.color).set_uniform("OE_fog_shape", fog.shape).set_uniform("OE_fog_more", fog.more);
+          lit.set_uniform("OE_post_motion", motion);
+          if (motion.x > 0.f) {
+            lit.set_uniform("OE_view_before", view_before);
+          }
           if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {
             lit.set_uniform("OE_probe_face", static_cast<int32_t>(probe.face)).set_uniform("OE_probe_slot", static_cast<int32_t>(probe.slot));
           }

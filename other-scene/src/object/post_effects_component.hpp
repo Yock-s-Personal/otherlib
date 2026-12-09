@@ -36,6 +36,7 @@ namespace other {
     float exposure_min = 0.1f;
     float exposure_max = 4.f;
     float exposure_speed = 2.f;
+    float motion_blur = 0.f;
   };
 
 }  // namespace other
@@ -73,6 +74,8 @@ OTHER_REFLECT(
   field(exposure_max, other::attr::serializable("Exposure Max"), other::attr::clamp<float>(0.001f, 64.0f),
         other::attr::tooltip("The most the exposure taken from the picture may be: how far a dark place is brightened.")),
   field(exposure_speed, other::attr::serializable("Exposure Speed"), other::attr::clamp<float>(0.0f, 60.0f),
-        other::attr::tooltip("How fast the exposure follows the picture. At 2 it has closed most of a change in half a second.")))
+        other::attr::tooltip("How fast the exposure follows the picture. At 2 it has closed most of a change in half a second.")),
+  field(motion_blur, other::attr::serializable("Motion Blur"), other::attr::clamp<float>(0.0f, 1.0f),
+        other::attr::tooltip("How much of what moved in a frame is spread along its way: the share of the frame a camera's shutter is open. At 0 there is none and it costs nothing; 0.5 is a film camera's. In the game's picture only, not in the Scene view.")))
 
 #endif  // OTHER_SCENE_OBJECT_POST_EFFECTS_COMPONENT_HPP

@@ -2496,7 +2496,12 @@ namespace other {
         uint32_t draw = 0;
         gpu::instance drawn;
         instance_bound bound;
+        glm::mat4 before{ 1.f };
       };
+      /// how far things moved is kept only while a Post Effects of the scene asks for it
+      bool keeps_moves = false;
+      storage->registry.view<post_effects_component>().each([&keeps_moves](const post_effects_component& post) { keeps_moves = keeps_moves || post.motion_blur > 0.f; });
+      const uint64_t frame = ++storage->frames_prepared;
       ostd::frame_vector<met_instance> met;
       /// where each draw's material is in the frame's list
       ostd::frame_vector<int32_t> material_places;
@@ -2619,6 +2624,13 @@ namespace other {
         const glm::mat4 world_transform = get_world_transform(handle.id);
         /// its three axes as a box's edges: a negative volume is a mirrored object
         const bool mirrored = glm::dot(glm::cross(glm::vec3(world_transform[0]), glm::vec3(world_transform[1])), glm::vec3(world_transform[2])) < 0.f;
+        /// where it was the frame before: one not drawn then has not moved
+        const bool drawn_before = keeps_moves && render.before.frame + 1 == frame;
+        const glm::mat4 world_before = drawn_before ? render.before.world : world_transform;
+        if (keeps_moves) {
+          render.before.frame = frame;
+          render.before.world = world_transform;
+        }
         /// where its pose is in the frame's palettes, once it has been put there
         glm::ivec4 bone_range{ 0 };
         /// and where the pose has moved its rigged parts to, for all of them
@@ -2687,6 +2699,14 @@ namespace other {
               bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
               const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
               data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+              if (keeps_moves) {
+                /// its pose of the frame before at the same places. one of another count
+                ///  of joints is another skeleton's: it has not moved
+                ostd::vector<glm::mat4>& pose_before = render.before.pose;
+                const std::span<const glm::mat4> was = drawn_before && pose_before.size() == bone_count ? std::span<const glm::mat4>{ pose_before } : kept;
+                data.palettes_before.insert(data.palettes_before.end(), was.begin(), was.end());
+                pose_before.assign(kept.begin(), kept.end());
+              }
               posed_bound = bound_in_world(posed_box(draw_model->source->source_data().skel, kept), world_transform);
             }
             place.x = bone_range.x;
@@ -2702,6 +2722,7 @@ namespace other {
             .draw = static_cast<uint32_t>(mesh_index),
             .drawn = { .model = world_transform, .tint = render.tint, .place = place },
             .bound = bound,
+            .before = world_before,
           });
         }
       });
@@ -2718,10 +2739,16 @@ namespace other {
       }
       data.instances.resize(met.size());
       data.bounds.resize(met.size());
+      if (keeps_moves) {
+        data.instances_before.resize(met.size());
+      }
       for (const met_instance& one : met) {
         const uint32_t at = next[one.draw]++;
         data.instances[at] = one.drawn;
         data.bounds[at] = one.bound;
+        if (keeps_moves) {
+          data.instances_before[at] = one.before;
+        }
       }
     }
 
@@ -2791,6 +2818,7 @@ namespace other {
         .exposure_min = post.exposure_min,
         .exposure_max = post.exposure_max,
         .exposure_speed = post.exposure_speed,
+        .motion_blur = std::clamp(post.motion_blur, 0.f, 1.f),
       };
     };
     const auto fog_of = [](const fog_component& fog) -> fog_settings {

@@ -23,6 +23,10 @@ pipeline default-instancing {
   # every instance of the frame, those of one draw side by side: its matrix, its tint, where
   # its pose is in palette_buffer and which of material_buffer's it is drawn with
   buffer instance_buffer               storage dynamic instance
+  # the two as they were the frame before, at the same places: how far a thing moved.
+  # one matrix each in a frame no view is blurred by what moved
+  buffer instance_before_buffer        storage dynamic instance_before
+  buffer palette_before_buffer         storage dynamic palette_before
   # what the view that is being drawn draws of them: for each thing a pass is tested against
   # (the camera, the sun's shadow map, the voxels' box), each draw's instances that are in it
   buffer visible_buffer                storage dynamic visible
@@ -39,6 +43,9 @@ pipeline default-instancing {
   # the light a surface gives off of itself, and in alpha how much of the sky's light its
   # material lets reach it
   texture emissive_texture flat rgba16f
+  # how far across the picture each pixel moved in the frame, and in its fourth number
+  # that something was drawn there: the sky has no pixel of its own in these targets
+  texture velocity_texture flat rgba16f
   # real depth attachment written by the geometry pass and shared by the in-scene overlay passes
   texture scene_depth      flat depthf
 
@@ -195,6 +202,23 @@ pipeline default-instancing {
     fragment = "engine://resources/depth-of-field.frag"
   }
   shader auto_exposure_shader { compute = "engine://resources/auto-exposure.comp" }
+  # the fastest movement in each square of 16 pixels, in pixels a frame
+  texture velocity_tiles {
+    type = flat
+    format = rgba16f
+    divide = 16
+  }
+  # the lit picture with what moved spread along its way, the depth of field in it: made
+  # only in a view with motion blur, and taken then in place of the lit picture
+  texture moved_texture flat rgba16f
+  shader motion_tiles_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/motion-tiles.frag"
+  }
+  shader motion_blur_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/motion-blur.frag"
+  }
   shader bloom_source_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/bloom-source.frag"
@@ -224,9 +248,10 @@ pipeline default-instancing {
     vertex = "engine://resources/game-ui.vert"
     fragment = "engine://resources/game-ui.frag"
   }
-  # forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
+  # the forward transparent pass's vertex stage is the geometry pass's without how far
+  # a thing moved: glass has no pixel of its own in that target
   shader forward_transparent_shader {
-    vertex = "engine://resources/basic-instancing-gbuffer.vert"
+    vertex = "engine://resources/basic-instancing-forward.vert"
     fragment = "engine://resources/basic-forward-transparent.frag"
   }
   shader transparent_composite_shader {
@@ -271,6 +296,10 @@ pipeline default-instancing {
   binding simulation_environment per-frame uniform 128
   binding palette                per-frame storage
   binding instance               per-frame storage
+  # where each instance and each pose was the frame before. the geometry pass's vertex
+  # stage declares both blocks, so a pass that draws with it reads both
+  binding instance_before        per-frame storage
+  binding palette_before         per-frame storage
   # a pass that draws the scene and binds this draws only what is in its view. without it the
   # pass draws every instance
   binding visible                per-frame storage
@@ -300,17 +329,22 @@ pipeline default-instancing {
     bind material { at = 2 }
     bind camera   { at = 3 }
     bind palette  { at = 4 }
+    bind instance_before { at = 5 }
+    bind palette_before  { at = 6 }
     bind visible  { at = 7 }
     read  instance_buffer  { at = 0 }
     read  material_buffer  { at = 2 }
     read  camera_buffer    { at = 3 }
     read  palette_buffer   { at = 4 }
+    read  instance_before_buffer { at = 5 }
+    read  palette_before_buffer  { at = 6 }
     read  visible_buffer   { at = 7 }
     write color_texture    { attach = color }
     write normal_texture   { attach = color }
     write position_texture { attach = color }
     write depth_texture    { attach = color }
     write emissive_texture { attach = color }
+    write velocity_texture { attach = color }
     write scene_depth      { attach = depth }
   }
 
@@ -817,8 +851,34 @@ pipeline default-instancing {
     run = depth_of_field
     read  composited_texture { as = "OE_lit"    at = 0 }
     read  depth_texture      { as = "OE_depth"  at = 1 }
+    read  velocity_texture   { as = "OE_drawn"  at = 2 }
     read  camera_buffer      { at = 0 }
     write focused_texture { attach = color }
+  }
+
+  # motion blur (a Post Effects' Motion Blur): the fastest movement about each place, then
+  # the lit picture spread along it, the depth of field already in it. neither is begun
+  # with no motion blur, in a view that is not the game's own picture, or in a probe's
+  pass motion-tiles-pass {
+    type = render
+    shader = motion_tiles_shader
+    run = motion_tiles
+    read  velocity_texture { as = "OE_moved"  at = 0 }
+    read  camera_buffer    { at = 0 }
+    write velocity_tiles { attach = color }
+  }
+
+  pass motion-blur-pass {
+    type = render
+    shader = motion_blur_shader
+    run = motion_blur
+    read  composited_texture { as = "OE_lit"      at = 0 }
+    read  focused_texture    { as = "OE_focused"  at = 1 }
+    read  velocity_texture   { as = "OE_moved"    at = 2 }
+    read  velocity_tiles     { as = "OE_tiles"    at = 3 }
+    read  depth_texture      { as = "OE_depth"    at = 4 }
+    read  camera_buffer      { at = 0 }
+    write moved_texture { attach = color }
   }
 
   # an exposure taken from the picture: how bright a view's lit picture is, and the
@@ -844,6 +904,7 @@ pipeline default-instancing {
     run = bloom_source
     read  composited_texture { as = "OE_lit"      at = 0 }
     read  focused_texture    { as = "OE_focused"  at = 1 }
+    read  moved_texture      { as = "OE_moved"    at = 2 }
     write bloom_texture { attach = color }
   }
 
@@ -867,6 +928,7 @@ pipeline default-instancing {
     read  bloom_texture      { as = "OE_bloom_texture"  at = 1 }
     read  focused_texture    { as = "OE_focused_texture"  at = 2 }
     read  exposure_texture   { as = "OE_exposure_texture"  at = 3 }
+    read  moved_texture      { as = "OE_moved_texture"  at = 4 }
     write tonemapped_texture { attach = color }
   }
 

@@ -55,6 +55,16 @@ namespace other {
       ostd::vector<const material*> part_materials;
     };
     resolved_draw resolved;
+
+    /// where it was drawn the frame before and, posed, its bone matrices then: how the
+    ///  picture's data knows how far it moved. frame: which of the scene's frames that
+    ///  was. kept only while a Post Effects of the scene asks for what moved
+    struct drawn_before {
+      uint64_t frame = 0;
+      glm::mat4 world{ 1.f };
+      ostd::vector<glm::mat4> pose;
+    };
+    drawn_before before;
   };
 
   struct render_component_lua_proxy {

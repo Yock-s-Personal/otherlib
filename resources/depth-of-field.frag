@@ -24,7 +24,16 @@ const int OE_FOCUS_TAPS = 48;
 /// the turn from one place to the next that never lines them up
 const float OE_FOCUS_TURN = 2.39996323;
 
+/// the geometry pass's sixth target, whose fourth number says something was drawn at a
+/// pixel
+uniform sampler2D OE_drawn;
+
 float oe_far_off(ivec2 pixel) {
+  /// the sky has no depth of its own: its pixels hold what the target was cleared to,
+  /// which read as a depth is a hand from the lens. it is as far as anything can be
+  if (texelFetch(OE_drawn, pixel, 0).a < 1.5) {
+    return 1.0e6;
+  }
   return -oe_view_depth(texelFetch(OE_depth, pixel, 0).r);
 }
 

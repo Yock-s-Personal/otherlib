@@ -18,6 +18,10 @@ uniform vec4 OE_post_finish;
 /// picture where the camera has one: OE_post_focus says so
 uniform sampler2D OE_focused_texture;
 uniform vec4 OE_post_focus;
+/// the lit picture with what moved spread along its way (motion-blur.frag), the depth of
+/// field already in it: taken in its place where the view has motion blur
+uniform sampler2D OE_moved_texture;
+uniform vec4 OE_post_motion;
 /// each view's exposure as its own picture asks for it (auto-exposure.comp), read in
 /// place of the scene's where the scene asks: how far toward it, and the view's place
 uniform sampler2D OE_exposure_texture;
@@ -51,7 +55,9 @@ void main() {
   ///  zero up: fed a negative they give back a bright colour, which is how one such fault
   ///  came to look like bands of red and green. it is shown as the black it is
   vec3 hdr = get_color(frag_tex_coords);
-  if (OE_post_focus.y > 0.0) {
+  if (OE_post_motion.x > 0.0) {
+    hdr = textureLod(OE_moved_texture, frag_tex_coords, 0.0).rgb;
+  } else if (OE_post_focus.y > 0.0) {
     hdr = oe_focused(OE_focused_texture, hdr, frag_tex_coords);
   }
   hdr = max(hdr, vec3(0.0));

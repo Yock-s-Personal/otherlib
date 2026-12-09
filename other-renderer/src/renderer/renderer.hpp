@@ -109,6 +109,11 @@ namespace other {
     /// every posed object's bone matrices, one object after another, once each however many
     ///  draws it is in. an instance says where its own are
     ostd::frame_vector<glm::mat4> palettes;
+    /// where each instance was the frame before, at its place in the list, and each
+    ///  posed object's bone matrices of that frame at the places of this frame's.
+    ///  shorter than those when the last have none: what has none has not moved
+    ostd::frame_vector<glm::mat4> instances_before;
+    ostd::frame_vector<glm::mat4> palettes_before;
 
     /// where a material is in the frame's list, put there now if it is not in it. what an
     ///  instance drawn with it has as its place.z

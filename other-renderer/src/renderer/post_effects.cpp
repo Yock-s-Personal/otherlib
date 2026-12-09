@@ -66,6 +66,29 @@ namespace other {
     made.exposure_range = { least, std::max(post.exposure_max, least), 0.f, 0.f };
   }
 
+  bool draws_motion(const post_settings& post, const bool game_picture, const bool probe_view) {
+    return post.motion_blur > 0.f && game_picture && !probe_view;
+  }
+
+  bool keeps_motion(const post_settings& scene, const std::span<const post_volume> volumes) {
+    if (scene.motion_blur > 0.f) {
+      return true;
+    }
+    return std::ranges::any_of(volumes, [](const post_volume& volume) -> bool { return volume.has_post && volume.post.motion_blur > 0.f; });
+  }
+
+  glm::vec4 motion_uniforms_of(const post_settings& post, const bool game_picture, const bool probe_view) {
+    if (!draws_motion(post, game_picture, probe_view)) {
+      return glm::vec4(0.f);
+    }
+    return { std::clamp(post.motion_blur, 0.f, 1.f), kMotionMostBlur, 0.f, 0.f };
+  }
+
+  float motion_spread(const glm::vec4& motion, const float pixels) {
+    /// the shutter is open about the middle of the frame: half the way to each side
+    return std::min(std::max(pixels, 0.f) * motion.x * 0.5f, motion.y);
+  }
+
   bool draws_focus(const float defocus_angle, const bool probe_view) {
     return defocus_angle > 0.f && !probe_view;
   }
@@ -123,6 +146,7 @@ namespace other {
       mixed.exposure_min = glm::mix(mixed.exposure_min, to.exposure_min, by);
       mixed.exposure_max = glm::mix(mixed.exposure_max, to.exposure_max, by);
       mixed.exposure_speed = glm::mix(mixed.exposure_speed, to.exposure_speed, by);
+      mixed.motion_blur = glm::mix(mixed.motion_blur, to.motion_blur, by);
     }
     return mixed;
   }

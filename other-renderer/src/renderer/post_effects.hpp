@@ -4,7 +4,8 @@
  * grading, vignette and grain. a scene says them (the Post Effects component); this is
  * what a frame carries of them and what the shaders are told. and the scene's fog, and
  * the boxes in which a camera has other values of either than the scene's. and a camera's
- * focus, and an exposure taken from the picture itself
+ * focus, and an exposure taken from the picture itself. and what moved in a frame
+ * spread along its way
  **/
 #ifndef OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
 #define OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
@@ -36,6 +37,13 @@ namespace other {
   /// the most a thing out of focus is spread to each side, as a share of the picture's
   ///  height: what bounds the cost of it, and keeps a thing against the lens a thing
   constexpr float kFocusMostSpread = 0.016f;
+  /// the most a moving thing is spread along its way to each side, in the picture's
+  ///  pixels: two of the squares the fastest movement is kept in, which is as far as
+  ///  the blur's pass looks for one
+  constexpr float kMotionMostBlur = 32.f;
+  /// how many seconds a view's camera matrix of the frame before stays that: a view not
+  ///  drawn for longer has not moved
+  constexpr float kMotionViewKept = 0.25f;
 
   struct post_settings {
     /// the scene says them. without that the exposure is the pipeline's file's, and the
@@ -68,6 +76,9 @@ namespace other {
     /// how fast it follows the picture: about how many times a second it closes most of
     ///  what is left
     float exposure_speed = 2.f;
+    /// the share of a frame the camera's shutter is open: how much of what moved in the
+    ///  frame is spread along its way. 0: none, and nothing is kept or drawn for it
+    float motion_blur = 0.f;
   };
 
   /// what the shaders are given of them, for one view
@@ -176,6 +187,19 @@ namespace other {
   ///  volume's fog comes in, or the scene's goes out, in its own colour and shape
   fog_settings fog_at(const fog_settings& scene, std::span<const post_volume> volumes, const glm::vec3& eye);
   fog_uniforms fog_uniforms_of(const fog_settings& fog);
+
+  /// whether a view's picture is blurred by what moved in it: the game's own picture
+  ///  only, and not a probe's view
+  bool draws_motion(const post_settings& post, bool game_picture, bool probe_view);
+  /// whether any view of a frame may be: what the instances and poses of the frame
+  ///  before are sent to the graphics card for
+  bool keeps_motion(const post_settings& scene, std::span<const post_volume> volumes);
+  /// what the shaders are given of it: the share of the frame's movement that is
+  ///  spread, and the most pixels to each side. all 0 with none
+  glm::vec4 motion_uniforms_of(const post_settings& post, bool game_picture, bool probe_view);
+  /// how many pixels to each side a thing that moved so many in the frame is spread:
+  ///  what the shader does with the values above
+  float motion_spread(const glm::vec4& motion, float pixels);
 
 }  // namespace other
 

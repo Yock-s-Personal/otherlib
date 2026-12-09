@@ -15,6 +15,10 @@ uniform vec4 OE_post_bloom;
 /// bright thing out of focus glows as the disc it is drawn as
 uniform sampler2D OE_focused;
 uniform vec4 OE_post_focus;
+/// the lit picture with what moved spread along its way, the depth of field already in
+/// it: taken in its place where the view has motion blur
+uniform sampler2D OE_moved;
+uniform vec4 OE_post_motion;
 
 /// how much of a colour is over the threshold, eased in from under it: a place that
 /// passes it as the camera moves comes alight and does not snap alight
@@ -35,9 +39,14 @@ void main() {
   float weights = 0.0;
   for (int corner = 0; corner < 4; ++corner) {
     vec2 at = frag_tex_coords + (vec2(float(corner & 1), float(corner >> 1)) * 2.0 - 1.0) * texel;
-    vec3 seen = textureLod(OE_lit, at, 0.0).rgb;
-    if (OE_post_focus.y > 0.0) {
-      seen = oe_focused(OE_focused, seen, at);
+    vec3 seen = vec3(0.0);
+    if (OE_post_motion.x > 0.0) {
+      seen = textureLod(OE_moved, at, 0.0).rgb;
+    } else {
+      seen = textureLod(OE_lit, at, 0.0).rgb;
+      if (OE_post_focus.y > 0.0) {
+        seen = oe_focused(OE_focused, seen, at);
+      }
     }
     seen = max(seen, vec3(0.0));
     /// a number that is none would be in every level made from this one

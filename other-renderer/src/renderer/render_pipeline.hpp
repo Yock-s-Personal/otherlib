@@ -210,6 +210,13 @@ namespace other {
     /// when each view's exposure was last taken from its picture: how long ago says how
     ///  far it goes this time. none for a view it was never taken for
     std::array<opt<std::chrono::steady_clock::time_point>, kExposureViews> exposure_taken;
+    /// each view's camera matrix (its projection by its view) as it was last drawn with
+    ///  motion blur, and when: what the frame after takes as where the camera was
+    struct view_kept {
+      glm::mat4 matrix{ 1.f };
+      std::chrono::steady_clock::time_point taken;
+    };
+    std::array<opt<view_kept>, kExposureViews> views_before;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

@@ -61,5 +61,9 @@ namespace Other
     /// how fast the exposure follows the picture
     [NativeField("exposure_speed")]
     public float ExposureSpeed { get => GetF32(); set => SetF32(value); }
+    /// how much of what moved in a frame is spread along its way, in the game's picture:
+    ///  the share of the frame a camera's shutter is open. 0: none
+    [NativeField("motion_blur")]
+    public float MotionBlur { get => GetF32(); set => SetF32(value); }
   }
 }

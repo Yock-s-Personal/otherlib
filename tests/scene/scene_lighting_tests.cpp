@@ -353,6 +353,7 @@ namespace other {
     post.exposure_min = 0.25f;
     post.exposure_max = 2.f;
     post.exposure_speed = 3.f;
+    post.motion_blur = 0.5f;
 
     const render_data data = s.prepare_render_data(assets);
     ASSERT_TRUE(data.post.from_scene);
@@ -372,6 +373,7 @@ namespace other {
     EXPECT_EQ(data.post.exposure_min, 0.25f);
     EXPECT_EQ(data.post.exposure_max, 2.f);
     EXPECT_EQ(data.post.exposure_speed, 3.f);
+    EXPECT_EQ(data.post.motion_blur, 0.5f);
 
     /// a number that is no curve is the first curve
     post.tone_curve = 99;

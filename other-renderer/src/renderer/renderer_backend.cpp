@@ -210,6 +210,10 @@ namespace other {
         texture::destroy_texture(fallback_flat_normal);
         fallback_flat_normal = {};
       }
+      if (fallback_cube.id != 0) {
+        texture::destroy_texture(fallback_cube);
+        fallback_cube = {};
+      }
 
       bool should_shutdown_imgui = !state_flags.forced_api_set;
       rendering_api_instance->shutdown_ui_context();
@@ -535,6 +539,17 @@ namespace other {
 
   resource_handle renderer_backend::get_fallback_texture(fallback_texture kind) {
     OTHER_ASSERT(rendering_api_instance != nullptr, "Rendering API must be loaded before fallback textures are requested.");
+
+    /// one texel a face, never read for what is in it
+    if (kind == fallback_texture::CUBE) {
+      if (fallback_cube.id == 0) {
+        const std::pair filters{ texture::filter::LINEAR, texture::filter::LINEAR };
+        const std::tuple wraps{ texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE };
+        fallback_cube = texture::create("__sampler_fallback_cube", texture::tex_type::TEXTURE_CUBE, texture::format::RGBA8, filters, wraps, 1, false, 1, 1);
+        OTHER_ASSERT(fallback_cube.id != 0, "Failed to create a cube sampler's fallback texture.");
+      }
+      return fallback_cube;
+    }
 
     resource_handle& handle = kind == fallback_texture::FLAT_NORMAL ? fallback_flat_normal : fallback_white;
     if (handle.id != 0) {

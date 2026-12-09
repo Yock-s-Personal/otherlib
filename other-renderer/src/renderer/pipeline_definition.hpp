@@ -156,9 +156,13 @@ namespace other {
   ///  some pass reads as OE_light_shadow_map. it is run once a lamp that has a map
   bool writes_light_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
 
-  /// true for the pass that makes the sky's light: the one that writes the texture some
-  ///  pass reads as OE_sky_light. it is run when the sky is another one, not each frame
+  /// true for a pass that makes the sky's light: one that writes a texture some pass reads
+  ///  as OE_sky_cube or OE_sky_round_cube. it is run when the sky is another one, not each
+  ///  frame. a file with no such pass is lit by the sky's three colours summed
   bool writes_sky_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
+  /// true when the pass reads a texture under the name
+  bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as);
 
   executor_type executor_type_from_string(const std::string_view str);
   shader::compute_barrier_type compute_barrier_type_from_string(const std::string_view str);

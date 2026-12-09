@@ -11,17 +11,18 @@ vec3 oe_environment_ambient_color(vec3 amb_col, vec3 N) {
   return mix(ground_color.rgb, amb_col, up);
 }
 
-/// the sky's light, where the pipeline makes it (OE_sky_light_made above a half): its
-/// slices and what is in them are said at OE_SKY_SMOOTHEST
-uniform sampler3D OE_sky_light;
+/// the sky's light, where the pipeline makes it (OE_sky_light_made above a half): a cube
+/// whose levels are the sky as roughness 0 to 1 mirrors it, in even steps, and a cube of
+/// the light from all round (sky-light.comp makes both)
+uniform samplerCube OE_sky_cube;
+uniform samplerCube OE_sky_round_cube;
 uniform float OE_sky_light_made;
+/// the cosine and sine of how far the sky's picture is turned
+uniform vec2 OE_sky_turn;
 
-/// a slice of it along a direction. the slice may be between two
-vec3 oe_sky_light_slice(vec3 dir, float slice) {
-  vec3 size = vec3(textureSize(OE_sky_light, 0));
-  vec2 place = oe_sky_place(dir, OE_sky_picture.y);
-  /// its first and last columns are one direction, and its rows end straight up and down
-  return texture(OE_sky_light, vec3((0.5 + place * (size.xy - 1.0)) / size.xy, (slice + 0.5) / size.z)).rgb;
+/// a direction of the world, in the cubes
+vec3 oe_sky_turned(vec3 d) {
+  return vec3(d.x * OE_sky_turn.x - d.z * OE_sky_turn.y, d.y, d.x * OE_sky_turn.y + d.z * OE_sky_turn.x);
 }
 
 /// how strong the sky is drawn: a picture's own strength, a sky of three colours as it is
@@ -29,28 +30,26 @@ float oe_sky_strength() {
   return OE_sky_picture.x > 0.5 ? OE_sky_picture.z : 1.0;
 }
 
-/// the sky's light from all round on a matt surface that faces a way
-vec3 oe_sky_light_round(vec3 n) {
-  return oe_sky_light_slice(n, float(textureSize(OE_sky_light, 0).z) - 1.0) * oe_sky_strength();
-}
-
 /// the sky as a surface of a roughness mirrors it along a direction
-vec3 oe_sky_light_mirrored(vec3 dir, float rough) {
-  float blurs = float(textureSize(OE_sky_light, 0).z) - 2.0;
-  vec3 blurred = oe_sky_light_slice(dir, clamp((rough - OE_SKY_SMOOTHEST) / (1.0 - OE_SKY_SMOOTHEST), 0.0, 1.0) * blurs) * oe_sky_strength();
-  if (rough >= OE_SKY_SMOOTHEST) {
+vec3 oe_sky_mirrored(vec3 dir, float rough) {
+  float most = float(max(textureQueryLevels(OE_sky_cube) - 1, 1));
+  /// the roughness of the cube's first blurred level
+  float first = 1.0 / most;
+  vec3 blurred = textureLod(OE_sky_cube, oe_sky_turned(dir), max(rough, first) * most).rgb * oe_sky_strength();
+  if (rough >= first) {
     return blurred;
   }
 
-  /// smoother than the smoothest slice: the sky itself, a picture read as coarse as the
-  /// shine of this roughness is wide
+  /// smoother than that: the sky itself, a picture read as coarse as the shine of this
+  /// roughness is wide. the cube's own first level is a few hundred texels a face, and
+  /// a mirror would show a wide picture softer than the sky behind it
   vec3 sharp = oe_sky_color(dir, rough);
   if (OE_sky_picture.x > 0.5) {
     float wide = 4.0 * atan(rough * rough * 0.64) * float(textureSize(OE_sky_map, 0).x) / 6.28318530718;
     float level = max(max(log2(max(wide, 1.0)) - 1.0, 0.0), OE_sky_picture.w);
     sharp = oe_sky_picture_at(oe_sky_place(dir, OE_sky_picture.y), level) * OE_sky_picture.z;
   }
-  return mix(sharp, blurred, clamp((rough - 0.1) / (OE_SKY_SMOOTHEST - 0.1), 0.0, 1.0));
+  return mix(sharp, blurred, clamp(rough / first * 2.0 - 1.0, 0.0, 1.0));
 }
 
 vec3 oe_environment_ambient(vec3 world_pos, vec3 N) {
@@ -368,8 +367,8 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   vec3 sky_light;
   vec3 mirrored;
   if (OE_sky_light_made > 0.5) {
-    sky_light = oe_sky_light_round(n) * world_max.w * env.a;
-    mirrored = oe_sky_light_mirrored(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
+    sky_light = texture(OE_sky_round_cube, oe_sky_turned(n)).rgb * oe_sky_strength() * world_max.w * env.a;
+    mirrored = oe_sky_mirrored(reflect(-v, n), rough) * world_max.w * mix(1.0, env.a, 0.5);
   } else {
     /// a pipeline that does not make the sky's light: the sky's three colours summed
     sky_light = oe_environment_ambient_color(env.rgb, n) * env.a;

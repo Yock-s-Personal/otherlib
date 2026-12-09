@@ -115,8 +115,10 @@ namespace other {
     const animation_graph* get_animation_graph(natural_t handle) const;
     void remove_animation_graph(natural_t handle);
 
+    /// CUBE stands in for a cube's sampler that a pass does not bind
     enum class fallback_texture : uint8_t { WHITE,
-                                            FLAT_NORMAL };
+                                            FLAT_NORMAL,
+                                            CUBE };
     /// 1x1 stand-ins for material texture slots with no loaded texture (samples white * params,
     ///  so zero shader variants); created lazily on first use, destroyed in unload_backend
     resource_handle get_fallback_texture(fallback_texture kind);
@@ -141,6 +143,7 @@ namespace other {
 
     resource_handle fallback_white = {};
     resource_handle fallback_flat_normal = {};
+    resource_handle fallback_cube = {};
 
     struct {
       bool backend_loaded = false;

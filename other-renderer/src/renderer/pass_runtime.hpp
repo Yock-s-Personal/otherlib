@@ -33,6 +33,11 @@ namespace other {
     bool light_shadow = false;
     /// it makes the sky's light: run when the sky is another one, and not otherwise
     bool sky_light = false;
+    /// the samplers of the sky's light it binds. one it does not is given a cube at a
+    ///  unit of its own: left at unit 0 beside a sampler of another kind, the graphics
+    ///  API refuses the draw
+    bool reads_sky_cube = false;
+    bool reads_sky_round_cube = false;
   };
 
 }  // namespace other

@@ -4,6 +4,7 @@
 #include "renderer/render_pipeline.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <unordered_set>
@@ -517,6 +518,8 @@ namespace other {
     }
     const sky_light_source sky_source = sky_light_source_of(frame_render_data->simulation_environment, sky_picture.x > 0.f ? sky.id : 0);
     bool made_sky_light = false;
+    const glm::vec2 sky_turn{ std::cos(sky_picture.y), std::sin(sky_picture.y) };
+    const resource_handle no_cube = backend->get_fallback_texture(renderer_backend::fallback_texture::CUBE);
 
     for (const natural_t id : sort) {
       PROFILE_SECTION("render_pipeline::render_frame--render_pass");
@@ -606,7 +609,21 @@ namespace other {
             .set_uniform("OE_sky_map", static_cast<int32_t>(kSkyTextureUnit))
             .set_uniform("OE_sky_picture", sky_picture)
             .set_uniform("OE_sky_light_made", makes_sky_light ? 1.f : 0.f)
+            .set_uniform("OE_sky_turn", sky_turn)
             .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
+        }
+
+        if (n.pass->shader_handle.has_value()) {
+          shader& lit = renderer_ptr->get_resource<shader>(*n.pass->shader_handle);
+          if (!runtime.reads_sky_cube || !runtime.reads_sky_round_cube) {
+            renderer_ptr->get_resource<texture>(no_cube).bind(kNoSkyCubeUnit);
+          }
+          if (!runtime.reads_sky_cube) {
+            lit.set_uniform("OE_sky_cube", static_cast<int32_t>(kNoSkyCubeUnit));
+          }
+          if (!runtime.reads_sky_round_cube) {
+            lit.set_uniform("OE_sky_round_cube", static_cast<int32_t>(kNoSkyCubeUnit));
+          }
         }
 
         {
@@ -622,10 +639,11 @@ namespace other {
         }
         n.end_pass(renderer_ptr);
       }
-      if (runtime.sky_light) {
-        sky_light_made = sky_source;
-        made_sky_light = true;
-      }
+      made_sky_light = made_sky_light || runtime.sky_light;
+    }
+    /// said after every pass: more than one may make it, a level of a cube each
+    if (made_sky_light) {
+      sky_light_made = sky_source;
     }
     OTHER_STAT_COUNT("draw.sky-lights-made", made_sky_light ? 1 : 0);
   }
@@ -1013,6 +1031,8 @@ namespace other {
       runtime.light_shadow = writes_light_shadow_map(definition, pass_def);
       runtime.sky_light = writes_sky_light(definition, pass_def);
       makes_sky_light = makes_sky_light || runtime.sky_light;
+      runtime.reads_sky_cube = reads_texture_as(pass_def, "OE_sky_cube");
+      runtime.reads_sky_round_cube = reads_texture_as(pass_def, "OE_sky_round_cube");
       if (!pass_def.executor.name.empty() && !pass_def.executor.name.contains(":")) {
         runtime.idle = renderer_ptr->get_executor_registry().find_idle_check(pass_def.executor.name);
       }
@@ -1094,7 +1114,11 @@ namespace other {
 
       resource_handle handle;
       if (tex_def.type == texture::tex_type::TEXTURE_CUBE) {
-        handle = cube_map::create(get_pipeline_name(tex_def.name), tex_def.format, size.x, size.y);
+        /// a texture like the others, so that a pass reads it and writes a level of it. with
+        ///  levels it is read between two of them
+        handle = texture::create(get_pipeline_name(tex_def.name), tex_def.type, tex_def.format,
+                                 tex_def.filters.value_or(std::pair{ mips > 1 ? texture::LINEAR_MIPMAP_LINEAR : texture::LINEAR, texture::LINEAR }),
+                                 tex_def.wraps.value_or(std::tuple{ texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE, texture::CLAMP_TO_EDGE }), mips, false, size.x, size.y);
       } else if (tex_def.type == texture::tex_type::TEXTURE_3D) {
         glm::vec3 dimensions(size.x, size.y, tex_def.depth > 0 ? tex_def.depth : 1);
         handle = texture::create3d(get_pipeline_name(tex_def.name), tex_def.format,

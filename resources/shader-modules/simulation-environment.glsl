@@ -61,13 +61,6 @@ vec3 oe_sky_picture(vec3 dir) {
   return oe_sky_picture_at(oe_sky_place(dir, OE_sky_picture.y), OE_sky_picture.w) * OE_sky_picture.z;
 }
 
-/// the sky's light as the pipeline keeps it (sky-light.comp writes it, scene-lighting.glsl
-/// reads it): the sky laid flat as its picture is, each slice more blurred than the one
-/// before, as a surface of a roughness from this to 1 mirrors it, and in the last slice the
-/// light from all round. a smoother surface mirrors the sky itself. kSkyLightSmoothest
-/// (renderer/sky_light.hpp)
-const float OE_SKY_SMOOTHEST = 0.25;
-
 /// the sky as the background shows it: its picture, or its colour and the sun's disk with
 /// its glare. a picture has its own sun in it
 vec3 oe_sky_radiance(vec3 dir) {

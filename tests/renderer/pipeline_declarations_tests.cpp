@@ -132,16 +132,34 @@ namespace other {
     filepath sandbox;
   };
 
-  /// the pipeline's file gives the sky's light its size, and the shaders its slices
-  TEST_F(pipeline_declarations_tests, the_skys_light_is_kept_at_the_size_the_engine_says) {
-    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
-    const auto kept = std::ranges::find_if(declared.textures, [](const pipeline_texture_definition& made) -> bool { return made.name == "sky_light"; });
-    ASSERT_NE(kept, declared.textures.end());
-    EXPECT_EQ(kept->type, texture::tex_type::TEXTURE_3D);
-    EXPECT_FALSE(kept->use_window_size);
-    EXPECT_EQ(kept->fixed_size, glm::ivec2(kSkyLightAcross, kSkyLightDown));
-    EXPECT_EQ(kept->depth, kSkyLightSlices);
+  /// the sky's light is kept as cubes: one with a level a roughness, each made by a pass
+  ///  of its own, and one of the light from all round
+  TEST_F(pipeline_declarations_tests, the_skys_light_is_kept_as_cubes_a_pass_a_level) {
+    const pipeline_definition cubes = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto kept = std::ranges::find_if(cubes.textures, [](const pipeline_texture_definition& made) -> bool { return made.name == "sky_cube"; });
+    ASSERT_NE(kept, cubes.textures.end());
+    EXPECT_EQ(kept->type, texture::tex_type::TEXTURE_CUBE);
+    EXPECT_EQ(kept->mip_levels, 6u);
     EXPECT_EQ(kept->format, texture::format::RGBA16F);
+    const auto round = std::ranges::find_if(cubes.textures, [](const pipeline_texture_definition& made) -> bool { return made.name == "sky_round_cube"; });
+    ASSERT_NE(round, cubes.textures.end());
+    EXPECT_EQ(round->type, texture::tex_type::TEXTURE_CUBE);
+    EXPECT_EQ(round->mip_levels, 1u);
+
+    uint32_t makers = 0;
+    uint32_t levels_written = 0;
+    for (const pipeline_pass_definition& pass : cubes.passes) {
+      if (!writes_sky_light(cubes, pass)) {
+        continue;
+      }
+      ++makers;
+      ASSERT_EQ(pass.outputs.size(), 1u);
+      if (pass.outputs.front().resource_name == "sky_cube") {
+        levels_written |= 1u << pass.outputs.front().mip_level;
+      }
+    }
+    EXPECT_EQ(makers, 7u);
+    EXPECT_EQ(levels_written, 0b111111u);
   }
 
   TEST_F(pipeline_declarations_tests, the_skys_light_is_made_again_when_its_picture_or_a_colour_is_another) {
@@ -183,9 +201,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 23u);
+    EXPECT_EQ(declared.textures.size(), 24u);
     EXPECT_EQ(declared.shaders.size(), 18u);
-    EXPECT_EQ(declared.passes.size(), 18u);
+    EXPECT_EQ(declared.passes.size(), 24u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -197,9 +215,10 @@ namespace other {
     /// every part of it came to something: none was dropped on the way
     EXPECT_GT(lines_of(declared).size(), 150);
 
-    /// what it leaves unsaid is what the renderer has for it
+    /// what it leaves unsaid is what the renderer has for it. the one texture with levels
+    ///  is the sky's light, a level a roughness, and each is written by a pass of its own
     for (const pipeline_texture_definition& texture : declared.textures) {
-      EXPECT_EQ(texture.mip_levels, 1u) << texture.name;
+      EXPECT_EQ(texture.mip_levels, texture.name == "sky_cube" ? 6u : 1u) << texture.name;
       EXPECT_FALSE(texture.generate_mips) << texture.name;
       EXPECT_EQ(texture.tag, resource_tag::none()) << texture.name;
     }
@@ -209,7 +228,9 @@ namespace other {
         EXPECT_EQ(input.mip_level, 0u) << pass.name << " reads " << input.resource_name;
       }
       for (const pipeline_resource_reference& output : pass.outputs) {
-        EXPECT_EQ(output.mip_level, 0u) << pass.name << " writes " << output.resource_name;
+        if (output.resource_name != "sky_cube") {
+          EXPECT_EQ(output.mip_level, 0u) << pass.name << " writes " << output.resource_name;
+        }
       }
     }
 
@@ -247,7 +268,7 @@ namespace other {
       /// and the one that draws the lamps' maps once a lamp that has one
       EXPECT_EQ(writes_light_shadow_map(declared, pass), pass.name == "light-shadow-pass") << pass.name;
       /// and one makes the sky's light, when the sky is another one
-      EXPECT_EQ(writes_sky_light(declared, pass), pass.name == "sky-light-pass") << pass.name;
+      EXPECT_EQ(writes_sky_light(declared, pass), pass.name.starts_with("sky-cube-pass-") || pass.name == "sky-round-cube-pass") << pass.name;
 
       /// and every pass that is given the frame's instances is given what its view draws of them
       const auto binds = [&pass](const natural_t tag) -> bool {
@@ -345,7 +366,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 22);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 23);
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
@@ -354,7 +375,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 17);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 23);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

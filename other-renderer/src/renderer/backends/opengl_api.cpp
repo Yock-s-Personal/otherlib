@@ -177,6 +177,9 @@ namespace other {
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
+    /// a cube is filtered across its faces' edges: without this each face ends at its own
+    ///  texels and the edges show as lines in what mirrors it
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
     SDL_GL_MakeCurrent(window_mgr->get_main_window(), gl_ctx(get_gpu_context()));
     PROFILE_GPU_CONTEXT();
@@ -986,6 +989,12 @@ namespace other {
           }
           if (data != nullptr) {
             glTexSubImage3D(gl_type, 0, 0, 0, 0, img_size.x, img_size.y, depth, gl_cformat, gl_ctype, data);
+          }
+          break;
+        /// a cube that passes write: its six faces and their levels, and no bytes sent
+        case GL_TEXTURE_CUBE_MAP:
+          if (has_storage == GL_FALSE) {
+            glTexStorage2D(gl_type, levels, gl_iformat, img_size.x, img_size.y);
           }
           break;
         default:
@@ -2198,6 +2207,9 @@ namespace other {
 
       case texture::tex_type::TEXTURE_3D:
         return GL_TEXTURE_3D;
+
+      case texture::tex_type::TEXTURE_CUBE:
+        return GL_TEXTURE_CUBE_MAP;
 
       case texture::tex_type::TEXTURE_CUBE_FACE_POSITIVE_X:
         return GL_TEXTURE_CUBE_MAP_POSITIVE_X;

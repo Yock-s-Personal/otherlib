@@ -25,6 +25,8 @@ namespace other {
   /// where the sky's picture is bound for every pass (OE_sky_map): past the units a pass's
   ///  own textures and a material's are given
   constexpr uint32_t kSkyTextureUnit = 15;
+  /// and where a sampler of the sky's light is pointed in a pass that does not bind it
+  constexpr uint32_t kNoSkyCubeUnit = 14;
 
   struct render_data;
   class renderer;

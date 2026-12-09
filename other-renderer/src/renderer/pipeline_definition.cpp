@@ -58,7 +58,11 @@ namespace other {
   }
 
   bool writes_sky_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass) {
-    return writes_what_is_read_as(pipeline, pass, "OE_sky_light");
+    return writes_what_is_read_as(pipeline, pass, "OE_sky_cube") || writes_what_is_read_as(pipeline, pass, "OE_sky_round_cube");
+  }
+
+  bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as) {
+    return std::ranges::any_of(pass.inputs, [read_as](const pipeline_resource_reference& input) -> bool { return input.uniform_name == read_as; });
   }
 
   executor_type executor_type_from_string(const std::string_view str) {

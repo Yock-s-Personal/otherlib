@@ -162,6 +162,50 @@ namespace other {
     EXPECT_EQ(levels_written, 0b111111u);
   }
 
+  /// the screen's occlusion: found from the depth and the normals, smoothed, and then read
+  ///  by the shading, which is told the pipeline makes it
+  TEST_F(pipeline_declarations_tests, the_screens_occlusion_is_found_smoothed_and_read_by_the_shading) {
+    const pipeline_definition declared = read_pipeline_definition_from_file("resources/editor-assets/default-pipeline.oass");
+    const auto pass_named = [&declared](const std::string_view name) -> const pipeline_pass_definition* {
+      const auto found = std::ranges::find(declared.passes, name, &pipeline_pass_definition::name);
+      return found == declared.passes.end() ? nullptr : &*found;
+    };
+    const auto read_as = [](const pipeline_pass_definition& pass, const std::string_view name) -> std::string {
+      const auto found = std::ranges::find(pass.inputs, name, &pipeline_resource_reference::uniform_name);
+      return found == pass.inputs.end() ? std::string{} : found->resource_name;
+    };
+    const auto format_of = [&declared](const std::string_view name) -> texture::format {
+      const auto found = std::ranges::find(declared.textures, name, &pipeline_texture_definition::name);
+      return found == declared.textures.end() ? texture::NUM_FORMATS : found->format;
+    };
+
+    const pipeline_pass_definition* found = pass_named("screen-occlusion-pass");
+    const pipeline_pass_definition* smoothed = pass_named("screen-occlusion-blur-pass");
+    const pipeline_pass_definition* shading = pass_named("shading-pass");
+    ASSERT_NE(found, nullptr);
+    ASSERT_NE(smoothed, nullptr);
+    ASSERT_NE(shading, nullptr);
+
+    EXPECT_EQ(read_as(*found, "OE_depth"), "depth_texture");
+    EXPECT_EQ(read_as(*found, "OE_normal"), "normal_texture");
+    ASSERT_EQ(found->outputs.size(), 1u);
+    EXPECT_EQ(found->outputs.front().resource_name, "screen_occlusion_raw");
+    /// how far it looks and how strong it is are said on the pass
+    EXPECT_EQ(found->uniforms.size(), 2u);
+
+    EXPECT_EQ(read_as(*smoothed, "OE_occlusion"), "screen_occlusion_raw");
+    EXPECT_EQ(read_as(*smoothed, "OE_depth"), "depth_texture");
+    ASSERT_EQ(smoothed->outputs.size(), 1u);
+    EXPECT_EQ(smoothed->outputs.front().resource_name, "screen_occlusion");
+
+    EXPECT_EQ(read_as(*shading, "OE_screen_occlusion"), "screen_occlusion");
+    EXPECT_EQ(shading->uniforms.size(), 1u);
+
+    /// the depth a place is found by is kept whole, not as 16-bit floats
+    EXPECT_EQ(format_of("depth_texture"), texture::format::R32F);
+    EXPECT_EQ(format_of("screen_occlusion"), texture::format::R8);
+  }
+
   TEST_F(pipeline_declarations_tests, the_skys_light_is_made_again_when_its_picture_or_a_colour_is_another) {
     gpu::simulation_environment_buffer sky;
     const sky_light_source colours = sky_light_source_of(sky, 0);
@@ -201,9 +245,9 @@ namespace other {
     EXPECT_EQ(declared.version, kPipelineFormatVersion);
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 8u);
-    EXPECT_EQ(declared.textures.size(), 24u);
-    EXPECT_EQ(declared.shaders.size(), 18u);
-    EXPECT_EQ(declared.passes.size(), 24u);
+    EXPECT_EQ(declared.textures.size(), 26u);
+    EXPECT_EQ(declared.shaders.size(), 20u);
+    EXPECT_EQ(declared.passes.size(), 26u);
     EXPECT_EQ(declared.required_tags.size(), 8u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -304,7 +348,7 @@ namespace other {
     EXPECT_EQ(search->mip_levels, 0u);
     EXPECT_FALSE(search->generate_mips);
     /// and no other texture got them
-    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 22);
+    EXPECT_EQ(std::ranges::count(every->textures, 1u, &pipeline_texture_definition::mip_levels), 24);
 
     const opt<pipeline_definition> four = read_pipeline_declarations(changed("four.oass", "texture shaded_texture       flat   rgba16f", "texture shaded_texture { type = flat  format = rgba16f  mips = 4 }"));
     ASSERT_TRUE(four.has_value());
@@ -366,7 +410,7 @@ namespace other {
     EXPECT_NE(area->tag, resource_tag::none());
     /// a texture's tag is one the renderer looks it up by, not one the pipeline cannot be without
     EXPECT_EQ(tagged->required_tags.size(), 8u);
-    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 23);
+    EXPECT_EQ(std::ranges::count(tagged->textures, resource_tag::none(), &pipeline_texture_definition::tag), 25);
   }
 
   TEST_F(pipeline_declarations_tests, a_pass_says_its_samples) {
@@ -375,7 +419,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 23);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 25);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

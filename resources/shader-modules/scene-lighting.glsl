@@ -363,7 +363,10 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
   /// the sky lights what the sun does not reach: its light from all round on the body,
   /// dimmed by what stands over the place, and its mirror image in the shine, smeared by
   /// the roughness. a place shaded from the sun still has the sky
-  vec4 env = texture(OE_env_cubemap, oe_world_to_volume(world_position));
+  /// read one of the volume's cells out from the surface: read at the surface a thing
+  /// took the shade of its own cells, which showed on it as blocks
+  vec3 cell = world_extent() / vec3(textureSize(OE_env_cubemap, 0));
+  vec4 env = texture(OE_env_cubemap, oe_world_to_volume(world_position + n * max(cell.x, max(cell.y, cell.z))));
   vec3 sky_light;
   vec3 mirrored;
   if (OE_sky_light_made > 0.5) {

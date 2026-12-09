@@ -33,7 +33,9 @@ pipeline default-instancing {
   texture color_texture    flat rgba16f
   texture normal_texture   flat rgba16f
   texture position_texture flat rgba16f
-  texture depth_texture    flat r16f
+  # the depth as the graphics API has it, kept whole: what is read from the screen
+  # afterwards (the screen's occlusion) finds a place by it
+  texture depth_texture    flat r32f
   # the light a surface gives off of itself, and in alpha how much of the sky's light its
   # material lets reach it
   texture emissive_texture flat rgba16f
@@ -57,6 +59,10 @@ pipeline default-instancing {
     mips = 6
   }
   texture sky_round_cube       cube rgba16f [32, 32]
+  # how much of the sky's light reaches each place on the screen past what is near it: as
+  # it is found, and smoothed
+  texture screen_occlusion_raw flat   r8
+  texture screen_occlusion     flat   r8
   texture shaded_texture       flat   rgba16f
   # the see-through surfaces, summed: their weighted colour, and how much they cover between them
   texture transparent_color_texture flat rgba16f
@@ -101,6 +107,14 @@ pipeline default-instancing {
   }
   shader environment_map_pass { compute = "engine://resources/basic-environment-map.comp" }
   shader sky_light_shader { compute = "engine://resources/sky-light.comp" }
+  shader screen_occlusion_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-occlusion.frag"
+  }
+  shader screen_occlusion_blur_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-occlusion-blur.frag"
+  }
   shader shading_pass_shader {
     vertex = "engine://resources/basic-shading.vert"
     fragment = "engine://resources/basic-shading.frag"
@@ -399,10 +413,35 @@ pipeline default-instancing {
     write sky_round_cube                { as = "OE_sky_cube_out"  at = 0 }
   }
 
+  # ambient occlusion on the screen. how far it looks is in the world's units; a strength
+  # of 0 is none of it, and more than 1 is darker than what is found
+  pass screen-occlusion-pass {
+    type = render
+    shader = screen_occlusion_shader
+    run = fullscreen_quad
+    set OE_screen_ao_radius 1.0
+    set OE_screen_ao_strength 1.0
+    read  depth_texture  { as = "OE_depth"   at = 0 }
+    read  normal_texture { as = "OE_normal"  at = 1 }
+    read  camera_buffer  { at = 0 }
+    write screen_occlusion_raw { attach = color }
+  }
+
+  pass screen-occlusion-blur-pass {
+    type = render
+    shader = screen_occlusion_blur_shader
+    run = fullscreen_quad
+    read  screen_occlusion_raw { as = "OE_occlusion"  at = 0 }
+    read  depth_texture        { as = "OE_depth"      at = 1 }
+    read  camera_buffer        { at = 0 }
+    write screen_occlusion { attach = color }
+  }
+
   pass shading-pass {
     type = render
     shader = shading_pass_shader
     run = fullscreen_quad
+    set OE_screen_occlusion_made 1.0
     bind light                  { at = 0 }
     bind simulation_environment { at = 1 }
     bind light_lists            { at = 3 }
@@ -417,6 +456,7 @@ pipeline default-instancing {
     read  light_shadow_map   { as = "OE_light_shadow_map"  at = 8 }
     read  sky_cube           { as = "OE_sky_cube"        at = 9 }
     read  sky_round_cube     { as = "OE_sky_round_cube"  at = 10 }
+    read  screen_occlusion   { as = "OE_screen_occlusion"  at = 11 }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }

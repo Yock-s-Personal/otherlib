@@ -20,8 +20,11 @@ void main() {
     frag_color = vec4(oe_sky_radiance(dir) * world_max.w, 1.0);
   } else {
 #endif
+    /// what is near a place on the screen shuts out some of the sky's light, as what its
+    /// material says does
+    float reaches = OE_screen_occlusion_made > 0.5 ? texture(OE_screen_occlusion, frag_tex_coords).r : 1.0;
     /// an occlusion under 0 is an unlit surface: its colour came with what it gives off
-    vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a, placed.a < 0.5 ? 0.0 : 1.0).rgb;
+    vec3 lit = emissive_occlusion.a < 0.0 ? vec3(0.0) : calculate_lighting(albedo.rgb, position, normal, albedo.a, normal_metal.a, emissive_occlusion.a * reaches, placed.a < 0.5 ? 0.0 : 1.0).rgb;
     frag_color = vec4(lit + emissive_occlusion.rgb, 1.0);
 #ifndef COOL_SKY_EFFECT
   }

@@ -10,3 +10,7 @@ uniform sampler2D OE_gbuff_normal;
 uniform sampler2D OE_gbuff_position;
 uniform sampler2D OE_gbuff_depth;
 uniform sampler2D OE_gbuff_emissive;
+/// how much of the sky's light reaches each place past what is near it on the screen,
+/// where the pipeline makes it (OE_screen_occlusion_made above a half)
+uniform sampler2D OE_screen_occlusion;
+uniform float OE_screen_occlusion_made;

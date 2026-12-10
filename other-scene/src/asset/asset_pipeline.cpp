@@ -102,6 +102,7 @@ namespace other {
     detail::load_font,
     detail::load_prefab,
     detail::load_animation_graph,
+    detail::load_stub_asset,  // SURFACE_GRAPH: the editor's alone, nothing loads one
     detail::empty_loader,
   };
 
@@ -122,6 +123,7 @@ namespace other {
     detail::unload_font,
     detail::unload_stub_asset,
     detail::unload_animation_graph,
+    detail::unload_stub_asset,
     detail::empty_unloader,
   };
 
@@ -147,6 +149,7 @@ namespace other {
       case asset::FONT: return make_scope<font_pipeline>(events, handler);
       case asset::PREFAB: return make_scope<stub_pipeline>(events, handler);
       case asset::ANIMATION_GRAPH: return make_scope<animation_graph_pipeline>(events, handler);
+      case asset::SURFACE_GRAPH: return make_scope<stub_pipeline>(events, handler);
       default:
         OTHER_ASSERT(false, "No asset pipeline for asset type {}", type);
     }

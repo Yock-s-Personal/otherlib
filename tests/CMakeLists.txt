@@ -201,6 +201,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/animation_graph_editor_service_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/surface_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/asset_picture_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/prefab_edits_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_scripts_tests.cpp

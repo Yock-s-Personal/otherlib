@@ -72,6 +72,9 @@ namespace other {
           if (word == "animation-graph") {
             return asset::ANIMATION_GRAPH;
           }
+          if (word == "surface-graph") {
+            return asset::SURFACE_GRAPH;
+          }
         }
         for (const char c : line) {
           depth += c == '{' ? 1 : c == '}' ? -1 :

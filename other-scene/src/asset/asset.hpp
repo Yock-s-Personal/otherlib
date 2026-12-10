@@ -69,6 +69,9 @@ namespace other {
       /// the states an object's animation can be in, and what moves it between them
       ANIMATION_GRAPH,
 
+      /// what the editor writes a surface shader's text from. nothing loads one
+      SURFACE_GRAPH,
+
       EMPTY,
       NUM_ASSET_TYPES,
     };
@@ -172,6 +175,8 @@ namespace other {
     asset_name{ "prefab", "Prefab" },
 
     asset_name{ "animation-graph", "Animation Graph" },
+
+    asset_name{ "surface-graph", "Surface Graph" },
 
     asset_name{ "empty", "Empty" },
   };

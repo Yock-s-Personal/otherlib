@@ -31,6 +31,9 @@ target_sources(other_editor_services
     src/services/editor_material_bindings.cpp
     src/services/animation_graph_editor_service.cpp
     src/services/editor_animation_graph_bindings.cpp
+    src/services/surface_graph.cpp
+    src/services/surface_graph_editor_service.cpp
+    src/services/editor_surface_graph_bindings.cpp
     src/services/prefab_edits.cpp
     src/services/editor_prefab_bindings.cpp
     src/services/editor_type_name_bindings.cpp

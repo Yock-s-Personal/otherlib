@@ -61,7 +61,7 @@ namespace Other.Editor
     private static readonly AssetKind[] kFilterKinds =
     {
       AssetKind.Scene, AssetKind.Prefab, AssetKind.Material, AssetKind.Model, AssetKind.Texture, AssetKind.Animation, AssetKind.AnimationGraph, AssetKind.Audio, AssetKind.Font,
-      AssetKind.ScriptFile, AssetKind.ScriptProject, AssetKind.RenderPipeline, AssetKind.InputMap, AssetKind.Declaration,
+      AssetKind.ScriptFile, AssetKind.ScriptProject, AssetKind.RenderPipeline, AssetKind.InputMap, AssetKind.SurfaceGraph, AssetKind.Declaration,
     };
     private static readonly string[] kind_names = new string[(int)AssetKind.Other + 1];
 

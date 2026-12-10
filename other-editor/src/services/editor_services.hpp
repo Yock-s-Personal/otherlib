@@ -31,6 +31,7 @@
 #include "services/prefab_edits.hpp"
 #include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
+#include "services/surface_graph_editor_service.hpp"
 #include "services/thumbnail_cache.hpp"
 
 namespace other {
@@ -231,6 +232,9 @@ namespace other {
     /// the animation graph that is being edited: the editor's own copy of it
     animation_graph_editor_service animation_graphs;
     graph_preview_state graph_preview;
+
+    /// the surface graph that is being edited: the editor's own copy of it
+    surface_graph_editor_service surface_graphs;
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;

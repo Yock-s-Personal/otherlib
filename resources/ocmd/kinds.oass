@@ -307,3 +307,31 @@ struct animation-graph {
   state[]      states
   transition[] transitions
 }
+
+# a surface graph is the editor's alone: its Surface Graph window writes one, and from it
+# the text of the .surface file a material names. no game reads one
+
+# what one input of a node is given: what is joined to it (a node of the graph by its
+# name, and which of that node's outputs), or a value of its own
+struct surface-input {
+  text    of
+  text    from   = ""
+  text    output = ""
+  float[] value  = []
+}
+
+# type: one of the window's kinds of node. at: where it is drawn. called: the name of
+# its uniform, which a material gives a value by
+struct surface-node {
+  text            type
+  float[]         at     = []
+  text            called = ""
+  text            code   = ""
+  float[]         value  = []
+  int             size   = 0
+  surface-input[] inputs
+}
+
+struct surface-graph {
+  surface-node[] nodes
+}

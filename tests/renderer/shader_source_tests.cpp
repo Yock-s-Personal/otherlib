@@ -154,7 +154,7 @@ namespace other {
     const shader_text made = expand_shader_file(folder / "a.vert", "#version 460 core\n", files);
     ASSERT_TRUE(made.success()) << made.error;
 
-    const opt<std::string> placed = with_surface_text(made.text, *water.made, true);
+    const opt<std::string> placed = with_surface_text(made.text, *water.made, true, false);
     ASSERT_TRUE(placed.has_value());
     EXPECT_NE(placed->find("#line 1 99\nvoid vertex"), std::string::npos) << *placed;
     /// the pragma was line 2 of the file numbered 1

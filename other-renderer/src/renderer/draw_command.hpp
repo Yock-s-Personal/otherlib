@@ -78,10 +78,12 @@ namespace other {
   };
 
   /// which half of the draw-list partition a scene pass consumes (opaque feeds gbuffer/shadow/voxelize,
-  ///  transparent only the blended forward pass); k-prefixed because wingdi.h claims OPAQUE/TRANSPARENT
+  ///  transparent only the blended forward pass); k-prefixed because wingdi.h claims OPAQUE/TRANSPARENT.
+  ///  own light: those of the opaque whose material's shader says how a light is sent to the eye
   enum class draw_set : uint8_t {
     kOpaque,
     kTransparent,
+    kOwnLight,
   };
 
   struct draw_call {

@@ -205,7 +205,8 @@ namespace other {
         }
       }
     }
-    EXPECT_EQ(readers, 4u);
+    /// the shading, the pass that lights a solid thing by its own function, the see-through one
+    EXPECT_EQ(readers, 6u);
   }
 
   /// bloom is the bright part of the lit picture at half size, five smaller levels, and
@@ -416,7 +417,7 @@ namespace other {
       }
     }
     EXPECT_EQ(makers, 1u);
-    EXPECT_EQ(readers, 2u);
+    EXPECT_EQ(readers, 3u);
   }
 
   TEST_F(pipeline_declarations_tests, an_array_of_cubes_says_how_many_and_is_square) {
@@ -557,8 +558,8 @@ namespace other {
     EXPECT_EQ(declared.display_texture_name, "smaa_texture");
     EXPECT_EQ(declared.buffers.size(), 10u);
     EXPECT_EQ(declared.textures.size(), 41u);
-    EXPECT_EQ(declared.shaders.size(), 32u);
-    EXPECT_EQ(declared.passes.size(), 45u);
+    EXPECT_EQ(declared.shaders.size(), 33u);
+    EXPECT_EQ(declared.passes.size(), 46u);
     EXPECT_EQ(declared.required_tags.size(), 10u);
     ASSERT_TRUE(declared.materials.has_value());
     EXPECT_EQ(declared.materials->params.size(), 11u);
@@ -609,7 +610,7 @@ namespace other {
       const cull_against by_executor = pass.executor.name == "voxelize" ? cull_against::LIGHTING_VOLUME : cull_against::VIEW;
       const cull_against against = pass_cull_volume(declared, pass, by_executor);
       cull_against expected = cull_against::NOTHING;
-      if (pass.name == "geometry-pass" || pass.name == "transparent-pass") {
+      if (pass.name == "geometry-pass" || pass.name == "transparent-pass" || pass.name == "own-light-pass") {
         expected = cull_against::VIEW;
       } else if (pass.name == "shadow-map-pass") {
         expected = cull_against::SUN_SHADOW;
@@ -634,7 +635,7 @@ namespace other {
       };
       EXPECT_EQ(binds(resource_tag::kInstanceTag), binds(resource_tag::kVisibleTag)) << pass.name;
     }
-    EXPECT_EQ(tested, 5u);
+    EXPECT_EQ(tested, 6u);
   }
 
   /// a file written before the list: its pass draws every instance, as it did
@@ -753,7 +754,7 @@ namespace other {
     const auto shadows = std::ranges::find(sampled->passes, "shadow-map-pass", &pipeline_pass_definition::name);
     ASSERT_NE(shadows, sampled->passes.end());
     EXPECT_EQ(shadows->samples, 4u);
-    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 44);
+    EXPECT_EQ(std::ranges::count(sampled->passes, 1u, &pipeline_pass_definition::samples), 45);
 
     EXPECT_FALSE(read_pipeline_declarations(changed("none.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 0")).has_value());
     EXPECT_FALSE(read_pipeline_declarations(changed("half.oass", "size = [4096, 4096]", "size = [4096, 4096]  samples = 2.5")).has_value());

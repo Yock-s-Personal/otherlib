@@ -336,12 +336,22 @@ namespace other {
     ostd::vector<std::string> made{ sources.begin(), sources.end() };
     bool vertex_placed = false;
     bool fragment_placed = false;
+    /// what the pass's fragment stage is: one that lights where it draws, the one that
+    ///  writes a solid thing for the shading, the one that draws the see-through things
+    bool lights_here = false;
+    bool leaves_light = false;
+    bool sees_behind = false;
     for (size_t i = 0; i < made.size() && i < stages.size(); ++i) {
       if (stages[i] != shader::VERTEX_SHADER && stages[i] != shader::FRAGMENT_SHADER) {
         continue;
       }
       const bool vertex_stage = stages[i] == shader::VERTEX_SHADER;
-      if (opt<std::string> placed = with_surface_text(made[i], surface, vertex_stage); placed.has_value()) {
+      if (!vertex_stage) {
+        lights_here = made[i].contains(kSurfaceLightLine);
+        leaves_light = made[i].contains("OE_SURFACE_OWN_LIGHT");
+        sees_behind = made[i].contains("#define OE_SEES_BEHIND");
+      }
+      if (opt<std::string> placed = with_surface_text(made[i], surface, vertex_stage, lights_here); placed.has_value()) {
         made[i] = std::move(*placed);
         (vertex_stage ? vertex_placed : fragment_placed) = true;
       }
@@ -352,10 +362,27 @@ namespace other {
       return without();
     }
     const bool fills = surface.fills_surface() && fragment_placed;
-    if (!surface.moves_vertices() && !fills) {
+    const bool lights = surface.lights() && fragment_placed;
+    if (!surface.moves_vertices() && !fills && !lights) {
       return without();
     }
-    const std::string defines = std::format("#define OE_SURFACE 1\n{}{}", surface.moves_vertices() ? "#define OE_SURFACE_VERTEX 1\n" : "", fills ? "#define OE_SURFACE_FRAGMENT 1\n" : "");
+    /// a solid thing with a light of its own is lit by the pass that draws it after the
+    ///  shading, where the pipeline has that pass: the geometry pass then leaves it dark
+    const bool own_light_pass = std::ranges::any_of(definition.passes, [](const pipeline_pass_definition& pass) -> bool { return pass.executor.name == "draw_scene_own_light"; });
+    if (leaves_light && lights && !own_light_pass) {
+      CORE_LOG_WARN("pipeline '{}' has no pass that lights solid things by a light function of their own (run = draw_scene_own_light): the solid things of surface shader '{}' take the engine's light there",
+                    definition.name, surface.name);
+    }
+    if (leaves_light && surface.sets_mirror && !(lights && own_light_pass)) {
+      CORE_LOG_WARN("surface shader '{}' sets 'mirror', which a solid thing lit by the shading pass does not have: it is for see-through things and for those with a light function", surface.name);
+    }
+    if (sees_behind && surface.reads_behind &&
+        !std::ranges::any_of(definition.passes, [](const pipeline_pass_definition& pass) -> bool { return reads_texture_as(pass, "OE_scene_behind"); })) {
+      CORE_LOG_WARN("pipeline '{}' gives its see-through pass nothing of what is behind (OE_scene_behind, OE_scene_behind_depth): surface shader '{}' is drawn there with nothing bent", definition.name,
+                    surface.name);
+    }
+    const std::string defines = std::format("#define OE_SURFACE 1\n{}{}{}{}", surface.moves_vertices() ? "#define OE_SURFACE_VERTEX 1\n" : "", fills ? "#define OE_SURFACE_FRAGMENT 1\n" : "",
+                                            lights && lights_here ? "#define OE_SURFACE_LIGHT 1\n" : "", lights && own_light_pass ? "#define OE_SURFACE_OWN_LIGHT 1\n" : "");
     for (std::string& source : made) {
       /// after the line that says the language's version, which is first
       const size_t first_line = source.find('\n');

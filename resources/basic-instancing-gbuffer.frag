@@ -1,3 +1,4 @@
+#include "shader-modules/camera.glsl"
 #include "shader-modules/basic-material.glsl"
 
 layout (location = 0) out vec4 OE_gbuff_albedo;
@@ -21,7 +22,6 @@ in vec3 world_tangent;
 in vec3 world_position;
 in vec4 clip_now;
 in vec4 clip_before;
-flat in int OE_instance_flags;
 
 void main() {
   oe_surface s = oe_surface_of(world_normal, world_tangent, world_position);
@@ -30,24 +30,12 @@ void main() {
     discard;
   }
 
-  /// screen-door transparency, for a material that leaves its alpha mode unsaid: authored
-  /// opacity is base_color.a (material * texture). the deferred gbuffer keeps one surface
-  /// per pixel, so coverage is dithered against a 4x4 bayer threshold instead of blended;
-  /// SMAA downstream softens the pattern. alpha >= 1 never discards. a dithered surface
-  /// still casts a whole shadow and fills its voxels (accepted POC limits).
-  if (material_alpha_mode() == OE_ALPHA_AUTO && s.alpha < 1.0) {
-    const float bayer[16] = float[16](
-       0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
-      12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
-       3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
-      15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0);
-    ivec2 px = ivec2(gl_FragCoord.xy) & 3;
-    if (s.alpha < bayer[px.y * 4 + px.x] + (0.5 / 16.0)) {
-      discard;
-    }
+  /// the gbuffer keeps one surface a pixel: a see-through one is dithered into it
+  if (material_dithered_away(s.alpha)) {
+    discard;
   }
 
-  OE_gbuff_position = vec4(world_position, (OE_instance_flags & 1) == 0 ? 1.0 : 0.0);
+  OE_gbuff_position = vec4(world_position, s.shadowed ? 1.0 : 0.0);
   /// metalness rides normal.a the same way roughness rides albedo.a; every other reader of
   /// this target consumes .xyz only
   OE_gbuff_normal = vec4(s.normal, s.metalness);
@@ -65,5 +53,11 @@ void main() {
   OE_gbuff_moved = vec4(moved, 0.0, 2.0);
   /// an unlit surface takes no light: the shading pass is told so by an occlusion under 0,
   /// and is handed the surface's colour with what it gives off
+#ifdef OE_SURFACE_OWN_LIGHT
+  /// a surface with a light function of its own is lit by the pass that draws it after
+  /// the shading: here it is unlit and black
+  OE_gbuff_emissive = vec4(0.0, 0.0, 0.0, -1.0);
+#else
   OE_gbuff_emissive = s.lit ? vec4(s.emission, max(s.occlusion, 0.0)) : vec4(s.color + s.emission, -1.0);
+#endif
 }

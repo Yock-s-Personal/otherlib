@@ -217,14 +217,22 @@ namespace other {
     return found == params.end() ? nullptr : &*found;
   }
 
-  std::string surface_shader::stage_text(bool vertex_stage) const {
+  std::string surface_shader::stage_text(bool vertex_stage, bool with_light) const {
     std::string stage = text;
-    const size_t begin = vertex_stage ? surface_begin : vertex_begin;
-    const size_t end = vertex_stage ? surface_end : vertex_end;
-    for (size_t at = begin; at < end && at < stage.size(); ++at) {
-      if (stage[at] != '\n') {
-        stage[at] = ' ';
+    const auto without = [&](size_t begin, size_t end) -> void {
+      for (size_t at = begin; at < end && at < stage.size(); ++at) {
+        if (stage[at] != '\n') {
+          stage[at] = ' ';
+        }
       }
+    };
+    if (vertex_stage) {
+      without(surface_begin, surface_end);
+    } else {
+      without(vertex_begin, vertex_end);
+    }
+    if (vertex_stage || !with_light) {
+      without(light_begin, light_end);
     }
     return stage;
   }
@@ -254,13 +262,20 @@ namespace other {
         continue;
       }
 
-      if (word_at(bare, at, "void")) {
+      const bool gives_nothing = word_at(bare, at, "void");
+      if (gives_nothing || word_at(bare, at, "vec3")) {
         const size_t named = past_space(bare, at + 4);
-        const bool is_vertex = word_at(bare, named, "vertex");
-        if (!is_vertex && !word_at(bare, named, "surface")) {
+        /// the three functions a file may have, by what each gives back
+        std::string_view said;
+        for (const std::string_view one : { std::string_view{ "vertex" }, std::string_view{ "surface" }, std::string_view{ "light" } }) {
+          if ((one == "light") != gives_nothing && word_at(bare, named, one)) {
+            said = one;
+          }
+        }
+        if (said.empty()) {
           continue;
         }
-        const size_t opens = past_space(bare, named + (is_vertex ? 6 : 7));
+        const size_t opens = past_space(bare, named + said.size());
         if (opens >= bare.size() || bare[opens] != '(') {
           continue;
         }
@@ -279,13 +294,15 @@ namespace other {
           }
         }
         if (end >= bare.size()) {
-          result.error = std::format("surface shader '{}': the function '{}' is not closed", name, is_vertex ? "vertex" : "surface");
+          result.error = std::format("surface shader '{}': the function '{}' is not closed", name, said);
           return result;
         }
-        size_t& begin_of = is_vertex ? made.vertex_begin : made.surface_begin;
-        size_t& end_of = is_vertex ? made.vertex_end : made.surface_end;
+        size_t& begin_of = said == "vertex" ? made.vertex_begin : said == "surface" ? made.surface_begin :
+                                                                                      made.light_begin;
+        size_t& end_of = said == "vertex" ? made.vertex_end : said == "surface" ? made.surface_end :
+                                                                                  made.light_end;
         if (end_of > begin_of) {
-          result.error = std::format("surface shader '{}': the function '{}' is written twice", name, is_vertex ? "vertex" : "surface");
+          result.error = std::format("surface shader '{}': the function '{}' is written twice", name, said);
           return result;
         }
         begin_of = at;
@@ -352,10 +369,13 @@ namespace other {
       result.error = std::format("surface shader '{}': a '{{' is not closed", name);
       return result;
     }
-    if (!made.moves_vertices() && !made.fills_surface()) {
-      result.error = std::format("surface shader '{}': it has neither 'void vertex(inout oe_vertex v)' nor 'void surface(in oe_point at, inout oe_surface s)'", name);
+    if (!made.moves_vertices() && !made.fills_surface() && !made.lights()) {
+      result.error = std::format(
+        "surface shader '{}': it has none of 'void vertex(inout oe_vertex v)', 'void surface(in oe_point at, inout oe_surface s)' and 'vec3 light(in oe_point at, in oe_surface s, in oe_light l)'", name);
       return result;
     }
+    made.sets_mirror = bare.contains(".mirror");
+    made.reads_behind = bare.contains(".bend") || bare.contains(".through") || bare.contains(".depth_behind");
 
     made.params.insert(made.params.end(), std::make_move_iterator(pictures.begin()), std::make_move_iterator(pictures.end()));
     result.made = std::move(made);
@@ -394,7 +414,7 @@ namespace other {
     return param.starting;
   }
 
-  opt<std::string> with_surface_text(const std::string_view source, const surface_shader& surface, bool vertex_stage) {
+  opt<std::string> with_surface_text(const std::string_view source, const surface_shader& surface, bool vertex_stage, bool with_light) {
     PROFILE_SECTION("with_surface_text");
     const size_t at = source.find(kSurfaceTextLine);
     if (at == std::string_view::npos) {
@@ -406,7 +426,7 @@ namespace other {
     made.append(source.substr(0, at));
     made.append(vertex_stage ? "#define OE_IN_VERTEX 1" : "#define OE_IN_SURFACE 1");
     made.append(std::format("\n#line 1 {}\n", kSurfaceSourceNumber));
-    made.append(surface.stage_text(vertex_stage));
+    made.append(surface.stage_text(vertex_stage, with_light));
     /// and the lines after it are the module's own again
     const source_place here = place_at(source, at);
     made.append(std::format("\n#line {} {}", here.line + 1, here.file));

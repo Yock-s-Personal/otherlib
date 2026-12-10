@@ -1,5 +1,5 @@
 /// gpu::light, four rows of four numbers
-struct light {
+struct oe_scene_light {
   vec4 position;    // where a point or a spot light is
   vec4 direction;   // towards a directional light; the way a spot light shines. w: one more than which shadow map is its own, 0 for none
   vec4 color;       // rgb, as strong as it is
@@ -10,7 +10,7 @@ struct light {
 };
 
 layout (std430) readonly buffer light_buffer {
-  light lights[];
+  oe_scene_light lights[];
 };
 
 uniform mat4 OE_light_space_matrix;

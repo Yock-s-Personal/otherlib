@@ -817,6 +817,7 @@ namespace other {
     PROFILE_SECTION("renderer::partition_draw_calls");
     data.opaque_draws.clear();
     data.transparent_draws.clear();
+    data.own_light_draws.clear();
     data.draw_surfaces.clear();
     data.draw_surfaces.resize(data.num_draw_calls);
     for (natural_t i = 0; i < data.num_draw_calls; ++i) {
@@ -833,6 +834,15 @@ namespace other {
     };
     if (std::ranges::any_of(data.opaque_draws, [&](natural_t i) -> bool { return shader_of(i) != 0; })) {
       std::ranges::stable_sort(data.opaque_draws, {}, shader_of);
+      /// and those a pass draws again by their own light, in the same order
+      renderer_backend* backend = rendering();
+      for (const natural_t i : data.opaque_draws) {
+        const natural_t named = shader_of(i);
+        const surface_shader* surface = named != 0 && backend != nullptr ? backend->get_surface_shader(named) : nullptr;
+        if (surface != nullptr && surface->lights()) {
+          data.own_light_draws.push_back(i);
+        }
+      }
     }
   }
 
@@ -862,7 +872,8 @@ namespace other {
         return glm::dot(da, da) > glm::dot(db, db);
       });
     }
-    const auto& draws = set == draw_set::kTransparent ? scene_data->transparent_draws : scene_data->opaque_draws;
+    const auto& draws = set == draw_set::kTransparent ? scene_data->transparent_draws : set == draw_set::kOwnLight ? scene_data->own_light_draws :
+                                                                                                                     scene_data->opaque_draws;
     if (draws.empty()) {
       return;
     }

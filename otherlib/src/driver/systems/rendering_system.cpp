@@ -41,6 +41,7 @@ namespace other {
     render_graph::pass_executor make_draw_scene(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene_transparent(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene_transparent_summed(const pipeline_pass_definition&, render_pipeline*);
+    render_graph::pass_executor make_draw_scene_own_light(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_fullscreen_quad(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_window_sized_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
@@ -870,6 +871,7 @@ namespace other {
     reg.register_executor("draw_scene", &detail::make_draw_scene);
     reg.register_executor("draw_scene_transparent", &detail::make_draw_scene_transparent);
     reg.register_executor("draw_scene_transparent_summed", &detail::make_draw_scene_transparent_summed);
+    reg.register_executor("draw_scene_own_light", &detail::make_draw_scene_own_light);
     reg.register_executor("fullscreen_quad", &detail::make_fullscreen_quad);
     reg.register_executor("compute_dispatch", &detail::make_compute_dispatch);
     reg.register_executor("window_sized_compute_dispatch", &detail::make_window_sized_compute_dispatch);
@@ -904,6 +906,10 @@ namespace other {
     /// a frame with no canvas for it: the pass is not begun
     reg.register_idle_check("game_ui", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, false);
+    });
+    /// a frame with no solid thing that has a light function: the pass is not begun
+    reg.register_idle_check("draw_scene_own_light", [](const render_data& data) -> bool {
+      return data.own_light_draws.empty();
     });
     reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, true);
@@ -1139,6 +1145,21 @@ namespace other {
 
         api->set_depth_mask(true);
         api->set_additive_blending(false);
+      };
+    }
+
+    /// the solid things whose material has a light function of its own, drawn again where
+    ///  the geometry pass left them dark: at the depth it wrote, which is not written again
+    render_graph::pass_executor make_draw_scene_own_light(const pipeline_pass_definition&, render_pipeline*) {
+      return [](pass_context& ctx) {
+        auto& api = ctx.get_renderer().rendering()->api();
+        api->set_depth_func(depth_func::DEPTH_LEQUAL);
+        api->set_depth_mask(false);
+
+        ctx.draw_stream(draw_set::kOwnLight);
+
+        api->set_depth_mask(true);
+        api->set_depth_func(depth_func::DEPTH_LESS);
       };
     }
 

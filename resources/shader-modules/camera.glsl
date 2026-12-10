@@ -1,5 +1,8 @@
 #include "shader-modules/math.glsl"
 
+/// a shader that has this file has a camera: basic-material.glsl asks
+#define OE_CAMERA 1
+
 layout (std140) uniform camera_buffer {
   vec4 camera_position;
   vec4 camera_forward;

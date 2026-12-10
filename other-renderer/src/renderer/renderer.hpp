@@ -154,6 +154,8 @@ namespace other {
     ///  by the material's alpha mode, or when any live tint's alpha < 1 (folds into fragment alpha)
     ostd::frame_vector<natural_t> opaque_draws;
     ostd::frame_vector<natural_t> transparent_draws;
+    /// those of opaque_draws whose material's own shader has a light function
+    ostd::frame_vector<natural_t> own_light_draws;
     /// each draw's material read once for the frame, beside the partition
     ostd::frame_vector<material_surface> draw_surfaces;
     /// place_of's own: where each material of the list is

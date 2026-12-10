@@ -266,6 +266,10 @@ pipeline default-instancing {
     vertex = "engine://resources/basic-instancing-forward.vert"
     fragment = "engine://resources/basic-forward-transparent.frag"
   }
+  shader own_light_shader {
+    vertex = "engine://resources/basic-instancing-forward.vert"
+    fragment = "engine://resources/basic-own-light.frag"
+  }
   shader transparent_composite_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/transparent-composite.frag"
@@ -583,6 +587,49 @@ pipeline default-instancing {
     write sky_mirror_texture { attach = color }
   }
 
+  # the solid things whose material's own shader says how a light is sent to the eye (a
+  # `light` function in its .surface file). the shading pass has no material and cannot
+  # ask it, so the geometry pass leaves such a thing dark and this pass draws it again,
+  # lit where it is drawn, at the depth the geometry pass wrote. not begun in a frame with
+  # none. without this pass such a thing takes the engine's light
+  pass own-light-pass {
+    type = render
+    shader = own_light_shader
+    run = draw_scene_own_light
+    clear = []
+    set OE_screen_occlusion_made 1.0
+    bind instance               { at = 0 }
+    bind material               { at = 2 }
+    bind camera                 { at = 3 }
+    bind light                  { at = 4 }
+    bind simulation_environment { at = 5 }
+    bind palette                { at = 6 }
+    bind visible                { at = 7 }
+    bind light_lists            { at = 1 }
+    read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 2 }
+    read  camera_buffer                 { at = 3 }
+    read  light_buffer                  { at = 4 }
+    read  simulation_environment_buffer { at = 5 }
+    read  palette_buffer                { at = 6 }
+    read  light_lists_buffer            { at = 1 }
+    read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
+    read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
+    read  environment_map    { as = "OE_env_cubemap"  at = 2 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
+    read  sky_cube           { as = "OE_sky_cube"     at = 4 }
+    read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 16  access = kept }
+    # past the units a surface's own pictures are at (18 to 21)
+    read  screen_occlusion   { as = "OE_screen_occlusion"   at = 22 }
+    write lit_texture        { attach = color }
+    write sky_mirror_texture { attach = color }
+    write scene_depth        { attach = depth }
+  }
+
   # what each place on the screen mirrors of the lit picture, found by a march through the
   # depth: how far a ray goes (the world's units), how much of it is taken (0 is none) and
   # the roughness from which nothing is mirrored. where nothing is met the sky's mirror
@@ -687,6 +734,13 @@ pipeline default-instancing {
     # past the units a material's maps are at (8 to 12) and those the engine keeps (13 to
     # 15, 17): two kinds of sampler at one unit and no draw of the pass is made
     read  grid_cubes         { as = "OE_grid_cubes"         at = 16  access = kept }
+    # what is behind a see-through surface, for one whose shader bends or colours it
+    # (`s.bend`, `s.through`, `at.depth_behind`): the solid scene's lit picture and its
+    # depth. past the units a surface's own pictures are at (18 to 21). without the three
+    # lines such a surface is drawn with nothing bent
+    set OE_scene_behind_made 1.0
+    read  shaded_texture     { as = "OE_scene_behind"        at = 22 }
+    read  depth_texture      { as = "OE_scene_behind_depth"  at = 23 }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }

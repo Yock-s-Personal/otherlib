@@ -390,6 +390,29 @@ vec3 oe_light_response(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 body, vec3 f0
   return (body + highlight * OE_PI) * radiance * n_l;
 }
 
+#ifdef OE_SURFACE_LIGHT
+  /// the point and the surface being lit, for the surface's own light function: set by
+  /// oe_lit_surface before the lights are gone through
+  oe_point OE_lit_at;
+  oe_surface OE_lit_surface;
+
+  vec3 oe_light_default(in oe_surface s, in oe_light l) {
+    float rough = clamp(s.roughness, 0.08, 1.0);
+    return oe_light_response(s.normal, l.eye, l.direction, l.color * l.reach, s.color * (1.0 - s.metalness), mix(vec3(0.04), s.color, s.metalness), rough * rough);
+  }
+#endif
+
+/// what a surface sends to the eye of one light: by its material's own light function
+/// where the shader was built with one (asked of a light behind the surface too), else
+/// the engine's. reach is how much of the light the shadows let through
+vec3 oe_light_sent(vec3 n, vec3 v, vec3 l, vec3 color, float reach, bool sun, vec3 body, vec3 f0, float a) {
+#ifdef OE_SURFACE_LIGHT
+  return light(OE_lit_at, OE_lit_surface, oe_light(l, v, color, reach, sun));
+#else
+  return oe_light_response(n, v, l, color * reach, body, f0, a);
+#endif
+}
+
 /// which lights reach each part of the view (renderer/light_lists.hpp): two numbers a
 /// cell, where its lights begin in here and how many they are, then every cell's lights
 layout (std430) readonly buffer light_lists_buffer {
@@ -407,7 +430,7 @@ vec3 oe_light_at(int i, vec3 world_position, vec3 n, vec3 v, vec3 body, vec3 f0,
   if (lights[i].type == 2.f) {
     /// directional (gpu::light::kDirection): direction.xyz points TOWARD the light, with
     /// no falling off and no shadow
-    return oe_light_response(n, v, normalize(lights[i].direction.xyz), lights[i].color.rgb, body, f0, a);
+    return oe_light_sent(n, v, normalize(lights[i].direction.xyz), lights[i].color.rgb, 1.0, false, body, f0, a);
   }
   /// a point or a spot light: nothing of it past its range, and a light of no kind has none
   vec3 to_light = lights[i].position.xyz - world_position;
@@ -416,19 +439,20 @@ vec3 oe_light_at(int i, vec3 world_position, vec3 n, vec3 v, vec3 body, vec3 f0,
     return vec3(0.0);
   }
   vec3 l = to_light / max(dist, 1e-4);
-  float reach = oe_light_falloff(dist, lights[i].range);
+  float arrives = oe_light_falloff(dist, lights[i].range);
+  float reach = 1.0;
   /// the nearest few lamps to the camera have a shadow map
   int map = int(lights[i].direction.w) - 1;
   if (lights[i].type == 3.f) {
     vec3 shines = normalize(lights[i].direction.xyz);
-    reach *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
-    if (map >= 0 && shadows > 0.0 && reach > 0.0) {
-      reach *= 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
+    arrives *= oe_spot_cone(shines, -l, lights[i].cone_edge, lights[i].cone_scale);
+    if (map >= 0 && shadows > 0.0 && arrives > 0.0) {
+      reach = 1.0 - oe_spot_light_shadow(map, world_position, n, l, dist * dot(-l, shines), lights[i].cone_edge);
     }
   } else if (lights[i].type == 1.f && map >= 0 && shadows > 0.0) {
-    reach *= 1.0 - oe_point_light_shadow(map, world_position, n, l, lights[i].position.xyz, lights[i].range);
+    reach = 1.0 - oe_point_light_shadow(map, world_position, n, l, lights[i].position.xyz, lights[i].range);
   }
-  return oe_light_response(n, v, l, lights[i].color.rgb * reach, body, f0, a);
+  return oe_light_sent(n, v, l, lights[i].color.rgb * arrives, reach, false, body, f0, a);
 }
 
 /// rgb is the light a surface sends to the eye; a is how much of that is mirrored sky,
@@ -472,7 +496,7 @@ vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, fl
 
   /// the sun is the environment's, and the one light with a shadow map
   float in_sun = shadows > 0.0 ? 1.0 - calculate_direction_light_shadow(world_position, n) : 1.0;
-  direct += in_sun * oe_light_response(n, v, normalize(sun_direction.xyz), sun_color.rgb * sun_color.w, body, f0, a);
+  direct += oe_light_sent(n, v, normalize(sun_direction.xyz), sun_color.rgb * sun_color.w, in_sun, true, body, f0, a);
 
   /// the sky lights what the sun does not reach: its light from all round on the body,
   /// dimmed by what stands over the place, and its mirror image in the shine, smeared by

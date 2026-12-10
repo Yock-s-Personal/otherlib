@@ -84,8 +84,8 @@ void surface(in oe_point at, inout oe_surface s) {
 
   TEST_F(surface_shader_tests, a_stage_is_given_the_file_without_the_other_stages_function_on_the_same_lines) {
     const surface_shader water = read(kWater);
-    const std::string for_vertices = water.stage_text(true);
-    const std::string for_pixels = water.stage_text(false);
+    const std::string for_vertices = water.stage_text(true, false);
+    const std::string for_pixels = water.stage_text(false, false);
 
     EXPECT_NE(for_vertices.find("void vertex(inout oe_vertex v)"), std::string::npos);
     EXPECT_EQ(for_vertices.find("s.color"), std::string::npos);
@@ -116,13 +116,15 @@ void surface(in oe_point at, inout oe_surface s) {
       EXPECT_FALSE(result.success());
       return result.error;
     };
-    EXPECT_NE(error_of("uniform float only = 1.0;\n").find("neither"), std::string::npos);
+    EXPECT_NE(error_of("uniform float only = 1.0;\n").find("none of"), std::string::npos);
+    EXPECT_NE(error_of("vec3 light(in oe_point at, in oe_surface s, in oe_light l) { return l.color; }\nvec3 light(in oe_point at, in oe_surface s, in oe_light l) { return l.color; }\n").find("twice"),
+              std::string::npos);
     EXPECT_NE(error_of("void surface(in oe_point at, inout oe_surface s) {\n  if (true) {\n}\n").find("bad.surface"), std::string::npos);
     EXPECT_NE(error_of("void surface(in oe_point at, inout oe_surface s) {}\nvoid surface(in oe_point at, inout oe_surface s) {}\n").find("twice"), std::string::npos);
     EXPECT_NE(error_of("uniform float a;\nuniform vec2 a;\nvoid surface(in oe_point at, inout oe_surface s) {}\n").find("declared twice"), std::string::npos);
     EXPECT_NE(error_of("}\nvoid surface(in oe_point at, inout oe_surface s) {}\n").find("closes nothing"), std::string::npos);
     /// a function in a comment is no function
-    EXPECT_NE(error_of("// void surface(in oe_point at, inout oe_surface s) {}\n").find("neither"), std::string::npos);
+    EXPECT_NE(error_of("// void surface(in oe_point at, inout oe_surface s) {}\n").find("none of"), std::string::npos);
   }
 
   TEST_F(surface_shader_tests, a_line_a_material_cannot_give_is_a_warning_and_the_shader_is_still_read) {
@@ -166,7 +168,7 @@ void surface(in oe_point at, inout oe_surface s) {
     const surface_shader water = read(kWater);
     const std::string_view module = "#version 460 core\nstruct oe_vertex { vec3 position; };\n#pragma oe_surface_text\nvoid main() {}\n";
 
-    const opt<std::string> vertex = with_surface_text(module, water, true);
+    const opt<std::string> vertex = with_surface_text(module, water, true, false);
     ASSERT_TRUE(vertex.has_value());
     EXPECT_EQ(vertex->find(kSurfaceTextLine), std::string::npos);
     EXPECT_NE(vertex->find("#define OE_IN_VERTEX 1\n#line 1 99\n// water"), std::string::npos) << *vertex;
@@ -175,13 +177,52 @@ void surface(in oe_point at, inout oe_surface s) {
     EXPECT_NE(vertex->find("\n#line 4 0\nvoid main() {}\n"), std::string::npos) << *vertex;
     EXPECT_TRUE(vertex->starts_with("#version 460 core\nstruct oe_vertex"));
 
-    const opt<std::string> pixels = with_surface_text(module, water, false);
+    const opt<std::string> pixels = with_surface_text(module, water, false, false);
     ASSERT_TRUE(pixels.has_value());
     EXPECT_NE(pixels->find("#define OE_IN_SURFACE 1"), std::string::npos);
     EXPECT_NE(pixels->find("s.color = mix"), std::string::npos);
 
     /// a source with no such line is not one a surface goes into
-    EXPECT_FALSE(with_surface_text("#version 460 core\nvoid main() {}\n", water, true).has_value());
+    EXPECT_FALSE(with_surface_text("#version 460 core\nvoid main() {}\n", water, true, false).has_value());
+  }
+
+  TEST_F(surface_shader_tests, a_light_function_is_found_and_is_kept_only_in_a_stage_that_lights) {
+    constexpr std::string_view kBands =
+      "uniform float bands = 3.0;\nvoid surface(in oe_point at, inout oe_surface s) {\n  s.mirror = 0.0;\n}\nvec3 light(in oe_point at, in oe_surface s, in oe_light l) {\n  return "
+      "oe_light_default(s, l) * bands;\n}\n";
+    const surface_shader banded = read(kBands);
+    EXPECT_TRUE(banded.lights());
+    EXPECT_TRUE(banded.fills_surface());
+    EXPECT_FALSE(banded.moves_vertices());
+    EXPECT_TRUE(banded.sets_mirror);
+    EXPECT_FALSE(banded.reads_behind);
+
+    /// the vertex stage, and a fragment stage that does not light, have its lines empty
+    EXPECT_EQ(banded.stage_text(true, true).find("oe_light_default"), std::string::npos);
+    EXPECT_EQ(banded.stage_text(false, false).find("oe_light_default"), std::string::npos);
+    EXPECT_NE(banded.stage_text(false, false).find("s.mirror"), std::string::npos);
+    EXPECT_NE(banded.stage_text(false, true).find("oe_light_default"), std::string::npos);
+    EXPECT_EQ(lines_of(banded.stage_text(false, false)), lines_of(kBands));
+    EXPECT_EQ(banded.stage_text(false, true), kBands);
+
+    const std::string module = "#version 460 core\n#pragma oe_surface_text\nvoid main() {}\n";
+    const opt<std::string> lit = with_surface_text(module, banded, false, true);
+    const opt<std::string> unlit = with_surface_text(module, banded, false, false);
+    ASSERT_TRUE(lit.has_value());
+    ASSERT_TRUE(unlit.has_value());
+    EXPECT_NE(lit->find("vec3 light("), std::string::npos);
+    EXPECT_EQ(unlit->find("vec3 light("), std::string::npos);
+
+    /// a light function alone is a surface shader
+    const surface_shader only = read("vec3 light(in oe_point at, in oe_surface s, in oe_light l) {\n  return l.color * l.reach;\n}\n");
+    EXPECT_TRUE(only.lights());
+    EXPECT_FALSE(only.fills_surface());
+    EXPECT_FALSE(only.sets_mirror);
+    /// one of another name is not it, nor is one of its name that gives nothing back
+    const surface_shader helped = read("vec3 lightly(vec3 c) {\n  return c;\n}\nvoid light(float x) {\n}\nvoid surface(in oe_point at, inout oe_surface s) {\n  s.through = lightly(s.color);\n}\n");
+    EXPECT_FALSE(helped.lights());
+    EXPECT_TRUE(helped.reads_behind);
+    EXPECT_TRUE(read("void surface(in oe_point at, inout oe_surface s) {\n  s.alpha = clamp(at.depth_behind, 0.0, 1.0);\n}\n").reads_behind);
   }
 
   TEST_F(surface_shader_tests, a_file_is_read_from_disk_and_one_that_is_not_there_is_an_error) {

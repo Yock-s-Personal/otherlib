@@ -140,12 +140,24 @@ void vertex(inout oe_vertex v) {{
 }}
 
 // once a pixel. at is the point: at.position and at.normal in the world, at.uv, at.tint
-// (the object's), at.own, at.front. s is the surface as the material makes it without
-// this shader, to change: s.color, s.alpha, s.normal (the world's), s.roughness,
-// s.metalness, s.emission, s.occlusion, and s.lit (false: it takes no light)
+// (the object's), at.own, at.front, at.tangent, at.eye (the way to the eye) and
+// at.depth_behind (how far behind a see-through surface the solid scene is). s is the
+// surface as the material makes it without this shader, to change: s.color, s.alpha,
+// s.normal (the world's), s.roughness, s.metalness, s.emission, s.occlusion, s.lit
+// (false: it takes no light), s.shadowed, and s.mirror (how much it mirrors what is
+// round it: a see-through surface's, and one's with a light function). a see-through
+// surface may bend what is behind it with s.bend and colour it with s.through
 void surface(in oe_point at, inout oe_surface s) {{
   s.color *= strength;
 }}
+
+// how one light is sent to the eye, asked once for each lamp and for the sun. without
+// it the engine's own answer is used, which is oe_light_default(s, l). l.direction is
+// the way to the light and l.eye the way to the eye, l.color the light as it arrives,
+// l.reach how much of it the shadows let through (0 to 1), l.sun whether it is the sun
+// vec3 light(in oe_point at, in oe_surface s, in oe_light l) {{
+//   return oe_light_default(s, l);
+// }}
 )";
 
   }  // namespace

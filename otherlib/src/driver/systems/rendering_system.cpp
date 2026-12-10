@@ -676,7 +676,7 @@ namespace other {
   void rendering_system::show_open_folder_dialog(file_dialog_callback_fn callback_fn, void* user_data, uint32_t props) {
     /// over the main window, so that it is in front of it and the window waits for it
     renderer_backend* backend = subsystem<renderer_backend>::get();
-    ui::show_folder_dialog(backend != nullptr ? backend->get_main_window() : nullptr, callback_fn, user_data);
+    ui::show_folder_dialog(get_driver().get_job_system(), backend != nullptr ? backend->get_main_window() : nullptr, callback_fn, user_data);
   }
 
   void rendering_system::show_save_file_dialog(file_dialog_callback_fn callback_fn, void* user_data, uint32_t props) {

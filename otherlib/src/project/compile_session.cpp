@@ -34,7 +34,8 @@ namespace other {
       {
         .name = std::format("Compile project '{}'", worker_settings.project_file.string()),
         .priority = job::priority::LOW,
-        .thread_affinity = job::affinity::WORKER_THREAD,
+        /// minutes of processes and files: it holds no worker
+        .thread_affinity = job::affinity::BLOCKING_THREAD,
       },
       [this, &bus]() {
         /// whatever happens in there, finished has to be set, or the owner waits for ever

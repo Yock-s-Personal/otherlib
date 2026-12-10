@@ -322,9 +322,9 @@ namespace other {
       {
         .name = std::format("Build editor scripts '{}'", project.string()),
         .priority = job::priority::LOW,
-        .thread_affinity = job::affinity::WORKER_THREAD,
+        .thread_affinity = job::affinity::BLOCKING_THREAD,
       },
-      /// a process started from a worker thread, and no managed code. what it made is read
+      /// a process started off the main thread, and no managed code. what it made is read
       ///  from the disk when it is done: nothing here is shared with it
       [project]() { project_tool::build_project(project); });
     if (build == nullptr) {

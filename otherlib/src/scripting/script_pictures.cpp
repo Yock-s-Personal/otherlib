@@ -274,12 +274,12 @@ namespace other {
           continue;
         }
         if (came == texture_read_state::CAME) {
-          /// made into a file and written by a worker: it is a tenth of a second's work
+          /// made into a file and written off the main thread: it is a tenth of a second's work
           shot.written = jobs.submit(
             {
               .name = std::format("Write the game's picture '{}'", shot.file.filename().string()),
               .priority = job::priority::LOW,
-              .thread_affinity = job::affinity::WORKER_THREAD,
+              .thread_affinity = job::affinity::BLOCKING_THREAD,
             },
             [pixels = std::move(shot.pixels), size = shot.size, file = shot.file]() { write_picture(pixels, size, file); });
         }

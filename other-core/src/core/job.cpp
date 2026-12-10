@@ -3,6 +3,8 @@
  **/
 #include "core/job.hpp"
 
+#include "core/logger.hpp"
+
 namespace other {
 
   job::status job::get_status() const {
@@ -28,6 +30,16 @@ namespace other {
 
   bool job::failed() const {
     return get_status() == status::FAILED;
+  }
+
+  bool job::clear_when_done(std::atomic<bool>* flag) {
+    OTHER_ASSERT(flag != nullptr, "A job needs a flag to clear when it is done.");
+    std::lock_guard lock{ after_mutex };
+    if (ended) {
+      return false;
+    }
+    sleepers.push_back(flag);
+    return true;
   }
 
 }  // namespace other

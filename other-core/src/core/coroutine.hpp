@@ -4,6 +4,7 @@
 #ifndef OTHER_CORE_CORE_COROUTINE_HPP
 #define OTHER_CORE_CORE_COROUTINE_HPP
 
+#include <atomic>
 #include <chrono>
 #include <coroutine>
 
@@ -33,6 +34,10 @@ namespace other {
       void unhandled_exception() noexcept {}
       void return_void() noexcept {}
 
+      /// set while it waits for a job, and cleared by whichever thread ends that job: the
+      ///  job system does not run it meanwhile
+      std::atomic<bool> asleep = false;
+
       awaiter initial_suspend() noexcept { return {}; }
       awaiter final_suspend() noexcept { return {}; }
     };
@@ -46,10 +51,11 @@ namespace other {
       void await_resume() const noexcept {}
     };
 
+    /// sleeps until a job has ended, however it ended: it is not run each frame to ask
     struct job_awaiter {
       ref<job> job_handle;
       bool await_ready() const noexcept;
-      void await_suspend(std::coroutine_handle<>) const noexcept {}
+      bool await_suspend(std::coroutine_handle<promise_type> waiting) noexcept;
       void await_resume() const noexcept {}
     };
 
@@ -70,7 +76,7 @@ namespace other {
     /// helper tasks
     static task::awaiter yield();
     static task sleep_for(std::chrono::milliseconds duration);
-    static task wait_for_job(ref<job> job_handle);
+    static job_awaiter until_done(ref<job> job_handle);
   };
 
 }  // namespace other

@@ -4,13 +4,13 @@
 #include "ui/folder_dialog.hpp"
 
 #include <string>
-#include <thread>
 
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_properties.h>
 #include <SDL3/SDL_video.h>
 
 #include "core/defines.hpp"
+#include "core/job_system.hpp"
 #include "core/logger.hpp"
 
 #ifdef OTHER_ENVIRONMENT_WINDOWS
@@ -29,7 +29,7 @@ namespace other {
 
       /// SDL's folder dialog on Windows is the old tree of folders. this is the one every
       ///  other program shows: Explorer's own window, with its address bar and its places.
-      ///  it runs its own message loop, so it has a thread to itself
+      ///  it runs its own message loop, so it is not shown from the main thread
       void pick_folder(HWND owner, folder_dialog_callback_fn callback, void* user_data) {
         std::string picked = "";
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -69,14 +69,15 @@ namespace other {
     }  // namespace
 #endif
 
-    void show_folder_dialog(SDL_Window* owner, folder_dialog_callback_fn callback, void* user_data) {
+    void show_folder_dialog(job_system& jobs, SDL_Window* owner, folder_dialog_callback_fn callback, void* user_data) {
       OTHER_ASSERT(callback != nullptr, "A folder dialog needs somewhere to answer.");
 #ifdef OTHER_ENVIRONMENT_WINDOWS
       HWND window = nullptr;
       if (owner != nullptr) {
         window = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(owner), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
       }
-      std::thread(pick_folder, window, callback, user_data).detach();
+      jobs.submit({ .name = "Folder dialog", .priority = job::priority::LOW, .thread_affinity = job::affinity::BLOCKING_THREAD },
+                  [window, callback, user_data]() { pick_folder(window, callback, user_data); });
 #else
       SDL_ShowOpenFolderDialog(callback, user_data, owner, nullptr, false);
 #endif

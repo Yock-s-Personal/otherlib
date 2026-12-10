@@ -1503,7 +1503,7 @@ namespace other {
     void SetUp() override {
       project_compiler_tests::SetUp();
       register_builtin_command_devices(bus);
-      jobs = std::make_unique<job_system>(io);
+      jobs = std::make_unique<job_system>();
       jobs->initialize(config_table::load_from_source("[application.async]\nworker_count = 2\n"));
     }
 

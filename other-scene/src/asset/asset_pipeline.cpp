@@ -769,14 +769,15 @@ namespace other {
         {
           .name = std::format("Build .NET project '{}'", project_path.string()),
           .priority = job::priority::LOW,
-          .thread_affinity = job::affinity::WORKER_THREAD,
+          /// it waits for a process: that holds no worker
+          .thread_affinity = job::affinity::BLOCKING_THREAD,
         },
         [path = project_path]() {
           /// csproj generation is a project-creation concern; the resolver refuses a
           //  missing root long before this pipeline runs
           OTHER_ASSERT(std::filesystem::exists(path), "csproj '{}' vanished between resolve and build", path.string());
           PROFILE_SECTION("load_script_project--dotnet-build");
-          /// a process started from here, no managed build tool: this is a worker thread
+          /// a process started from here, no managed build tool: this is not the main thread
           const int32_t result = project_tool::build_project(path);
 
           if (result == 0) {

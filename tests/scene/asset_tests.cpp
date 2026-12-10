@@ -229,7 +229,7 @@ worker_count = {}
   TEST_F(asset_tests, simple_async_load) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
 
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
@@ -403,7 +403,7 @@ worker_count = {}
   TEST_F(asset_tests, mesh_made_again_under_its_name_takes_the_place_of_the_first) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -490,7 +490,7 @@ worker_count = {}
   TEST_F(asset_tests, mesh_made_again_while_the_first_still_loads_is_the_one_kept) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -522,7 +522,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -606,7 +606,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_by_a_script_is_held_and_let_go) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -661,7 +661,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_while_the_first_still_loads_is_the_one_kept) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -694,7 +694,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_once_loaded_is_changed_where_it_is) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -745,7 +745,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_with_a_new_size_takes_the_place_of_the_first) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -790,7 +790,7 @@ worker_count = {}
   TEST_F(asset_tests, material_made_by_a_script_is_the_renderers_at_once) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -830,7 +830,7 @@ worker_count = {}
   TEST_F(asset_tests, material_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -904,7 +904,7 @@ worker_count = {}
   TEST_F(asset_tests, animation_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -963,7 +963,7 @@ worker_count = {}
   TEST_F(asset_tests, backendless_types_load_as_tracked_stubs) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -996,7 +996,7 @@ worker_count = {}
   TEST_F(asset_tests, audio_async_load_unload_reload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1075,7 +1075,7 @@ worker_count = {}
   TEST_F(asset_tests, a_sound_made_from_samples_is_held_under_its_name_and_made_again) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1145,7 +1145,7 @@ worker_count = {}
   TEST_F(asset_tests, a_failed_load_is_remembered_until_the_file_is_loaded_again) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1239,7 +1239,7 @@ worker_count = {}
   TEST_F(asset_tests, unload_requested_while_loading_defers_and_drains) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1278,7 +1278,7 @@ worker_count = {}
   TEST_F(asset_tests, full_unload_during_load_still_reaches_all_unloaded) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1309,7 +1309,7 @@ worker_count = {}
   TEST_F(asset_tests, a_load_begun_during_a_full_unload_is_unloaded_too) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1342,7 +1342,7 @@ worker_count = {}
   TEST_F(asset_tests, cancelled_plan_dispatches_no_parent) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1417,7 +1417,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, bone_buffers_per_draw) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1569,7 +1569,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, the_cameras_of_the_screen_are_the_main_one_and_those_ticked_in_their_order) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1635,7 +1635,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, instances_of_one_draw_keep_their_own_palettes) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1698,7 +1698,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, an_unposed_instance_beside_a_posed_one_stays_unposed) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1747,7 +1747,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_mesh_in_parts_is_drawn_with_each_parts_material_and_is_never_away) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1823,7 +1823,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_model_taken_off_a_component_stays_off_and_is_put_back_by_its_id) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1865,7 +1865,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_model_unloaded_is_not_drawn_and_one_loaded_again_is) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1923,7 +1923,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, many_copies_are_one_draw_a_part_with_their_instances_side_by_side) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1997,7 +1997,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, each_instance_keeps_a_bound_where_its_object_is) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2085,7 +2085,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, more_draws_than_there_used_to_be_room_for_are_all_kept) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2145,7 +2145,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_frame_says_where_each_thing_was_the_frame_before_once_a_scene_asks) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2218,7 +2218,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, animation_tick_feeds_draw_palette) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2286,7 +2286,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_held_joint_is_put_over_its_clip_and_poses_a_model_with_none) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2388,7 +2388,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_clip_that_does_not_loop_stops_at_its_end_and_is_told_once) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2514,7 +2514,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_graph_poses_its_object_and_its_states_are_told) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2646,7 +2646,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_graph_in_a_file_drives_its_object_and_is_taken_up_again_when_written) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);

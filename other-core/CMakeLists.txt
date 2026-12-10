@@ -27,7 +27,6 @@ target_sources(other_core
 		src/core/value.cpp
 		src/core/formatting.cpp
 		src/core/job.cpp
-		src/core/job_graph.cpp
 		src/core/job_system.cpp
 		src/core/coroutine.cpp
 		

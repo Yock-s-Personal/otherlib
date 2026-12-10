@@ -65,5 +65,9 @@ namespace Other
     ///  the share of the frame a camera's shutter is open. 0: none
     [NativeField("motion_blur")]
     public float MotionBlur { get => GetF32(); set => SetF32(value); }
+    /// how the picture's edges are smoothed: None = 0, Fxaa = 1, Smaa = 2, Temporal = 3.
+    ///  Temporal is for the game's picture only
+    [NativeField("anti_aliasing")]
+    public uint AntiAliasing { get => GetU32(); set => SetU32(value); }
   }
 }

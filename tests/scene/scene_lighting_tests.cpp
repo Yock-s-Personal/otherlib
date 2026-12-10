@@ -317,6 +317,7 @@ namespace other {
     const post_settings none;
     EXPECT_EQ(own.exposure, none.exposure);
     EXPECT_EQ(own.tone_curve, static_cast<uint32_t>(none.curve));
+    EXPECT_EQ(own.anti_aliasing, static_cast<uint32_t>(none.aliasing));
     EXPECT_EQ(own.bloom, 0.f);
     EXPECT_EQ(own.contrast, 1.f);
     EXPECT_EQ(own.saturation, 1.f);
@@ -354,6 +355,7 @@ namespace other {
     post.exposure_max = 2.f;
     post.exposure_speed = 3.f;
     post.motion_blur = 0.5f;
+    post.anti_aliasing = static_cast<uint32_t>(anti_aliasing::TEMPORAL);
 
     const render_data data = s.prepare_render_data(assets);
     ASSERT_TRUE(data.post.from_scene);
@@ -374,10 +376,14 @@ namespace other {
     EXPECT_EQ(data.post.exposure_max, 2.f);
     EXPECT_EQ(data.post.exposure_speed, 3.f);
     EXPECT_EQ(data.post.motion_blur, 0.5f);
+    EXPECT_EQ(data.post.aliasing, anti_aliasing::TEMPORAL);
 
     /// a number that is no curve is the first curve
     post.tone_curve = 99;
     EXPECT_EQ(s.prepare_render_data(assets).post.curve, tone_curve::ACES);
+    /// and one that is no anti-aliasing is what a scene with no Post Effects has
+    post.anti_aliasing = 99;
+    EXPECT_EQ(s.prepare_render_data(assets).post.aliasing, anti_aliasing::SMAA);
   }
 
   TEST_F(scene_lighting_tests, a_scenes_fog_is_its_fog_component_and_a_scene_with_none_has_none) {

@@ -217,6 +217,15 @@ namespace other {
       std::chrono::steady_clock::time_point taken;
     };
     std::array<opt<view_kept>, kExposureViews> views_before;
+    /// the view the temporal anti-aliasing's kept picture is of, when and at what size it
+    ///  was last drawn, and how many frames running: there is one such picture
+    struct temporal_kept {
+      uint32_t view = 0;
+      std::chrono::steady_clock::time_point taken;
+      glm::ivec2 size{ 0 };
+      uint32_t frames = 0;
+    };
+    opt<temporal_kept> temporal;
     uint32_t drawing_light = 0;
     ostd::vector<uint32_t> visible_instances;
 

@@ -45,19 +45,19 @@ namespace other {
     /// a scene that says none has none: nothing is kept or drawn for it
     EXPECT_FALSE(draws_motion(post, true, false));
     EXPECT_FALSE(keeps_motion(post, {}));
-    EXPECT_EQ(motion_uniforms_of(post, true, false), glm::vec4(0.f));
+    EXPECT_EQ(motion_uniforms_of(post, true, false, anti_aliasing::SMAA), glm::vec4(0.f));
 
     post.motion_blur = 0.5f;
     EXPECT_TRUE(draws_motion(post, true, false));
     /// not the Scene view or a camera's own target, and not a probe's view
     EXPECT_FALSE(draws_motion(post, false, false));
     EXPECT_FALSE(draws_motion(post, true, true));
-    EXPECT_EQ(motion_uniforms_of(post, false, false), glm::vec4(0.f));
-    EXPECT_EQ(motion_uniforms_of(post, true, true), glm::vec4(0.f));
+    EXPECT_EQ(motion_uniforms_of(post, false, false, anti_aliasing::SMAA), glm::vec4(0.f));
+    EXPECT_EQ(motion_uniforms_of(post, true, true, anti_aliasing::NONE), glm::vec4(0.f));
     EXPECT_TRUE(keeps_motion(post, {}));
 
-    const glm::vec4 told = motion_uniforms_of(post, true, false);
-    EXPECT_EQ(told, glm::vec4(0.5f, kMotionMostBlur, 0.f, 0.f));
+    const glm::vec4 told = motion_uniforms_of(post, true, false, anti_aliasing::SMAA);
+    EXPECT_EQ(told, glm::vec4(0.5f, kMotionMostBlur, 1.f, 0.f));
     /// a shutter open half the frame, about its middle: a quarter of the way to each side
     EXPECT_FLOAT_EQ(motion_spread(told, 40.f), 10.f);
     EXPECT_EQ(motion_spread(told, 0.f), 0.f);
@@ -65,7 +65,7 @@ namespace other {
 
     /// more than a whole frame is a whole frame
     post.motion_blur = 3.f;
-    EXPECT_EQ(motion_uniforms_of(post, true, false).x, 1.f);
+    EXPECT_EQ(motion_uniforms_of(post, true, false, anti_aliasing::SMAA).x, 1.f);
 
     /// a box that asks in a scene that does not: what moved is kept for a camera in it
     post.motion_blur = 0.f;
@@ -76,6 +76,69 @@ namespace other {
     EXPECT_FALSE(keeps_motion(post, boxes));
     boxes[1].post.motion_blur = 0.25f;
     EXPECT_TRUE(keeps_motion(post, boxes));
+  }
+
+  TEST_F(post_effects_tests, a_scene_chooses_its_anti_aliasing_and_the_temporal_one_is_for_the_games_own_picture) {
+    post_settings post;
+    /// a scene that says nothing has what every scene had
+    EXPECT_EQ(post.aliasing, anti_aliasing::SMAA);
+    EXPECT_EQ(aliasing_of(post, true, false), anti_aliasing::SMAA);
+    EXPECT_EQ(aliasing_of(post, false, false), anti_aliasing::SMAA);
+    /// a probe takes the lit picture before any
+    EXPECT_EQ(aliasing_of(post, true, true), anti_aliasing::NONE);
+    EXPECT_FALSE(keeps_motion(post, {}));
+
+    post.aliasing = anti_aliasing::FXAA;
+    EXPECT_EQ(aliasing_of(post, false, false), anti_aliasing::FXAA);
+    post.aliasing = anti_aliasing::NONE;
+    EXPECT_EQ(aliasing_of(post, true, false), anti_aliasing::NONE);
+
+    post.aliasing = anti_aliasing::TEMPORAL;
+    EXPECT_EQ(aliasing_of(post, true, false), anti_aliasing::TEMPORAL);
+    /// the Scene view and a camera's own target have no kept picture
+    EXPECT_EQ(aliasing_of(post, false, false), anti_aliasing::SMAA);
+    EXPECT_EQ(aliasing_of(post, true, true), anti_aliasing::NONE);
+
+    /// it finds where each pixel was by what moved: that is kept and written with no blur
+    EXPECT_TRUE(keeps_motion(post, {}));
+    EXPECT_FALSE(draws_motion(post, true, false));
+    EXPECT_EQ(motion_uniforms_of(post, true, false, anti_aliasing::TEMPORAL), glm::vec4(0.f, kMotionMostBlur, 1.f, 0.f));
+    /// and not in a view that was given SMAA in its place
+    EXPECT_EQ(motion_uniforms_of(post, false, false, anti_aliasing::SMAA), glm::vec4(0.f));
+    std::array<post_volume, 1> boxes;
+    boxes[0].has_post = true;
+    boxes[0].post.aliasing = anti_aliasing::TEMPORAL;
+    EXPECT_TRUE(keeps_motion(post_settings{}, boxes));
+  }
+
+  TEST_F(post_effects_tests, the_temporal_shifts_lie_within_a_pixel_about_its_middle_and_come_round) {
+    glm::vec2 sum{ 0.f };
+    for (uint32_t frame = 0; frame < kTemporalShifts; ++frame) {
+      const glm::vec2 shift = temporal_shift(frame);
+      EXPECT_LT(std::abs(shift.x), 0.5f) << frame;
+      EXPECT_LT(std::abs(shift.y), 0.5f) << frame;
+      for (uint32_t earlier = 0; earlier < frame; ++earlier) {
+        EXPECT_NE(temporal_shift(earlier), shift) << frame;
+      }
+      EXPECT_EQ(temporal_shift(frame + kTemporalShifts), shift) << frame;
+      sum += shift;
+    }
+    EXPECT_LT(glm::length(sum / static_cast<float>(kTemporalShifts)), 0.1f);
+
+    /// the shaders are told it as a share of the picture, and only for the temporal one
+    EXPECT_EQ(aliasing_uniforms_of(anti_aliasing::SMAA, true, { 0.25f, -0.5f }, { 100, 50 }), glm::vec4(2.f, 0.f, 0.f, 0.f));
+    EXPECT_EQ(aliasing_uniforms_of(anti_aliasing::NONE, false, { 0.f, 0.f }, { 100, 50 }), glm::vec4(0.f));
+    const glm::vec4 told = aliasing_uniforms_of(anti_aliasing::TEMPORAL, true, { 0.25f, -0.5f }, { 100, 50 });
+    EXPECT_EQ(told.x, 3.f);
+    EXPECT_EQ(told.y, kTemporalKept);
+    EXPECT_FLOAT_EQ(told.z, 0.0025f);
+    EXPECT_FLOAT_EQ(told.w, -0.01f);
+    /// nothing kept yet: the frame itself is taken, and it is shifted all the same
+    const glm::vec4 first = aliasing_uniforms_of(anti_aliasing::TEMPORAL, false, { 0.25f, -0.5f }, { 100, 50 });
+    EXPECT_EQ(first.y, 0.f);
+    EXPECT_FLOAT_EQ(first.z, 0.0025f);
+    /// a picture of no size has no shift
+    EXPECT_EQ(aliasing_uniforms_of(anti_aliasing::TEMPORAL, true, { 0.25f, -0.5f }, { 0, 0 }), glm::vec4(3.f, 0.f, 0.f, 0.f));
   }
 
   TEST_F(post_effects_tests, an_exposure_is_taken_from_the_picture_where_a_scene_asks_and_never_for_a_probe) {
@@ -256,6 +319,7 @@ namespace other {
     boxes[0].post.saturation = 0.f;
     boxes[0].post.bloom = 2.f;
     boxes[0].post.curve = tone_curve::NONE;
+    boxes[0].post.aliasing = anti_aliasing::FXAA;
     boxes[0].post.auto_exposure = 1.f;
     boxes[0].post.exposure_min = 0.5f;
     boxes[0].post.exposure_max = 8.f;
@@ -275,6 +339,7 @@ namespace other {
     EXPECT_EQ(inside.saturation, 0.f);
     EXPECT_EQ(inside.bloom, 2.f);
     EXPECT_EQ(inside.curve, tone_curve::NONE);
+    EXPECT_EQ(inside.aliasing, anti_aliasing::FXAA);
 
     /// a quarter of the way in: a quarter of the way to its values, and the scene's curve yet
     const post_settings entering = post_at(scene, boxes, { 3.5f, 0.f, 0.f });
@@ -288,6 +353,8 @@ namespace other {
     EXPECT_FLOAT_EQ(entering.exposure_speed, 3.f);
     EXPECT_FLOAT_EQ(entering.motion_blur, 0.25f);
     EXPECT_EQ(entering.curve, tone_curve::ACES);
+    /// the anti-aliasing is one or another too
+    EXPECT_EQ(entering.aliasing, anti_aliasing::SMAA);
     EXPECT_EQ(post_at(scene, boxes, { 3.f, 0.f, 0.f }).curve, tone_curve::NONE);
 
     /// in a scene with no Post Effects the box's are mixed from what such a scene is drawn

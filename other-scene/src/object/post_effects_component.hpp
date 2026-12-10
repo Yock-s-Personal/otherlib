@@ -37,6 +37,8 @@ namespace other {
     float exposure_max = 4.f;
     float exposure_speed = 2.f;
     float motion_blur = 0.f;
+    /// an anti_aliasing, as wide as the tone curve is and for the same reason
+    uint32_t anti_aliasing = static_cast<uint32_t>(other::anti_aliasing::SMAA);
   };
 
 }  // namespace other
@@ -76,6 +78,8 @@ OTHER_REFLECT(
   field(exposure_speed, other::attr::serializable("Exposure Speed"), other::attr::clamp<float>(0.0f, 60.0f),
         other::attr::tooltip("How fast the exposure follows the picture. At 2 it has closed most of a change in half a second.")),
   field(motion_blur, other::attr::serializable("Motion Blur"), other::attr::clamp<float>(0.0f, 1.0f),
-        other::attr::tooltip("How much of what moved in a frame is spread along its way: the share of the frame a camera's shutter is open. At 0 there is none and it costs nothing; 0.5 is a film camera's. In the game's picture only, not in the Scene view.")))
+        other::attr::tooltip("How much of what moved in a frame is spread along its way: the share of the frame a camera's shutter is open. At 0 there is none and it costs nothing; 0.5 is a film camera's. In the game's picture only, not in the Scene view.")),
+  field(anti_aliasing, other::attr::serializable("Anti-Aliasing"), other::attr::enum_of<other::anti_aliasing>(),
+        other::attr::tooltip("How the picture's edges are smoothed. FXAA is the cheapest and the softest, SMAA what a scene with no Post Effects has. Temporal mixes each frame into the ones before, which also steadies what glitters; it is for the game's picture only, and the Scene view is drawn with SMAA.")))
 
 #endif  // OTHER_SCENE_OBJECT_POST_EFFECTS_COMPONENT_HPP

@@ -71,17 +71,55 @@ namespace other {
   }
 
   bool keeps_motion(const post_settings& scene, const std::span<const post_volume> volumes) {
-    if (scene.motion_blur > 0.f) {
+    /// the temporal anti-aliasing finds each pixel's place in the frame before by it
+    const auto asks = [](const post_settings& post) -> bool {
+      return post.motion_blur > 0.f || post.aliasing == anti_aliasing::TEMPORAL;
+    };
+    if (asks(scene)) {
       return true;
     }
-    return std::ranges::any_of(volumes, [](const post_volume& volume) -> bool { return volume.has_post && volume.post.motion_blur > 0.f; });
+    return std::ranges::any_of(volumes, [&asks](const post_volume& volume) -> bool { return volume.has_post && asks(volume.post); });
   }
 
-  glm::vec4 motion_uniforms_of(const post_settings& post, const bool game_picture, const bool probe_view) {
-    if (!draws_motion(post, game_picture, probe_view)) {
+  glm::vec4 motion_uniforms_of(const post_settings& post, const bool game_picture, const bool probe_view, const anti_aliasing drawn) {
+    const bool blurred = draws_motion(post, game_picture, probe_view);
+    if (!blurred && drawn != anti_aliasing::TEMPORAL) {
       return glm::vec4(0.f);
     }
-    return { std::clamp(post.motion_blur, 0.f, 1.f), kMotionMostBlur, 0.f, 0.f };
+    return { blurred ? std::clamp(post.motion_blur, 0.f, 1.f) : 0.f, kMotionMostBlur, 1.f, 0.f };
+  }
+
+  anti_aliasing aliasing_of(const post_settings& post, const bool game_picture, const bool probe_view) {
+    if (probe_view) {
+      return anti_aliasing::NONE;
+    }
+    if (post.aliasing == anti_aliasing::TEMPORAL && !game_picture) {
+      return anti_aliasing::SMAA;
+    }
+    return post.aliasing;
+  }
+
+  glm::vec2 temporal_shift(const uint32_t frame) {
+    /// the Halton numbers of 2 and 3: each new one falls in the widest gap left
+    const auto part = [](uint32_t at, const uint32_t base) -> float {
+      float sum = 0.f;
+      float share = 1.f;
+      while (at > 0) {
+        share /= static_cast<float>(base);
+        sum += share * static_cast<float>(at % base);
+        at /= base;
+      }
+      return sum;
+    };
+    const uint32_t at = frame % kTemporalShifts + 1;
+    return { part(at, 2) - 0.5f, part(at, 3) - 0.5f };
+  }
+
+  glm::vec4 aliasing_uniforms_of(const anti_aliasing drawn, const bool kept, const glm::vec2& shift, const glm::ivec2& size) {
+    if (drawn != anti_aliasing::TEMPORAL || size.x <= 0 || size.y <= 0) {
+      return { static_cast<float>(drawn), 0.f, 0.f, 0.f };
+    }
+    return { static_cast<float>(drawn), kept ? kTemporalKept : 0.f, shift.x / static_cast<float>(size.x), shift.y / static_cast<float>(size.y) };
   }
 
   float motion_spread(const glm::vec4& motion, const float pixels) {
@@ -147,6 +185,7 @@ namespace other {
       mixed.exposure_max = glm::mix(mixed.exposure_max, to.exposure_max, by);
       mixed.exposure_speed = glm::mix(mixed.exposure_speed, to.exposure_speed, by);
       mixed.motion_blur = glm::mix(mixed.motion_blur, to.motion_blur, by);
+      mixed.aliasing = by >= 0.5f ? to.aliasing : mixed.aliasing;
     }
     return mixed;
   }

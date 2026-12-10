@@ -62,7 +62,7 @@ void main() {
 
   clip_now = vec4(0.0);
   clip_before = vec4(0.0);
-  if (OE_post_motion.x > 0.0) {
+  if (OE_post_motion.z > 0.0) {
     vec4 was = instances_before[instance_index()] * bone_transform_before() * get_local_position();
     clip_now = gl_Position;
     clip_before = OE_view_before * vec4(was.xyz, 1.0);

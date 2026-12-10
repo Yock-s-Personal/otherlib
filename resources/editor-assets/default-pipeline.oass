@@ -211,6 +211,18 @@ pipeline default-instancing {
   # the lit picture with what moved spread along its way, the depth of field in it: made
   # only in a view with motion blur, and taken then in place of the lit picture
   texture moved_texture flat rgba16f
+  # the temporal anti-aliasing: the finished picture mixed into the one kept of the
+  # frames before, and that one, kept for the frame after
+  texture temporal_texture flat rgba16f
+  texture history_texture  flat rgba16f
+  shader temporal_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/temporal-resolve.frag"
+  }
+  shader temporal_keep_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/temporal-keep.frag"
+  }
   shader motion_tiles_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/motion-tiles.frag"
@@ -801,11 +813,14 @@ pipeline default-instancing {
     write grid_cubes    { as = "OE_probe_cubes_out"  at = 0 }
   }
 
-  # anti-aliasing and post-processing passes
+  # anti-aliasing: a scene's Post Effects says which (Anti-Aliasing), and one with none has
+  # SMAA. SMAA's first two passes are not begun in a view drawn with another, the
+  # temporal one's two only in the one view that has its kept picture, and the last pass
+  # draws the picture that is shown whichever it is
   pass smaa-edges {
     type = render
     shader = smaa_edges_shader
-    run = fullscreen_quad
+    run = smaa_edges
     read  tonemapped_texture { as = "OE_color"  at = 0 }
     write smaa_edge_texture  { attach = color }
   }
@@ -813,7 +828,7 @@ pipeline default-instancing {
   pass smaa-weights {
     type = render
     shader = smaa_weights_shader
-    run = fullscreen_quad
+    run = smaa_weights
     read  smaa_edge_texture   { as = "OE_edges"   at = 0 }
     read  smaa_area_texture   { as = "OE_area"    at = 1 }
     read  smaa_search_texture { as = "OE_search"  at = 2 }
@@ -826,7 +841,31 @@ pipeline default-instancing {
     run = fullscreen_quad
     read  tonemapped_texture  { as = "OE_color"    at = 0 }
     read  smaa_weight_texture { as = "OE_weights"  at = 1 }
+    read  temporal_texture    { as = "OE_temporal"  at = 2 }
     write smaa_texture        { attach = color }
+  }
+
+  # the temporal anti-aliasing: this frame's finished picture, drawn shifted by a part of
+  # a pixel, mixed into the picture kept of the frames before, which is found again
+  # where each pixel was by how far it moved. then that picture kept
+  pass temporal-pass {
+    type = render
+    shader = temporal_shader
+    run = temporal_resolve
+    read  tonemapped_texture { as = "OE_color"  at = 0 }
+    read  history_texture    { as = "OE_kept"   at = 1  access = kept }
+    read  velocity_texture   { as = "OE_moved"  at = 2 }
+    read  depth_texture      { as = "OE_depth"  at = 3 }
+    read  camera_buffer      { at = 0 }
+    write temporal_texture { attach = color }
+  }
+
+  pass temporal-keep-pass {
+    type = render
+    shader = temporal_keep_shader
+    run = temporal_keep
+    read  temporal_texture { as = "OE_temporal"  at = 0 }
+    write history_texture  { attach = color }
   }
 
   # the game's UI, over the finished picture: after the tone curve and the anti-aliasing,

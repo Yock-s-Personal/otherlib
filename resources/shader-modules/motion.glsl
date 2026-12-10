@@ -4,6 +4,9 @@
 
 /// the camera's matrix of the frame before
 uniform mat4 OE_view_before = mat4(1.0);
+/// which anti-aliasing the view has, the share it takes of the picture kept, and how far
+/// the temporal one shifts this frame's picture (zw, 1 the picture's width and height)
+uniform vec4 OE_post_aliasing = vec4(2.0, 0.0, 0.0, 0.0);
 
 /// whether anything was drawn at a pixel of the target: the sky has none of its own
 bool oe_drawn(vec4 kept) {
@@ -17,5 +20,6 @@ vec2 oe_sky_moved(vec2 at) {
   if (before.w <= 0.0) {
     return vec2(0.0);
   }
-  return at - (before.xy / before.w * 0.5 + 0.5);
+  /// the picture is drawn shifted: where the place is in a picture that is not
+  return at - OE_post_aliasing.zw - (before.xy / before.w * 0.5 + 0.5);
 }

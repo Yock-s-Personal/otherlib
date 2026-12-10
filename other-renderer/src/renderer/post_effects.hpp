@@ -5,7 +5,7 @@
  * what a frame carries of them and what the shaders are told. and the scene's fog, and
  * the boxes in which a camera has other values of either than the scene's. and a camera's
  * focus, and an exposure taken from the picture itself. and what moved in a frame
- * spread along its way
+ * spread along its way. and how the finished picture's edges are smoothed
  **/
 #ifndef OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
 #define OTHER_RENDERER_RENDERER_POST_EFFECTS_HPP
@@ -23,6 +23,17 @@ namespace other {
     REINHARD,
     /// none: what is brighter than the screen's white is cut off at it
     NONE,
+  };
+
+  /// how the edges of the finished picture are smoothed
+  enum class anti_aliasing : uint8_t {
+    NONE,
+    /// one pass: a blend along each edge found by its brightness
+    FXAA,
+    /// three passes: the edges' shapes found, and each blended by how much of a pixel it covers
+    SMAA,
+    /// each frame drawn shifted by a part of a pixel and mixed into the frames before
+    TEMPORAL,
   };
 
   /// the levels of the bloom's picture, each half the one before: the default pipeline's
@@ -44,6 +55,10 @@ namespace other {
   /// how many seconds a view's camera matrix of the frame before stays that: a view not
   ///  drawn for longer has not moved
   constexpr float kMotionViewKept = 0.25f;
+  /// how many shifts the temporal anti-aliasing goes through before they come round
+  constexpr uint32_t kTemporalShifts = 8;
+  /// the share of a pixel it takes from the picture kept of the frames before
+  constexpr float kTemporalKept = 0.9f;
 
   struct post_settings {
     /// the scene says them. without that the exposure is the pipeline's file's, and the
@@ -79,6 +94,8 @@ namespace other {
     /// the share of a frame the camera's shutter is open: how much of what moved in the
     ///  frame is spread along its way. 0: none, and nothing is kept or drawn for it
     float motion_blur = 0.f;
+    /// what every scene had before there was a choice
+    anti_aliasing aliasing = anti_aliasing::SMAA;
   };
 
   /// what the shaders are given of them, for one view
@@ -195,11 +212,25 @@ namespace other {
   ///  before are sent to the graphics card for
   bool keeps_motion(const post_settings& scene, std::span<const post_volume> volumes);
   /// what the shaders are given of it: the share of the frame's movement that is
-  ///  spread, and the most pixels to each side. all 0 with none
-  glm::vec4 motion_uniforms_of(const post_settings& post, bool game_picture, bool probe_view);
+  ///  spread, the most pixels to each side, and 1 where the view's movement is written
+  ///  at all, which a view drawn with the temporal anti-aliasing has with no blur. all 0
+  ///  with neither
+  glm::vec4 motion_uniforms_of(const post_settings& post, bool game_picture, bool probe_view, anti_aliasing drawn);
   /// how many pixels to each side a thing that moved so many in the frame is spread:
   ///  what the shader does with the values above
   float motion_spread(const glm::vec4& motion, float pixels);
+
+  /// what a view's edges are smoothed with. the temporal one is for the game's own
+  ///  picture, and another view of a scene that says it has SMAA. a probe's view has
+  ///  none: what a probe takes is the lit picture before any
+  anti_aliasing aliasing_of(const post_settings& post, bool game_picture, bool probe_view);
+  /// how far the temporal one shifts a picture in its frame, in pixels: under half of
+  ///  one to each side, and the shifts of a round lie evenly over the pixel
+  glm::vec2 temporal_shift(uint32_t frame);
+  /// what the shaders are given of it: which one; the share taken from the kept picture
+  ///  (0 with none kept, or not the temporal one); and the shift, 1 the picture's width
+  ///  and its height
+  glm::vec4 aliasing_uniforms_of(anti_aliasing drawn, bool kept, const glm::vec2& shift, const glm::ivec2& size);
 
 }  // namespace other
 

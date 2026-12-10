@@ -141,6 +141,11 @@ namespace other {
     /// which of the views drawn this is: one keeps an exposure of its own from frame to
     ///  frame, taken from its own picture
     uint32_t view_index = 0;
+    /// what this view's edges are smoothed with, and how far its picture is shifted for
+    ///  the temporal one (1 the picture's width and its height). the pipeline says both
+    ///  as it draws the view: one view alone has the picture kept for it
+    anti_aliasing view_aliasing = anti_aliasing::SMAA;
+    glm::vec2 view_shift{ 0.f };
   };
 
   struct viewport {

@@ -857,6 +857,10 @@ namespace other {
     ///  the blur. neither is begun in a view with no motion blur
     reg.register_executor("motion_tiles", &detail::make_fullscreen_quad);
     reg.register_executor("motion_blur", &detail::make_fullscreen_quad);
+    reg.register_executor("smaa_edges", &detail::make_fullscreen_quad);
+    reg.register_executor("smaa_weights", &detail::make_fullscreen_quad);
+    reg.register_executor("temporal_resolve", &detail::make_fullscreen_quad);
+    reg.register_executor("temporal_keep", &detail::make_fullscreen_quad);
     reg.register_executor("debug_overlay", &detail::make_debug_overlay);
     reg.register_executor("debug_overlay_blit", &detail::make_debug_overlay_blit);
     reg.register_executor("debug_overlay_occluded", &detail::make_debug_overlay_occluded);
@@ -891,6 +895,19 @@ namespace other {
     });
     reg.register_idle_check("motion_blur", [](const render_data& data) -> bool {
       return data.primary_camera == nullptr || !draws_motion(data.view_post, data.game_picture, data.drawing_probe.active);
+    });
+    /// the anti-aliasing a view is drawn with: the passes of the others are not begun
+    reg.register_idle_check("smaa_edges", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::SMAA;
+    });
+    reg.register_idle_check("smaa_weights", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::SMAA;
+    });
+    reg.register_idle_check("temporal_resolve", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::TEMPORAL;
+    });
+    reg.register_idle_check("temporal_keep", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::TEMPORAL;
     });
     /// what lights a place can be behind the camera: the voxels are filled from everything
     ///  in their own box
@@ -1456,6 +1473,14 @@ namespace other {
       }
 
       auto gpu = d.primary_camera->to_gpu_data();
+      /// the temporal anti-aliasing draws a view shifted by a part of a pixel: everything
+      ///  drawn with this buffer is shifted alike, and what is culled or lit by is not
+      if (d.view_shift != glm::vec2(0.f)) {
+        glm::mat4 shifted{ 1.f };
+        shifted[3][0] = d.view_shift.x * 2.f;
+        shifted[3][1] = d.view_shift.y * 2.f;
+        gpu.projection_matrix = shifted * gpu.projection_matrix;
+      }
       r.upload_buffer(h, &gpu, sizeof(gpu));
     }
 

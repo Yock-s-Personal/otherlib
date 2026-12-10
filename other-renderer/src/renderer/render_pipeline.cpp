@@ -550,9 +550,33 @@ namespace other {
     const fog_uniforms fog = fog_uniforms_of(frame_render_data->view_fog);
     /// what moved: the camera's own part of it is this view's camera matrix of the frame
     ///  before, kept a place a view. a view first drawn so, or not for a while, has not moved
-    glm::vec4 motion = frame_render_data->primary_camera != nullptr ? motion_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active) : glm::vec4(0.f);
+    /// what the view's edges are smoothed with. the temporal one keeps one picture: a
+    ///  second view asking for it while the first is still drawn has SMAA, and a view
+    ///  not drawn for a while, or at another size, starts from the frame itself
+    anti_aliasing aliasing = aliasing_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active);
+    const glm::ivec2 drawn_size = renderer_ptr->get_render_size();
+    bool picture_kept = false;
+    glm::vec2 shift{ 0.f };
+    if (aliasing == anti_aliasing::TEMPORAL) {
+      const uint32_t view = std::min(frame_render_data->view_index, kExposureViews - 1);
+      const auto now = std::chrono::steady_clock::now();
+      const bool fresh = temporal.has_value() && std::chrono::duration<float>(now - temporal->taken).count() < kMotionViewKept;
+      if (frame_render_data->primary_camera == nullptr || (fresh && temporal->view != view)) {
+        aliasing = anti_aliasing::SMAA;
+      } else {
+        picture_kept = fresh && temporal->size == drawn_size;
+        const uint32_t frames = picture_kept ? temporal->frames + 1 : 0;
+        temporal = temporal_kept{ .view = view, .taken = now, .size = drawn_size, .frames = frames };
+        shift = temporal_shift(frames);
+      }
+    }
+    const glm::vec4 smoothing = aliasing_uniforms_of(aliasing, picture_kept, shift, drawn_size);
+    frame_render_data->view_aliasing = aliasing;
+    frame_render_data->view_shift = { smoothing.z, smoothing.w };
+    glm::vec4 motion =
+      frame_render_data->primary_camera != nullptr ? motion_uniforms_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active, aliasing) : glm::vec4(0.f);
     glm::mat4 view_before{ 1.f };
-    if (motion.x > 0.f) {
+    if (motion.z > 0.f) {
       const uint32_t view = std::min(frame_render_data->view_index, kExposureViews - 1);
       const auto now = std::chrono::steady_clock::now();
       const gpu::camera_data seen_by = frame_render_data->primary_camera->to_gpu_data();
@@ -702,8 +726,8 @@ namespace other {
           lit.set_uniform("OE_post_bloom", post.bloom).set_uniform("OE_post_grade", post.grade).set_uniform("OE_post_filter", post.filter).set_uniform("OE_post_finish", post.finish);
           lit.set_uniform("OE_post_exposure", post.exposure).set_uniform("OE_post_exposure_range", post.exposure_range).set_uniform("OE_post_focus", focus);
           lit.set_uniform("OE_fog_color", fog.color).set_uniform("OE_fog_shape", fog.shape).set_uniform("OE_fog_more", fog.more);
-          lit.set_uniform("OE_post_motion", motion);
-          if (motion.x > 0.f) {
+          lit.set_uniform("OE_post_motion", motion).set_uniform("OE_post_aliasing", smoothing);
+          if (motion.z > 0.f) {
             lit.set_uniform("OE_view_before", view_before);
           }
           if (runtime.probe_capture || runtime.probe_light || runtime.grid_light) {

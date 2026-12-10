@@ -12,6 +12,10 @@ layout (location = 4) out vec4 OE_gbuff_emissive;
 /// the sky has no pixel of its own in these targets, and by this a pass knows it
 layout (location = 5) out vec4 OE_gbuff_moved;
 
+/// how far the temporal anti-aliasing shifts this frame's picture (zw, 1 the picture's
+/// width and its height): not a movement, and taken out of what is written of it
+uniform vec4 OE_post_aliasing = vec4(2.0, 0.0, 0.0, 0.0);
+
 in vec3 world_normal;
 in vec3 world_tangent;
 in vec3 world_position;
@@ -57,7 +61,7 @@ void main() {
   /// moved from
   vec2 moved = vec2(0.0);
   if (clip_now.w > 0.0 && clip_before.w > 0.0) {
-    moved = (clip_now.xy / clip_now.w - clip_before.xy / clip_before.w) * 0.5;
+    moved = (clip_now.xy / clip_now.w - clip_before.xy / clip_before.w) * 0.5 - OE_post_aliasing.zw;
   }
   OE_gbuff_moved = vec4(moved, 0.0, 2.0);
   /// an unlit surface takes no light: the shading pass is told so by an occlusion under 0,

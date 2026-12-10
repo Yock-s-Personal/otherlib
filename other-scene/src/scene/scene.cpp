@@ -2500,7 +2500,7 @@ namespace other {
       };
       /// how far things moved is kept only while a Post Effects of the scene asks for it
       bool keeps_moves = false;
-      storage->registry.view<post_effects_component>().each([&keeps_moves](const post_effects_component& post) { keeps_moves = keeps_moves || post.motion_blur > 0.f; });
+      storage->registry.view<post_effects_component>().each([&keeps_moves](const post_effects_component& post) { keeps_moves = keeps_moves || post.motion_blur > 0.f || post.anti_aliasing == static_cast<uint32_t>(anti_aliasing::TEMPORAL); });
       const uint64_t frame = ++storage->frames_prepared;
       ostd::frame_vector<met_instance> met;
       /// where each draw's material is in the frame's list
@@ -2819,6 +2819,7 @@ namespace other {
         .exposure_max = post.exposure_max,
         .exposure_speed = post.exposure_speed,
         .motion_blur = std::clamp(post.motion_blur, 0.f, 1.f),
+        .aliasing = post.anti_aliasing <= static_cast<uint32_t>(anti_aliasing::TEMPORAL) ? static_cast<anti_aliasing>(post.anti_aliasing) : anti_aliasing::SMAA,
       };
     };
     const auto fog_of = [](const fog_component& fog) -> fog_settings {

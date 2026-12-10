@@ -1,0 +1,12 @@
+# every map a material takes: normal, metal and roughness, occlusion, glow
+material mapped {
+  base_color = [0.8, 0.8, 0.82, 1.0]
+  emissive_color = [1.0, 1.0, 1.0]
+  roughness = 1.0
+  metalness = 1.0
+  set emissive_strength 2.0
+  map normal "../textures/domes-normal.png"
+  map metallic_roughness "../textures/squares-rough-metal.png"
+  map occlusion "../textures/bands-occlusion.png"
+  map emissive "../textures/dots-glow.png"
+}

@@ -1,0 +1,33 @@
+# a surface graph. the editor's Surface Graph window writes it, and from it the .surface
+# file of the same name beside it, which is the file a material names
+surface-graph made {
+  surface-node n1 {
+    type = "surface"
+    at = [522.89856, 40.0]
+    surface-input { of = "color"  from = "n6"  output = "out" }
+  }
+  surface-node n2 {
+    type = "vertex"
+    at = [40.0, 430.0002]
+  }
+  surface-node n3 {
+    type = "position"
+    at = [40.0, 125.00008]
+  }
+  surface-node n4 {
+    type = "multiply"
+    at = [213.07144, 148.0001]
+    surface-input { of = "a"  from = "n3"  output = "out" }
+    surface-input { of = "b"  from = "n5"  output = "out" }
+  }
+  surface-node n5 {
+    type = "number"
+    at = [40.0, 219.00009]
+    value = [1.5, 0.0, 0.0, 0.0]
+  }
+  surface-node n6 {
+    type = "fract"
+    at = [379.24442, 160.0001]
+    surface-input { of = "x"  from = "n4"  output = "out" }
+  }
+}

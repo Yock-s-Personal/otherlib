@@ -1,0 +1,15 @@
+// a ring in waves that run round it, coloured by them
+uniform float height = 0.08;
+uniform vec3 deep = vec3(0.02, 0.2, 0.5);
+uniform vec3 crest = vec3(0.7, 0.95, 1.0);
+
+void vertex(inout oe_vertex v) {
+  float wave = sin(v.position.x * 14.0 + OE_time * 3.0);
+  v.position += v.normal * wave * height;
+  v.own = vec4(wave, 0.0, 0.0, 0.0);
+}
+
+void surface(in oe_point at, inout oe_surface s) {
+  s.color = mix(deep, crest, 0.5 + 0.5 * at.own.x);
+  s.roughness = 0.25;
+}

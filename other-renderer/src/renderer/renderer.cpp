@@ -52,6 +52,10 @@ namespace other {
     for (auto& [_, res] : stream_shaders) {
       destroy_resource(res);
     }
+    if (game_composite.id != 0) {
+      destroy_texture(game_composite);
+      game_composite = {};
+    }
 
     for (auto& [_, pl] : pipelines) {
       if (pl != nullptr) {

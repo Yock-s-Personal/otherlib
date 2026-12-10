@@ -1,0 +1,7 @@
+# a .bmp picture read as the file beside it says
+material tiles {
+  base_color = [1.0, 1.0, 1.0, 1.0]
+  roughness = 0.6
+  metalness = 0.0
+  map base_color "../textures/tiles.bmp"
+}

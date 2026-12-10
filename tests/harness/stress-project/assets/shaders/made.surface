@@ -1,0 +1,10 @@
+// written from the surface graph 'made.oass' by the editor. a change made here is lost when the
+// graph is next saved
+
+void surface(in oe_point at, inout oe_surface s) {
+  vec3 node_3 = at.position;
+  float node_5 = 1.5;
+  vec3 node_4 = node_3 * vec3(node_5);
+  vec3 node_6 = fract(node_4);
+  s.color = node_6;
+}

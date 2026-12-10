@@ -187,6 +187,15 @@ namespace other {
           mat.texture_hashes[slot] = assets->get_asset_hash(id);
         }
       }
+      /// and its own shader, read as the engine reads it when it loads the material
+      mat.surface_hash = 0;
+      if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && !mat.surface_path.empty()) {
+        mat.surface_hash = backend->load_surface_shader(resolve_relative(whole, mat.surface_path));
+      }
+    };
+    context.materials.surface_of = [](natural_t hash) -> const surface_shader* {
+      renderer_backend* backend = subsystem<renderer_backend>::get();
+      return backend != nullptr ? backend->get_surface_shader(hash) : nullptr;
     };
     context.materials.show = [this](const material& mat) {
       if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr) {

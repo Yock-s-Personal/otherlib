@@ -62,6 +62,14 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeGetTexture;
     [NativeFunction("MaterialSave")]
     internal static delegate* unmanaged[Cdecl]<ulong, byte*, byte*> NativeSave;
+    [NativeFunction("MaterialSetSurface")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, NativeBool32> NativeSetSurface;
+    [NativeFunction("MaterialGetSurface")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*> NativeGetSurface;
+    [NativeFunction("MaterialSurfaceParamCount")]
+    internal static delegate* unmanaged[Cdecl]<ulong, int> NativeSurfaceParamCount;
+    [NativeFunction("MaterialSurfaceParamAt")]
+    internal static delegate* unmanaged[Cdecl]<ulong, int, int*, float*, byte*> NativeSurfaceParamAt;
     [NativeFunction("MaterialRelease")]
     internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
     [NativeFunction("MaterialFind")]
@@ -214,6 +222,57 @@ namespace Other
     {
       using var slot_utf8 = new Utf8Arg(slot, stackalloc byte[Utf8Arg.StackSize]);
       return Utf8Arg.Read(NativeGetTexture(handle, slot_utf8.Pointer));
+    }
+
+    /// the material's own shader (a .surface file), by the path it was given: as its file
+    ///  wrote it, or as a script set it. empty for a material with none
+    public string Surface => Utf8Arg.Read(NativeGetSurface(handle));
+
+    /// gives the material a shader of its own, by a path read as any asset path is; an
+    ///  empty path takes it away. false, with why in the log, when the path leads to no
+    ///  file or the file is no surface shader. the shader's own numbers and pictures are
+    ///  given with Set and SetTexture, under the names its file has for them
+    public bool SetSurface(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      return NativeSetSurface(handle, path_utf8.Pointer);
+    }
+
+    /// the numbers the material's own shader has a material give it, each with what it
+    ///  is when the material leaves it unsaid. empty for a material with no shader
+    public List<MaterialParameter> SurfaceParameters()
+    {
+      var parameters = new List<MaterialParameter>();
+      int count = NativeSurfaceParamCount(handle);
+      float* four = stackalloc float[4];
+      for (int i = 0; i < count; i++)
+      {
+        int kind = 0;
+        string name = Utf8Arg.Read(NativeSurfaceParamAt(handle, i, &kind, four));
+        if (kind >= 0)
+        {
+          parameters.Add(new MaterialParameter(name, (MaterialValueKind)kind, new Vec4(four[0], four[1], four[2], four[3])));
+        }
+      }
+      return parameters;
+    }
+
+    /// the pictures the material's own shader reads, by the names SetTexture gives them under
+    public List<string> SurfaceTextures()
+    {
+      var pictures = new List<string>();
+      int count = NativeSurfaceParamCount(handle);
+      float* four = stackalloc float[4];
+      for (int i = 0; i < count; i++)
+      {
+        int kind = 0;
+        string name = Utf8Arg.Read(NativeSurfaceParamAt(handle, i, &kind, four));
+        if (kind < 0)
+        {
+          pictures.Add(name);
+        }
+      }
+      return pictures;
     }
 
     /// lets go a material a script made or copied: what was drawn with it is drawn with its

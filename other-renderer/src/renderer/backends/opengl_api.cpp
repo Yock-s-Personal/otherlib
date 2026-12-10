@@ -702,6 +702,7 @@ namespace other {
       glGetProgramInfoLog(shader_id, sizeof(info_log), nullptr, info_log);
       CORE_LOG_ERROR("Failed to link OpenGL shader program: {} ({})", info_log, glGetError());
       memset(info_log, 0, sizeof(info_log));
+      unbuilt_shaders.insert(handle.id);
     }
     CHECKGL();
 
@@ -1472,6 +1473,13 @@ namespace other {
   }
 
   void opengl_api::ensure_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) {
+    if (const auto followed = followed_shaders.find(shader_handle.id); followed != followed_shaders.end()) {
+      /// the two kinds of buffer may have a block of one name each
+      followed_block& block = followed->second.blocks[FNV(name) ^ (static_cast<natural_t>(buffer_type) + 1)];
+      if (block.changed == 0 || block.binding_point != binding_point) {
+        block = followed_block{ .name = std::string{ name }, .binding_point = binding_point, .buffer_type = buffer_type, .changed = ++followed->second.changes };
+      }
+    }
     auto key = block_binding_key{ shader_handle.id, FNV(name), buffer_type };
     auto cached = shader_block_bindings.find(key);
     if (cached != shader_block_bindings.end() && (cached->second.block_index == GL_INVALID_INDEX || cached->second.binding_point == binding_point)) {
@@ -1874,7 +1882,85 @@ namespace other {
     CHECKGL();
   }
 
+  bool opengl_api::shader_built(const resource_handle& handle) {
+    return !unbuilt_shaders.contains(handle.id);
+  }
+
+  void opengl_api::follow_shader(const resource_handle& shader) {
+    followed_shaders.try_emplace(shader.id);
+  }
+
+  void opengl_api::keep_followed(const resource_handle& shader, const std::string_view name, followed_value::kind as, int64_t whole, std::span<const float> numbers) {
+    if (followed_shaders.empty()) {
+      return;
+    }
+    const auto followed = followed_shaders.find(shader.id);
+    if (followed == followed_shaders.end()) {
+      return;
+    }
+    followed_value given{ .as = as, .whole = whole };
+    std::ranges::copy(numbers, given.numbers.begin());
+    const auto [kept, added] = followed->second.values.try_emplace(FNV(name));
+    if (!added && kept->second.as == given.as && kept->second.whole == given.whole && kept->second.numbers == given.numbers) {
+      return;
+    }
+    given.name = added ? std::string{ name } : std::move(kept->second.name);
+    given.changed = ++followed->second.changes;
+    kept->second = std::move(given);
+  }
+
+  void opengl_api::use_shader_twin(const resource_handle& followed_handle, const resource_handle& twin) {
+    PROFILE_SECTION("opengl_api::use_shader_twin");
+    const auto gpu_itr = gpu_resources.find(twin.id);
+    if (gpu_itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Shader resource with ID {} not found.", twin.id);
+      return;
+    }
+    glUseProgram(gpu_itr->second);
+    CHECKGL();
+
+    const auto followed_itr = followed_shaders.find(followed_handle.id);
+    if (followed_itr == followed_shaders.end()) {
+      return;
+    }
+    followed_shader& followed = followed_itr->second;
+    uint64_t& given = followed.given[twin.id];
+    if (given == followed.changes) {
+      return;
+    }
+    for (const auto& [hash, value] : followed.values) {
+      if (value.changed <= given) {
+        continue;
+      }
+      if (value.as == followed_value::kind::WHOLE) {
+        set_integer_uniform(twin, value.name, value.whole);
+        continue;
+      }
+      const uint32_t location = get_shader_uniform_location(twin, value.name);
+      if (location == static_cast<uint32_t>(-1)) {
+        continue;
+      }
+      switch (value.as) {
+        case followed_value::kind::FLOAT: glUniform1f(location, value.numbers[0]); break;
+        case followed_value::kind::VEC2: glUniform2fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::VEC3: glUniform3fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::VEC4: glUniform4fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::MAT4: glUniformMatrix4fv(location, 1, GL_FALSE, value.numbers.data()); break;
+        case followed_value::kind::MAT4_TRANSPOSED: glUniformMatrix4fv(location, 1, GL_TRUE, value.numbers.data()); break;
+        default: break;
+      }
+    }
+    for (const auto& [hash, block] : followed.blocks) {
+      if (block.changed > given) {
+        ensure_block_binding(twin, block.name, block.binding_point, block.buffer_type);
+      }
+    }
+    given = followed.changes;
+    CHECKGL();
+  }
+
   void opengl_api::set_integer_uniform(const resource_handle& shader, const std::string_view name, int64_t value) {
+    keep_followed(shader, name, followed_value::kind::WHOLE, value, {});
     const kept_uniform found = find_shader_uniform(shader, name);
     if (found.location == -1) {
       return;
@@ -1934,6 +2020,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, real_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::FLOAT, 0, std::span<const float>{ &value, 1 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1946,6 +2033,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec2& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC2, 0, std::span<const float>{ glm::value_ptr(value), 2 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1958,6 +2046,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec3& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC3, 0, std::span<const float>{ glm::value_ptr(value), 3 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1970,6 +2059,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec4& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC4, 0, std::span<const float>{ glm::value_ptr(value), 4 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1982,6 +2072,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::mat4& value, bool transpose) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, transpose ? followed_value::kind::MAT4_TRANSPOSED : followed_value::kind::MAT4, 0, std::span<const float>{ glm::value_ptr(value), 16 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -2356,6 +2447,11 @@ namespace other {
     }
 
     std::erase_if(shader_uniforms, [&](const auto& entry) { return entry.first.resource_id == handle.id; });
+    followed_shaders.erase(handle.id);
+    unbuilt_shaders.erase(handle.id);
+    for (auto& [id, followed] : followed_shaders) {
+      followed.given.erase(handle.id);
+    }
     std::erase_if(shader_block_bindings, [&](const auto& entry) { return entry.first.shader_id == handle.id; });
 
     resource_types.erase(handle.id);

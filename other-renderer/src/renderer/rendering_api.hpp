@@ -174,6 +174,15 @@ namespace other {
     virtual void unbind_shader_resource(const resource_handle& handle) = 0;
     virtual void compile_and_attach_source(const resource_handle& handle, const std::string_view source, shader::source_type type) = 0;
     virtual void finalize_shader(const resource_handle& handle) = 0;
+    /// false for a shader whose build failed: nothing is to be drawn with it
+    virtual bool shader_built(const resource_handle& handle) { return true; }
+    /// from here on the values the shader is given, and the buffers it is attached to, are
+    ///  remembered, so that a twin of it can be given the same. a pass's shader, where a
+    ///  material's own shader may stand in for it
+    virtual void follow_shader(const resource_handle& shader) {}
+    /// the twin is made the shader that draws, and is given what the one it follows has
+    ///  been given since the twin last drew. the followed one is bound again by the caller
+    virtual void use_shader_twin(const resource_handle& followed, const resource_handle& twin) {}
     virtual void dispatch_shader(const resource_handle& handle, const glm::ivec3& group_dims, shader::compute_barrier_type barrier_type) = 0;
 
     /// as_srgb: its bytes are read as sRGB, where it is a flat texture of four channels

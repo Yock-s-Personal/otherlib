@@ -20,6 +20,18 @@ namespace other {
     ///  layout is written 'set name value', which keeps the name
     constexpr std::string_view kFields[] = { "base_color", "emissive_color", "roughness", "metalness", "alpha_mode", "alpha_cutoff", "two_sided", "unlit" };
     constexpr std::string_view kAlphaMode = "alpha_mode";
+    constexpr std::string_view kSurface = "surface";
+
+    std::string escaped_path(const std::string_view path) {
+      std::string text;
+      for (const char c : path) {
+        if (c == '\\' || c == '"') {
+          text += '\\';
+        }
+        text += c;
+      }
+      return text;
+    }
 
     bool is_number(const asset_value& value) {
       return value.kind == ASSET_VALUE_INTEGER || value.kind == ASSET_VALUE_DECIMAL;
@@ -88,6 +100,14 @@ namespace other {
     };
 
     for (const footprint_field& field : footprint.fields) {
+      if (field.name == asset_hash(kSurface)) {
+        if (field.value.kind == ASSET_VALUE_TEXT) {
+          made.surface_path = field.value.text;
+        } else {
+          result.warnings.push_back(std::format("material '{}': its surface is not the path of a file; ignored", source.string()));
+        }
+        continue;
+      }
       const auto name = std::ranges::find(kFields, field.name, [](const std::string_view known) { return asset_hash(known); });
       if (name == std::end(kFields)) {
         result.warnings.push_back(std::format("material '{}': it has a field the engine has no name for; a parameter that is not one of the material struct's is written 'set name value'; ignored", source.string()));
@@ -118,6 +138,9 @@ namespace other {
 
   std::string material_declaration_text(const material& mat, std::span<const std::string> first) {
     std::string text = std::format("material {} {{\n", mat.name);
+    if (!mat.surface_path.empty()) {
+      text += std::format("  {} = \"{}\"\n", kSurface, escaped_path(mat.surface_path));
+    }
     /// the struct's own fields are written as fields, and any other parameter as a 'set'
     const ostd::vector<std::string> params = material_param_order(mat, first);
     for (const std::string& name : params) {
@@ -141,14 +164,7 @@ namespace other {
       }
     }
     for (const std::string& name : material_texture_order(mat)) {
-      std::string path;
-      for (const char c : mat.texture_paths.at(FNV(name))) {
-        if (c == '\\' || c == '"') {
-          path += '\\';
-        }
-        path += c;
-      }
-      text += std::format("  map {} \"{}\"\n", name, path);
+      text += std::format("  map {} \"{}\"\n", name, escaped_path(mat.texture_paths.at(FNV(name))));
     }
     return text + "}\n";
   }

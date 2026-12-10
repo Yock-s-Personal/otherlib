@@ -23,6 +23,7 @@ namespace other {
     DECLARATIONS,
     INPUT_MAP,
     RENDER_PIPELINE,
+    SURFACE_SHADER,
 
     NUM_KINDS,
   };

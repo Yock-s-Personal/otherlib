@@ -184,6 +184,9 @@ struct material {
   bool       two_sided      = null
   # it is its colour, whatever light there is
   bool       unlit          = null
+  # a shader of its own (a .surface file), by where it is from this one. the shader's own
+  # numbers are given with 'set' and its own pictures with 'map', under the names it has
+  asset      surface        = null
   # a parameter of a layout that has others than these
   set[]   sets
   map[]   maps

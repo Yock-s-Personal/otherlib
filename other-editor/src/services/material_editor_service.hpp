@@ -16,6 +16,7 @@
 #include "core/defines.hpp"
 
 #include "gpu_resource/material.hpp"
+#include "gpu_resource/surface_shader.hpp"
 #include "renderer/material_layout.hpp"
 
 namespace other {
@@ -32,19 +33,25 @@ namespace other {
       /// the material says it: unset, the layout decides
       bool set = false;
       bool in_layout = false;
+      /// a number of the material's own shader: unset, the shader's file decides it
+      bool in_surface = false;
     };
+
     struct slot {
       std::string name;
       /// as the file writes it, from where the file is. empty for none
       std::string path;
       bool in_layout = false;
+      bool in_surface = false;
     };
 
     /// set by whoever starts it. each may be left unset, which a test does
     /// what the pipeline that draws materials has them say. none while there is no such pipeline
     std::function<const material_layout*()> layout = nullptr;
-    /// finds the textures a material names, from where its file is
+    /// finds the textures a material names, and its own shader, from where its file is
     std::function<void(material&, const filepath& file)> resolve_textures = nullptr;
+    /// the shader a material's surface_hash is held under. none while there is no renderer
+    std::function<const surface_shader*(natural_t)> surface_of = nullptr;
     /// the copy is not what it was: it is to be drawn again
     std::function<void(const material&)> show = nullptr;
     /// the file was just written with these values: whatever holds the material loaded
@@ -74,6 +81,8 @@ namespace other {
     std::string unset_value(const std::string_view name);
     /// a texture for a slot, as a path from where the file is. empty for none
     std::string set_texture(const std::string_view slot_name, const std::string_view texture_path);
+    /// the material's own shader, as a path from where the file is. empty for none
+    std::string set_surface(const std::string_view shader_path);
 
     /// what is changed between the two is one step of the undo: a slider dragged
     void begin_step(const std::string_view name);

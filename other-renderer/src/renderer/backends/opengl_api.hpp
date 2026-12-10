@@ -92,6 +92,9 @@ namespace other {
     void copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) override;
     void clear_texture(const resource_handle& handle, const glm::vec4& color) override;
     uint64_t begin_texture_read(const resource_handle& src, const glm::ivec2& size, texture_read_as as, bool flip_rows) override;
+    bool shader_built(const resource_handle& handle) override;
+    void follow_shader(const resource_handle& shader) override;
+    void use_shader_twin(const resource_handle& followed, const resource_handle& twin) override;
     texture_read_state take_texture_read(uint64_t read, std::span<uint8_t> into) override;
     void drop_texture_read(uint64_t read) override;
     void present_texture(const resource_handle& handle) override;
@@ -213,6 +216,41 @@ namespace other {
     };
     ostd::map<uint64_t, texture_read> texture_reads;
     uint64_t last_texture_read = 0;
+
+    /// a value a followed shader was given, by the call it was given through, and the
+    ///  count of the shader's changes when it last became another
+    struct followed_value {
+      enum class kind : uint8_t { WHOLE,
+                                  FLOAT,
+                                  VEC2,
+                                  VEC3,
+                                  VEC4,
+                                  MAT4,
+                                  MAT4_TRANSPOSED };
+      std::string name;
+      kind as = kind::WHOLE;
+      int64_t whole = 0;
+      std::array<float, 16> numbers{};
+      uint64_t changed = 0;
+    };
+    struct followed_block {
+      std::string name;
+      uint32_t binding_point = 0;
+      gpu_buffer::buf_type buffer_type = gpu_buffer::buf_type::UNIFORM_BUFFER;
+      uint64_t changed = 0;
+    };
+    struct followed_shader {
+      ostd::map<natural_t, followed_value> values;
+      ostd::map<natural_t, followed_block> blocks;
+      uint64_t changes = 0;
+      /// each twin's count of the changes it has been given
+      ostd::map<natural_t, uint64_t> given;
+    };
+    ostd::map<natural_t, followed_shader> followed_shaders;
+    ostd::set<natural_t> unbuilt_shaders;
+    /// kept before the shader is asked where the value goes: a twin may read one that
+    ///  the followed shader itself does not
+    void keep_followed(const resource_handle& shader, const std::string_view name, followed_value::kind as, int64_t whole, std::span<const float> numbers);
     /// what a read at another size, or the other way up, is brought to first: one of
     ///  bytes, one of floats and one of depth, kept from one read to the next
     std::array<uint32_t, 3> read_scratch_textures = { 0, 0, 0 };

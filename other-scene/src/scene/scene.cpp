@@ -4,6 +4,7 @@
 #include "scene/scene.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <ranges>
@@ -687,6 +688,12 @@ namespace other {
   }
 
   namespace {
+
+    /// how long the program has run, for what moves while a scene is edited
+    float program_seconds() {
+      static const std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+      return std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
+    }
 
     /// two places that are one, given what going through a parent's matrix and back loses
     bool same_place(const glm::vec3& a, const glm::vec3& b) {
@@ -2907,6 +2914,8 @@ namespace other {
     const glm::vec3 voxel = glm::vec3(2.0f * half / 64.0f);
 
     data.primary_camera = const_cast<camera*>(primary_camera);
+    /// a scene that is edited has no time of its own, and what a shader moves is seen moving
+    data.shader_time = playing || is_paused() ? static_cast<float>(clock) : program_seconds();
     /// the cameras of the game's picture: the main one, and each that is ticked to draw
     ///  to the screen and has no texture to draw into. a scene with no main camera has none
     if (primary_camera != nullptr) {

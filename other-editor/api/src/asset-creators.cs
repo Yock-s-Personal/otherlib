@@ -65,6 +65,7 @@ namespace Other.Editor
     Declarations,
     InputMap,
     RenderPipeline,
+    SurfaceShader,
   }
 
   /// one thing that can be made in a folder. disposed, it no longer can

@@ -18,6 +18,8 @@ namespace Other.Editor
     public bool IsSet { get; internal set; }
     /// the pipeline's materials have it. one that is not is kept as it is, and is not drawn
     public bool InLayout { get; internal set; }
+    /// a number of the material's own shader. unset, the shader's file decides it
+    public bool InSurface { get; internal set; }
   }
 
   /// one texture the material being edited can carry
@@ -27,6 +29,8 @@ namespace Other.Editor
     /// as the file writes it, from where the file is. empty for none
     public string Path { get; internal set; } = "";
     public bool InLayout { get; internal set; }
+    /// a picture of the material's own shader
+    public bool InSurface { get; internal set; }
   }
 
   /// the material the editor is changing: a copy of what its file holds, which is the
@@ -62,6 +66,12 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeUnset;
     [NativeFunction("EditorMaterialSetTexture")]
     internal static delegate* unmanaged[Cdecl]<byte*, byte*, byte*> NativeSetTexture;
+    [NativeFunction("EditorMaterialSlotInSurface")]
+    internal static delegate* unmanaged[Cdecl]<int, NativeBool32> NativeSlotInSurface;
+    [NativeFunction("EditorMaterialSurface")]
+    internal static delegate* unmanaged[Cdecl]<byte*> NativeSurface;
+    [NativeFunction("EditorMaterialSetSurface")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeSetSurface;
     [NativeFunction("EditorMaterialStepBegin")]
     internal static delegate* unmanaged[Cdecl]<byte*, void> NativeStepBegin;
     [NativeFunction("EditorMaterialStepEnd")]
@@ -188,6 +198,7 @@ namespace Other.Editor
           Default = new Vec4(otherwise[0], otherwise[1], otherwise[2], otherwise[3]),
           IsSet = (flags & 1u) != 0,
           InLayout = (flags & 2u) != 0,
+          InSurface = (flags & 4u) != 0,
         });
       }
 
@@ -197,7 +208,7 @@ namespace Other.Editor
       {
         NativeBool32 in_layout = false;
         string name = Utf8Arg.Read(NativeSlotAt(i, &in_layout));
-        slots.Add(new MaterialSlot { Name = name, Path = Utf8Arg.Read(NativeSlotPath(i)), InLayout = in_layout });
+        slots.Add(new MaterialSlot { Name = name, Path = Utf8Arg.Read(NativeSlotPath(i)), InLayout = in_layout, InSurface = NativeSlotInSurface(i) });
       }
     }
 
@@ -239,6 +250,16 @@ namespace Other.Editor
       using var slot_utf8 = new Utf8Arg(slot, stackalloc byte[Utf8Arg.StackSize]);
       using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
       return Utf8Arg.Read(NativeSetTexture(slot_utf8.Pointer, path_utf8.Pointer));
+    }
+
+    /// the material's own shader (a .surface file), as a path from where the material's
+    ///  file is. empty for none
+    public static string Surface => Utf8Arg.Read(NativeSurface());
+
+    public static string SetSurface(string path)
+    {
+      using var path_utf8 = new Utf8Arg(path, stackalloc byte[Utf8Arg.StackSize]);
+      return Utf8Arg.Read(NativeSetSurface(path_utf8.Pointer));
     }
 
     /// what is changed between the two is one step of the undo: a slider while it is dragged

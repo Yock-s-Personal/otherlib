@@ -1023,8 +1023,16 @@ namespace other {
             mat.texture_hashes[slot] = handler->get_asset_hash(texture_id);
           }
 
-          /// one that stayed registered through a reload is given its new values where it is
           renderer_backend* backend = subsystem<renderer_backend>::get();
+          /// its own shader is no asset: it is read here, from where the material's file says
+          if (!mat.surface_path.empty()) {
+            mat.surface_hash = backend->load_surface_shader(resolve_relative(asset_ptr->absolute_path, mat.surface_path));
+            if (mat.surface_hash == 0) {
+              CORE_LOG_WARN("material '{}': its surface shader '{}' could not be read; it is drawn without it", asset_ptr->load_path.string(), mat.surface_path);
+            }
+          }
+
+          /// one that stayed registered through a reload is given its new values where it is
           if (backend->get_material(asset_ptr->path_hash) != nullptr) {
             backend->update_material(asset_ptr->path_hash, std::move(mat));
           } else {

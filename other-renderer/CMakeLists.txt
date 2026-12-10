@@ -11,6 +11,7 @@ target_sources(other_renderer
       src/gpu_resource/mesh.cpp
       src/gpu_resource/framebuffer.cpp
       src/gpu_resource/material.cpp
+      src/gpu_resource/surface_shader.cpp
       
       src/model/vertex.cpp
       src/model/skeleton.cpp

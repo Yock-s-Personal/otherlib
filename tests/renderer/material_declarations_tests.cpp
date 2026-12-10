@@ -203,6 +203,27 @@ namespace other {
     EXPECT_EQ(complaints, 0);
   }
 
+  TEST_F(material_declarations_tests, its_own_shader_is_a_path_that_is_read_and_written_back) {
+    const material water = declared("water.oass", "material water {\n  surface = \"shaders/water.surface\"\n  roughness = 0.1\n  set height 0.5\n  map ripples \"ripples.png\"\n}\n");
+    EXPECT_EQ(water.surface_path, "shaders/water.surface");
+    /// the path is no parameter: the shader's own numbers and pictures are, under their names
+    EXPECT_EQ(water.params.size(), 2);
+    EXPECT_FLOAT_EQ(water.params.at(FNV("height")).data.x, 0.5f);
+    EXPECT_EQ(water.texture_paths.at(FNV("ripples")), "ripples.png");
+
+    const std::string written = material_declaration_text(water);
+    EXPECT_NE(written.find("  surface = \"shaders/water.surface\"\n"), std::string::npos) << written;
+    const material again = declared("water-again.oass", written);
+    EXPECT_EQ(again.surface_path, water.surface_path);
+    EXPECT_TRUE(same_material_values(again, water));
+
+    /// one with none writes no such line, and two that differ only in it are not the same
+    material plain = water;
+    plain.surface_path.clear();
+    EXPECT_EQ(material_declaration_text(plain).find("surface"), std::string::npos);
+    EXPECT_FALSE(same_material_values(plain, water));
+  }
+
   TEST_F(material_declarations_tests, a_file_that_is_no_material_is_an_error_and_a_value_of_no_shape_a_warning) {
     EXPECT_FALSE(read_material_declarations(write_file("broken.oass", "material {\n")).success());
     EXPECT_FALSE(read_material_declarations("resources/editor-assets/default-pipeline.oass").success());

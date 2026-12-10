@@ -333,7 +333,11 @@ Material.ParametersOf = "@no-row"
 Material.Path = "@no-row"
 Material.Release = "@no-row"
 Material.Save = "@no-row"
+Material.SetSurface = "@no-row"
 Material.SetTexture = "@no-row"
+Material.Surface = "@no-row"
+Material.SurfaceParameters = "@no-row"
+Material.SurfaceTextures = "@no-row"
 Material.TextureSlotsOf = "@no-row"
 
 [device.math]

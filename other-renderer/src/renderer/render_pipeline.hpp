@@ -11,6 +11,7 @@
 
 #include "gpu_resource/imgui_fwd.hpp"
 #include "gpu_resource/renderer_resource.hpp"
+#include "gpu_resource/surface_shader.hpp"
 #include "renderer/frame_node.hpp"
 #include "renderer/light_lists.hpp"
 #include "renderer/light_shadows.hpp"
@@ -88,6 +89,14 @@ namespace other {
     bool pass_uses_material_binding(const pass_runtime& runtime) const;
     void apply_material_sampler_uniforms(const frame_node* node);
     void bind_material_textures(const render_data& data, size_t draw_index);
+
+    /// a pass's shader built again with a material's own shader in it, made the first
+    ///  time it is asked for and kept. nothing where the pass's own shader is to draw:
+    ///  the surface changes nothing of this pass, the pass's shader has no place for
+    ///  one, or it did not build (said once, as an error)
+    opt<resource_handle> surface_twin(const resource_handle& pass_shader, const surface_shader& surface);
+    /// the numbers and pictures a material gives its surface, set on a twin that is drawing
+    void bind_surface_values(const resource_handle& twin, const surface_shader& surface, const material* mat);
 
     /// what a pass draws of the frame for the view that is being drawn. nullptr for a pass
     ///  that draws every instance
@@ -177,6 +186,17 @@ namespace other {
       ostd::vector<uint8_t> blob;
     };
     ostd::map<natural_t, material_pack_entry> material_pack_cache;
+
+    /// by a pass's shader and a surface: the surface's revision the twin was built at
+    struct surface_twin_entry {
+      uint32_t revision = 0;
+      opt<resource_handle> twin;
+    };
+    ostd::map<std::pair<natural_t, natural_t>, surface_twin_entry> surface_twins;
+    /// a shader made of the engine's mesh modules may be given twins: it is followed
+    ///  from the moment it is made, so that nothing it is given is missed
+    void follow_if_surfaced(const resource_handle& made);
+    void destroy_surface_twins(natural_t of_pass_shader);
     ostd::vector<uint8_t> default_material_pack;
     /// the frame's materials as they are sent, kept between frames for its room
     ostd::vector<uint8_t> packed_materials;

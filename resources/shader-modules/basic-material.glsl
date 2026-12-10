@@ -128,3 +128,59 @@ vec3 material_normal(vec3 surface_normal, vec3 tangent, vec3 world_position) {
 
   return normalize(t * bend.x + b * bend.y + n * bend.z);
 }
+
+/// the point of a surface that a material's own shader is asked about: where it is and
+/// the mesh's normal there in the world, its uv, its object's tint, the four numbers its
+/// vertex function sent, and whether it is the face's front
+struct oe_point {
+  vec3 position;
+  vec3 normal;
+  vec2 uv;
+  vec4 tint;
+  vec4 own;
+  bool front;
+};
+
+/// what a surface is at a point, for the lighting. lit false: it takes no light and is
+/// its colour and what it gives off
+struct oe_surface {
+  vec3 color;
+  float alpha;
+  vec3 normal;
+  float roughness;
+  float metalness;
+  vec3 emission;
+  float occlusion;
+  bool lit;
+};
+
+/// seconds: the scene's own time while it plays, the program's while it is edited
+uniform float OE_time = 0.0;
+
+#ifdef OE_SURFACE
+  in vec4 OE_surface_own;
+#endif
+
+/// a shader built for a material that names a surface shader has that file's text here
+#pragma oe_surface_text
+
+/// the surface at the fragment: what its material's numbers and pictures make it, and
+/// then what the material's own shader makes of that
+oe_surface oe_surface_of(vec3 surface_normal, vec3 tangent, vec3 world_position) {
+  vec4 base = material_base_color();
+  vec2 rough_metal = material_roughness_metalness();
+  oe_surface s;
+  s.color = base.rgb;
+  s.alpha = base.a;
+  s.normal = material_normal(surface_normal, tangent, world_position);
+  s.roughness = rough_metal.x;
+  s.metalness = rough_metal.y;
+  s.emission = material_emission();
+  s.occlusion = material_occlusion();
+  s.lit = !material_unlit();
+#ifdef OE_SURFACE_FRAGMENT
+  surface(oe_point(world_position, normalize(surface_normal), OE_frag_uv, OE_instance_tint, OE_surface_own, gl_FrontFacing), s);
+  s.normal = normalize(s.normal);
+#endif
+  return s;
+}

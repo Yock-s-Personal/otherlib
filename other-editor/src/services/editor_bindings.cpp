@@ -170,6 +170,9 @@ namespace other {
       bind<native_editor_material_set>(host, "EditorMaterialSet", refused);
       bind<native_editor_material_unset>(host, "EditorMaterialUnset", refused);
       bind<native_editor_material_set_texture>(host, "EditorMaterialSetTexture", refused);
+      bind<native_editor_material_slot_in_surface>(host, "EditorMaterialSlotInSurface", refused);
+      bind<native_editor_material_surface>(host, "EditorMaterialSurface", refused);
+      bind<native_editor_material_set_surface>(host, "EditorMaterialSetSurface", refused);
       bind<native_editor_material_step_begin>(host, "EditorMaterialStepBegin", refused);
       bind<native_editor_material_step_end>(host, "EditorMaterialStepEnd", refused);
       bind<native_editor_material_undo>(host, "EditorMaterialUndo", refused);

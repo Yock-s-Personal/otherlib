@@ -20,19 +20,17 @@ layout (location = 1) out float OE_summed_cover;
 /// by how near it is, and adds to how much of what is behind is covered; a pass after this
 /// makes the picture of the two sums. so the order surfaces are drawn in does not matter
 void main() {
-  vec4 base = material_base_color();
-  if (material_cut_away(base.a)) {
+  oe_surface s = oe_surface_of(world_normal, world_tangent, world_position);
+  if (material_cut_away(s.alpha)) {
     discard;
   }
-  vec2 rough_metal = material_roughness_metalness();
-  vec3 normal = material_normal(world_normal, world_tangent, world_position);
 
-  vec4 lit = material_unlit() ? vec4(base.rgb, 0.0) : calculate_lighting(base.rgb, world_position, normal, rough_metal.x, rough_metal.y, material_occlusion(), (OE_instance_flags & 1) == 0 ? 1.0 : 0.0);
-  lit.rgb += material_emission();
+  vec4 lit = s.lit ? calculate_lighting(s.color, world_position, s.normal, s.roughness, s.metalness, max(s.occlusion, 0.0), (OE_instance_flags & 1) == 0 ? 1.0 : 0.0) : vec4(s.color, 0.0);
+  lit.rgb += s.emission;
   /// the fog before a see-through surface hides it as it hides a solid one
   lit.rgb = oe_fogged(lit.rgb, oe_fog_cover(camera_position.xyz, world_position));
   /// what the surface mirrors is seen however clear it is: glass at a slant is a mirror
-  float cover = clamp(mix(base.a, 1.0, lit.a), 0.0, 0.999);
+  float cover = clamp(mix(s.alpha, 1.0, lit.a), 0.0, 0.999);
 
   /// a nearer surface counts for more in the colour, as it would laid over a farther one
   float nearness = 1.0 - gl_FragCoord.z;

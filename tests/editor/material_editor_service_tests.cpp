@@ -419,6 +419,58 @@ material gold {
     EXPECT_TRUE(service.rows()[0].set);
   }
 
+  TEST_F(material_editor_service_tests, its_own_shaders_numbers_and_pictures_are_rows_of_their_own) {
+    const surface_parse_result parsed = read_surface_text(
+      "uniform float height = 0.25;\nuniform sampler2D ripples;\nvoid surface(in oe_point at, inout oe_surface s) {}\n", "water.surface");
+    ASSERT_TRUE(parsed.success()) << parsed.error;
+    /// whoever starts it reads the file: here a file of that name is the shader above
+    service.resolve_textures = [](material& mat, const filepath&) {
+      mat.surface_hash = mat.surface_path == "water.surface" ? 7 : 0;
+    };
+    service.surface_of = [&parsed](natural_t hash) -> const surface_shader* {
+      return hash == 7 ? &*parsed.made : nullptr;
+    };
+
+    ASSERT_EQ(service.open(write_file("gold.oass", kGoldDeclared)), "");
+    const size_t rows_before = service.rows().size();
+    const size_t slots_before = service.slots().size();
+
+    ASSERT_EQ(service.set_surface("water.surface"), "");
+    EXPECT_TRUE(service.dirty());
+    ASSERT_EQ(service.rows().size(), rows_before + 1);
+    /// after the pipeline's own, and before what neither has
+    const material_editor_service::row height = service.rows()[rows_before - 1];
+    EXPECT_EQ(height.name, "height");
+    EXPECT_EQ(service.rows().back().name, "sheen");
+    EXPECT_TRUE(height.in_surface);
+    EXPECT_FALSE(height.in_layout);
+    EXPECT_FALSE(height.set);
+    EXPECT_FLOAT_EQ(height.value.data.x, 0.25f);
+    ASSERT_EQ(service.slots().size(), slots_before + 1);
+    EXPECT_EQ(service.slots().back().name, "ripples");
+    EXPECT_TRUE(service.slots().back().in_surface);
+
+    /// a number given is the material's own, and is written with the shader's path
+    ASSERT_EQ(service.set_value("height", material_value::from(0.75f)), "");
+    EXPECT_TRUE(service.rows()[rows_before - 1].set);
+    EXPECT_FLOAT_EQ(service.rows()[rows_before - 1].value.data.x, 0.75f);
+    ASSERT_EQ(service.save(), "");
+    const std::string written = text_of(service.file());
+    EXPECT_TRUE(written.contains("surface = \"water.surface\"")) << written;
+    EXPECT_TRUE(written.contains("set height 0.75")) << written;
+
+    /// a file that is no shader is said, and the path is kept as it was typed
+    EXPECT_NE(service.set_surface("nothing.surface"), "");
+    EXPECT_EQ(service.copy().surface_path, "nothing.surface");
+    /// taking it away is one step, and undone it is back
+    service.undo();
+    EXPECT_EQ(service.copy().surface_path, "water.surface");
+    ASSERT_EQ(service.set_surface(""), "");
+    EXPECT_EQ(service.rows().size(), rows_before + 1) << "the number it was given is kept, as what the pipeline has not";
+    service.undo();
+    EXPECT_EQ(service.copy().surface_path, "water.surface");
+  }
+
   TEST_F(material_editor_service_tests, closed_it_holds_nothing_and_changes_nothing) {
     EXPECT_NE(service.set_value("roughness", material_value::from(0.5f)), "");
     EXPECT_NE(service.save(), "");

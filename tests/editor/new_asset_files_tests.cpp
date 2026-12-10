@@ -11,6 +11,8 @@
 
 #include "input/input_map_declarations.hpp"
 
+#include "gpu_resource/surface_shader.hpp"
+
 #include "render/pipeline_declarations.hpp"
 
 #include "cli/tools/create_project.hpp"
@@ -109,6 +111,21 @@ namespace other {
     /// with no text of the engine's to copy there is nothing to write
     EXPECT_FALSE(new_asset_file_text(new_asset_file::RENDER_PIPELINE, "mine").refusal.empty());
     EXPECT_FALSE(new_asset_file_text(new_asset_file::RENDER_PIPELINE, "mine", "# no pipeline in this\n").refusal.empty());
+  }
+
+  TEST_F(new_asset_files_tests, a_new_surface_shader_is_read_as_one_with_both_functions) {
+    const filepath file = folder / "glow.surface";
+    ASSERT_EQ(write_new_asset_file(new_asset_file::SURFACE_SHADER, file), "");
+
+    const surface_parse_result made = read_surface_file(file);
+    ASSERT_TRUE(made.success()) << made.error;
+    EXPECT_TRUE(made.warnings.empty());
+    EXPECT_TRUE(made.made->moves_vertices());
+    EXPECT_TRUE(made.made->fills_surface());
+    /// and it says how a material names it
+    EXPECT_TRUE(read(file).contains("surface = \"glow.surface\""));
+    ASSERT_EQ(made.made->params.size(), 1);
+    EXPECT_EQ(made.made->params[0].name, "strength");
   }
 
   TEST_F(new_asset_files_tests, a_scene_starts_as_a_new_projects_does_and_a_file_of_declarations_declares_nothing_yet) {

@@ -802,6 +802,14 @@ namespace other {
       data.draw_surfaces[i] = surface_of(i < data.draw_materials.size() ? data.draw_materials[i] : nullptr);
       (draw_call_is_transparent(data, i, data.draw_surfaces[i].alpha) ? data.transparent_draws : data.opaque_draws).push_back(i);
     }
+    /// a pass changes shader where a draw's material has another shader of its own than
+    ///  the draw before: those of one shader are put side by side, the plain ones first
+    const auto shader_of = [&](natural_t i) -> natural_t {
+      return i < data.draw_materials.size() && data.draw_materials[i] != nullptr ? data.draw_materials[i]->surface_hash : 0;
+    };
+    if (std::ranges::any_of(data.opaque_draws, [&](natural_t i) -> bool { return shader_of(i) != 0; })) {
+      std::ranges::stable_sort(data.opaque_draws, {}, shader_of);
+    }
   }
 
   void renderer::execute_draw_calls(frame_node* current_node, draw_set set, bool every_face) {
@@ -855,6 +863,12 @@ namespace other {
     ///  loop no face is left out, which every other thing that draws counts on
     bool culling = false;
     bool mirrored = false;
+    /// the shader that is drawing: 0 is the pass's own, else the twin of it that has a
+    ///  material's own shader in it. and the material that twin last had its values from
+    const opt<resource_handle> pass_shader = current_node->pass->shader_handle;
+    renderer_backend* backend = rendering();
+    natural_t drawing_with = 0;
+    const material* valued = nullptr;
     uint64_t instances = 0;
     uint64_t triangles = 0;
     uint64_t sent = 0;
@@ -880,6 +894,26 @@ namespace other {
 
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
+      }
+
+      const material* mat = i < scene_data->draw_materials.size() ? scene_data->draw_materials[i] : nullptr;
+      if (pass_shader.has_value() && (drawing_with != 0 || (mat != nullptr && mat->surface_hash != 0))) {
+        const surface_shader* surface = mat != nullptr ? backend->get_surface_shader(mat->surface_hash) : nullptr;
+        const opt<resource_handle> twin = surface != nullptr ? pl->surface_twin(*pass_shader, *surface) : std::nullopt;
+        const natural_t wanted = twin.has_value() ? twin->id : 0;
+        if (wanted != drawing_with) {
+          if (twin.has_value()) {
+            api->use_shader_twin(*pass_shader, *twin);
+          } else {
+            api->bind_shader_resource(*pass_shader);
+          }
+          drawing_with = wanted;
+          valued = nullptr;
+        }
+        if (twin.has_value() && valued != mat) {
+          pl->bind_surface_values(*twin, *surface, mat);
+          valued = mat;
+        }
       }
 
       const auto& key = scene_data->mesh_keys[i];
@@ -914,6 +948,9 @@ namespace other {
       }
     }
     api->end_draw_calls();
+    if (drawing_with != 0) {
+      api->bind_shader_resource(*pass_shader);
+    }
     if (culling || mirrored) {
       api->set_face_culling(false, false);
     }

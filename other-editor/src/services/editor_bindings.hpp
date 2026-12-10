@@ -241,6 +241,11 @@ namespace other {
     const char* native_editor_material_set(const char* name, int32_t kind, const float* value);
     const char* native_editor_material_unset(const char* name);
     const char* native_editor_material_set_texture(const char* slot, const char* path);
+    /// a slot of the material's own shader, of those last counted
+    nbool32 native_editor_material_slot_in_surface(int32_t index);
+    /// the material's own shader as its file names it, and giving it another. empty: none
+    const char* native_editor_material_surface();
+    const char* native_editor_material_set_surface(const char* path);
     void native_editor_material_step_begin(const char* name);
     void native_editor_material_step_end();
     void native_editor_material_undo();

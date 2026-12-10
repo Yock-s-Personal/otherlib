@@ -55,7 +55,7 @@ namespace other {
   }
 
   bool same_material_values(const material& a, const material& b) {
-    if (a.params.size() != b.params.size()) {
+    if (a.params.size() != b.params.size() || a.surface_path != b.surface_path) {
       return false;
     }
     for (const auto& [hash, value] : a.params) {

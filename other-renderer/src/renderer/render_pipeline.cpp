@@ -4,6 +4,7 @@
 #include "renderer/render_pipeline.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -288,6 +289,135 @@ namespace other {
     }
   }
 
+  void render_pipeline::follow_if_surfaced(const resource_handle& made) {
+    if (made.id == 0 || !renderer_ptr->resource_exists(made)) {
+      return;
+    }
+    const shader& built = renderer_ptr->get_resource<shader>(made);
+    if (std::ranges::any_of(built.sources, [](const std::string& source) -> bool { return source.contains(kSurfaceTextLine); })) {
+      renderer_ptr->rendering()->api()->follow_shader(made);
+    }
+  }
+
+  void render_pipeline::destroy_surface_twins(natural_t of_pass_shader) {
+    std::erase_if(surface_twins, [&](const auto& kept) -> bool {
+      if (of_pass_shader != 0 && kept.first.first != of_pass_shader) {
+        return false;
+      }
+      if (kept.second.twin.has_value() && renderer_ptr->resource_exists(*kept.second.twin)) {
+        renderer_ptr->destroy_resource(*kept.second.twin);
+      }
+      return true;
+    });
+  }
+
+  opt<resource_handle> render_pipeline::surface_twin(const resource_handle& pass_shader, const surface_shader& surface) {
+    surface_twin_entry& entry = surface_twins[{ pass_shader.id, surface.key }];
+    if (entry.revision == surface.revision) {
+      return entry.twin;
+    }
+    PROFILE_SECTION("render_pipeline::surface_twin");
+    if (entry.twin.has_value() && renderer_ptr->resource_exists(*entry.twin)) {
+      renderer_ptr->destroy_resource(*entry.twin);
+    }
+    entry = surface_twin_entry{ .revision = surface.revision };
+
+    /// copies: making the twin makes a shader, and the pass's own is kept beside it
+    const ostd::vector<std::string> sources = renderer_ptr->get_resource<shader>(pass_shader).sources;
+    const ostd::vector<shader::source_type> stages = renderer_ptr->get_resource<shader>(pass_shader).sources_attached;
+    ostd::vector<std::string> made{ sources.begin(), sources.end() };
+    bool vertex_placed = false;
+    bool fragment_placed = false;
+    for (size_t i = 0; i < made.size() && i < stages.size(); ++i) {
+      if (stages[i] != shader::VERTEX_SHADER && stages[i] != shader::FRAGMENT_SHADER) {
+        continue;
+      }
+      const bool vertex_stage = stages[i] == shader::VERTEX_SHADER;
+      if (opt<std::string> placed = with_surface_text(made[i], surface, vertex_stage); placed.has_value()) {
+        made[i] = std::move(*placed);
+        (vertex_stage ? vertex_placed : fragment_placed) = true;
+      }
+    }
+    if (!vertex_placed) {
+      CORE_LOG_WARN("pipeline '{}': a pass that draws the scene has a shader that is not made of the engine's mesh modules, so the surface shader '{}' is not in it; its materials are drawn there without it",
+                    definition.name, surface.name);
+      return std::nullopt;
+    }
+    const bool fills = surface.fills_surface() && fragment_placed;
+    if (!surface.moves_vertices() && !fills) {
+      return std::nullopt;
+    }
+    const std::string defines = std::format("#define OE_SURFACE 1\n{}{}", surface.moves_vertices() ? "#define OE_SURFACE_VERTEX 1\n" : "", fills ? "#define OE_SURFACE_FRAGMENT 1\n" : "");
+    for (std::string& source : made) {
+      /// after the line that says the language's version, which is first
+      const size_t first_line = source.find('\n');
+      if (first_line != std::string::npos) {
+        source.insert(first_line + 1, defines);
+      }
+    }
+
+    const auto began = std::chrono::steady_clock::now();
+    const resource_handle twin = shader::create_handle(std::format("{}+{}#{}", definition.name, surface.name, pass_shader.id));
+    if (twin.id == 0) {
+      return std::nullopt;
+    }
+    shader& built = renderer_ptr->get_resource<shader>(twin);
+    for (size_t i = 0; i < made.size() && i < stages.size(); ++i) {
+      built.add_source(made[i], stages[i]);
+    }
+    built.finalize_shader();
+    if (!renderer_ptr->rendering()->api()->shader_built(twin)) {
+      CORE_LOG_ERROR("surface shader '{}' did not build into a pass of pipeline '{}': the driver says why above, and a line it marks {}(n) is the file's line n. its materials are drawn without it",
+                     surface.name, definition.name, kSurfaceSourceNumber);
+      renderer_ptr->destroy_resource(twin);
+      return std::nullopt;
+    }
+    CORE_LOG_INFO("surface shader '{}' built into a pass of pipeline '{}' in {:.1f} ms", surface.name, definition.name,
+                  std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count());
+    entry.twin = twin;
+    return entry.twin;
+  }
+
+  void render_pipeline::bind_surface_values(const resource_handle& twin, const surface_shader& surface, const material* mat) {
+    PROFILE_SECTION("render_pipeline::bind_surface_values");
+    renderer_backend* backend = renderer_ptr->rendering();
+    shader& drawing = renderer_ptr->get_resource<shader>(twin);
+    uint32_t unit = kFirstSurfacePictureUnit;
+    for (const surface_param& param : surface.params) {
+      if (param.picture) {
+        natural_t texture_hash = 0;
+        if (mat != nullptr) {
+          if (const auto given = mat->texture_hashes.find(param.name_hash); given != mat->texture_hashes.end()) {
+            texture_hash = given->second;
+          }
+        }
+        resource_handle handle = texture_hash != 0 ? backend->get_texture(texture_hash) : resource_handle{};
+        if (handle.id == 0) {
+          handle = backend->get_fallback_texture(renderer_backend::fallback_texture::WHITE);
+        }
+        renderer_ptr->get_resource<texture>(handle).bind_for_material(unit, param.color);
+        drawing.set_uniform(param.name, static_cast<int32_t>(unit));
+        ++unit;
+        continue;
+      }
+      const material_value value = surface_value_of(param, mat);
+      switch (value.value_kind) {
+        case material_value::kind::F32: drawing.set_uniform(param.name, value.data.x); break;
+        case material_value::kind::VEC2: drawing.set_uniform(param.name, glm::vec2(value.data)); break;
+        case material_value::kind::VEC3: drawing.set_uniform(param.name, glm::vec3(value.data)); break;
+        case material_value::kind::VEC4: drawing.set_uniform(param.name, value.data); break;
+        case material_value::kind::I32:
+        case material_value::kind::B32: {
+          int32_t whole = 0;
+          std::memcpy(&whole, &value.data.x, sizeof(whole));
+          drawing.set_uniform(param.name, whole);
+        } break;
+
+        default: break;
+      }
+    }
+  }
+
   void render_pipeline::upload_frame_materials(const render_data& data, resource_handle handle) {
     PROFILE_SECTION("render_pipeline::upload_frame_materials");
     const material_layout& layout = *definition.materials;
@@ -460,6 +590,10 @@ namespace other {
     entry.revision = mat->revision;
     entry.blob.resize(layout.element_size);
     layout.pack(mat, entry.blob, [&](std::string_view param_name, std::string_view reason) {
+      /// a number of its own shader's is not the layout's to know
+      if (const surface_shader* own = renderer_ptr->rendering()->get_surface_shader(mat->surface_hash); own != nullptr && own->find(FNV(param_name)) != nullptr) {
+        return;
+      }
       CORE_LOG_WARN("material '{}' under pipeline '{}': param '{}' {}", mat->name, definition.name, param_name, reason);
     });
     /// an opaque material's own alpha covers everything: what is left of its alpha is each
@@ -686,7 +820,8 @@ namespace other {
             .set_uniform("OE_sky_picture", sky_picture)
             .set_uniform("OE_sky_light_made", makes_sky_light ? 1.f : 0.f)
             .set_uniform("OE_sky_turn", sky_turn)
-            .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()));
+            .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()))
+            .set_uniform("OE_time", frame_render_data->shader_time);
         }
 
         if (n.pass->shader_handle.has_value()) {
@@ -1315,6 +1450,7 @@ namespace other {
         handle = shader::create(get_pipeline_name(shader_def.name), resolver(shader_def.vertex_path), resolver(shader_def.fragment_path), shader_def.defines);
       }
       shader_handles[FNV(shader_def.name)] = handle;
+      follow_if_surfaced(handle);
       CORE_LOG_DEBUG("Created shader resource [{}] with handle {}.", shader_def.name, handle);
     }
 
@@ -1385,6 +1521,8 @@ namespace other {
 
     CORE_LOG_DEBUG("Replacing shader resource '{}' in pipeline '{}' with new handle {}.", name, definition.name, new_handle);
     graph->replace_pass_shader(itr->second, new_handle);
+    destroy_surface_twins(itr->second.id);
+    follow_if_surfaced(new_handle);
     if (renderer_ptr->resource_exists(itr->second)) {
       renderer_ptr->destroy_resource(itr->second);
     }
@@ -1457,6 +1595,7 @@ namespace other {
       }
     }
     borrowed_textures.clear();
+    destroy_surface_twins(0);
     for (const auto& [name, handle] : shader_handles) {
       get_renderer()->destroy_resource(handle);
     }

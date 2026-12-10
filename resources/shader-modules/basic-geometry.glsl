@@ -55,21 +55,61 @@ flat out vec4 OE_instance_tint;
 flat out int OE_instance_flags;
 out vec2 OE_frag_uv;
 
+mat4 get_instance_model_matrix() {
+  return instances[instance_index()].model;
+}
+
+/// what a material's own shader is given of a vertex and may change: where it is and its
+/// normal in the model's own space, before its pose and its place, its uv, and four
+/// numbers of the shader's own that are carried across the triangle to its surface
+struct oe_vertex {
+  vec3 position;
+  vec3 normal;
+  vec2 uv;
+  vec4 own;
+};
+
+/// seconds: the scene's own time while it plays, the program's while it is edited
+uniform float OE_time = 0.0;
+
+/// where the object is, for a surface's vertex function
+mat4 oe_model_matrix() {
+  return get_instance_model_matrix();
+}
+
+/// a shader built for a material that names a surface shader has that file's text here
+#pragma oe_surface_text
+
+#ifdef OE_SURFACE
+  /// the vertex as the surface's function left it, made once in set_instance_id
+  oe_vertex OE_moved;
+  out vec4 OE_surface_own;
+#endif
+
 /// what the fragment stage needs of the instance: its material's place and its tint, and the
 /// uv for the material's texture slots
 void set_instance_id() {
   OE_material_index = instances[instance_index()].place.z;
   OE_instance_flags = instances[instance_index()].place.w;
   OE_instance_tint = instances[instance_index()].tint;
+#ifdef OE_SURFACE
+  OE_moved = oe_vertex(OE_position, OE_normal, OE_tex_coords, vec4(0.0));
+  #ifdef OE_SURFACE_VERTEX
+    vertex(OE_moved);
+  #endif
+  OE_frag_uv = OE_moved.uv;
+  OE_surface_own = OE_moved.own;
+#else
   OE_frag_uv = OE_tex_coords;
-}
-
-mat4 get_instance_model_matrix() {
-  return instances[instance_index()].model;
+#endif
 }
 
 vec4 get_local_position() {
+#ifdef OE_SURFACE
+  return vec4(OE_moved.position, 1.0);
+#else
   return vec4(OE_position, 1.0);
+#endif
 }
 
 vec4 get_world_position() {
@@ -81,7 +121,11 @@ mat4 get_instance_mvp_matrix() {
 }
 
 vec4 get_normal() {
+#ifdef OE_SURFACE
+  return vec4(OE_moved.normal, 1.0);
+#else
   return vec4(OE_normal, 1.0);
+#endif
 }
 
 mat4 get_bone_transform() {

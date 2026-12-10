@@ -78,6 +78,9 @@ namespace other {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
 
     camera* primary_camera = nullptr;             //< tag = 'main-camera'
+    /// the seconds a shader's OE_time has this frame: the scene's own time while it plays,
+    ///  which stops with it, and the program's while it is edited
+    float shader_time = 0.f;
     gpu::light* sun_directional_light = nullptr;  //< tag = 'sun'
     ostd::frame_vector<gpu::light> lights;
     /// beside lights: 1 for a light that casts a shadow where a view gives it a map.

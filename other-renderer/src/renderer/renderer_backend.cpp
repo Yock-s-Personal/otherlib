@@ -200,6 +200,7 @@ namespace other {
       }
       model_sources.clear();
       material_assets.clear();
+      surface_shaders.clear();
       ++resource_changes;
 
       if (fallback_white.id != 0) {
@@ -468,6 +469,53 @@ namespace other {
     }
 
     return nullptr;
+  }
+
+  natural_t renderer_backend::load_surface_shader(const filepath& file) {
+    PROFILE_SECTION("renderer_backend::load_surface_shader");
+    std::error_code ec;
+    const filepath whole = std::filesystem::weakly_canonical(file, ec);
+    const natural_t handle = FNV((ec ? file : whole).generic_string());
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, ec);
+    if (const auto before = surface_written.find(handle); !ec && surface_shaders.contains(handle) && before != surface_written.end() && before->second == written) {
+      return handle;
+    }
+    surface_written[handle] = written;
+    surface_parse_result read = read_surface_file(file);
+    for (const std::string& warning : read.warnings) {
+      CORE_LOG_WARN("{}", warning);
+    }
+    if (!read.success()) {
+      CORE_LOG_ERROR("{}", read.error);
+      return 0;
+    }
+    read.made->key = handle;
+    read.made->revision = ++surface_revision;
+    surface_shaders[handle] = std::move(*read.made);
+    return handle;
+  }
+
+  bool renderer_backend::set_surface_shader(natural_t handle, const std::string_view text, const std::string_view name) {
+    surface_parse_result read = read_surface_text(text, name);
+    for (const std::string& warning : read.warnings) {
+      CORE_LOG_WARN("{}", warning);
+    }
+    if (!read.success()) {
+      CORE_LOG_ERROR("{}", read.error);
+      return false;
+    }
+    read.made->key = handle;
+    read.made->revision = ++surface_revision;
+    surface_shaders[handle] = std::move(*read.made);
+    return true;
+  }
+
+  const surface_shader* renderer_backend::get_surface_shader(natural_t handle) const {
+    if (handle == 0) {
+      return nullptr;
+    }
+    const auto found = surface_shaders.find(handle);
+    return found == surface_shaders.end() ? nullptr : &found->second;
   }
 
   void renderer_backend::remove_material(natural_t handle) {

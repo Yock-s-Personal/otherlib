@@ -24,10 +24,9 @@ in vec4 clip_before;
 flat in int OE_instance_flags;
 
 void main() {
-  vec4 base_color = material_base_color();
-  vec2 rough_metal = material_roughness_metalness();
+  oe_surface s = oe_surface_of(world_normal, world_tangent, world_position);
 
-  if (material_cut_away(base_color.a)) {
+  if (material_cut_away(s.alpha)) {
     discard;
   }
 
@@ -36,14 +35,14 @@ void main() {
   /// per pixel, so coverage is dithered against a 4x4 bayer threshold instead of blended;
   /// SMAA downstream softens the pattern. alpha >= 1 never discards. a dithered surface
   /// still casts a whole shadow and fills its voxels (accepted POC limits).
-  if (material_alpha_mode() == OE_ALPHA_AUTO && base_color.a < 1.0) {
+  if (material_alpha_mode() == OE_ALPHA_AUTO && s.alpha < 1.0) {
     const float bayer[16] = float[16](
        0.0 / 16.0,  8.0 / 16.0,  2.0 / 16.0, 10.0 / 16.0,
       12.0 / 16.0,  4.0 / 16.0, 14.0 / 16.0,  6.0 / 16.0,
        3.0 / 16.0, 11.0 / 16.0,  1.0 / 16.0,  9.0 / 16.0,
       15.0 / 16.0,  7.0 / 16.0, 13.0 / 16.0,  5.0 / 16.0);
     ivec2 px = ivec2(gl_FragCoord.xy) & 3;
-    if (base_color.a < bayer[px.y * 4 + px.x] + (0.5 / 16.0)) {
+    if (s.alpha < bayer[px.y * 4 + px.x] + (0.5 / 16.0)) {
       discard;
     }
   }
@@ -51,11 +50,11 @@ void main() {
   OE_gbuff_position = vec4(world_position, (OE_instance_flags & 1) == 0 ? 1.0 : 0.0);
   /// metalness rides normal.a the same way roughness rides albedo.a; every other reader of
   /// this target consumes .xyz only
-  OE_gbuff_normal = vec4(material_normal(world_normal, world_tangent, world_position), rough_metal.y);
-  OE_gbuff_albedo.rgb = base_color.rgb;
+  OE_gbuff_normal = vec4(s.normal, s.metalness);
+  OE_gbuff_albedo.rgb = s.color;
   /// roughness rides albedo.a into the shading pass (formerly specular_reflect; the pass
   /// already treats .a as a scalar shading factor)
-  OE_gbuff_albedo.a = rough_metal.x;
+  OE_gbuff_albedo.a = s.roughness;
   OE_gbuff_depth = gl_FragCoord.z;
   /// what was behind the camera the frame before has no place in the picture to have
   /// moved from
@@ -66,5 +65,5 @@ void main() {
   OE_gbuff_moved = vec4(moved, 0.0, 2.0);
   /// an unlit surface takes no light: the shading pass is told so by an occlusion under 0,
   /// and is handed the surface's colour with what it gives off
-  OE_gbuff_emissive = material_unlit() ? vec4(base_color.rgb + material_emission(), -1.0) : vec4(material_emission(), material_occlusion());
+  OE_gbuff_emissive = s.lit ? vec4(s.emission, max(s.occlusion, 0.0)) : vec4(s.color + s.emission, -1.0);
 }

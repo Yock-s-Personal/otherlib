@@ -49,6 +49,10 @@ namespace other {
     ostd::map<natural_t, std::string> texture_paths;  //< FNV(slot name) -> as-authored path ("" = none)
     ostd::map<natural_t, std::string> texture_names;  //< FNV(slot name) -> name, kept so the material can be written back
     ostd::map<natural_t, natural_t> texture_hashes;   //< FNV(slot name) -> texture asset path_hash (resolved at load)
+    /// its own shader's file as its own file names it ("" = none), and what the renderer
+    ///  holds that shader under once it is read (0 = none, or one that could not be read)
+    std::string surface_path;
+    natural_t surface_hash = 0;
 
     /// registry identity + revision, stamped by renderer_backend when registered;
     ///  pipeline pack caches key off (key, revision) so reloads repack and reuse never aliases
@@ -92,8 +96,8 @@ namespace other {
   ///  is the TOML a material once was, and is refused
   material_parse_result read_material_file(const filepath& path);
 
-  /// the same parameters with the same values, and the same textures by their paths:
-  ///  what a file holds of a material. what it is registered as is not looked at
+  /// the same parameters with the same values, the same textures by their paths and
+  ///  the same shader by its path: what a file holds of a material. what it is registered as is not looked at
   bool same_material_values(const material& a, const material& b);
 
   /// a value as a file writes it. a float always has a point, so that it is read back as

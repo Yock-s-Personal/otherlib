@@ -204,4 +204,35 @@ namespace other {
     EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 1u, 2u, 3u, 4u }));
   }
 
+  TEST_F(view_culling_tests, a_view_leaves_out_what_is_in_none_of_the_layers_it_draws) {
+    const std::array<draw_call, 1> draws = { draw_call{ .base_instance = 0, .instance_count = 5 } };
+    /// the fourth has a layer and no box; the fifth has no bound at all, and is in every view
+    std::array<instance_bound, 4> bounds = { at(0.f), at(0.5f), at(-0.5f), instance_bound{} };
+    bounds[0].layers = 1;
+    bounds[1].layers = 2;
+    bounds[2].layers = 1 | 4;
+    bounds[3].layers = 2;
+
+    ostd::vector<uint32_t> visible;
+    culled_draws seen;
+    cull_draws(draws, bounds, near_the_origin(), visible, seen, detail_view{ .layers = 1 });
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 2u, 4u }));
+    visible.clear();
+    cull_draws(draws, bounds, near_the_origin(), visible, seen, detail_view{ .layers = 2 });
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 1u, 3u, 4u }));
+    visible.clear();
+    cull_draws(draws, bounds, near_the_origin(), visible, seen, detail_view{ .layers = 8 });
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 4u }));
+
+    /// the view's shadow maps leave them out as well: no shadow of a thing it does not draw
+    visible.clear();
+    cull_draws(draws, bounds, near_the_origin(), visible, seen, detail_view{ .layers = 4 }, true);
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 2u, 4u }));
+
+    /// and a view that says nothing draws every layer
+    visible.clear();
+    cull_draws(draws, bounds, near_the_origin(), visible, seen);
+    EXPECT_EQ(visible, (ostd::vector<uint32_t>{ 0u, 1u, 2u, 3u, 4u }));
+  }
+
 }  // namespace other

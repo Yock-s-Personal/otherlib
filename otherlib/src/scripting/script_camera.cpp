@@ -47,6 +47,26 @@ namespace other {
         return held != nullptr ? &held->camera : nullptr;
       }
 
+      /// the part of the game's picture a camera draws, as its rectangle has it. the whole
+      ///  of it for one that is not a camera of the screen
+      glm::vec4 rectangle_of(const natural_t camera_object) {
+        const glm::vec4 whole{ 0.f, 0.f, 1.f, 1.f };
+        scene* active = abi::oe_scene_or_none();
+        if (active == nullptr) {
+          return whole;
+        }
+        const natural_t main = active->main_camera();
+        const natural_t object = camera_object != 0 ? camera_object : main;
+        if (object == 0 || !active->has_object(object)) {
+          return whole;
+        }
+        const camera_component* held = active->try_get_component<camera_component>(object);
+        if (held == nullptr || held->target_asset_id != 0 || (object != main && !held->on_screen)) {
+          return whole;
+        }
+        return held->rectangle;
+      }
+
     }  // namespace
 
     natural_t main_camera() {
@@ -77,7 +97,8 @@ namespace other {
       if (seen_through == nullptr || picture.x <= 0.f || picture.y <= 0.f) {
         return std::nullopt;
       }
-      return seen_through->screen_ray(point, picture);
+      const glm::vec4 part = rectangle_of(camera_object);
+      return seen_through->screen_ray(point - picture * glm::vec2{ part.x, part.y }, picture * glm::vec2{ part.z, part.w });
     }
 
     opt<glm::vec3> world_to_screen(const natural_t camera_object, const glm::vec3& point) {
@@ -87,7 +108,8 @@ namespace other {
       if (seen_through == nullptr || picture.x <= 0.f || picture.y <= 0.f) {
         return std::nullopt;
       }
-      return seen_through->world_to_screen(point, picture);
+      const glm::vec4 part = rectangle_of(camera_object);
+      return seen_through->world_to_screen(point, picture * glm::vec2{ part.z, part.w }) + glm::vec3{ picture * glm::vec2{ part.x, part.y }, 0.f };
     }
 
     bool set_target(const natural_t camera_object, const natural_t texture_asset) {

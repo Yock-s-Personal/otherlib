@@ -253,8 +253,8 @@ def arena(made, scale):
   scene.transform(eye)
   scene.out += ["[objects.components.camera]", "[objects.components.camera.camera]", f"position = {vec(*eye)}",
                 f"direction = {vec(0, -eye[1] / length, -eye[2] / length)}", "euler_angles = [ 0.0, 0.0, 0.0 ]", "world_up = [ 0.0, 1.0, 0.0 ]",
-                "defocus_angle = 0.0", "focus_dist = 10.0", "image_width = 2.0", "aspect_ratio = 0.85179853", "samples_per_pixel = 100",
-                "max_bounce_depth = 50", "fov = 60.0", "sensitivity = 10.0", "constrain_pitch = true",
+                "defocus_angle = 0.0", "focus_dist = 10.0",
+                "fov = 60.0", "sensitivity = 10.0", "constrain_pitch = true",
                 "[objects.components.camera.camera.basis]", "i = [ -1.0, 0.0, 0.0 ]", "j = [ 0.0, 1.0, 0.0 ]", "k = [ 0.0, 0.0, -1.0 ]"]
 
   reach = max(math.dist(eye, place) for place in scene.places)

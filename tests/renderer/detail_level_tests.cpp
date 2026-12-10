@@ -243,6 +243,22 @@ namespace other {
     EXPECT_EQ(detail_level_of(call, ahead(5000.f), kView), 3u);
   }
 
+  TEST_F(detail_level_tests, a_view_that_does_not_narrow_goes_by_size_and_not_by_how_far) {
+    const draw_call call = draw_with_levels(1);
+    detail_view flat = kView;
+    flat.flat = true;
+    /// as large in it near as far: hidden or drawn by its size alone
+    for (const float away : { 2.f, 5000.f }) {
+      instance_bound slight = ahead(away);
+      slight.hides_past = 0.5f;
+      instance_bound wide = ahead(away);
+      wide.hides_past = 2.f;
+      EXPECT_EQ(detail_level_of(call, slight, flat), kDetailHidden) << away;
+      EXPECT_NE(detail_level_of(call, wide, flat), kDetailHidden) << away;
+      EXPECT_EQ(detail_level_of(call, wide, flat), detail_level_of(call, ahead(2.f), flat)) << away;
+    }
+  }
+
   TEST_F(detail_level_tests, a_views_stretch_of_a_draw_is_in_the_order_of_its_levels) {
     /// one draw of a part with levels, its instances near and far by turns, one of them
     ///  past the size it is drawn down to; then a draw of a part with none

@@ -578,6 +578,26 @@ namespace other {
       }
     }
 
+    void native_camera_component_get_projection(natural_t object_id, uint32_t* out_projection, float* out_size) {
+      ASSERT_MAIN_THREAD();
+      OTHER_ASSERT(out_projection != nullptr && out_size != nullptr, "Output projection pointers are null.");
+      *out_projection = 0;
+      *out_size = 0.f;
+      if (camera_component* comp = resolve_script_component<camera_component>(object_id, "camera"); comp != nullptr) {
+        *out_projection = comp->camera.projection;
+        *out_size = comp->camera.size;
+      }
+    }
+
+    void native_camera_component_set_projection(natural_t object_id, uint32_t projection, float size) {
+      ASSERT_MAIN_THREAD();
+      if (camera_component* comp = resolve_script_component<camera_component>(object_id, "camera"); comp != nullptr) {
+        const camera_projection kind = projection == static_cast<uint32_t>(camera_projection::ORTHOGRAPHIC) ? camera_projection::ORTHOGRAPHIC : camera_projection::PERSPECTIVE;
+        comp->camera.projection = static_cast<uint32_t>(kind);
+        comp->camera.size = std::max(size, 0.001f);
+      }
+    }
+
     void native_camera_component_get_clip_planes(natural_t object_id, float* out_near, float* out_far) {
       ASSERT_MAIN_THREAD();
       OTHER_ASSERT(out_near != nullptr && out_far != nullptr, "Output clip plane pointers are null.");

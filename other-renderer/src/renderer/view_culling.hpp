@@ -28,6 +28,8 @@ namespace other {
     float hides_past = 0.f;
     /// false for one that is in no shadow map
     bool casts = true;
+    /// the layers it is in, a bit for each: a view draws it when it draws one of them
+    uint32_t layers = ~0u;
 
     constexpr bool bounded() const { return half_size.x >= 0.f; }
   };
@@ -41,6 +43,10 @@ namespace other {
     /// the most a level may be from its part's own shape as it is seen, as a share of the
     ///  view's height. 0: every instance at its full detail
     float error = 0.f;
+    /// the view does not narrow with distance: a thing is as large in it however far
+    bool flat = false;
+    /// the layers the view draws. an instance in none of them is in no list of it
+    uint32_t layers = ~0u;
   };
 
   /// what detail_level_of says of an instance too small to be drawn

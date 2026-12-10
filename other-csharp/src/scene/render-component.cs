@@ -151,6 +151,10 @@ namespace Other
     [NativeField("hidden_below")]
     public float HiddenBelow { get => GetF32(); set => SetF32(value); }
     /// false: it shades nothing from the sun or from a lamp
+    /// the layers it is drawn in, a bit for each as the project names them: a camera
+    ///  draws it when it draws one of them
+    [NativeField("layers")]
+    public uint Layers { get => GetU32(); set => SetU32(value); }
     [NativeField("casts_shadows")]
     public bool CastsShadows { get => GetBool(); set => SetBool(value); }
     /// false: no shadow falls on it

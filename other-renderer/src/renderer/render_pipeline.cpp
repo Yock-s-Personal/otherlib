@@ -345,7 +345,9 @@ namespace other {
       view.eye = data.primary_camera->position;
       view.lens = std::abs(data.primary_camera->to_gpu_data().projection_matrix[1][1]);
       view.error = renderer_ptr->detail_error();
+      view.flat = data.primary_camera->orthographic();
     }
+    view.layers = data.view_layers;
     for (size_t set = 0; set < culled.size(); ++set) {
       culled[set].made = false;
       culled[set].passed = 0;
@@ -546,7 +548,7 @@ namespace other {
       exposure_uniforms_of(post, frame_render_data->view_post, probe.active, view, since);
     }
     const camera* lens = frame_render_data->primary_camera;
-    const glm::vec4 focus = lens != nullptr ? focus_uniforms_of(lens->defocus_angle, lens->focus_dist, lens->fov, probe.active) : glm::vec4(0.f);
+    const glm::vec4 focus = lens != nullptr && !lens->orthographic() ? focus_uniforms_of(lens->defocus_angle, lens->focus_dist, lens->fov, probe.active) : glm::vec4(0.f);
     const fog_uniforms fog = fog_uniforms_of(frame_render_data->view_fog);
     /// what moved: the camera's own part of it is this view's camera matrix of the frame
     ///  before, kept a place a view. a view first drawn so, or not for a while, has not moved
@@ -727,6 +729,7 @@ namespace other {
           lit.set_uniform("OE_post_exposure", post.exposure).set_uniform("OE_post_exposure_range", post.exposure_range).set_uniform("OE_post_focus", focus);
           lit.set_uniform("OE_fog_color", fog.color).set_uniform("OE_fog_shape", fog.shape).set_uniform("OE_fog_more", fog.more);
           lit.set_uniform("OE_post_motion", motion).set_uniform("OE_post_aliasing", smoothing);
+          lit.set_uniform("OE_view_clear", probe.active ? glm::vec4(0.f) : frame_render_data->view_clear);
           if (motion.z > 0.f) {
             lit.set_uniform("OE_view_before", view_before);
           }

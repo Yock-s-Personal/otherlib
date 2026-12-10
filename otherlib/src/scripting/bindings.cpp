@@ -728,6 +728,8 @@ namespace other {
       .bind<bindings::native_camera_component_look>("CameraLook")
       .bind<bindings::native_camera_component_get_fov>("CameraGetFov")
       .bind<bindings::native_camera_component_set_fov>("CameraSetFov")
+      .bind<bindings::native_camera_component_get_projection>("CameraGetProjection")
+      .bind<bindings::native_camera_component_set_projection>("CameraSetProjection")
       .bind<bindings::native_camera_component_get_clip_planes>("CameraGetClipPlanes")
       .bind<bindings::native_camera_component_set_clip_planes>("CameraSetClipPlanes")
       .bind<bindings::native_camera_component_get_focus>("CameraGetFocus")

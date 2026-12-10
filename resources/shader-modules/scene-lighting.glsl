@@ -439,7 +439,7 @@ vec3 oe_light_at(int i, vec3 world_position, vec3 n, vec3 v, vec3 body, vec3 f0,
 /// its place
 vec4 calculate_lighting(vec3 diffuse, vec3 world_position, vec3 world_normal, float roughness, float metalness, float occlusion, float shadows, out vec3 sky_mirror) {
   vec3 n = normalize(world_normal);
-  vec3 v = normalize(camera_position.xyz - world_position);
+  vec3 v = oe_to_eye(world_position);
 
   /// roughness is roughness: 0 a mirror, 1 chalk. a metal has no colour of its own under
   /// its shine and mirrors in its colour; anything else mirrors a little of everything

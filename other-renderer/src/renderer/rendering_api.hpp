@@ -184,6 +184,12 @@ namespace other {
     ///  one written to is RGBA8, and its mipmaps are made again. flip_rows turns a drawn
     ///  picture, whose first row is its lowest, into what an image file's texture is
     virtual void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows = false) = 0;
+    /// the whole of one texture's picture brought to a rectangle of another's (x and y
+    ///  from its first row, width, height), whatever their sizes. a backend that has none
+    ///  copies nothing
+    virtual void copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) {}
+    /// every pixel of a texture's first level made the one colour
+    virtual void clear_texture(const resource_handle& handle, const glm::vec4& color) {}
     virtual void present_texture(const resource_handle& handle) = 0;
 
     virtual void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) = 0;

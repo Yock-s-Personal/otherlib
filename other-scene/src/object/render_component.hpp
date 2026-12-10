@@ -39,6 +39,9 @@ namespace other {
     bool casts_shadows = true;
     /// off, it is lit as if nothing stood between it and any light
     bool receives_shadows = true;
+    /// the layers it is drawn in, a bit for each as the project names them: a camera
+    ///  draws it when it draws one of them. the first as it stands
+    uint32_t layers = 1;
 
     /// what the ids above came to when the picture's data last asked, and the two counts
     ///  it asked under (asset_handler::tables_changed_count, the renderer's
@@ -88,6 +91,8 @@ OTHER_REFLECT(
   field(hidden_below, other::attr::serializable("Hidden Below"), other::attr::clamp<float>(0.f, 1.f),
         other::attr::tooltip("The share of a view's height the whole thing covers under which that view does not draw it. 0 draws it however small.")),
   field(casts_shadows, other::attr::serializable("Casts Shadows"), other::attr::tooltip("Off, it shades nothing from the sun or from a lamp.")),
-  field(receives_shadows, other::attr::serializable("Receives Shadows"), other::attr::tooltip("Off, no shadow falls on it: it is lit as if nothing stood between it and any light.")))
+  field(receives_shadows, other::attr::serializable("Receives Shadows"), other::attr::tooltip("Off, no shadow falls on it: it is lit as if nothing stood between it and any light.")),
+  field(layers, other::attr::serializable("Layers"), other::attr::layer_mask(),
+        other::attr::tooltip("The layers it is drawn in, as the project file names them. A camera draws it when it draws one of them; in none, nothing draws it.")))
 
 #endif  // OTHER_SCENE_OBJECT_RENDER_COMPONENT_HPP

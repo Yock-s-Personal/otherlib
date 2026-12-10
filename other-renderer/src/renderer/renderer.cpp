@@ -107,7 +107,7 @@ namespace other {
     PROFILE_SECTION("renderer::render");
 
     if (viewports.empty()) {
-      render_current_scene(scene_data);
+      render_game_picture();
     } else {
       render_scene_to_viewports(viewports, scene_data);
     }
@@ -186,7 +186,7 @@ namespace other {
     scene_data = scenes;
   }
 
-  bool renderer::render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target) {
+  bool renderer::render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target, const uint32_t layers, const glm::vec4& clear) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("renderer::render_to_texture");
     render_pipeline* drawn_by = get_pipeline(pipeline);
@@ -212,10 +212,14 @@ namespace other {
     /// the last of the places a view keeps its exposure in: it is not a view of those
     ///  drawn to the screen, and at one of theirs it would pull that view's about
     scene_data->view_index = kExposureViews - 1;
+    scene_data->view_layers = layers;
+    scene_data->view_clear = clear;
     render_current_scene(scene_data, drawn_by->get_name());
     scene_data->primary_camera = scenes_camera;
     scene_data->game_picture = true;
     scene_data->view_index = 0;
+    scene_data->view_layers = ~0u;
+    scene_data->view_clear = glm::vec4(0.f);
 
     const resource_handle picture = drawn_by->get_screen_texture();
     const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
@@ -1001,6 +1005,112 @@ namespace other {
     }
   }
 
+  glm::ivec4 screen_rectangle_pixels(const glm::vec4& rectangle, const glm::ivec2& size) {
+    const glm::vec2 from = glm::clamp(glm::vec2{ rectangle.x, rectangle.y }, glm::vec2{ 0.f }, glm::vec2{ 1.f });
+    const glm::vec2 to = glm::clamp(from + glm::max(glm::vec2{ rectangle.z, rectangle.w }, glm::vec2{ 0.f }), glm::vec2{ 0.f }, glm::vec2{ 1.f });
+    const glm::ivec2 first = glm::ivec2(glm::round(from * glm::vec2(size)));
+    const glm::ivec2 last = glm::ivec2(glm::round(to * glm::vec2(size)));
+    return { first.x, size.y - last.y, last.x - first.x, last.y - first.y };
+  }
+
+  void renderer::draw_screen_cameras(render_pipeline& drawn_by, const glm::vec2& shape, const uint32_t main_view, const resource_handle& into) {
+    PROFILE_SECTION("renderer::draw_screen_cameras");
+    camera* const scenes_camera = scene_data->primary_camera;
+    const resource_handle picture = drawn_by.get_screen_texture();
+    const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
+    const uint32_t depth = get_resource<texture>(picture).depth;
+
+    uint32_t others = 0;
+    bool first = true;
+    for (uint32_t i = 0; i < scene_data->screen_camera_count; ++i) {
+      const screen_camera part = scene_data->screen_cameras[i];
+      const glm::ivec4 place = screen_rectangle_pixels(part.rectangle, picture_size);
+      if (part.cam == nullptr || place.z <= 0 || place.w <= 0) {
+        continue;
+      }
+      /// the camera is given its rectangle's shape: the pipeline draws at the window's
+      ///  size, and the copy brings its picture to the rectangle's
+      const glm::vec2 seen = glm::max(shape * glm::vec2(place.z, place.w) / glm::vec2(picture_size), glm::vec2{ 1.f });
+      part.cam->set_viewport_size(seen);
+      part.cam->calculate_matrices(glm::ivec2(seen));
+
+      scene_data->primary_camera = part.cam;
+      scene_data->screen_canvases = part.main;
+      /// each keeps its exposure and where it was in a place of its own: the main camera
+      ///  in the view's, the others from the last but one down
+      scene_data->view_index = part.main ? main_view : kExposureViews - 2 - others++;
+      scene_data->view_layers = part.layers;
+      scene_data->view_clear = part.clear;
+      if (!first) {
+        OTHER_STAT_COUNT("draw.views-drawn", 1);
+      }
+      render_current_scene(scene_data, drawn_by.get_name());
+
+      if (place == glm::ivec4{ 0, 0, picture_size.x, picture_size.y }) {
+        const blit_data src = { .handle = picture, .level = 0, .x = 0, .y = 0, .z = 0 };
+        const blit_data dest = { .handle = into, .level = 0, .x = 0, .y = 0, .z = 0 };
+        rendering()->api()->blit_texture(src, dest, glm::ivec3(picture_size, depth));
+      } else {
+        /// what no camera draws to is black
+        if (first) {
+          rendering()->api()->clear_texture(into, glm::vec4{ 0.f, 0.f, 0.f, 1.f });
+        }
+        rendering()->api()->copy_texture_into(picture, into, place);
+      }
+      first = false;
+    }
+
+    scene_data->primary_camera = scenes_camera;
+    scene_data->screen_canvases = true;
+    scene_data->view_index = 0;
+    scene_data->view_layers = ~0u;
+    scene_data->view_clear = glm::vec4(0.f);
+  }
+
+  void renderer::render_game_picture() {
+    if (scene_data == nullptr || scene_data->screen_camera_count == 0) {
+      render_current_scene(scene_data);
+      return;
+    }
+    /// the main camera alone over the whole picture: drawn as it stands, whoever shaped it
+    const screen_camera& only = scene_data->screen_cameras[0];
+    if (scene_data->screen_camera_count == 1 && only.rectangle == glm::vec4{ 0.f, 0.f, 1.f, 1.f }) {
+      scene_data->view_layers = only.layers;
+      scene_data->view_clear = only.clear;
+      render_current_scene(scene_data);
+      scene_data->view_layers = ~0u;
+      scene_data->view_clear = glm::vec4(0.f);
+      return;
+    }
+
+    /// the last pipeline is the one whose picture is presented
+    render_pipeline* drawn_by = nullptr;
+    for (const natural_t id : pipeline_ids) {
+      const auto itr = pipelines.find(id);
+      if (itr != pipelines.end() && itr->second != nullptr && itr->second->is_valid()) {
+        drawn_by = itr->second;
+      }
+    }
+    const glm::ivec2 window = get_window_size();
+    if (drawn_by == nullptr || window.x <= 0 || window.y <= 0) {
+      return;
+    }
+    /// put together in a texture of their own, which is then the pipeline's picture
+    const resource_handle picture = drawn_by->get_screen_texture();
+    const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
+    if (game_composite.id == 0 || game_composite_size != picture_size) {
+      if (game_composite.id != 0) {
+        destroy_texture(game_composite);
+      }
+      game_composite = copy_texture(drawn_by->get_name(), picture, "game-composite");
+      game_composite_size = picture_size;
+    }
+    draw_screen_cameras(*drawn_by, glm::vec2(window), 0, game_composite);
+    const blit_data src = { .handle = game_composite, .level = 0, .x = 0, .y = 0, .z = 0 };
+    const blit_data dest = { .handle = picture, .level = 0, .x = 0, .y = 0, .z = 0 };
+    rendering()->api()->blit_texture(src, dest, glm::ivec3(picture_size, get_resource<texture>(picture).depth));
+  }
+
   void renderer::render_scene_to_viewports(std::span<viewport> viewports, render_data* data) {
     OTHER_ASSERT(viewports.size() > 0, "viewports must not be empty in render_scene_to_viewports");
 
@@ -1022,6 +1132,16 @@ namespace other {
       OTHER_STAT_COUNT("draw.views-drawn", 1);
 
       rendering()->api()->debug_group_begin(std::format("Render Viewport: {}", vp.name).c_str());
+
+      /// the game's own view is each of the scene's screen cameras in its rectangle
+      if (scene_data != nullptr && vp.game_ui && scene_data->screen_camera_count > 0 && vp.cam == scene_data->primary_camera) {
+        if (vp.size.x == 0 || vp.size.y == 0) {
+          vp.size = get_window_size();
+        }
+        draw_screen_cameras(*vp.pipeline, glm::vec2(vp.size), view_place, vp.texture);
+        rendering()->api()->debug_group_end();
+        continue;
+      }
 
       camera* restore_cam = nullptr;
       if (scene_data != nullptr) {

@@ -116,6 +116,7 @@ target_sources(other_tests
 
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/gpu_buffer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/view_culling_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/camera_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/reflection_probe_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/probe_grid_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/post_effects_tests.cpp

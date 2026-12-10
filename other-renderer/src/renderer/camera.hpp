@@ -18,6 +18,12 @@
 
 namespace other {
 
+  /// how a camera lays out its picture: narrowing with distance, or the same size however far
+  enum class camera_projection : uint8_t {
+    PERSPECTIVE,
+    ORTHOGRAPHIC,
+  };
+
   class camera {
    public:
     struct clip_planes {
@@ -62,7 +68,10 @@ namespace other {
     glm::vec3 world_to_screen(const glm::vec3& point, const glm::vec2& picture) const;
 
     gpu::camera_data to_gpu_data();
-    gpu::ray_gen_data to_ray_gen_data();
+
+    bool orthographic() const {
+      return projection == static_cast<uint32_t>(camera_projection::ORTHOGRAPHIC);
+    }
 
     glm::vec3 position = glm::vec3(0.f, 0.f, 1.f);
     glm::vec3 direction = glm::vec3(0.f, 0.f, -1.f);
@@ -77,13 +86,10 @@ namespace other {
     real_t defocus_angle = 0;
     real_t focus_dist = 10;
 
-    glm::vec3 defocus_disk_u = { 0.f, 0.f, 0.f };  /// horizontal
-    glm::vec3 defocus_disk_v = { 0.f, 0.f, 0.f };  // vertical
-
-    real_t image_width = 2.f;
-    real_t aspect_ratio = 16.f / 9.f;
-    int samples_per_pixel = 100;
-    int max_bounce_depth = 50;
+    /// a camera_projection, as the number the reflection keeps
+    uint32_t projection = static_cast<uint32_t>(camera_projection::PERSPECTIVE);
+    /// half the height of what an orthographic one sees, in the world's units
+    real_t size = 5.f;
     /// degrees, top to bottom. 60 is about what an eye takes a screen to be; at 90 a thing
     ///  near the picture's edge is drawn half as long again as the same thing in its middle
     real_t fov = 60.f;
@@ -92,22 +98,14 @@ namespace other {
     bool constrain_pitch = true;
 
    private:
-    glm::vec3 viewport_upper_left = glm::vec3(0.f, 0.f, 0.f);
-
-    glm::vec3 viewport_u = glm::vec3(0.f, 0.f, 0.f);
-    glm::vec3 viewport_v = glm::vec3(0.f, 0.f, 0.f);
-
     glm::mat4 view_matrix = glm::mat4(1.f);
     glm::mat4 projection_matrix = glm::mat4(1.f);
 
-    real_t pixel_samples_scale = 1.f;
-    glm::vec3 pixel00_loc = glm::vec3{ 0.f, 0.f, 0.f };
-    glm::vec3 pixel_delta_u = glm::vec3{ 0.f, 0.f, 0.f };
-    glm::vec3 pixel_delta_v = glm::vec3{ 0.f, 0.f, 0.f };
-
     frustum cam_frustum;
 
-    void reset_camera();
+    /// the picture's width over its height
+    real_t aspect() const;
+    glm::mat4 projection_for(real_t aspect) const;
   };
 
 }  // namespace other
@@ -125,11 +123,11 @@ OTHER_REFLECT(
   field(focus_dist, other::attr::serializable("Focus Distance"), other::attr::clamp<float>(0.01f, 100000.0f),
         other::attr::tooltip("How far before it a thing is sharp, where it has a defocus angle. What is nearer or farther is spread the more.")),
 
-  field(image_width, other::attr::serializable("Image Width")),
-  field(aspect_ratio, other::attr::serializable("Aspect Ratio")),
-  field(samples_per_pixel, other::attr::serializable("Samples Per Pixel")),
-  field(max_bounce_depth, other::attr::serializable("Max Bounce Depth")),
-  field(fov, other::attr::serializable("Field Of View"), other::attr::tooltip("In degrees, from the top of its picture to the bottom.")),
+  field(projection, other::attr::serializable("Projection"), other::attr::enum_of<other::camera_projection>(),
+        other::attr::tooltip("Perspective: a thing is drawn smaller the farther it is. Orthographic: it is drawn the same size however far, as on a map or a plan.")),
+  field(fov, other::attr::serializable("Field Of View"), other::attr::tooltip("In degrees, from the top of its picture to the bottom. A perspective camera's.")),
+  field(size, other::attr::serializable("Size"), other::attr::clamp<float>(0.001f, 100000.0f),
+        other::attr::tooltip("Half the height of what an orthographic camera sees, in the world's units.")),
 
   field(sensitivity, other::attr::serializable("Sensitivity")),
   field(constrain_pitch, other::attr::serializable("Constrain Pitch")))

@@ -427,7 +427,7 @@ namespace other {
       }
       const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(assets.get_asset_hash(texture_asset));
       if (texture.id != 0) {
-        renderer_ptr->render_to_texture(held->camera, pipeline, texture);
+        renderer_ptr->render_to_texture(held->camera, pipeline, texture, held->draws_layers, clear_of(*held));
       }
     }
   }
@@ -885,7 +885,7 @@ namespace other {
       return !draws_bloom(data.view_post, data.drawing_probe.active);
     });
     reg.register_idle_check("depth_of_field", [](const render_data& data) -> bool {
-      return data.primary_camera == nullptr || !draws_focus(data.primary_camera->defocus_angle, data.drawing_probe.active);
+      return data.primary_camera == nullptr || data.primary_camera->orthographic() || !draws_focus(data.primary_camera->defocus_angle, data.drawing_probe.active);
     });
     reg.register_idle_check("auto_exposure", [](const render_data& data) -> bool {
       return !meters_exposure(data.view_post, data.drawing_probe.active);
@@ -1353,6 +1353,10 @@ namespace other {
     /// the canvases that are things of the world are drawn in the world's own pass, and
     ///  every other over the finished picture
     bool draws_a_canvas(const render_data& data, bool things_of_the_world) {
+      /// of the game's picture, only the main camera's part has the screen's canvases
+      if (!things_of_the_world && data.game_picture && !data.screen_canvases) {
+        return false;
+      }
       return std::ranges::any_of(data.canvases, [things_of_the_world](const canvas_draw& canvas) -> bool {
         return (canvas.place == canvas_place::IN_WORLD) == things_of_the_world;
       });

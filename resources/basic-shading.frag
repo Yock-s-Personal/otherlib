@@ -8,6 +8,9 @@ layout (location = 0) out vec4 frag_color;
 /// not attach it
 layout (location = 1) out vec4 frag_sky_mirror;
 
+/// what the view has where nothing is drawn: a colour in rgb where a is 1, the sky where a is 0
+uniform vec4 OE_view_clear;
+
 // #define COOL_SKY_EFFECT
 
 void main() {
@@ -21,7 +24,8 @@ void main() {
 #ifndef COOL_SKY_EFFECT
   if (dot(normal, normal) < 0.5) {
     vec3 dir  = oe_view_ray(frag_tex_coords);
-    frag_color = vec4(oe_fogged(oe_sky_radiance(dir) * world_max.w, oe_fog_sky_cover(camera_position.xyz, dir)), 1.0);
+    vec3 sky = OE_view_clear.a > 0.5 ? OE_view_clear.rgb : oe_fogged(oe_sky_radiance(dir) * world_max.w, oe_fog_sky_cover(camera_position.xyz, dir));
+    frag_color = vec4(sky, 1.0);
     frag_sky_mirror = vec4(0.0);
   } else {
 #endif

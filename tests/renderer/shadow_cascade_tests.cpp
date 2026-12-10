@@ -115,6 +115,31 @@ namespace other {
     }
   }
 
+  TEST_F(shadow_cascade_tests, a_view_that_does_not_narrow_has_its_whole_width_in_each_cascade) {
+    cascade_view seen = seen_from({ 12.f, 3.f, -7.f }, glm::normalize(glm::vec3(1.f, -0.5f, 0.3f)));
+    seen.projection = glm::ortho(-8.f, 8.f, -4.f, 4.f, kNearPlane, kFarPlane);
+    const glm::mat4 camera_world = glm::inverse(seen.view);
+    for (uint32_t count = 1; count <= kMostCascades; ++count) {
+      const shadow_cascades fitted = fit_shadow_cascades(seen, count);
+      ASSERT_EQ(fitted.count, count);
+      for (uint32_t i = 0; i < count; ++i) {
+        const shadow_cascade& cascade = fitted.cascades[i];
+        const glm::vec4 cell = cascade_cell(i, count);
+        const float from = i == 0 ? kNearPlane : fitted.cascades[i - 1].reach * (1.f - kCascadeBlend);
+        /// as wide at the slice's near end as at its far one
+        for (const float away : { from, (from + cascade.reach) * 0.5f, cascade.reach }) {
+          for (const float across : { -8.f, 0.f, 8.f }) {
+            for (const float up : { -4.f, 0.f, 4.f }) {
+              const glm::vec3 place = glm::vec3(camera_world * glm::vec4(across, up, -away, 1.f));
+              const glm::vec3 at = glm::vec3(cascade.to_map * glm::vec4(place, 1.f));
+              EXPECT_TRUE(in_cell(at, cell)) << "cascade " << i << " of " << count << ", " << away << " away: " << at.x << " " << at.y << " " << at.z;
+            }
+          }
+        }
+      }
+    }
+  }
+
   TEST_F(shadow_cascade_tests, a_cascades_texels_stay_where_they_are_as_the_camera_moves_and_turns) {
     const shadow_cascades first = fit_shadow_cascades(seen_from({ 0.f, 2.f, 0.f }, { 0.f, 0.f, -1.f }), kMostCascades);
     const shadow_cascades moved = fit_shadow_cascades(seen_from({ 3.137f, 2.5f, -11.71f }, glm::normalize(glm::vec3(0.7f, -0.2f, 0.4f))), kMostCascades);

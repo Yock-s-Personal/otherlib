@@ -3,6 +3,7 @@
  **/
 #include "renderer/camera.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <glm/ext/matrix_clip_space.hpp>
@@ -18,9 +19,20 @@
 namespace other {
 
   void camera::set_viewport_size(const glm::vec2& size) {
-    /// recalculate fov and zoom based on new viewport size
-    aspect_ratio = size.x / size.y;
-    projection_matrix = glm::perspective(glm::radians(fov), aspect_ratio, clip.near_plane, clip.far_plane);
+    image_size = size;
+    projection_matrix = projection_for(aspect());
+  }
+
+  real_t camera::aspect() const {
+    return image_size.y > 0.f ? image_size.x / image_size.y : 1.f;
+  }
+
+  glm::mat4 camera::projection_for(const real_t aspect) const {
+    if (orthographic()) {
+      const real_t half = std::max(size, 1e-4f);
+      return glm::ortho(-half * aspect, half * aspect, -half, half, clip.near_plane, clip.far_plane);
+    }
+    return glm::perspective(glm::radians(fov), aspect, clip.near_plane, clip.far_plane);
   }
 
   glm::vec3 camera::center() const {
@@ -84,8 +96,6 @@ namespace other {
     ///  the same look again, as each time a camera is made from a document, they stay
     euler_angles.x = glm::degrees(std::atan2(direction.z, direction.x));
     euler_angles.y = glm::degrees(std::asin(glm::clamp(direction.y, -1.f, 1.f)));
-
-    reset_camera();
   }
 
   void camera::adjust_look_orientation(real_t yaw_adjust, real_t pitch_adjust) {
@@ -114,7 +124,7 @@ namespace other {
     PROFILE_SECTION("camera::calculate_matrices");
     get_view_matrix();
     get_projection_matrix(window_size);
-    cam_frustum.set_from_camera(position, direction, up(), fov, aspect_ratio, clip.near_plane, clip.far_plane);
+    cam_frustum.set_from_camera(position, direction, up(), fov, aspect(), clip.near_plane, clip.far_plane);
   }
 
   glm::mat4& camera::get_view_matrix() {
@@ -124,7 +134,7 @@ namespace other {
 
   glm::mat4& camera::get_projection_matrix(const glm::ivec2& window_size) {
     image_size = glm::vec2(window_size);
-    projection_matrix = glm::perspective(glm::radians(fov), static_cast<real_t>(image_size.x) / image_size.y, clip.near_plane, clip.far_plane);
+    projection_matrix = projection_for(aspect());
     return projection_matrix;
   }
 
@@ -151,6 +161,13 @@ namespace other {
     if (picture.x <= 0.f || picture.y <= 0.f) {
       return ray{ position, axes.look };
     }
+    if (orthographic()) {
+      /// every point of its picture looks the one way, each from its own place
+      const real_t half_width = size * (picture.x / picture.y);
+      const real_t x = (2.f * point.x / picture.x - 1.f) * half_width;
+      const real_t y = (1.f - 2.f * point.y / picture.y) * size;
+      return ray{ position + axes.across * x + axes.upward * y, axes.look };
+    }
     const real_t half_height = std::tan(glm::radians(fov) * 0.5f);
     const real_t half_width = half_height * (picture.x / picture.y);
     const real_t x = (2.f * point.x / picture.x - 1.f) * half_width;
@@ -164,6 +181,12 @@ namespace other {
     const real_t depth = glm::dot(to, axes.look);
     if (picture.x <= 0.f || picture.y <= 0.f) {
       return { 0.f, 0.f, depth };
+    }
+    if (orthographic()) {
+      const real_t half = std::max(size, 1e-4f);
+      const real_t x = glm::dot(to, axes.across) / (half * (picture.x / picture.y));
+      const real_t y = glm::dot(to, axes.upward) / half;
+      return { (x + 1.f) * 0.5f * picture.x, (1.f - y) * 0.5f * picture.y, depth };
     }
     const real_t half_height = std::tan(glm::radians(fov) * 0.5f);
     const real_t half_width = half_height * (picture.x / picture.y);
@@ -179,50 +202,11 @@ namespace other {
     cam_data.position = glm::vec4(position, 1.f);
     cam_data.forward = glm::vec4(direction, 0.f);
     cam_data.camera_features = glm::vec4(clip.near_plane, clip.far_plane, defocus_angle, 0.f);
-    cam_data.defocus_disk_u = glm::vec4(defocus_disk_u, 0.f);
-    cam_data.defocus_disk_v = glm::vec4(defocus_disk_v, 0.f);
     cam_data.view_matrix = get_view_matrix();
     cam_data.projection_matrix = get_projection_matrix(image_size);
 
     return cam_data;
   }
 
-  gpu::ray_gen_data camera::to_ray_gen_data() {
-    reset_camera();
-
-    gpu::ray_gen_data ray_data;
-    ray_data.pixel00_loc = glm::vec4(pixel00_loc, 0.f);
-    ray_data.pixel_delta_u = glm::vec4(pixel_delta_u, 0.f);
-    ray_data.pixel_delta_v = glm::vec4(pixel_delta_v, 0.f);
-
-    return ray_data;
-  }
-
-  void camera::reset_camera() {
-    PROFILE_SECTION("camera::reset_camera");
-    image_size.x = image_width;
-    image_size.y = int(image_size.x / aspect_ratio);
-    image_size.y = (image_size.y < 1) ? 1 : image_size.y;
-
-    pixel_samples_scale = 1.f / real_t(samples_per_pixel);
-
-    real_t theta = degrees_to_radians(fov);
-    real_t h = std::tan(theta / 2);
-    real_t viewport_height = 2 * h * focus_dist;
-    real_t viewport_width = viewport_height * (real_t(image_size.x) / image_size.y);
-
-    glm::vec3 viewport_u = viewport_width * right();
-    glm::vec3 viewport_v = viewport_height * -up();
-
-    pixel_delta_u = viewport_u / real_t(image_size.x);
-    pixel_delta_v = viewport_v / real_t(image_size.y);
-
-    glm::vec3 viewport_upper_left = position - (focus_dist * forward()) - viewport_u / 2.f - viewport_v / 2.f;
-    pixel00_loc = viewport_upper_left + 0.5f * (pixel_delta_u + pixel_delta_v);
-
-    real_t defocus_radius = focus_dist * std::tan(degrees_to_radians(defocus_angle / 2));
-    defocus_disk_u = right() * defocus_radius;
-    defocus_disk_v = up() * defocus_radius;
-  }
 
 }  // namespace other

@@ -30,8 +30,10 @@
 #include "renderer/renderer_backend.hpp"
 
 #include "object/animation_component.hpp"
+#include "object/camera_component.hpp"
 #include "object/post_effects_component.hpp"
 #include "object/render_component.hpp"
+#include "scene/object_tags.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/driver_mounts.hpp"
@@ -1560,6 +1562,72 @@ worker_count = {}
     handler = nullptr;
     std::error_code ec;
     std::filesystem::remove_all(rig_dir, ec);
+  }
+
+  /// the game's picture is the main camera's, and each camera's that is ticked to draw to
+  ///  the screen: in their order, each with its rectangle, its layers and what it clears to
+  TEST_F(animation_draw_tests, the_cameras_of_the_screen_are_the_main_one_and_those_ticked_in_their_order) {
+    dtor ___destructor_guard;
+
+    job_system jobs{ io_context };
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+
+    scene s("Screen Cameras");
+    scene_object& main = s.create_object("Main");
+    scene_object& map = s.create_object("Map");
+    scene_object& unticked = s.create_object("Unticked");
+    scene_object& drawing = s.create_object("Drawing");
+    for (scene_object* one : { &main, &map, &unticked, &drawing }) {
+      s.add_component<camera_component>(one);
+    }
+
+    /// no main camera: nothing is the game's picture, whatever is ticked
+    s.get_component<camera_component>(&map)->on_screen = true;
+    EXPECT_EQ(s.prepare_render_data(handler).screen_camera_count, 0u);
+    s.get_component<camera_component>(&map)->on_screen = false;
+
+    /// as a scene saved before has it: the main camera alone, the whole picture, every
+    ///  layer, the sky
+    ASSERT_TRUE(s.add_object_tag(main.id, object_tags::kMainCamera));
+    render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 1u);
+    EXPECT_EQ(data.screen_cameras[0].cam, &s.get_component<camera_component>(&main)->camera);
+    EXPECT_TRUE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[0].rectangle, glm::vec4(0.f, 0.f, 1.f, 1.f));
+    EXPECT_EQ(data.screen_cameras[0].layers, ~0u);
+    EXPECT_EQ(data.screen_cameras[0].clear, glm::vec4(0.f));
+
+    /// one ticked, and one ticked that draws into a texture: that one is not of the screen
+    camera_component* held = s.get_component<camera_component>(&map);
+    held->on_screen = true;
+    held->rectangle = { 0.7f, 0.f, 0.3f, 0.3f };
+    held->order = -1;
+    held->draws_layers = 2;
+    held->clear = static_cast<uint32_t>(camera_clear::COLOR);
+    held->clear_color = { 0.1f, 0.2f, 0.3f, 0.5f };
+    s.get_component<camera_component>(&drawing)->on_screen = true;
+    s.get_component<camera_component>(&drawing)->target_asset_id = 99;
+
+    data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 2u);
+    /// the lower order is drawn first
+    EXPECT_EQ(data.screen_cameras[0].cam, &held->camera);
+    EXPECT_FALSE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[0].rectangle, glm::vec4(0.7f, 0.f, 0.3f, 0.3f));
+    EXPECT_EQ(data.screen_cameras[0].layers, 2u);
+    EXPECT_EQ(data.screen_cameras[0].clear, glm::vec4(0.1f, 0.2f, 0.3f, 1.f));
+    EXPECT_TRUE(data.screen_cameras[1].main);
+
+    held->order = 3;
+    data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 2u);
+    EXPECT_TRUE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[1].cam, &held->camera);
+
+    handler = nullptr;
   }
 
   /// objects of one model in one material are one draw, and each of its instances is still

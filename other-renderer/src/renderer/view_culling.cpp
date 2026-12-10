@@ -17,7 +17,7 @@ namespace other {
       const float x = bound.center.x - view.eye.x;
       const float y = bound.center.y - view.eye.y;
       const float z = bound.center.z - view.eye.z;
-      const float away = std::sqrt(x * x + y * y + z * z);
+      const float away = view.flat ? 1.f : std::sqrt(x * x + y * y + z * z);
       if (bound.hides_past > 0.f && away > bound.hides_past * view.lens) {
         return kDetailHidden;
       }
@@ -27,7 +27,7 @@ namespace other {
       /// the part's size is its box's longest side, as the simplifier measured it, and
       ///  its nearest point is no nearer than the box's corners are from its middle
       const float longest = std::max(bound.half_size.x, std::max(bound.half_size.y, bound.half_size.z));
-      const float nearest = away - longest * 1.7320508f;
+      const float nearest = view.flat ? 1.f : away - longest * 1.7320508f;
       if (nearest <= 0.f) {
         return 0;
       }
@@ -130,7 +130,7 @@ namespace other {
       const uint32_t level_count = choosing && view.error > 0.f ? std::min<uint32_t>(calls[draw].level_count, kMostDetailLevels) : 0;
       std::array<uint32_t, kMostDetailLevels + 1> counts{};
       for (uint32_t i = calls[draw].base_instance; i < end; ++i) {
-        if (casters_only && i < bounded && !bound[i].casts) {
+        if (i < bounded && ((casters_only && !bound[i].casts) || (bound[i].layers & view.layers) == 0)) {
           continue;
         }
         bool inside = true;

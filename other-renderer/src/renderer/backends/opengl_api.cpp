@@ -1175,6 +1175,74 @@ namespace other {
     CHECKGL();
   }
 
+  void opengl_api::copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) {
+    PROFILE_SECTION("opengl_api::copy_texture_into");
+    PROFILE_GPU_SECTION("opengl_api::copy_texture_into");
+    const auto src_itr = gpu_resources.find(src.id);
+    const auto dest_itr = gpu_resources.find(dest.id);
+    const auto src_texture = texture_resources.find(src.id);
+    if (src_itr == gpu_resources.end() || dest_itr == gpu_resources.end() || src_texture == texture_resources.end()) {
+      CORE_LOG_ERROR("A texture of a copy into a rectangle ({} to {}) was not found. Nothing is copied.", src.id, dest.id);
+      return;
+    }
+    const glm::ivec2 from = src_texture->second.get_size();
+    if (from.x <= 0 || from.y <= 0 || dest_rect.z <= 0 || dest_rect.w <= 0) {
+      return;
+    }
+
+    if (scaled_read_framebuffer == 0) {
+      glCreateFramebuffers(1, &scaled_read_framebuffer);
+      glCreateFramebuffers(1, &scaled_draw_framebuffer);
+    }
+    /// as copy_texture_scaled: to a much smaller rectangle it is halved, each pixel the
+    ///  mean of four, from the nearest size that is the rectangle's doubled
+    int32_t halvings = 0;
+    while (halvings < 3 && (dest_rect.z << (halvings + 1)) <= from.x && (dest_rect.w << (halvings + 1)) <= from.y) {
+      ++halvings;
+    }
+
+    debug_group_begin("Copy Into Rectangle");
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, src_itr->second, 0);
+    if (halvings == 0) {
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, from.x, from.y, dest_rect.x, dest_rect.y, dest_rect.x + dest_rect.z, dest_rect.y + dest_rect.w,
+                             GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    } else {
+      const glm::ivec3 wanted = { dest_rect.z << halvings, dest_rect.w << halvings, halvings + 1 };
+      if (scaled_scratch_texture == 0 || scaled_scratch_size != wanted) {
+        if (scaled_scratch_texture != 0) {
+          glDeleteTextures(1, &scaled_scratch_texture);
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &scaled_scratch_texture);
+        glTextureStorage2D(scaled_scratch_texture, wanted.z, GL_RGBA8, wanted.x, wanted.y);
+        scaled_scratch_size = wanted;
+      }
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, from.x, from.y, 0, 0, wanted.x, wanted.y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+      glGenerateTextureMipmap(scaled_scratch_texture);
+      /// from the level that is the rectangle's size, whatever the two textures' formats
+      glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, halvings);
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, dest_rect.z, dest_rect.w, dest_rect.x, dest_rect.y, dest_rect.x + dest_rect.z,
+                             dest_rect.y + dest_rect.w, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    /// neither texture is kept hold of: either may be gone before the next copy
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
+    glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
+    debug_group_end();
+    CHECKGL();
+  }
+
+  void opengl_api::clear_texture(const resource_handle& handle, const glm::vec4& color) {
+    PROFILE_SECTION("opengl_api::clear_texture");
+    const auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      return;
+    }
+    glClearTexImage(itr->second, 0, GL_RGBA, GL_FLOAT, &color.x);
+    CHECKGL();
+  }
+
   void opengl_api::present_texture(const resource_handle& handle) {
     PROFILE_SECTION("opengl_api::present_texture");
     PROFILE_GPU_SECTION("opengl_api::present_texture");

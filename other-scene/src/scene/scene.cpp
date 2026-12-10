@@ -2718,6 +2718,7 @@ namespace other {
           instance_bound bound = posed ? posed_bound : bound_in_world(sm.bounds, world_transform);
           bound.hides_past = hides_past;
           bound.casts = render.casts_shadows;
+          bound.layers = render.layers;
           met.push_back({
             .draw = static_cast<uint32_t>(mesh_index),
             .drawn = { .model = world_transform, .tint = render.tint, .place = place },
@@ -2906,6 +2907,34 @@ namespace other {
     const glm::vec3 voxel = glm::vec3(2.0f * half / 64.0f);
 
     data.primary_camera = const_cast<camera*>(primary_camera);
+    /// the cameras of the game's picture: the main one, and each that is ticked to draw
+    ///  to the screen and has no texture to draw into. a scene with no main camera has none
+    if (primary_camera != nullptr) {
+      storage->registry.view<object_handle, camera_component>().each([&](const object_handle& handle, const camera_component& held) {
+        const bool main = &held.camera == primary_camera;
+        const bool off = handle.object != nullptr && !handle.object->active_in_scene;
+        if (!main && (!held.on_screen || held.target_asset_id != 0 || off)) {
+          return;
+        }
+        /// more than there is room for: the main one has the last place
+        if (data.screen_camera_count == kMostScreenCameras && !main) {
+          return;
+        }
+        const uint32_t at = std::min(data.screen_camera_count, kMostScreenCameras - 1);
+        data.screen_cameras[at] = {
+          .cam = const_cast<camera*>(&held.camera),
+          .rectangle = held.rectangle,
+          .order = held.order,
+          .layers = held.draws_layers,
+          .clear = clear_of(held),
+          .main = main,
+        };
+        data.screen_camera_count = at + 1;
+      });
+      std::stable_sort(data.screen_cameras.begin(), data.screen_cameras.begin() + data.screen_camera_count, [](const screen_camera& a, const screen_camera& b) -> bool {
+        return a.order < b.order;
+      });
+    }
 
     bounding_box scene_bounding_box = {};
     glm::vec3 c = {};

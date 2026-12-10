@@ -48,6 +48,8 @@ namespace other {
     const float across = 1.f / std::max(std::abs(seen.projection[0][0]), 1e-4f);
     const float over = 1.f / std::max(std::abs(seen.projection[1][1]), 1e-4f);
     const float corner = std::sqrt(across * across + over * over);
+    /// a view that does not narrow is as wide far off as near
+    const bool flat = std::abs(seen.projection[3][3]) > 0.5f;
 
     /// laid out by the world and not by the camera: which way is up in the map is a world axis
     const glm::vec3 to_sun = glm::normalize(seen.to_sun);
@@ -64,8 +66,8 @@ namespace other {
 
       /// the smallest sphere round the slice has its middle on the forward, as far from
       ///  the slice's near corners as from its far ones
-      const float near_corner = from * corner;
-      const float far_corner = to * corner;
+      const float near_corner = flat ? corner : from * corner;
+      const float far_corner = flat ? corner : to * corner;
       const float deep = std::max(to - from, 1e-4f);
       const float along = std::clamp((deep * deep + far_corner * far_corner - near_corner * near_corner) / (2.f * deep), 0.f, deep);
       const float radius = kMargin * std::sqrt(std::max(along * along + near_corner * near_corner, (deep - along) * (deep - along) + far_corner * far_corner));

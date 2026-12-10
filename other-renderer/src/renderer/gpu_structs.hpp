@@ -155,9 +155,6 @@ namespace other {
       // near & far clip, defocus angle, padding
       glm::vec4 camera_features;
 
-      glm::vec4 defocus_disk_u;  /// horizontal
-      glm::vec4 defocus_disk_v;  // vertical
-
       glm::mat4 view_matrix;
       glm::mat4 projection_matrix;
     };
@@ -171,12 +168,6 @@ namespace other {
       int samples_per_pixel = 100;
       int max_depth = 50;
       int frame_index = 0;
-    };
-
-    GPU_ALIGN struct ray_gen_data {
-      glm::vec4 pixel00_loc;
-      glm::vec4 pixel_delta_u;
-      glm::vec4 pixel_delta_v;
     };
 
   }  // namespace gpu

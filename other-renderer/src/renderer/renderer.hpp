@@ -5,6 +5,7 @@
 #define OTHER_RENDERER_RENDERER_RENDERER_HPP
 
 #include <algorithm>
+#include <array>
 
 #include <glm/glm.hpp>
 
@@ -50,6 +51,28 @@ namespace other {
     glm::vec3 v2;
     glm::vec4 color;
   };
+
+  /// the most cameras that draw the game's picture in one frame
+  constexpr uint32_t kMostScreenCameras = 8;
+
+  /// one camera's part of the game's picture
+  struct screen_camera {
+    camera* cam = nullptr;
+    /// x and y from the picture's top left, width, height, as shares of the picture
+    glm::vec4 rectangle{ 0.f, 0.f, 1.f, 1.f };
+    /// the lower is drawn first, and a higher one over it
+    int32_t order = 0;
+    /// the layers it draws, a bit for each
+    uint32_t layers = ~0u;
+    /// where it draws nothing: a colour in rgb where a is 1, the sky where a is 0
+    glm::vec4 clear{ 0.f };
+    /// the scene's main camera: the game's UI is drawn with its picture
+    bool main = false;
+  };
+
+  /// a screen camera's rectangle in a picture of a size, as a texture has it: x and y from
+  ///  its first row, which is the picture's lowest, then width and height. kept inside it
+  glm::ivec4 screen_rectangle_pixels(const glm::vec4& rectangle, const glm::ivec2& size);
 
   struct render_data {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
@@ -146,6 +169,15 @@ namespace other {
     ///  as it draws the view: one view alone has the picture kept for it
     anti_aliasing view_aliasing = anti_aliasing::SMAA;
     glm::vec2 view_shift{ 0.f };
+    /// the cameras that draw the game's picture, in the order they are drawn. none: the
+    ///  primary camera alone, over the whole of it
+    std::array<screen_camera, kMostScreenCameras> screen_cameras{};
+    uint32_t screen_camera_count = 0;
+    /// of the view that is drawn: the layers it draws, what it has where it draws
+    ///  nothing (screen_camera::clear), and whether the screen's canvases are over it
+    uint32_t view_layers = ~0u;
+    glm::vec4 view_clear{ 0.f };
+    bool screen_canvases = true;
   };
 
   struct viewport {
@@ -213,7 +245,7 @@ namespace other {
     /// draws the scene once more from another camera, through every pipeline up to the one
     ///  named, and puts that one's picture into a texture of any size. after begin_frame and
     ///  before render. false where there is no scene, no such pipeline or no texture
-    bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target);
+    bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target, uint32_t layers = ~0u, const glm::vec4& clear = glm::vec4(0.f));
     /// which probe each of a pipeline's cubes holds, and which is to be drawn
     probe_slots& reflection_probes() { return probes; }
     probe_grid& grid_probes() { return grid_of_probes; }
@@ -492,6 +524,14 @@ namespace other {
     void partition_draw_calls(render_data& data);
     void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt);
     void render_scene_to_viewports(std::span<viewport> viewports, render_data* data);
+    /// with no view: the game's picture is the pipeline's own, which is presented
+    void render_game_picture();
+    /// each of the scene's screen cameras through a pipeline, into its rectangle of a
+    ///  texture the size of the pipeline's picture. shape: the size the whole is shown at
+    void draw_screen_cameras(render_pipeline& drawn_by, const glm::vec2& shape, uint32_t main_view, const resource_handle& into);
+    /// where the screen cameras are put together when there is no view to put them in
+    resource_handle game_composite{};
+    glm::ivec2 game_composite_size{ 0 };
   };
 
 }  // namespace other

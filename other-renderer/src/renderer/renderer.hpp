@@ -30,6 +30,7 @@
 #include "renderer/render_stream.hpp"
 #include "renderer/render_stream_registry.hpp"
 #include "renderer/renderer_backend.hpp"
+#include "renderer/shader_file_watch.hpp"
 #include "renderer/view_culling.hpp"
 
 namespace other {
@@ -307,6 +308,11 @@ namespace other {
     /// every pipeline is made again from its definition, at the window's size of the
     ///  moment. a pipeline's textures and passes are other resources afterwards
     void remake_pipelines();
+    /// the files the shaders were made of are looked at, and what was made of one that
+    ///  changed is built again: a pipeline's shaders, and a material's own
+    void reload_changed_shaders();
+    /// how many shader files have been acted on: what keeps a picture it drew asks
+    uint32_t shader_changes() const { return changed_shader_files; }
     void register_buffer_resource(const std::string_view pipeline, const std::string_view name, resource_handle handle);
 
     void register_shader_resource(const std::string_view pipeline, const std::string_view name, const filepath& vert_path, const filepath& geom_path, const filepath& frag_path);
@@ -517,6 +523,8 @@ namespace other {
       std::string source_name;
     };
     ostd::vector<texture_link> texture_links;
+    shader_file_watch shader_files;
+    uint32_t changed_shader_files = 0;
 
     void apply_texture_link(const texture_link& link);
 

@@ -358,6 +358,30 @@ namespace other {
     grid_of_probes.forget();
   }
 
+  void renderer::reload_changed_shaders() {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::reload_changed_shaders");
+    ostd::vector<filepath> watched;
+    for (const auto& [id, pl] : pipelines) {
+      if (pl != nullptr) {
+        pl->shader_files(watched);
+      }
+    }
+    rendering()->surface_shader_files(watched);
+    for (const filepath& file : shader_files.changed(watched)) {
+      ++changed_shader_files;
+      /// a pass builds a material's own shader anew at its next draw
+      if (rendering()->reload_surface_shader(file)) {
+        continue;
+      }
+      for (const auto& [id, pl] : pipelines) {
+        if (pl != nullptr) {
+          pl->rebuild_shaders_of(file);
+        }
+      }
+    }
+  }
+
   void renderer::register_buffer_resource(const std::string_view pipeline, const std::string_view name, resource_handle handle) {
     auto itr = pipelines.find(FNV(pipeline));
     if (itr == pipelines.end()) {

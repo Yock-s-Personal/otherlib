@@ -74,6 +74,8 @@ namespace other {
     PROFILE_SECTION("rendering_system::initialize");
     renderer_ptr = make_scope<renderer>(get_driver().configuration());
     set_render_scale(static_cast<float>(get_driver().get_config_value<double>("rendering.render-scale", 1.0)));
+    watch_shaders = get_driver().get_config_value<bool>("filesystem.watch-assets", false);
+    shader_watch_interval = get_driver().get_config_value<double>("filesystem.watch-interval-ms", 250.0) / 1000.0;
     renderer_ptr->set_render_scale(wanted_render_scale);
     register_builtin_resource_tags();
     register_builtin_render_executors();
@@ -148,6 +150,15 @@ namespace other {
   void rendering_system::tick(driver_kernel* kernel, double dt) {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in rendering system tick.");
     PROFILE_SECTION("rendering_system::tick");
+    if (!watch_shaders) {
+      return;
+    }
+    shader_watch_waited += dt;
+    if (shader_watch_waited < shader_watch_interval) {
+      return;
+    }
+    shader_watch_waited = 0.0;
+    renderer_ptr->reload_changed_shaders();
   }
 
   void rendering_system::shutdown(driver_kernel* kernel) {

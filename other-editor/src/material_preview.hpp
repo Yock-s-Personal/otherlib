@@ -51,6 +51,8 @@ namespace other {
     /// the view's texture the last picture was drawn into: another after the window
     ///  changed size, with no picture in it
     natural_t drawn_into = 0;
+    /// the renderer's count of changed shader files when the picture was drawn
+    uint32_t drawn_at_shaders = 0;
     camera eye;
   };
 

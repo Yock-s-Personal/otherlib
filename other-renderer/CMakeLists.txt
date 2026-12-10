@@ -12,6 +12,7 @@ target_sources(other_renderer
       src/gpu_resource/framebuffer.cpp
       src/gpu_resource/material.cpp
       src/gpu_resource/surface_shader.cpp
+      src/gpu_resource/shader_source.cpp
       
       src/model/vertex.cpp
       src/model/skeleton.cpp
@@ -48,6 +49,7 @@ target_sources(other_renderer
       src/renderer/light_lists.cpp
       src/renderer/render_pipeline.cpp
       src/renderer/renderer.cpp
+      src/renderer/shader_file_watch.cpp
 
       src/renderer/backends/opengl_api.cpp
       src/renderer/backends/gl_profiler_backend.cpp

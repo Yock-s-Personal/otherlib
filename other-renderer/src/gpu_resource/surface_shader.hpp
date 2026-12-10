@@ -34,6 +34,8 @@ namespace other {
   struct surface_shader {
     /// the file's name, for what is said of it
     std::string name;
+    /// where it was read from; none for one given as text
+    filepath file;
     /// the file as it was written
     std::string text;
     /// where each function is in text, the first character and one past the last. none: 0, 0

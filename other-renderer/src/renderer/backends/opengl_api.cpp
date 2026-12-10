@@ -640,13 +640,19 @@ namespace other {
     CHECKGL();
 
     int success;
-    char info_log[512];
-    memset(info_log, 0, sizeof(info_log));
-
     glGetShaderiv(shader_src_id, GL_COMPILE_STATUS, &success);
     if (!success) {
-      glGetShaderInfoLog(shader_src_id, 512, nullptr, info_log);
-      CORE_LOG_ERROR("Failed to compile OpenGL shader source : {} ({})", info_log, glGetError());
+      int32_t length = 0;
+      glGetShaderiv(shader_src_id, GL_INFO_LOG_LENGTH, &length);
+      std::string said(static_cast<size_t>(std::max(length, 1)), '\0');
+      glGetShaderInfoLog(shader_src_id, static_cast<GLsizei>(said.size()), nullptr, said.data());
+      if (const shader* made = get_resource_as<shader>(handle); made != nullptr) {
+        made->report("did not compile", said.c_str());
+      } else {
+        CORE_LOG_ERROR("Failed to compile OpenGL shader source : {}", said.c_str());
+      }
+      /// its linking fails for this, and says the same again: it is not said twice
+      unbuilt_shaders.insert(handle.id);
     }
     CHECKGL();
 
@@ -697,18 +703,25 @@ namespace other {
     char info_log[512];
     memset(info_log, 0, sizeof(info_log));
     glGetProgramiv(shader_id, GL_LINK_STATUS, &success);
+    const bool stage_failed = unbuilt_shaders.contains(handle.id);
 
-    if (!success) {
-      glGetProgramInfoLog(shader_id, sizeof(info_log), nullptr, info_log);
-      CORE_LOG_ERROR("Failed to link OpenGL shader program: {} ({})", info_log, glGetError());
-      memset(info_log, 0, sizeof(info_log));
+    if (!success && !stage_failed) {
+      int32_t length = 0;
+      glGetProgramiv(shader_id, GL_INFO_LOG_LENGTH, &length);
+      std::string said(static_cast<size_t>(std::max(length, 1)), '\0');
+      glGetProgramInfoLog(shader_id, static_cast<GLsizei>(said.size()), nullptr, said.data());
+      if (const shader* made = get_resource_as<shader>(handle); made != nullptr) {
+        made->report("did not link", said.c_str());
+      } else {
+        CORE_LOG_ERROR("Failed to link OpenGL shader program: {}", said.c_str());
+      }
       unbuilt_shaders.insert(handle.id);
     }
     CHECKGL();
 
     glValidateProgram(shader_id);
     glGetProgramiv(shader_id, GL_VALIDATE_STATUS, &success);
-    if (!success) {
+    if (!success && !unbuilt_shaders.contains(handle.id)) {
       glGetProgramInfoLog(shader_id, sizeof(info_log), nullptr, info_log);
       CORE_LOG_ERROR("OpenGL shader program validation failed: {} ({})", info_log, glGetError());
       memset(info_log, 0, sizeof(info_log));

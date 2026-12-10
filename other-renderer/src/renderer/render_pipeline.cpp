@@ -16,6 +16,7 @@
 #include "thread/thread_safety.hpp"
 
 #include "gpu_resource/renderer_resource.hpp"
+#include "gpu_resource/shader_source.hpp"
 #include "renderer/camera.hpp"
 #include "renderer/render_graph.hpp"
 #include "renderer/renderer.hpp"
@@ -317,13 +318,20 @@ namespace other {
       return entry.twin;
     }
     PROFILE_SECTION("render_pipeline::surface_twin");
-    if (entry.twin.has_value() && renderer_ptr->resource_exists(*entry.twin)) {
-      renderer_ptr->destroy_resource(*entry.twin);
-    }
+    /// the twin of the file as it was draws until this one is built, and after that
+    ///  where this one is not
+    const opt<resource_handle> before = entry.twin.has_value() && renderer_ptr->resource_exists(*entry.twin) ? entry.twin : std::nullopt;
     entry = surface_twin_entry{ .revision = surface.revision };
+    const auto without = [&]() -> opt<resource_handle> {
+      if (before.has_value()) {
+        renderer_ptr->destroy_resource(*before);
+      }
+      return std::nullopt;
+    };
 
     /// copies: making the twin makes a shader, and the pass's own is kept beside it
     const ostd::vector<std::string> sources = renderer_ptr->get_resource<shader>(pass_shader).sources;
+    const ostd::vector<filepath> files = renderer_ptr->get_resource<shader>(pass_shader).files;
     const ostd::vector<shader::source_type> stages = renderer_ptr->get_resource<shader>(pass_shader).sources_attached;
     ostd::vector<std::string> made{ sources.begin(), sources.end() };
     bool vertex_placed = false;
@@ -341,11 +349,11 @@ namespace other {
     if (!vertex_placed) {
       CORE_LOG_WARN("pipeline '{}': a pass that draws the scene has a shader that is not made of the engine's mesh modules, so the surface shader '{}' is not in it; its materials are drawn there without it",
                     definition.name, surface.name);
-      return std::nullopt;
+      return without();
     }
     const bool fills = surface.fills_surface() && fragment_placed;
     if (!surface.moves_vertices() && !fills) {
-      return std::nullopt;
+      return without();
     }
     const std::string defines = std::format("#define OE_SURFACE 1\n{}{}", surface.moves_vertices() ? "#define OE_SURFACE_VERTEX 1\n" : "", fills ? "#define OE_SURFACE_FRAGMENT 1\n" : "");
     for (std::string& source : made) {
@@ -359,21 +367,26 @@ namespace other {
     const auto began = std::chrono::steady_clock::now();
     const resource_handle twin = shader::create_handle(std::format("{}+{}#{}", definition.name, surface.name, pass_shader.id));
     if (twin.id == 0) {
-      return std::nullopt;
+      entry.twin = before;
+      return entry.twin;
     }
     shader& built = renderer_ptr->get_resource<shader>(twin);
+    built.files = files;
+    built.surface_file = surface.file.empty() ? filepath{ surface.name } : surface.file;
     for (size_t i = 0; i < made.size() && i < stages.size(); ++i) {
       built.add_source(made[i], stages[i]);
     }
     built.finalize_shader();
     if (!renderer_ptr->rendering()->api()->shader_built(twin)) {
-      CORE_LOG_ERROR("surface shader '{}' did not build into a pass of pipeline '{}': the driver says why above, and a line it marks {}(n) is the file's line n. its materials are drawn without it",
-                     surface.name, definition.name, kSurfaceSourceNumber);
+      CORE_LOG_ERROR("surface shader '{}' did not build into a pass of pipeline '{}': the lines above say why. {}", surface.name, definition.name,
+                     before.has_value() ? "the one before it is still drawing" : "its materials are drawn without it");
       renderer_ptr->destroy_resource(twin);
-      return std::nullopt;
+      entry.twin = before;
+      return entry.twin;
     }
     CORE_LOG_INFO("surface shader '{}' built into a pass of pipeline '{}' in {:.1f} ms", surface.name, definition.name,
                   std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count());
+    without();
     entry.twin = twin;
     return entry.twin;
   }
@@ -1435,20 +1448,9 @@ namespace other {
       CORE_LOG_DEBUG("Created texture resource [{}] with handle {}.", tex_def.name, handle);
     }
 
-    auto resolver = [&](const std::string& raw) {
-      return resolve_asset_path(raw, definition.source_path).resolved.string();
-    };
-
     for (const auto& shader_def : definition.shaders) {
       PROFILE_SECTION("render_pipeline::create_resources_from_def--shader");
-      resource_handle handle;
-      if (shader_def.geometry_path.has_value()) {
-        handle = shader::create(get_pipeline_name(shader_def.name), resolver(shader_def.vertex_path), resolver(*shader_def.geometry_path), resolver(shader_def.fragment_path), shader_def.defines);
-      } else if (shader_def.compute_path.has_value()) {
-        handle = shader::create(get_pipeline_name(shader_def.name), resolver(*shader_def.compute_path), shader_def.defines);
-      } else {
-        handle = shader::create(get_pipeline_name(shader_def.name), resolver(shader_def.vertex_path), resolver(shader_def.fragment_path), shader_def.defines);
-      }
+      const resource_handle handle = make_shader(shader_def);
       shader_handles[FNV(shader_def.name)] = handle;
       follow_if_surfaced(handle);
       CORE_LOG_DEBUG("Created shader resource [{}] with handle {}.", shader_def.name, handle);
@@ -1476,6 +1478,69 @@ namespace other {
       .add_attribute("tex_coords", mesh::attribute_type::FLOAT, 2, 2)
       .upload_vertex_buffer("quad_vertices", gpu_buffer::usage::STATIC, 6, kQuadVertices, sizeof(kQuadVertices))
       .finalize_mesh();
+  }
+
+  resource_handle render_pipeline::make_shader(const pipeline_shader_definition& shader_def) const {
+    const auto resolver = [&](const std::string& raw) -> std::string {
+      return resolve_asset_path(raw, definition.source_path).resolved.string();
+    };
+    if (shader_def.geometry_path.has_value()) {
+      return shader::create(get_pipeline_name(shader_def.name), resolver(shader_def.vertex_path), resolver(*shader_def.geometry_path), resolver(shader_def.fragment_path), shader_def.defines);
+    }
+    if (shader_def.compute_path.has_value()) {
+      return shader::create(get_pipeline_name(shader_def.name), resolver(*shader_def.compute_path), shader_def.defines);
+    }
+    return shader::create(get_pipeline_name(shader_def.name), resolver(shader_def.vertex_path), resolver(shader_def.fragment_path), shader_def.defines);
+  }
+
+  void render_pipeline::shader_files(ostd::vector<filepath>& into) const {
+    for (const auto& shader_def : definition.shaders) {
+      const auto made = shader_handles.find(FNV(shader_def.name));
+      if (made == shader_handles.end() || made->second.id == 0 || !renderer_ptr->resource_exists(made->second)) {
+        continue;
+      }
+      const shader& built = renderer_ptr->get_resource<shader>(made->second);
+      into.insert(into.end(), built.files.begin(), built.files.end());
+    }
+  }
+
+  size_t render_pipeline::rebuild_shaders_of(const filepath& file) {
+    PROFILE_SECTION("render_pipeline::rebuild_shaders_of");
+    size_t replaced = 0;
+    for (const auto& shader_def : definition.shaders) {
+      const auto drawing = shader_handles.find(FNV(shader_def.name));
+      if (drawing == shader_handles.end() || drawing->second.id == 0 || !renderer_ptr->resource_exists(drawing->second)) {
+        continue;
+      }
+      const ostd::vector<filepath>& made_of = renderer_ptr->get_resource<shader>(drawing->second).files;
+      if (std::ranges::find(made_of, file) == made_of.end()) {
+        continue;
+      }
+      const auto began = std::chrono::steady_clock::now();
+      const resource_handle made = make_shader(shader_def);
+      if (made.id == 0 || !renderer_ptr->rendering()->api()->shader_built(made)) {
+        if (made.id != 0 && renderer_ptr->resource_exists(made)) {
+          /// what the one that failed includes is watched from here on as well: its fault
+          ///  may be mended in a file the one drawing was not made of
+          const ostd::vector<filepath> of_failed = renderer_ptr->get_resource<shader>(made).files;
+          ostd::vector<filepath>& kept = renderer_ptr->get_resource<shader>(drawing->second).files;
+          for (const filepath& one : of_failed) {
+            if (std::ranges::find(kept, one) == kept.end()) {
+              kept.push_back(one);
+            }
+          }
+          renderer_ptr->destroy_resource(made);
+        }
+        CORE_LOG_ERROR("shader '{}' of pipeline '{}' did not build after {} changed: the lines above say why, and the one before it is still drawing", shader_def.name, definition.name,
+                       shown_shader_file(file));
+        continue;
+      }
+      replace_shader_resource(shader_def.name, made);
+      ++replaced;
+      CORE_LOG_INFO("shader '{}' of pipeline '{}' built again in {:.1f} ms: {} changed", shader_def.name, definition.name,
+                    std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count(), shown_shader_file(file));
+    }
+    return replaced;
   }
 
   void render_pipeline::replace_texture_resource(const std::string_view name, resource_handle new_handle) {
@@ -1521,6 +1586,17 @@ namespace other {
 
     CORE_LOG_DEBUG("Replacing shader resource '{}' in pipeline '{}' with new handle {}.", name, definition.name, new_handle);
     graph->replace_pass_shader(itr->second, new_handle);
+    /// a buffer keeps the shader of the pass that read it last, and is bound to that one
+    ///  when the next frame fills it
+    for (const auto& [buffer_hash, named] : buffer_resources) {
+      if (!renderer_ptr->resource_exists(named.handle)) {
+        continue;
+      }
+      gpu_buffer& buffer = renderer_ptr->get_resource<gpu_buffer>(named.handle);
+      if (buffer.shader_resource().has_value() && *buffer.shader_resource() == itr->second) {
+        buffer.set_shader_resource(new_handle);
+      }
+    }
     destroy_surface_twins(itr->second.id);
     follow_if_surfaced(new_handle);
     if (renderer_ptr->resource_exists(itr->second)) {

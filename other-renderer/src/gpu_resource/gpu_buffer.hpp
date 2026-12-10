@@ -62,6 +62,8 @@ namespace other {
     /// how much of it is held on the CPU: all of it, or nothing once a mesh's static
     ///  bytes are sent
     size_t cpu_bytes() const { return buffer_data.size(); }
+    /// the shader it was last tied to: it is bound to that one when it is filled
+    const opt<resource_handle>& shader_resource() const { return shader_resource_handle; }
 
    private:
     size_t current_size = 0;

@@ -95,6 +95,11 @@ namespace other {
     ///  the surface changes nothing of this pass, the pass's shader has no place for
     ///  one, or it did not build (said once, as an error)
     opt<resource_handle> surface_twin(const resource_handle& pass_shader, const surface_shader& surface);
+    /// every file the shaders of its definition were made of, added to @p into
+    void shader_files(ostd::vector<filepath>& into) const;
+    /// each of its shaders made of @p file is built again from its files, beside the one
+    ///  that is drawing, and takes its place only if it built. how many did
+    size_t rebuild_shaders_of(const filepath& file);
     /// the numbers and pictures a material gives its surface, set on a twin that is drawing
     void bind_surface_values(const resource_handle& twin, const surface_shader& surface, const material* mat);
 
@@ -270,6 +275,7 @@ namespace other {
     void override_pass_executor(const std::string_view pass_name, executor_fn&& fn);
 
     void create_resources_from_def();
+    resource_handle make_shader(const pipeline_shader_definition& shader_def) const;
 
     void replace_texture_resource(const std::string_view name, resource_handle new_handle);
     void replace_buffer_resource(const std::string_view name, resource_handle new_handle);

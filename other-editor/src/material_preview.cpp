@@ -157,7 +157,7 @@ namespace other {
       return false;
     }
     view.visible = false;
-    if (view.texture.id != drawn_into) {
+    if (view.texture.id != drawn_into || host.get_renderer().shader_changes() != drawn_at_shaders) {
       state.stale = true;
     }
     if (!state.stale) {
@@ -211,6 +211,7 @@ namespace other {
     draws.render_view(view, data);
 
     drawn_into = view.texture.id;
+    drawn_at_shaders = draws.shader_changes();
     state.stale = false;
     ++state.draws;
     const glm::ivec2 size = draws.get_resource<texture>(view.texture).get_size();

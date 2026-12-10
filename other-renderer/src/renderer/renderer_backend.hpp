@@ -107,6 +107,11 @@ namespace other {
     /// the same from text, under a handle that need not be a file's
     bool set_surface_shader(natural_t handle, const std::string_view text, const std::string_view name);
     const surface_shader* get_surface_shader(natural_t handle) const;
+    /// the file of every surface shader that was read, added to @p into
+    void surface_shader_files(ostd::vector<filepath>& into) const;
+    /// true where @p file is a surface shader's: it is read again, and one that is no
+    ///  surface shader any more leaves the one before
+    bool reload_surface_shader(const filepath& file);
 
     /// standalone animation clips keyed by asset path hash, immutable after registration (playback
     ///  state lives with the player); same refresh contract as materials - embedded clips stay on model_source

@@ -177,9 +177,15 @@ namespace other {
       return kind == material_value::kind::F32 || kind == material_value::kind::I32 || kind == material_value::kind::B32;
     }
 
-    /// the line a place of a shader's source is, as the driver counts it
-    uint32_t line_at(const std::string_view source, size_t place) {
+    struct source_place {
       uint32_t line = 1;
+      uint32_t file = 0;
+    };
+
+    /// the line a place of a shader's source is and the file it is of, as the driver
+    ///  counts them: the last `#line n k` before it says both
+    source_place place_at(const std::string_view source, size_t place) {
+      source_place found;
       size_t from = 0;
       const std::string_view before = source.substr(0, place);
       for (size_t at = before.rfind("#line "); at != std::string_view::npos; at = at == 0 ? std::string_view::npos : before.rfind("#line ", at - 1)) {
@@ -190,14 +196,18 @@ namespace other {
         if (end == std::string_view::npos) {
           continue;
         }
-        uint32_t said = 0;
-        const std::string_view number = trimmed(before.substr(at + 6, end - at - 6));
-        std::from_chars(number.data(), number.data() + number.size(), said);
-        line = said;
+        const std::string_view numbers = trimmed(before.substr(at + 6, end - at - 6));
+        const char* const last = numbers.data() + numbers.size();
+        const char* rest = std::from_chars(numbers.data(), last, found.line).ptr;
+        while (rest < last && *rest == ' ') {
+          ++rest;
+        }
+        std::from_chars(rest, last, found.file);
         from = end + 1;
         break;
       }
-      return line + static_cast<uint32_t>(std::ranges::count(before.substr(from), '\n'));
+      found.line += static_cast<uint32_t>(std::ranges::count(before.substr(from), '\n'));
+      return found;
     }
 
   }  // namespace
@@ -398,7 +408,8 @@ namespace other {
     made.append(std::format("\n#line 1 {}\n", kSurfaceSourceNumber));
     made.append(surface.stage_text(vertex_stage));
     /// and the lines after it are the module's own again
-    made.append(std::format("\n#line {} 0", line_at(source, at) + 1));
+    const source_place here = place_at(source, at);
+    made.append(std::format("\n#line {} {}", here.line + 1, here.file));
     made.append(source.substr(line_end));
     return made;
   }

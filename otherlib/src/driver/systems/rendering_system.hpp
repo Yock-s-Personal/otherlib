@@ -152,6 +152,10 @@ namespace other {
     ///  texture in a view shows this frame's
     void draw_camera_targets(scene& drawn, asset_handler& assets);
     bool target_pipeline_missing = false;
+    /// shader files are looked at when the assets are (`[filesystem] watch-assets`)
+    bool watch_shaders = false;
+    double shader_watch_interval = 0.25;
+    double shader_watch_waited = 0.0;
     /// the textures cameras draw into this frame, for what a script asks read back
     ostd::vector<natural_t> camera_targets;
     /// the texture the game's own picture is in once the frame's views are drawn; none

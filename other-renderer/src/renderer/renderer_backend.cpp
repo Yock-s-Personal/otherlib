@@ -491,8 +491,35 @@ namespace other {
     }
     read.made->key = handle;
     read.made->revision = ++surface_revision;
+    read.made->file = ec ? file : whole;
     surface_shaders[handle] = std::move(*read.made);
     return handle;
+  }
+
+  void renderer_backend::surface_shader_files(ostd::vector<filepath>& into) const {
+    for (const auto& [handle, surface] : surface_shaders) {
+      if (!surface.file.empty()) {
+        into.push_back(surface.file);
+      }
+    }
+  }
+
+  bool renderer_backend::reload_surface_shader(const filepath& file) {
+    for (const auto& [handle, surface] : surface_shaders) {
+      if (surface.file != file) {
+        continue;
+      }
+      const uint32_t before = surface.revision;
+      const std::string name = surface.name;
+      /// a material loaded again since may have read it already: then nothing is said
+      if (load_surface_shader(file) == 0) {
+        CORE_LOG_ERROR("surface shader '{}' changed and is not read as one: the line above says why, and the one before it is still drawing", name);
+      } else if (const surface_shader* now = get_surface_shader(handle); now != nullptr && now->revision != before) {
+        CORE_LOG_INFO("surface shader '{}' read again: its file changed", name);
+      }
+      return true;
+    }
+    return false;
   }
 
   bool renderer_backend::set_surface_shader(natural_t handle, const std::string_view text, const std::string_view name) {

@@ -81,6 +81,26 @@ namespace other {
     EXPECT_FLOAT_EQ(eye.to_gpu_data().projection_matrix[0][0], across_before);
   }
 
+  TEST_F(camera_tests, the_depth_a_picture_keeps_is_reckoned_back_to_how_far_ahead_a_thing_is) {
+    for (const camera_projection kind : { camera_projection::PERSPECTIVE, camera_projection::ORTHOGRAPHIC }) {
+      camera eye = looking_at_the_origin(kind);
+      const gpu::camera_data seen = eye.to_gpu_data();
+      const glm::mat4& projection = seen.projection_matrix;
+      /// things 2, 10 and 40 ahead of it, as the graphics API keeps their depth
+      for (const float ahead : { 2.f, 10.f, 40.f }) {
+        const glm::vec4 clip = projection * glm::vec4{ 0.f, 0.f, -ahead, 1.f };
+        const float kept = (clip.z / clip.w) * 0.5f + 0.5f;
+        ASSERT_GT(kept, 0.f) << ahead;
+        ASSERT_LT(kept, 1.f) << ahead;
+        EXPECT_NEAR(depth_ahead(projection, kept), ahead, ahead * 0.001f) << ahead;
+      }
+      /// nothing drawn is the far plane, and the nearest there can be the near one
+      EXPECT_GT(depth_ahead(projection, 1.f), 40.f);
+      EXPECT_LT(depth_ahead(projection, 0.f), 2.f);
+      EXPECT_GT(depth_ahead(projection, 0.f), 0.f);
+    }
+  }
+
   TEST_F(camera_tests, a_screen_rectangle_is_counted_from_the_top_left_and_kept_inside_the_picture) {
     const glm::ivec2 size{ 1920, 1080 };
     EXPECT_EQ(screen_rectangle_pixels({ 0.f, 0.f, 1.f, 1.f }, size), glm::ivec4(0, 0, 1920, 1080));

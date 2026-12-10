@@ -39,6 +39,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/game_input.hpp"
 #include "scripting/scene_interface.hpp"
+#include "scripting/script_pictures.hpp"
 #include "scripting/script_pipelines.hpp"
 #include "scripting/script_storage.hpp"
 #include "scripting/script_waits.hpp"
@@ -1272,6 +1273,7 @@ namespace other {
       script_waits::end_play();
       /// what the play's scripts set for a pipeline's passes is not the next play's
       script_pipelines::clear_values();
+      script_pictures::end_play();
       get_driver().on_scene_stopped(active_scene->id);
       /// what the play loaded goes, for a driver that edits
       graph_stale = true;

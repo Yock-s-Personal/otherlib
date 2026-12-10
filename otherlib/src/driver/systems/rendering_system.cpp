@@ -23,6 +23,7 @@
 #include "driver/systems/scripting_system.hpp"
 #include "render/default_pass_executor_resolver.hpp"
 #include "scripting/game_input.hpp"
+#include "scripting/script_pictures.hpp"
 #include "ui/field_ui.hpp"
 #include "ui/folder_dialog.hpp"
 #include "ui/inspector_widgets.hpp"
@@ -375,6 +376,7 @@ namespace other {
         OTHER_STAT_TIME("draw.views");
         renderer_ptr->render(viewports);
       }
+      script_pictures::frame_drawn(*renderer_ptr, get_driver().get_job_system(), game_picture(), camera_targets);
       get_driver().on_render();
       get_driver().on_debug_render(data_ptr);
 
@@ -399,7 +401,23 @@ namespace other {
     }
   }
 
+  resource_handle rendering_system::game_picture() {
+    /// in views, the first shown that draws the game with its UI; else the one presented
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.texture;
+      }
+    }
+    if (!viewports.empty()) {
+      return {};
+    }
+    const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
+    const render_pipeline* drawn_by = renderer_ptr->get_pipeline(pipeline);
+    return drawn_by != nullptr && drawn_by->is_valid() ? drawn_by->get_screen_texture() : resource_handle{};
+  }
+
   void rendering_system::draw_camera_targets(scene& drawn, asset_handler& assets) {
+    camera_targets.clear();
     const ostd::vector<camera_component*> cameras = drawn.target_cameras();
     if (cameras.empty()) {
       return;
@@ -421,13 +439,14 @@ namespace other {
         held->target_asset_id = 0;
         continue;
       }
+      camera_targets.push_back(texture_asset);
       /// applied this frame, it is the renderer's in a later one
       if (!assets.asset_loaded(texture_asset)) {
         continue;
       }
       const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(assets.get_asset_hash(texture_asset));
-      if (texture.id != 0) {
-        renderer_ptr->render_to_texture(held->camera, pipeline, texture, held->draws_layers, clear_of(*held));
+      if (texture.id != 0 && renderer_ptr->render_to_texture(held->camera, pipeline, texture, held->draws_layers, clear_of(*held))) {
+        script_pictures::target_drawn(*renderer_ptr, pipeline, texture_asset, texture, held->camera);
       }
     }
   }

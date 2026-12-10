@@ -4,6 +4,7 @@
 #ifndef OTHER_RENDERER_RENDERER_BACKENDS_OPENGL_API_HPP
 #define OTHER_RENDERER_RENDERER_BACKENDS_OPENGL_API_HPP
 
+#include <array>
 #include <string>
 
 #include "gpu_resource/framebuffer.hpp"
@@ -90,6 +91,9 @@ namespace other {
     void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows) override;
     void copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) override;
     void clear_texture(const resource_handle& handle, const glm::vec4& color) override;
+    uint64_t begin_texture_read(const resource_handle& src, const glm::ivec2& size, texture_read_as as, bool flip_rows) override;
+    texture_read_state take_texture_read(uint64_t read, std::span<uint8_t> into) override;
+    void drop_texture_read(uint64_t read) override;
     void present_texture(const resource_handle& handle) override;
 
     void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) override;
@@ -199,6 +203,23 @@ namespace other {
     uint32_t scaled_draw_framebuffer = 0;
     uint32_t scaled_scratch_texture = 0;
     glm::ivec3 scaled_scratch_size = { 0, 0, 0 };  //< width, height, levels
+
+    /// a texture's pixels on their way back: the buffer they were asked into, and the
+    ///  fence put after the asking, which is passed once the GPU has done it
+    struct texture_read {
+      uint32_t buffer = 0;
+      void* fence = nullptr;
+      size_t bytes = 0;
+    };
+    ostd::map<uint64_t, texture_read> texture_reads;
+    uint64_t last_texture_read = 0;
+    /// what a read at another size, or the other way up, is brought to first: one of
+    ///  bytes, one of floats and one of depth, kept from one read to the next
+    std::array<uint32_t, 3> read_scratch_textures = { 0, 0, 0 };
+    std::array<glm::ivec2, 3> read_scratch_sizes = { glm::ivec2{ 0, 0 }, glm::ivec2{ 0, 0 }, glm::ivec2{ 0, 0 } };
+    std::array<uint32_t, 3> read_scratch_formats = { 0, 0, 0 };
+    uint32_t depth_read_framebuffer = 0;
+    uint32_t depth_draw_framebuffer = 0;
 
     int32_t get_gpu_api_window_flags() const override;
 

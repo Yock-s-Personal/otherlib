@@ -4,6 +4,7 @@
  * the cpu half of loading a texture: a file decoded to four bytes a pixel, whatever its
  * size, and a picture of floats (.hdr) to four floats a pixel
  **/
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -18,6 +19,7 @@
 
 #include "memory/arena.hpp"
 
+#include "gpu_resource/texture_exporter.hpp"
 #include "gpu_resource/texture_importer.hpp"
 
 #include "other_test.hpp"
@@ -118,6 +120,50 @@ namespace other {
     ASSERT_EQ(data.pixels.size(), 8u * 4u * 4u);
     EXPECT_EQ(data.pixels[0], 200);
     EXPECT_EQ(data.pixels[3], 255);
+  }
+
+  TEST_F(texture_importer_tests, pixels_made_into_a_png_are_read_from_it_as_they_were) {
+    /// 5 by 3: red rises with the column, green with the row, and each pixel less solid than the last
+    std::vector<uint8_t> pixels(5u * 3u * 4u);
+    for (size_t at = 0; at < 15; ++at) {
+      pixels[at * 4] = static_cast<uint8_t>((at % 5) * 50);
+      pixels[at * 4 + 1] = static_cast<uint8_t>((at / 5) * 100);
+      pixels[at * 4 + 2] = 7;
+      pixels[at * 4 + 3] = static_cast<uint8_t>(255 - at * 10);
+    }
+    const filepath dir = std::filesystem::temp_directory_path() / "other-texture-importer-tests";
+    std::filesystem::create_directories(dir);
+    const auto written_and_read = [&dir](const std::string_view name, const ostd::vector<uint8_t>& png) -> texture_importer::texture_data {
+      const filepath file = dir / name;
+      std::ofstream out{ file, std::ios::binary | std::ios::trunc };
+      out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+      out.close();
+      return texture_importer::load_texture_data(file);
+    };
+
+    const ostd::vector<uint8_t> whole = texture_exporter::png_of(pixels, { 5, 3 });
+    ASSERT_GT(whole.size(), 8u);
+    EXPECT_EQ(whole[1], 'P');
+    const texture_importer::texture_data back = written_and_read("made.png", whole);
+    ASSERT_TRUE(back.valid());
+    EXPECT_EQ(back.width, 5);
+    EXPECT_EQ(back.height, 3);
+    ASSERT_EQ(back.pixels.size(), pixels.size());
+    EXPECT_TRUE(std::equal(pixels.begin(), pixels.end(), back.pixels.begin()));
+
+    /// solid: the colours as they were, and every pixel wholly solid
+    const texture_importer::texture_data solid = written_and_read("made-solid.png", texture_exporter::png_of(pixels, { 5, 3 }, true));
+    ASSERT_TRUE(solid.valid());
+    ASSERT_EQ(solid.pixels.size(), pixels.size());
+    for (size_t at = 0; at < 15; ++at) {
+      EXPECT_EQ(solid.pixels[at * 4], pixels[at * 4]) << at;
+      EXPECT_EQ(solid.pixels[at * 4 + 1], pixels[at * 4 + 1]) << at;
+      EXPECT_EQ(solid.pixels[at * 4 + 3], 255) << at;
+    }
+
+    /// pixels that are not the size's make no file
+    EXPECT_TRUE(texture_exporter::png_of(pixels, { 5, 4 }).empty());
+    EXPECT_TRUE(texture_exporter::png_of(pixels, { 0, 3 }).empty());
   }
 
   TEST_F(texture_importer_tests, a_file_that_is_no_picture_is_no_texture) {

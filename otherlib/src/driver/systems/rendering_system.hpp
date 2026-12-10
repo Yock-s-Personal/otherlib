@@ -152,6 +152,11 @@ namespace other {
     ///  texture in a view shows this frame's
     void draw_camera_targets(scene& drawn, asset_handler& assets);
     bool target_pipeline_missing = false;
+    /// the textures cameras draw into this frame, for what a script asks read back
+    ostd::vector<natural_t> camera_targets;
+    /// the texture the game's own picture is in once the frame's views are drawn; none
+    ///  where no view shows it
+    resource_handle game_picture();
     /// the next face of a reflection probe that is to be drawn, if any, and the probes
     ///  whose light is made said to the frame
     void draw_reflection_probes(const scene& drawn, render_data& data);

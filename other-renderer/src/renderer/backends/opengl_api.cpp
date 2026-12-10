@@ -166,6 +166,11 @@ namespace other {
     glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
     glDebugMessageCallback(gl_debug_message_callback, nullptr);
     glDebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DEBUG_SEVERITY_NOTIFICATION, 0, nullptr, GL_FALSE);
+    /// one driver's remark, made at the frame's end for every texture read asked
+    ///  (begin_texture_read), that the transfer keeps its place among the drawing: it is
+    ///  what is asked for, and said once a read it would bury what else a log says
+    const GLuint kept_in_step = 0x20052;
+    glDebugMessageControl(GL_DEBUG_SOURCE_API, GL_DEBUG_TYPE_PERFORMANCE, GL_DONT_CARE, 1, &kept_in_step, GL_FALSE);
 #endif
 
     std::string gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
@@ -230,6 +235,23 @@ namespace other {
       glDeleteTextures(1, &scaled_scratch_texture);
       scaled_scratch_texture = 0;
       scaled_scratch_size = { 0, 0, 0 };
+    }
+    while (!texture_reads.empty()) {
+      drop_texture_read(texture_reads.begin()->first);
+    }
+    for (size_t kind = 0; kind < read_scratch_textures.size(); ++kind) {
+      if (read_scratch_textures[kind] != 0) {
+        glDeleteTextures(1, &read_scratch_textures[kind]);
+        read_scratch_textures[kind] = 0;
+        read_scratch_sizes[kind] = { 0, 0 };
+        read_scratch_formats[kind] = 0;
+      }
+    }
+    if (depth_read_framebuffer != 0) {
+      glDeleteFramebuffers(1, &depth_read_framebuffer);
+      glDeleteFramebuffers(1, &depth_draw_framebuffer);
+      depth_read_framebuffer = 0;
+      depth_draw_framebuffer = 0;
     }
 
     SDL_GLContext ctx = gl_ctx(get_gpu_context());
@@ -1241,6 +1263,119 @@ namespace other {
     }
     glClearTexImage(itr->second, 0, GL_RGBA, GL_FLOAT, &color.x);
     CHECKGL();
+  }
+
+  uint64_t opengl_api::begin_texture_read(const resource_handle& src, const glm::ivec2& size, const texture_read_as as, const bool flip_rows) {
+    PROFILE_SECTION("opengl_api::begin_texture_read");
+    PROFILE_GPU_SECTION("opengl_api::begin_texture_read");
+    const auto src_itr = gpu_resources.find(src.id);
+    const auto src_texture = texture_resources.find(src.id);
+    if (src_itr == gpu_resources.end() || src_texture == texture_resources.end() || size.x <= 0 || size.y <= 0) {
+      return 0;
+    }
+    const glm::ivec2 from = src_texture->second.get_size();
+    if (from.x <= 0 || from.y <= 0) {
+      return 0;
+    }
+    const bool floats = as == texture_read_as::FLOATS;
+    GLint depth_bits = 0;
+    GLint stencil_bits = 0;
+    GLint kept_as = 0;
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_DEPTH_SIZE, &depth_bits);
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_STENCIL_SIZE, &stencil_bits);
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_INTERNAL_FORMAT, &kept_as);
+    const bool of_depth = depth_bits > 0;
+    /// a depth is one number a pixel, and one kept beside a stencil is not brought back
+    if ((of_depth && !floats) || stencil_bits > 0) {
+      return 0;
+    }
+    uint32_t read_from = src_itr->second;
+
+    debug_group_begin("Read Texture");
+    /// at another size or the other way up, it is brought to a texture of the read's own
+    ///  first, and a depth always is. how far a pixel is, is its nearest pixel's: never
+    ///  the mean of two
+    if (of_depth || flip_rows || from != size) {
+      const size_t kind = of_depth ? 2 : floats ? 1 :
+                                                  0;
+      const GLenum scratch_as = of_depth ? static_cast<GLenum>(kept_as) : floats ? GL_R32F :
+                                                                                   GL_RGBA8;
+      if (read_scratch_textures[kind] == 0 || read_scratch_sizes[kind] != size || read_scratch_formats[kind] != scratch_as) {
+        if (read_scratch_textures[kind] != 0) {
+          glDeleteTextures(1, &read_scratch_textures[kind]);
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &read_scratch_textures[kind]);
+        glTextureStorage2D(read_scratch_textures[kind], 1, scratch_as, size.x, size.y);
+        read_scratch_sizes[kind] = size;
+        read_scratch_formats[kind] = scratch_as;
+      }
+      if (scaled_read_framebuffer == 0) {
+        glCreateFramebuffers(1, &scaled_read_framebuffer);
+        glCreateFramebuffers(1, &scaled_draw_framebuffer);
+      }
+      if (depth_read_framebuffer == 0) {
+        /// a depth is copied only to one kept the same way, between framebuffers of depth alone
+        glCreateFramebuffers(1, &depth_read_framebuffer);
+        glCreateFramebuffers(1, &depth_draw_framebuffer);
+        for (const uint32_t of_depth_alone : { depth_read_framebuffer, depth_draw_framebuffer }) {
+          glNamedFramebufferDrawBuffer(of_depth_alone, GL_NONE);
+          glNamedFramebufferReadBuffer(of_depth_alone, GL_NONE);
+        }
+      }
+      const uint32_t read_framebuffer = of_depth ? depth_read_framebuffer : scaled_read_framebuffer;
+      const uint32_t draw_framebuffer = of_depth ? depth_draw_framebuffer : scaled_draw_framebuffer;
+      const GLenum attached = of_depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+      glNamedFramebufferTexture(read_framebuffer, attached, src_itr->second, 0);
+      glNamedFramebufferTexture(draw_framebuffer, attached, read_scratch_textures[kind], 0);
+      glBlitNamedFramebuffer(read_framebuffer, draw_framebuffer, 0, flip_rows ? from.y : 0, from.x, flip_rows ? 0 : from.y, 0, 0, size.x, size.y,
+                             of_depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, floats ? GL_NEAREST : GL_LINEAR);
+      read_from = read_scratch_textures[kind];
+    }
+
+    /// asked into a buffer of the GPU's: nothing waits here for the pixels
+    texture_read asked{ .bytes = static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * 4 };
+    glCreateBuffers(1, &asked.buffer);
+    glNamedBufferData(asked.buffer, static_cast<GLsizeiptr>(asked.bytes), nullptr, GL_STREAM_READ);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, asked.buffer);
+    glGetTextureImage(read_from, 0, of_depth ? GL_DEPTH_COMPONENT : floats ? GL_RED :
+                                                                             GL_RGBA,
+                      floats ? GL_FLOAT : GL_UNSIGNED_BYTE, static_cast<GLsizei>(asked.bytes), nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    asked.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    CHECKGL();
+    debug_group_end();
+
+    texture_reads[++last_texture_read] = asked;
+    return last_texture_read;
+  }
+
+  texture_read_state opengl_api::take_texture_read(const uint64_t read, const std::span<uint8_t> into) {
+    PROFILE_SECTION("opengl_api::take_texture_read");
+    const auto itr = texture_reads.find(read);
+    if (itr == texture_reads.end()) {
+      return texture_read_state::GONE;
+    }
+    /// asked, not waited for: the frame that asked has been given to the GPU since
+    const GLenum passed = glClientWaitSync(static_cast<GLsync>(itr->second.fence), 0, 0);
+    if (passed == GL_TIMEOUT_EXPIRED) {
+      return texture_read_state::WAITING;
+    }
+    const bool came = passed != GL_WAIT_FAILED && into.size() == itr->second.bytes;
+    if (came) {
+      glGetNamedBufferSubData(itr->second.buffer, 0, static_cast<GLsizeiptr>(itr->second.bytes), into.data());
+    }
+    drop_texture_read(read);
+    return came ? texture_read_state::CAME : texture_read_state::GONE;
+  }
+
+  void opengl_api::drop_texture_read(const uint64_t read) {
+    const auto itr = texture_reads.find(read);
+    if (itr == texture_reads.end()) {
+      return;
+    }
+    glDeleteSync(static_cast<GLsync>(itr->second.fence));
+    glDeleteBuffers(1, &itr->second.buffer);
+    texture_reads.erase(itr);
   }
 
   void opengl_api::present_texture(const resource_handle& handle) {

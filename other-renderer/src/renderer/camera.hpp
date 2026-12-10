@@ -24,6 +24,11 @@ namespace other {
     ORTHOGRAPHIC,
   };
 
+  /// how far ahead of a camera, along the way it looks, the thing at a pixel is: from the
+  ///  depth the graphics API kept there (0 at the near plane, 1 at the far) and the
+  ///  projection the picture was drawn with, of either kind
+  float depth_ahead(const glm::mat4& projection, float kept);
+
   class camera {
    public:
     struct clip_planes {

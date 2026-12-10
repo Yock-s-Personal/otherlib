@@ -5,6 +5,7 @@
 #define OTHER_RENDERER_RENDERER_RENDERING_API_HPP
 
 #include <map>
+#include <span>
 #include <string>
 
 #include <SDL3/SDL_events.h>
@@ -63,6 +64,19 @@ namespace other {
   /// `off`, `on`, `adaptive`, as a config file and a log say them
   opt<vsync_mode> vsync_mode_from_word(const std::string_view word);
   std::string_view vsync_mode_word(vsync_mode mode);
+
+  /// what a texture's pixels are brought back as: four bytes a pixel, or the first of a
+  ///  pixel's numbers as a float, which is all a depth texture can be read as
+  enum class texture_read_as : uint8_t {
+    BYTES,
+    FLOATS,
+  };
+
+  enum class texture_read_state : uint8_t {
+    WAITING,
+    CAME,
+    GONE,
+  };
 
   class rendering_api {
    public:
@@ -190,6 +204,14 @@ namespace other {
     virtual void copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) {}
     /// every pixel of a texture's first level made the one colour
     virtual void clear_texture(const resource_handle& handle, const glm::vec4& color) {}
+    /// begins bringing a texture's first level back at a size, its rows the other way up
+    ///  or not, with no frame waiting for it. the number it is taken by; 0 where it could
+    ///  not begin, which is every time for a backend that has none
+    virtual uint64_t begin_texture_read(const resource_handle& src, const glm::ivec2& size, texture_read_as as, bool flip_rows) { return 0; }
+    /// CAME once, the pixels in `into` (four bytes a pixel of the size asked) and the read
+    ///  let go. WAITING until the GPU has done it, which is a frame or two
+    virtual texture_read_state take_texture_read(uint64_t read, std::span<uint8_t> into) { return texture_read_state::GONE; }
+    virtual void drop_texture_read(uint64_t read) {}
     virtual void present_texture(const resource_handle& handle) = 0;
 
     virtual void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) = 0;

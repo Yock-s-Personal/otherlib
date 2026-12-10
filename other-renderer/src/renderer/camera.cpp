@@ -18,6 +18,16 @@
 
 namespace other {
 
+  float depth_ahead(const glm::mat4& projection, const float kept) {
+    /// the projection's third and fourth rows, undone for the place along the view
+    const float across = kept * 2.f - 1.f;
+    const float under = across * projection[2][3] - projection[2][2];
+    if (under == 0.f) {
+      return 0.f;
+    }
+    return -(projection[3][2] - across * projection[3][3]) / under;
+  }
+
   void camera::set_viewport_size(const glm::vec2& size) {
     image_size = size;
     projection_matrix = projection_for(aspect());

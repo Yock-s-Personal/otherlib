@@ -94,6 +94,9 @@ namespace other {
     ///  of each of it before it is put in the order of the levels
     ostd::vector<uint32_t> unordered;
     ostd::vector<uint8_t> picked;
+    /// what passed, for a view culled beside the others: each has its own list, put
+    ///  after the others' once all are done. kept from one frame to the next
+    ostd::vector<uint32_t> own;
   };
 
   /// each draw's instances that may be inside the volume, put side by side at the end of

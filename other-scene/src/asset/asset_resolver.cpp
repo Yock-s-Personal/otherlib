@@ -735,6 +735,8 @@ namespace other {
           CORE_LOG_WARN("failed to resolve declared asset: {}", ref.path);
         }
       }
+      /// the scene's own load comes next as a rule, and takes this reading as its own
+      serialization::keep_scene_document(scene_path, std::move(parsed));
       return out;
     }
 

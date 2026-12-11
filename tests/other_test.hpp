@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "core/command_line.hpp"
+#include "core/job_system.hpp"
 #include "core/logger_sinks.hpp"
 #include "core/version.hpp"
 #include "memory/arena.hpp"
@@ -73,6 +74,11 @@ namespace other {
       registry.override_subsystem_initialization("logger", std::bind_front(&other_test::initialize_test_logger, this));
       registry.initialize_profile(test_profile, &environment->config);
 
+      /// the frame's loops are split over workers in a test as they are under a driver
+      loops = std::make_unique<job_system>();
+      loops->initialize(config_table::load_from_source("[application.async]\nworker_count = 3\n"));
+      loops->serve_loops();
+
       if (script_and_physics()) {
         auto* env = subsystem<scripting_environment>::get();
         testing_asm = env->load_dotnet_module(testing_dll.string());
@@ -85,6 +91,10 @@ namespace other {
         testing_asm = nullptr;
       }
 
+      if (loops != nullptr) {
+        loops->shutdown();
+        loops = nullptr;
+      }
       registry.shutdown_all(false);
     }
     static inline other_test_environment* environment = nullptr;
@@ -131,6 +141,7 @@ namespace other {
     filepath testing_dll = perform_tag_replacement("build/script-testing/${build-config}/DotnetTesting.dll");
 
     ref<assembly> testing_asm = nullptr;
+    std::unique_ptr<job_system> loops;
   };
 
 }  // namespace other

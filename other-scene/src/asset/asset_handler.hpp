@@ -9,6 +9,7 @@
 #include <queue>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 #include "core/defines.hpp"
 #include "core/job_system.hpp"
@@ -107,6 +108,12 @@ namespace other {
     ~asset_handler() = default;
 
     job_system& get_job_system() { return jobs; }
+
+    /// a script project's build, on a thread that may wait for the process
+    ref<job> build_script_project(const filepath& project);
+    /// the build of a project that was a root, begun before the roots were read: its load
+    ///  takes it and does not build again. null when none was begun
+    ref<job> take_early_build(const filepath& project);
 
     bool idle() const { return asset_pipelines.empty(); }
     bool empty() const { return all_assets.empty() && idle(); }
@@ -311,6 +318,8 @@ namespace other {
     ostd::vector<natural_t> unloaded_ids;
 
     ostd::unordered_set<natural_t> needs_refresh;
+    /// builds begun by resolve_roots, until their loads take them
+    ostd::vector<std::pair<filepath, ref<job>>> early_builds;
     // stable_id -> id
     ostd::unordered_map<natural_t, natural_t> runtime_by_stable;
     /// the asset last begun for a path's hash: where load_asset looks first. it is only

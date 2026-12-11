@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
 
+#include "core/job_system.hpp"
 #include "math/matrix.hpp"
 
 #include "physics/physics_environment.hpp"
@@ -76,11 +77,19 @@ namespace other {
   }
 
   void physics_world::take_pose(physics_body* body, const glm::mat4& pose) {
+    pose_body(body, pose);
+    keep_moving(body);
+  }
+
+  void physics_world::pose_body(physics_body* body, const glm::mat4& pose) {
     OTHER_ASSERT(body != nullptr, "A pose was given for a body that is not there.");
     body->previous_transform = body->current_transform;
     body->current_transform = pose;
     body->posed_at = steps;
     body->at_rest = false;
+  }
+
+  void physics_world::keep_moving(physics_body* body) {
     if (body->moving_at < 0) {
       body->moving_at = static_cast<integer_t>(moving.size());
       moving.push_back(body);
@@ -367,12 +376,16 @@ namespace other {
 
   void physics_world::interpolate_active_transforms(double alpha) {
     PROFILE_SECTION("physics_world::interpolate_active_transforms");
-    /// one at rest is shown where it stopped already
-    for (physics_body* body : moving) {
-      if (body->active) {
-        body->interpolated_transform = interpolate_transform(body->previous_transform, body->current_transform, alpha);
+    /// one at rest is shown where it stopped already. each is its own: over the workers
+    constexpr static size_t kBodiesAPiece = 256;
+    parallel_for(moving.size(), kBodiesAPiece, [this, alpha](const size_t first, const size_t last, uint32_t) {
+      for (size_t i = first; i < last; ++i) {
+        physics_body* body = moving[i];
+        if (body->active) {
+          body->interpolated_transform = interpolate_transform(body->previous_transform, body->current_transform, alpha);
+        }
       }
-    }
+    });
   }
 
   physics_body* physics_world::create_physics_body(const physics_body::settings& settings, const glm::mat4& world_transform) {

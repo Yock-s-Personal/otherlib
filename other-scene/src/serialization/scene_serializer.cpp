@@ -738,6 +738,17 @@ namespace other {
         return files;
       }
 
+      struct kept_file {
+        std::filesystem::file_time_type written = {};
+        scene_parse_result parsed = {};
+      };
+
+      /// under good_files_lock
+      ostd::unordered_map<std::string, kept_file>& kept_files() {
+        static ostd::unordered_map<std::string, kept_file> files;
+        return files;
+      }
+
     }  // namespace
 
     void note_good_scene_file(const filepath& path, const ostd::vector<std::string>& warnings) {
@@ -762,6 +773,37 @@ namespace other {
         return std::nullopt;
       }
       return noted->second.warnings;
+    }
+
+    void keep_scene_document(const filepath& path, scene_parse_result&& parsed) {
+      std::error_code failed;
+      const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, failed);
+      if (failed || !parsed.success()) {
+        return;
+      }
+      std::lock_guard lock(good_files_lock);
+      kept_files().insert_or_assign(normalize_lexical(std::filesystem::absolute(path)), kept_file{ .written = written, .parsed = std::move(parsed) });
+    }
+
+    opt<scene_parse_result> take_scene_document(const filepath& path) {
+      std::error_code failed;
+      const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, failed);
+      std::lock_guard lock(good_files_lock);
+      const auto kept = kept_files().find(normalize_lexical(std::filesystem::absolute(path)));
+      if (kept == kept_files().end()) {
+        return std::nullopt;
+      }
+      opt<scene_parse_result> parsed = std::nullopt;
+      if (!failed && kept->second.written == written) {
+        parsed = std::move(kept->second.parsed);
+      }
+      kept_files().erase(kept);
+      return parsed;
+    }
+
+    void drop_kept_scene_documents() {
+      std::lock_guard lock(good_files_lock);
+      kept_files().clear();
     }
 
     bool save_scene_document(const scene_document& doc, const filepath& path) {

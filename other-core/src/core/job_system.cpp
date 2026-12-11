@@ -9,9 +9,14 @@
 #include "core/engine_stats.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
+#include "thread/thread_safety.hpp"
 
 namespace other {
   namespace {
+
+    /// the one that serves the free parallel_for: the driver's, set from the main thread
+    ///  before any loop and taken back at its shutdown
+    std::atomic<job_system*> serving = nullptr;
 
     constexpr uint32_t kDefaultBlockingThreads = 4;
     /// a frame of a 120 Hz display: a load beside a scene costs it no more than one such
@@ -36,6 +41,19 @@ namespace other {
     }
 
   }  // namespace
+
+  namespace detail {
+
+    job_system* loop_jobs() {
+      return serving.load(std::memory_order_acquire);
+    }
+
+  }  // namespace detail
+
+  uint32_t parallel_threads() {
+    const job_system* jobs = detail::loop_jobs();
+    return jobs != nullptr ? jobs->loop_threads() : 1;
+  }
 
   job_system::~job_system() {
     shutdown();
@@ -95,6 +113,8 @@ namespace other {
 
   void job_system::shutdown() {
     PROFILE_SECTION("job_system::shutdown");
+    job_system* self = this;
+    serving.compare_exchange_strong(self, nullptr, std::memory_order_acq_rel);
     /// the threads first: a job may write into a coroutine that waits for it
     stop(workers);
     stop(blocking);
@@ -202,6 +222,104 @@ namespace other {
     }
   }
 
+  void job_system::wait(const ref<job>& waited) {
+    OTHER_ASSERT(waited != nullptr, "There is no job to wait for.");
+    PROFILE_SECTION("job_system::wait");
+    const bool main = is_on_main_thread();
+    while (!waited->done()) {
+      split_loop* loop = nullptr;
+      uint32_t thread = 0;
+      ref<job> next = nullptr;
+      {
+        std::lock_guard lock{ workers.mutex };
+        loop = enter_loop(thread);
+        if (loop == nullptr) {
+          next = take_next(workers.waiting);
+        }
+      }
+      if (loop != nullptr) {
+        run_pieces(*loop, thread);
+        loop->inside.fetch_sub(1, std::memory_order_acq_rel);
+        continue;
+      }
+      if (next == nullptr && main) {
+        std::lock_guard lock{ main_mutex };
+        next = take_next(main_waiting);
+      }
+      if (next == nullptr) {
+        std::this_thread::yield();
+        continue;
+      }
+      run(next);
+    }
+  }
+
+  void job_system::serve_loops() {
+    serving.store(this, std::memory_order_release);
+  }
+
+  void job_system::run_loop(size_t count, size_t grain, piece_fn run, void* work) {
+    if (count == 0) {
+      return;
+    }
+    grain = std::max<size_t>(grain, 1);
+    /// one piece, or no workers yet: it is run here
+    if (count <= grain || workers.most == 0) {
+      run(work, 0, count, 0);
+      return;
+    }
+
+    split_loop loop;
+    loop.count = count;
+    loop.grain = grain;
+    loop.run = run;
+    loop.work = work;
+    const size_t others = (count - 1) / grain;
+    {
+      std::lock_guard lock{ workers.mutex };
+      workers.loops.push_back(&loop);
+    }
+    if (others >= workers.most) {
+      workers.wake.notify_all();
+    } else {
+      for (size_t i = 0; i < others; ++i) {
+        workers.wake.notify_one();
+      }
+    }
+
+    run_pieces(loop, 0);
+    {
+      std::lock_guard lock{ workers.mutex };
+      std::erase(workers.loops, &loop);
+    }
+    /// those inside are each in their last piece: no thread is put to sleep for that
+    while (loop.inside.load(std::memory_order_acquire) != 0) {
+      std::this_thread::yield();
+    }
+  }
+
+  void job_system::run_pieces(split_loop& loop, uint32_t thread) {
+    for (;;) {
+      const size_t first = loop.next.fetch_add(loop.grain, std::memory_order_acq_rel);
+      if (first >= loop.count) {
+        return;
+      }
+      loop.run(loop.work, first, std::min(first + loop.grain, loop.count), thread);
+    }
+  }
+
+  job_system::split_loop* job_system::enter_loop(uint32_t& thread) {
+    for (split_loop* loop : workers.loops) {
+      /// a thread that waits may come in beside the workers: never more than loop_threads()
+      if (loop->next.load(std::memory_order_acquire) < loop->count && loop->threads.load(std::memory_order_acquire) < loop_threads()) {
+        loop->inside.fetch_add(1, std::memory_order_acq_rel);
+        thread = loop->threads.fetch_add(1, std::memory_order_acq_rel);
+        return loop;
+      }
+    }
+    return nullptr;
+  }
+
   ref<job> job_system::make_job(job::descriptor desc, job::work_fn work) {
     OTHER_ASSERT(work != nullptr, "Work function for job '{}' is null.", desc.name);
     OTHER_ASSERT(static_cast<size_t>(desc.priority) < kNumPriorities, "Job '{}' has no priority.", desc.name);
@@ -265,14 +383,28 @@ namespace other {
   }
 
   void job_system::work_loop(lane& from) {
+    const bool loops = &from == &workers;
     for (;;) {
       ref<job> next = nullptr;
+      split_loop* loop = nullptr;
+      uint32_t thread = 0;
       {
         std::unique_lock lock{ from.mutex };
         ++from.idle;
-        from.wake.wait(lock, [&from]() -> bool { return from.stopping || !none_waiting(from.waiting); });
+        from.wake.wait(lock, [&]() -> bool {
+          loop = loops ? enter_loop(thread) : nullptr;
+          return loop != nullptr || from.stopping || !none_waiting(from.waiting);
+        });
         --from.idle;
-        next = take_next(from.waiting);
+        if (loop == nullptr) {
+          next = take_next(from.waiting);
+        }
+      }
+      /// a loop's pieces are the frame's work: before any job
+      if (loop != nullptr) {
+        run_pieces(*loop, thread);
+        loop->inside.fetch_sub(1, std::memory_order_acq_rel);
+        continue;
       }
       /// stopping, and nothing left to run
       if (next == nullptr) {

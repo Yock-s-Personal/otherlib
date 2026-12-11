@@ -417,6 +417,162 @@ main-budget-ms = {}
     js.shutdown();
   }
 
+  TEST_F(job_system_tests, a_split_loop_runs_every_place_once_and_is_over_when_it_returns) {
+    job_system js;
+    js.initialize(config_of());
+    ASSERT_EQ(js.loop_threads(), kNumWorkers + 1);
+
+    constexpr size_t kCount = 100000;
+    std::vector<uint8_t> times(kCount, 0);
+    std::vector<uint64_t> by_thread(js.loop_threads(), 0);
+    std::atomic<uint32_t> highest = 0;
+    std::atomic<size_t> pieces = 0;
+    js.parallel_for(kCount, 64, [&](const size_t first, const size_t last, const uint32_t thread) {
+      pieces.fetch_add(1);
+      uint32_t seen = highest.load();
+      while (thread > seen && !highest.compare_exchange_weak(seen, thread)) {
+      }
+      if (thread >= by_thread.size()) {
+        return;
+      }
+      for (size_t i = first; i < last; ++i) {
+        ++times[i];
+        /// a list a thread, with no lock: joined after
+        by_thread[thread] += i;
+      }
+    });
+    EXPECT_LT(highest.load(), js.loop_threads());
+    EXPECT_EQ(pieces.load(), (kCount + 63) / 64);
+    EXPECT_EQ(std::ranges::count(times, 1), static_cast<ptrdiff_t>(kCount));
+    uint64_t sum = 0;
+    for (const uint64_t one : by_thread) {
+      sum += one;
+    }
+    EXPECT_EQ(sum, uint64_t{ kCount } * (kCount - 1) / 2);
+    EXPECT_EQ(js.threads_made(), kNumWorkers);
+    js.shutdown();
+  }
+
+  TEST_F(job_system_tests, a_split_loop_is_run_by_more_than_its_caller) {
+    job_system js;
+    js.initialize(config_of());
+
+    /// each piece waits for a second thread to be in the loop: it ends only if one comes
+    std::atomic<uint32_t> inside = 0;
+    std::atomic<bool> two = false;
+    std::atomic<bool> gave_up = false;
+    js.parallel_for(8, 1, [&](size_t, size_t, uint32_t) {
+      inside.fetch_add(1);
+      const auto started = std::chrono::steady_clock::now();
+      while (!two.load()) {
+        if (inside.load() >= 2) {
+          two.store(true);
+        } else if (std::chrono::steady_clock::now() - started > std::chrono::seconds{ 10 }) {
+          gave_up.store(true);
+          break;
+        }
+        std::this_thread::yield();
+      }
+      inside.fetch_sub(1);
+    });
+    EXPECT_TRUE(two.load());
+    EXPECT_FALSE(gave_up.load());
+    js.shutdown();
+  }
+
+  TEST_F(job_system_tests, a_loop_of_one_piece_or_of_nothing_is_run_by_its_caller) {
+    job_system js;
+    js.initialize(config_of());
+
+    const std::thread::id here = std::this_thread::get_id();
+    int ran = 0;
+    js.parallel_for(0, 16, [&](size_t, size_t, uint32_t) { ++ran; });
+    EXPECT_EQ(ran, 0);
+    js.parallel_for(10, 16, [&](const size_t first, const size_t last, const uint32_t thread) {
+      ++ran;
+      EXPECT_EQ(first, 0u);
+      EXPECT_EQ(last, 10u);
+      EXPECT_EQ(thread, 0u);
+      EXPECT_EQ(std::this_thread::get_id(), here);
+    });
+    EXPECT_EQ(ran, 1);
+    js.shutdown();
+  }
+
+  TEST_F(job_system_tests, a_loop_inside_a_loop_and_inside_a_job_is_run) {
+    job_system js;
+    js.initialize(config_of());
+
+    std::atomic<uint64_t> sum = 0;
+    ref<job> made = js.submit(on_worker(), [&]() {
+      js.parallel_for(32, 1, [&](const size_t first, const size_t last, uint32_t) {
+        for (size_t i = first; i < last; ++i) {
+          js.parallel_for(100, 10, [&](const size_t from, const size_t to, uint32_t) { sum.fetch_add(to - from); });
+        }
+      });
+    });
+    js.wait(made);
+    EXPECT_EQ(made->get_status(), job::status::COMPLETED);
+    EXPECT_EQ(sum.load(), 3200u);
+    js.shutdown();
+  }
+
+  TEST_F(job_system_tests, the_free_loop_is_split_by_the_job_system_that_serves_it_and_is_whole_without_one) {
+    /// the fixture's own serves until this one does
+    job_system js;
+    js.initialize(config_of());
+    js.serve_loops();
+    EXPECT_EQ(parallel_threads(), kNumWorkers + 1);
+    std::atomic<size_t> pieces = 0;
+    std::atomic<size_t> places = 0;
+    parallel_for(1000, 10, [&](const size_t first, const size_t last, uint32_t) {
+      pieces.fetch_add(1);
+      places.fetch_add(last - first);
+    });
+    EXPECT_EQ(pieces.load(), 100u);
+    EXPECT_EQ(places.load(), 1000u);
+
+    js.shutdown();
+    EXPECT_EQ(parallel_threads(), 1u);
+    pieces = 0;
+    places = 0;
+    parallel_for(1000, 10, [&](const size_t first, const size_t last, const uint32_t thread) {
+      pieces.fetch_add(1);
+      places.fetch_add(last - first);
+      EXPECT_EQ(thread, 0u);
+    });
+    EXPECT_EQ(pieces.load(), 1u);
+    EXPECT_EQ(places.load(), 1000u);
+  }
+
+  TEST_F(job_system_tests, a_thread_that_waits_for_a_job_runs_others_meanwhile) {
+    job_system js;
+    js.initialize(config_of(1));
+
+    /// the one worker is held, so what is waited for can only be run by the one who waits
+    std::atomic<bool> open = false;
+    ref<job> gate = js.submit(on_worker(job::priority::CRITICAL), [&]() {
+      while (!open.load()) {
+        std::this_thread::yield();
+      }
+    });
+    ASSERT_TRUE(wait_until([&]() -> bool { return gate->running(); }));
+    const std::thread::id here = std::this_thread::get_id();
+    std::thread::id ran_on;
+    ref<job> first = js.submit(on_worker(), [&]() { ran_on = std::this_thread::get_id(); });
+    /// and a job of the main thread's after it, which the main thread runs as it waits
+    int after = 0;
+    const ref<job> before[] = { first };
+    ref<job> second = js.submit({ .name = "Main" }, [&]() { ++after; }, std::span<const ref<job>>{ before });
+    js.wait(second);
+    EXPECT_EQ(ran_on, here);
+    EXPECT_EQ(after, 1);
+    EXPECT_EQ(second->get_status(), job::status::COMPLETED);
+    open.store(true);
+    js.wait(gate);
+    js.shutdown();
+  }
+
   TEST_F(job_system_tests, a_shutdown_runs_what_was_given_to_the_workers) {
     job_system js;
     js.initialize(config_of());

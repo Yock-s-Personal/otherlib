@@ -26,12 +26,25 @@ namespace other {
         return keys.back().value;
       }
 
-      /// first key strictly past @p time; the clamps above pin it inside [begin+1, end-1]
-      const auto next = std::ranges::upper_bound(keys, time, {}, &keyframe<T>::t);
-      const auto prev = next - 1;
-      const float span = next->t - prev->t;
-      const float alpha = span > 0.f ? (time - prev->t) / span : 0.f;
-      return mix(prev->value, next->value, alpha);
+      /// first key strictly past @p time; the clamps above pin it inside [1, size - 1].
+      ///  through the list's own pointer: a checked iterator takes the runtime's one lock
+      ///  in a build not optimised, and every thread that poses an object would wait on it
+      const keyframe<T>* const first = keys.data();
+      size_t low = 1;
+      size_t high = keys.size() - 1;
+      while (low < high) {
+        const size_t middle = low + (high - low) / 2;
+        if (first[middle].t > time) {
+          high = middle;
+        } else {
+          low = middle + 1;
+        }
+      }
+      const keyframe<T>& next = first[low];
+      const keyframe<T>& prev = first[low - 1];
+      const float span = next.t - prev.t;
+      const float alpha = span > 0.f ? (time - prev.t) / span : 0.f;
+      return mix(prev.value, next.value, alpha);
     }
 
   }  // namespace

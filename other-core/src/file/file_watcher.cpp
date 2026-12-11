@@ -155,8 +155,17 @@ namespace other {
     if (std::filesystem::is_regular_file(path)) {
       std::ifstream file(path, std::ios::binary);
       if (file.is_open()) {
-        ostd::vector<char> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        checksum = XXH3_64bits(data.data(), data.size());
+        /// a megabyte at a time: a byte at a time through the stream's iterator was a
+        ///  tenth of a second for a large model, on the thread that registered it
+        constexpr size_t kPiece = size_t{ 1 } << 20;
+        ostd::vector<char> piece(kPiece);
+        XXH3_state_t state;
+        XXH3_64bits_reset(&state);
+        while (file) {
+          file.read(piece.data(), static_cast<std::streamsize>(piece.size()));
+          XXH3_64bits_update(&state, piece.data(), static_cast<size_t>(file.gcount()));
+        }
+        checksum = XXH3_64bits_digest(&state);
       }
     }
     return checksum;

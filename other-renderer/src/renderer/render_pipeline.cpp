@@ -12,6 +12,7 @@
 
 #include <glm/glm.hpp>
 
+#include "core/job_system.hpp"
 #include "file/path_helpers.hpp"
 #include "thread/thread_safety.hpp"
 
@@ -518,6 +519,14 @@ namespace other {
       view.flat = data.primary_camera->orthographic();
     }
     view.layers = data.view_layers;
+    /// each volume's draws are a piece of one loop over the workers, into a list of its own
+    struct volume_cull {
+      culled_draws* out = nullptr;
+      frustum volume;
+      bool casters_only = false;
+    };
+    std::array<volume_cull, static_cast<size_t>(cull_against::COUNT) + kMostCascades + kMostLightShadowMaps> culls;
+    size_t cull_count = 0;
     for (size_t set = 0; set < culled.size(); ++set) {
       culled[set].made = false;
       culled[set].passed = 0;
@@ -529,9 +538,8 @@ namespace other {
       if (!volume.has_value()) {
         continue;
       }
-      cull_draws(data.draw_calls, data.bounds, *volume, visible_instances, culled[set], view);
+      culls[cull_count++] = { .out = &culled[set], .volume = *volume };
     }
-    uint64_t in_shadow = 0;
     for (uint32_t i = 0; i < kMostCascades; ++i) {
       culled_cascades[i].made = false;
       culled_cascades[i].passed = 0;
@@ -540,8 +548,7 @@ namespace other {
       }
       frustum volume;
       volume.extract_from_matrix(cascades.cascades[i].light_space);
-      cull_draws(data.draw_calls, data.bounds, volume, visible_instances, culled_cascades[i], view, true);
-      in_shadow += culled_cascades[i].passed;
+      culls[cull_count++] = { .out = &culled_cascades[i], .volume = volume, .casters_only = true };
     }
     /// and each of the lamps' maps: what is inside a spot light's cone, or a sixth of what
     ///  is round a point light
@@ -554,8 +561,26 @@ namespace other {
       }
       frustum volume;
       volume.extract_from_matrix(light_maps.maps[i].light_space);
-      cull_draws(data.draw_calls, data.bounds, volume, visible_instances, culled_lights[i], view, true);
-      in_shadow += culled_lights[i].passed;
+      culls[cull_count++] = { .out = &culled_lights[i], .volume = volume, .casters_only = true };
+    }
+
+    parallel_for(cull_count, 1, [&](const size_t first, const size_t last, uint32_t) {
+      for (size_t i = first; i < last; ++i) {
+        const volume_cull& one = culls[i];
+        one.out->own.clear();
+        cull_draws(data.draw_calls, data.bounds, one.volume, one.out->own, *one.out, view, one.casters_only);
+      }
+    });
+    /// side by side in the order they were asked for, each draw's stretch moved with them
+    uint64_t in_shadow = 0;
+    for (size_t i = 0; i < cull_count; ++i) {
+      culled_draws& done = *culls[i].out;
+      const uint32_t before = static_cast<uint32_t>(visible_instances.size());
+      visible_instances.insert(visible_instances.end(), done.own.begin(), done.own.end());
+      for (culled_draws::range& stretch : done.ranges) {
+        stretch.first += before;
+      }
+      in_shadow += culls[i].casters_only ? done.passed : 0;
     }
     OTHER_STAT_COUNT("draw.coarser", culled[static_cast<size_t>(cull_against::VIEW)].coarser);
     OTHER_STAT_COUNT("draw.hidden", culled[static_cast<size_t>(cull_against::VIEW)].hidden);

@@ -629,6 +629,9 @@ namespace other {
     /// the top object's matrix when the bodies were last shown: while it is the same, an
     ///  object right under it is where it was put
     glm::mat4 shown_top = glm::mat4(0.f);
+    /// get_world_transform for a loop split over the workers: it only reads, and is any
+    ///  thread's while no object's place is written
+    glm::mat4 world_transform_of(natural_t id) const;
 
     bool playing = false;
 

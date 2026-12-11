@@ -12,6 +12,8 @@ namespace other {
     PROFILE_SECTION("job_driver_system::initialize");
     jobs = make_scope<job_system>();
     jobs->initialize(get_driver().configuration());
+    /// the frame's loops, wherever they are written, are split over these workers
+    jobs->serve_loops();
   }
 
   void job_driver_system::tick(driver_kernel* kernel, double dt) {

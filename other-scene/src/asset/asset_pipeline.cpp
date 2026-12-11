@@ -407,9 +407,7 @@ namespace other {
         },
         dependencies);
 
-      do {
-        co_await task::yield();
-      } while (!upload_job->done());
+      co_await task::until_done(upload_job);
 
       if (upload_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<texture_pipeline>(pipeline, on_success);
@@ -497,9 +495,7 @@ namespace other {
         },
         std::array{ decode_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<audio_pipeline>(pipeline, on_success);
@@ -563,9 +559,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<animation_pipeline>(pipeline, on_success);
@@ -745,9 +739,7 @@ namespace other {
         dependencies);
 
       /// waiting on this will also wait on the import job
-      do {
-        co_await task::yield();
-      } while (!store_job->done());
+      co_await task::until_done(store_job);
       OTHER_ASSERT(store_job->done(), "Store job for model source asset in invalid state. Status: {}", store_job->get_status());
 
       if (store_job->get_status() == job::status::COMPLETED) {
@@ -763,34 +755,15 @@ namespace other {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
       filepath project_path = asset_ptr->absolute_path;
-      auto& jobs = handler->get_job_system();
 
-      ref<job> build_project_job = jobs.submit(
-        {
-          .name = std::format("Build .NET project '{}'", project_path.string()),
-          .priority = job::priority::LOW,
-          /// it waits for a process: that holds no worker
-          .thread_affinity = job::affinity::BLOCKING_THREAD,
-        },
-        [path = project_path]() {
-          /// csproj generation is a project-creation concern; the resolver refuses a
-          //  missing root long before this pipeline runs
-          OTHER_ASSERT(std::filesystem::exists(path), "csproj '{}' vanished between resolve and build", path.string());
-          PROFILE_SECTION("load_script_project--dotnet-build");
-          /// a process started from here, no managed build tool: this is not the main thread
-          const int32_t result = project_tool::build_project(path);
-
-          if (result == 0) {
-            CORE_LOG_DEBUG("Successfully built .NET project '{}'", path.string());
-          } else {
-            throw std::runtime_error(std::format("Failed to build .NET project '{}'. Build result code: {}", path.string(), result));
-          }
-        });
+      /// a project that was a root is being built since before the roots were read
+      ref<job> build_project_job = handler->take_early_build(project_path);
+      if (build_project_job == nullptr) {
+        build_project_job = handler->build_script_project(project_path);
+      }
       OTHER_ASSERT(build_project_job != nullptr, "Failed to create job for building .NET project.");
 
-      do {
-        co_await task::yield();
-      } while (!build_project_job->done());
+      co_await task::until_done(build_project_job);
 
       if (build_project_job->get_status() != job::status::COMPLETED) {
         call_pipeline_fn<script_project_pipeline>(pipeline, on_failure, std::format("Loading built assembly for .NET project '{}' was cancelled.", project_path.string()));
@@ -896,7 +869,9 @@ namespace other {
       /// activation instantiates it on the main thread (scene::instantiate_pending_document)
       const std::string extension = asset_ptr->load_path.extension().string();
       if (serialization::is_scene_file_extension(extension)) {
-        serialization::scene_parse_result parsed = serialization::load_scene_document(asset_ptr->absolute_path);
+        /// the resolver read the file whole to find what it names: that reading is this one
+        opt<serialization::scene_parse_result> kept = serialization::take_scene_document(asset_ptr->absolute_path);
+        serialization::scene_parse_result parsed = kept.has_value() ? std::move(*kept) : serialization::load_scene_document(asset_ptr->absolute_path);
         if (!parsed.success()) {
           call_pipeline_fn<scene_pipeline>(pipeline, on_failure, std::format("failed to parse scene document '{}': {}", asset_ptr->load_path.string(), parsed.error));
           co_return;
@@ -1046,9 +1021,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<material_pipeline>(pipeline, on_success);
@@ -1136,9 +1109,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<animation_graph_pipeline>(pipeline, on_success);
@@ -1205,9 +1176,7 @@ namespace other {
         },
         std::array{ make_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<font_pipeline>(pipeline, on_success);

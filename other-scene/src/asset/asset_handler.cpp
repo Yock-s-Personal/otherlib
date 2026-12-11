@@ -4,8 +4,11 @@
 #include "asset/asset_handler.hpp"
 
 #include <filesystem>
+#include <format>
 #include <ranges>
 #include <span>
+#include <stdexcept>
+#include <system_error>
 
 #include "core/fnv.hpp"
 #include "core/logger.hpp"
@@ -13,6 +16,7 @@
 #include "core/subsystem.hpp"
 #include "file/filesystem.hpp"
 #include "file/path_helpers.hpp"
+#include "serialization/scene_serializer.hpp"
 
 #include "gpu_resource/material.hpp"
 #include "gpu_resource/texture_importer.hpp"
@@ -20,6 +24,8 @@
 #include "renderer/renderer_backend.hpp"
 
 #include "scene/scene.hpp"
+
+#include "tools/project_tool.hpp"
 
 #include "asset.hpp"
 #include "asset/pipelines/model_source_pipeline.hpp"
@@ -138,8 +144,54 @@ namespace other {
     /// clean slate: resolve() rebuilds domains and root_ids; pending refresh marks from
     //  a previous project must not leak into the new plan (stable_ids are deterministic)
     needs_refresh.clear();
+    /// reading what the roots name takes a while (a scene's file is read whole), and the
+    ///  build is a process that needs none of it: it runs meanwhile
+    early_builds.clear();
+    for (const filepath& root : roots) {
+      if (asset::get_type_from_extension(root.extension().string()) == asset::SCRIPT_PROJECT) {
+        const filepath project = std::filesystem::absolute(root);
+        early_builds.emplace_back(project, build_script_project(project));
+      }
+    }
+    serialization::drop_kept_scene_documents();
     snapshot = resolver.resolve(roots);
     execute_plan();
+  }
+
+  ref<job> asset_handler::build_script_project(const filepath& project) {
+    return jobs.submit(
+      {
+        .name = std::format("Build .NET project '{}'", project.string()),
+        .priority = job::priority::LOW,
+        /// it waits for a process: that holds no worker
+        .thread_affinity = job::affinity::BLOCKING_THREAD,
+      },
+      [path = project]() {
+        /// csproj generation is a project-creation concern; the resolver refuses a
+        //  missing root long before this pipeline runs
+        OTHER_ASSERT(std::filesystem::exists(path), "csproj '{}' vanished between resolve and build", path.string());
+        PROFILE_SECTION("load_script_project--dotnet-build");
+        /// a process started from here, no managed build tool: this is not the main thread
+        const int32_t result = project_tool::build_project(path);
+
+        if (result == 0) {
+          CORE_LOG_DEBUG("Successfully built .NET project '{}'", path.string());
+        } else {
+          throw std::runtime_error(std::format("Failed to build .NET project '{}'. Build result code: {}", path.string(), result));
+        }
+      });
+  }
+
+  ref<job> asset_handler::take_early_build(const filepath& project) {
+    for (auto begun = early_builds.begin(); begun != early_builds.end(); ++begun) {
+      std::error_code failed;
+      if (std::filesystem::equivalent(begun->first, project, failed)) {
+        ref<job> build = std::move(begun->second);
+        early_builds.erase(begun);
+        return build;
+      }
+    }
+    return nullptr;
   }
 
   void asset_handler::change_roots(std::span<const filepath> roots) {
@@ -150,6 +202,7 @@ namespace other {
       reached_before.push_back(n.stable_id);
     }
 
+    serialization::drop_kept_scene_documents();
     snapshot = resolver.resolve(roots);
     /// as a file that was deleted goes. one that is still loading goes when it has loaded
     for (const natural_t stable : reached_before) {
@@ -166,6 +219,7 @@ namespace other {
 
   void asset_handler::re_resolve(const filepath& changed) {
     PROFILE_SECTION("asset_handler::re_resolve");
+    serialization::drop_kept_scene_documents();
     const resolve_delta delta = resolver.re_resolve(snapshot, changed);
     if (delta.empty()) {
       return;

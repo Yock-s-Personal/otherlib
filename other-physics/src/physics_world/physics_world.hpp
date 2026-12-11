@@ -47,6 +47,10 @@ namespace other {
 
     /// the backend, each step, for a body that is awake: where it is now
     void take_pose(physics_body* body, const glm::mat4& pose);
+    /// take_pose in its two halves, for a backend that poses its bodies over the workers:
+    ///  the first writes the body alone, the second the world's list and is one thread's
+    void pose_body(physics_body* body, const glm::mat4& pose);
+    void keep_moving(physics_body* body);
     /// the bodies whose pose changed in the last steps. one that stopped stays until a
     ///  frame has shown it where it stopped, and release_rested is that frame's last word
     const ostd::vector<physics_body*>& moving_bodies() const { return moving; }

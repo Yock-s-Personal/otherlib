@@ -10,6 +10,12 @@ An arena is a floor and four walls with rigid bodies dropped into it, each drawn
 shape it collides as (the engine's default meshes are the size of the physics shapes of
 the same names). Round it: point lights, sounds, objects a C# behaviour moves, and, in the
 heavy one, objects a Lua behaviour moves, skinned dancers, glass, and a little game UI.
+
+The heavy one has one of everything the renderer draws as well (RENDERING below): a sun, a
+sky from a picture, spot lights, reflection probes, a probe grid, post effects, fog, a post
+volume, a second camera on the screen, and materials and surface shaders of every kind on
+shares of its bodies and rings. The files those name (pictures, materials, shaders, a model,
+a script) are the stress project's own, committed beside the scene; this writes the scene.
 """
 import argparse
 import math
@@ -34,7 +40,7 @@ LIGHT = {
   "glass": "test-project/assets/materials/glass.oass",
   "floor": "test-project/assets/materials/floor.oass",
   "bodies": 288, "layers": 4, "lights": 20, "sounds": 6, "dancers": 0, "ui": False, "scripted_size": 0.8,
-  "csharp": ("TestBehavior", 12), "lua": None,
+  "csharp": ("TestBehavior", 12), "lua": None, "rendering": None, "focus": (0.0, 10.0),
 }
 HEAVY = {
   "out": "tests/harness/stress-project/assets/scenes/stress-arena.oscn",
@@ -42,8 +48,15 @@ HEAVY = {
   "glass": "tests/harness/stress-project/assets/materials/glass.oass",
   "floor": "tests/harness/stress-project/assets/materials/ground.oass",
   "bodies": 5400, "layers": 8, "lights": 100, "sounds": 16, "dancers": 250, "ui": True, "scripted_size": 0.5,
-  "csharp": ("StressSpin", 1200), "lua": ("StressBob", 800),
+  "csharp": ("StressSpin", 1200), "lua": ("StressBob", 800), "rendering": "tests/harness/stress-project/assets", "focus": (0.4, 52.0),
 }
+## one of everything the renderer draws, in the arena whose 'rendering' names the folder
+##  their files are in. of every twelve bodies five have a material of their own kind, and
+##  of every eight rings four have a surface shader
+BODY_MATERIALS = {0: "mapped", 1: "cutout", 2: "tiles", 3: "flat", 4: "tinted"}
+RING_MATERIALS = {0: "wave", 1: "bands", 2: "lens", 3: "graphed"}
+## where the sun is, which the sky's picture was drawn for
+SUN = (-0.45, 0.62, 0.64)
 ## the arena has no more lights than this, whatever its scale, so that its measures can be
 ##  held against the ones before. the engine draws 1,024 (gpu::kMaxLights)
 MOST_LIGHTS = 100
@@ -65,6 +78,28 @@ def fmt(v):
 
 def vec(*vals):
   return "[ " + ", ".join(fmt(float(v)) for v in vals) + " ]"
+
+
+def short(v):
+  """to five places: what a turn or a place on a circle is written as"""
+  return f"{round(float(v), 5):g}"
+
+
+def short_vec(*vals):
+  return "[ " + ", ".join(short(v) for v in vals) + " ]"
+
+
+def unit(v):
+  length = math.sqrt(sum(c * c for c in v))
+  return tuple(c / length for c in v)
+
+
+def turn_to(d):
+  """the turn that sends +z along d, as a scene's file writes it: w, x, y, z"""
+  d = unit(d)
+  q = [1.0 + d[2], -d[1], d[0], 0.0]
+  size = math.sqrt(sum(v * v for v in q))
+  return [v / size for v in q]
 
 
 class Scene:
@@ -95,12 +130,20 @@ class Scene:
     self.out.append("[objects.components.transform.local_basis]")
     self.out.append(BASIS)
 
-  def render(self, model, material, tint=(1, 1, 1, 1)):
+  def render(self, model, material, tint=(1, 1, 1, 1), more=()):
     self.out.append("[objects.components.render]")
     self.out.append(f'model_asset_id = "{model}"')
     self.out.append(f'material_asset_id = "{material}"')
     self.out.append("visible = true")
     self.out.append(f"tint = {vec(*tint)}")
+    self.out += more
+
+  def placed(self, name, pos, scale=(1, 1, 1), tags=None, turn=None):
+    """an object that is not part of the pile: its place is not held against the camera's reach"""
+    self.begin(name, tags=tags)
+    self.out += ["[objects.components.transform]", f"local_position = {short_vec(*pos)}", f"local_scale = {short_vec(*scale)}",
+                 f"local_rotation_quat = {short_vec(*turn)}" if turn else "local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]",
+                 "[objects.components.transform.local_basis]", BASIS]
 
   def body(self, kind, shape):
     """a body as large as its object: the shapes at their defaults are the default meshes' sizes"""
@@ -123,6 +166,70 @@ def ring(count, radius):
   for i in range(count):
     angle = 2.0 * math.pi * i / count
     yield i, radius * math.cos(angle), radius * math.sin(angle)
+
+
+def rendering(scene, assets, half, eye):
+  """one of each thing the renderer draws that is an object of its own"""
+  scene.placed("Sun", (0, 40, 0), tags=["sun"])
+  scene.out += ["[objects.components.direction-light]", "[objects.components.direction-light.light]", f"direction = {short_vec(*unit(SUN))}",
+                "color = [ 1.0, 0.95, 0.86, 1.0 ]", "intensity = 1.2", "casts_shadows = true"]
+
+  scene.placed("Sky", (0, 0, 0))
+  scene.out += ["[objects.components.sky]", "zenith_color = [ 0.1, 0.25, 0.7 ]", "horizon_color = [ 0.75, 0.82, 0.9 ]", "ground_color = [ 0.22, 0.17, 0.12 ]",
+                "sun_size = 3.0", f'texture_asset_id = "{assets}/textures/sky.hdr"', "rotation = 0.0", "intensity = 1.0"]
+
+  ## twelve spot lights round the arena, each turned in and down; every other one casts
+  colors = ((1.0, 0.9, 0.75), (0.6, 0.8, 1.0), (1.0, 0.6, 0.6), (0.7, 1.0, 0.7))
+  for i, x, z in ring(12, 1.0):
+    at = ((half + 5.2) * x, 10.0, (half + 5.2) * z)
+    to = (12.0 * x, 0.0, 12.0 * z)
+    scene.placed(f"Spot{i}", at, turn=turn_to(tuple(t - p for t, p in zip(to, at))))
+    scene.out += ["[objects.components.spot-light]", f"color = {short_vec(*colors[i % 4], 1.0)}", "intensity = 80.0", "range = 34.0", "angle = 40.0",
+                  "inner_angle = 30.0", f"casts_shadows = {'true' if i % 2 == 0 else 'false'}"]
+
+  for i, x in enumerate((-(half + 4.2), half + 4.2)):
+    scene.placed(f"Mirror{i}", (x, 3.0, 0.0))
+    scene.out += ["[objects.components.reflection-probe]", f"box_size = {short_vec(10.0, 8.0, 40.0)}", "fade = 1.0", "intensity = 1.0", "captures = 0"]
+
+  scene.placed("Grid", (0.0, 4.0, 0.0))
+  scene.out += ["[objects.components.probe-grid]", f"size = {short_vec(3.0 * half + 0.6, 8.0, 3.0 * half + 0.6)}", "count_x = 4", "count_y = 2", "count_z = 4",
+                "fade = 1.0", "intensity = 1.0", "captures = 0"]
+
+  scene.placed("Post", (0, 0, 0))
+  scene.out += ["[objects.components.post-effects]", "exposure = 0.6", 'tone_curve = "ACES"', "bloom = 0.6", "bloom_threshold = 1.0", "bloom_spread = 0.5",
+                "contrast = 1.05", "saturation = 1.1", "color_filter = [ 1.0, 0.98, 0.95 ]", "temperature = 0.1", "vignette = 0.3", "vignette_size = 0.5",
+                "grain = 0.05", "auto_exposure = 1.0", "exposure_min = 0.2", "exposure_max = 3.0", "exposure_speed = 2.0", "motion_blur = 0.5",
+                'anti_aliasing = "TEMPORAL"']
+
+  scene.placed("Fog", (0, 0, 0))
+  scene.out += ["[objects.components.fog]", "color = [ 0.62, 0.7, 0.78 ]", "density = 0.006", "start = 10.0", "height = 6.0", "height_falloff = 0.2",
+                "max_cover = 0.8", "sky = 0.5"]
+
+  ## a volume about the main camera, at half weight: its look and its fog are mixed into the scene's
+  scene.placed("Volume", eye)
+  scene.out += ["[objects.components.post-volume]", f"box_size = {short_vec(12.0, 12.0, 12.0)}", "fade = 4.0", "weight = 0.5", "priority = 1",
+                "[objects.components.post-effects]", "exposure = 0.6", 'tone_curve = "ACES"', "bloom = 0.9", "saturation = 0.8", "vignette = 0.5",
+                "auto_exposure = 1.0", "motion_blur = 0.5", 'anti_aliasing = "TEMPORAL"',
+                "[objects.components.fog]", "color = [ 0.5, 0.62, 0.55 ]", "density = 0.012", "start = 10.0", "height = 6.0", "height_falloff = 0.2",
+                "max_cover = 0.8", "sky = 0.5"]
+
+  ## the plan: a second camera straight over the arena, in a corner of the screen, without the dancers
+  over = (0.0, 45.0, 0.0)
+  scene.placed("Plan", over)
+  scene.out += ["[objects.components.camera]", "on_screen = true", "rectangle = [ 0.74, 0.03, 0.24, 0.3 ]", "order = 1", 'clear = "COLOR"',
+                "clear_color = [ 0.3, 0.36, 0.5, 1.0 ]", "draws_layers = 1",
+                "[objects.components.camera.camera]", 'projection = "ORTHOGRAPHIC"', "size = 32.0", f"position = {short_vec(*over)}",
+                f"direction = {short_vec(*unit((0.0, -1.0, -0.05)))}", "euler_angles = [ 0.0, 0.0, 0.0 ]", "world_up = [ 0.0, 1.0, 0.0 ]", "fov = 60.0",
+                "sensitivity = 10.0", "constrain_pitch = true"]
+
+  ## a model that brings its own picture, inside its file
+  for i in range(20):
+    scene.placed(f"OwnPicture{i}", (-19.0 + 2.0 * i, 5.2, half + 1.7), scale=(1.6, 1.6, 1.6))
+    scene.out += ["[objects.components.render]", f'model_asset_id = "{assets}/models/own-picture.gltf"', "visible = true", "tint = [ 1, 1, 1, 1 ]"]
+
+  ## asks for a picture of the screen now and then: the run's picture to look at
+  scene.placed("Capture", (0, 0, 0))
+  scene.script("StressCapture")
 
 
 def arena(made, scale):
@@ -156,6 +263,8 @@ def arena(made, scale):
     glass = made["glass"] is not None and n % 7 == 0
     material = made["glass"] if glass else made["materials"][n % len(made["materials"])]
     tint = (0.4 + 0.6 * rng.random(), 0.4 + 0.6 * rng.random(), 0.4 + 0.6 * rng.random(), 1.0)
+    if made["rendering"] and n % 12 in BODY_MATERIALS:
+      material = f"{made['rendering']}/materials/{BODY_MATERIALS[n % 12]}.oass"
     scene.begin(f"Body{n}")
     scene.transform((x, y, z), scale=(BODY_SIZE, BODY_SIZE, BODY_SIZE))
     scene.render(MESH[mesh], material, tint=(1, 1, 1, 1) if glass else tint)
@@ -200,9 +309,21 @@ def arena(made, scale):
       row, at = n % rows, n // rows
       angle = 2.0 * math.pi * at / math.ceil(scripted / rows)
       radius = outer + row * gap
+      material = made["materials"][n % len(made["materials"])]
+      more = []
+      ## the rings: a shader on half of them, drawn from no farther than they can be
+      ##  seen, and some that cast no shadow or take none
+      if made["rendering"] and mesh == "torus":
+        if n % 8 in RING_MATERIALS:
+          material = f"{made['rendering']}/materials/{RING_MATERIALS[n % 8]}.oass"
+        more.append("hidden_below = 0.004")
+        if n % 5 == 0:
+          more.append("casts_shadows = false")
+        if n % 7 == 0:
+          more.append("receives_shadows = false")
       scene.begin(f"{behavior}{n}")
       scene.transform((radius * math.cos(angle), 1.0, radius * math.sin(angle)), scale=(size, size, size))
-      scene.render(MESH[mesh], made["materials"][n % len(made["materials"])])
+      scene.render(MESH[mesh], material, more=more)
       scene.script(behavior)
     if scripted > 0:
       outer += rows * gap + 0.5
@@ -214,7 +335,8 @@ def arena(made, scale):
     row, column = divmod(n, across)
     scene.begin(f"Dancer{n}")
     scene.transform(((column - (across - 1) / 2.0) * 1.0, 0.0, -outer - 0.5 - row * 0.8))
-    scene.render(DANCER, made["materials"][n % len(made["materials"])])
+    ## on a layer of their own, which the second camera does not draw
+    scene.render(DANCER, made["materials"][n % len(made["materials"])], more=["layers = 2"] if made["rendering"] else ())
     scene.out.append("[objects.components.animation]")
     scene.out.append(f'clip_name = "{DANCER_CLIP}"')
     scene.out.append("playing = true")
@@ -253,9 +375,12 @@ def arena(made, scale):
   scene.transform(eye)
   scene.out += ["[objects.components.camera]", "[objects.components.camera.camera]", f"position = {vec(*eye)}",
                 f"direction = {vec(0, -eye[1] / length, -eye[2] / length)}", "euler_angles = [ 0.0, 0.0, 0.0 ]", "world_up = [ 0.0, 1.0, 0.0 ]",
-                "defocus_angle = 0.0", "focus_dist = 10.0",
+                f"defocus_angle = {made['focus'][0]}", f"focus_dist = {made['focus'][1]}",
                 "fov = 60.0", "sensitivity = 10.0", "constrain_pitch = true",
                 "[objects.components.camera.camera.basis]", "i = [ -1.0, 0.0, 0.0 ]", "j = [ 0.0, 1.0, 0.0 ]", "k = [ 0.0, 0.0, -1.0 ]"]
+
+  if made["rendering"]:
+    rendering(scene, made["rendering"], half, eye)
 
   reach = max(math.dist(eye, place) for place in scene.places)
   if reach > CAMERA_REACH:
@@ -264,7 +389,8 @@ def arena(made, scale):
     raise SystemExit(f"{made['out']}: {scene.next_id - 1} objects, and a scene holds no more than {MOST_OBJECTS}")
   path = os.path.join(REPO_ROOT, made["out"])
   os.makedirs(os.path.dirname(path), exist_ok=True)
-  with open(path, "w", newline="\n") as f:
+  ## line ends as the checkout has them
+  with open(path, "w", newline=os.linesep) as f:
     f.write("\n".join(scene.out) + "\n")
   print(f"wrote {made['out']}: {scene.next_id - 1} objects, {bodies} bodies")
   return scene.next_id - 1, bodies

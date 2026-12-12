@@ -120,4 +120,22 @@ namespace other {
     EXPECT_EQ(screen_rectangle_pixels({ 0.2f, 0.2f, 0.f, -1.f }, { 1000, 1000 }).w, 0);
   }
 
+  TEST_F(camera_tests, a_view_in_a_rectangle_is_drawn_at_the_rectangles_own_size) {
+    const glm::ivec2 window{ 1920, 1080 };
+    /// a picture the window's size: the rectangle's own pixels
+    const glm::ivec4 corner = screen_rectangle_pixels({ 0.74f, 0.03f, 0.24f, 0.3f }, window);
+    EXPECT_EQ(rectangle_window_size(corner, 1.f), glm::ivec2(corner.z, corner.w));
+    EXPECT_EQ(rectangle_window_size({ 0, 0, 1920, 1080 }, 1.f), window);
+    /// a picture a render scale has halved: the window's size the rectangle is drawn for
+    ///  is the one that is scaled to the rectangle again
+    const glm::ivec2 halved = renderer::scaled_size(window, 0.5f);
+    const glm::ivec4 quarter = screen_rectangle_pixels({ 0.5f, 0.f, 0.5f, 0.5f }, halved);
+    const glm::ivec2 own = rectangle_window_size(quarter, 0.5f);
+    EXPECT_EQ(own, glm::ivec2(960, 540));
+    EXPECT_EQ(renderer::scaled_size(own, 0.5f), glm::ivec2(quarter.z, quarter.w));
+    /// never nothing, whatever it is given
+    EXPECT_EQ(rectangle_window_size({ 0, 0, 0, 0 }, 1.f), glm::ivec2(1, 1));
+    EXPECT_EQ(rectangle_window_size({ 0, 0, 10, 10 }, 0.f).x >= 1, true);
+  }
+
 }  // namespace other

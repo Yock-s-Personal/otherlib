@@ -20,7 +20,8 @@ namespace other {
     }
 
     if (pass_type != render_pass::COMPUTE_PASS && (!framebuffer_handle.has_value() || override_fb_clear)) {
-      renderer_ptr->rendering()->api()->set_viewport(0, 0, renderer_ptr->get_window_size().x, renderer_ptr->get_window_size().y);
+      const glm::ivec2 window = renderer_ptr->drawing_window_size();
+      renderer_ptr->rendering()->api()->set_viewport(0, 0, window.x, window.y);
       if (clear) {
         renderer_ptr->rendering()->api()->clear_viewport(clear_color, clear_flags);
       }

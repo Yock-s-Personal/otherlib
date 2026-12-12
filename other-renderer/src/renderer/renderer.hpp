@@ -74,6 +74,10 @@ namespace other {
   /// a screen camera's rectangle in a picture of a size, as a texture has it: x and y from
   ///  its first row, which is the picture's lowest, then width and height. kept inside it
   glm::ivec4 screen_rectangle_pixels(const glm::vec4& rectangle, const glm::ivec2& size);
+  /// the window's size a view in that place of a picture is drawn for: the place's own,
+  ///  made larger by what the render scale made the picture smaller. never under a pixel.
+  ///  from the picture and not the window, which is another size while its edge is dragged
+  glm::ivec2 rectangle_window_size(const glm::ivec4& place, float render_scale);
 
   struct render_data {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
@@ -386,6 +390,12 @@ namespace other {
     float get_render_scale() const { return render_scale; }
     void set_render_scale(float scale);
     glm::ivec2 get_render_size();
+
+    /// the pipeline whose passes are being drawn, said by it while it draws. a pass's
+    ///  number is its graph's own, so a pipeline and its twins all have every number
+    void set_drawing_pipeline(render_pipeline* pl) { drawing_pipeline = pl; }
+    /// the window's size as what is being drawn has it: a twin's is its own
+    glm::ivec2 drawing_window_size();
     static glm::ivec2 scaled_size(const glm::ivec2& window, float scale);
     void clear_cache_window_size() { cached_window_size.reset(); }
     void set_clear_color(const glm::vec4& color);
@@ -479,6 +489,7 @@ namespace other {
     uint32_t most_shadowed_lights = 4;
     bool list_lights = true;
     opt<glm::ivec2> cached_window_size;
+    render_pipeline* drawing_pipeline = nullptr;
     float render_scale = 1.f;
 
     frame_resources current_frame_resources;
@@ -542,7 +553,9 @@ namespace other {
     void partition_draw_calls(render_data& data);
     /// the last render_data::filling given
     natural_t fillings = 0;
-    void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt);
+    /// at: the view is that size and not the window's, and is drawn by each pipeline's
+    ///  twin at it, where it has one
+    void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt, opt<glm::ivec2> at = std::nullopt);
     void render_scene_to_viewports(std::span<viewport> viewports, render_data* data);
     /// with no view: the game's picture is the pipeline's own, which is presented
     void render_game_picture();

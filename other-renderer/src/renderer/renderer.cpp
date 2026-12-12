@@ -1047,7 +1047,14 @@ namespace other {
     return order;
   }
 
+  glm::ivec2 renderer::drawing_window_size() {
+    return drawing_pipeline != nullptr ? drawing_pipeline->get_window_size() : get_window_size();
+  }
+
   render_pipeline* renderer::get_pass_pipeline(natural_t pass_id) const {
+    if (drawing_pipeline != nullptr && drawing_pipeline->has_pass(pass_id)) {
+      return drawing_pipeline;
+    }
     for (const auto& [_, pl] : pipelines) {
       if (!pl->is_valid()) {
         continue;
@@ -1059,7 +1066,7 @@ namespace other {
     return nullptr;
   }
 
-  void renderer::render_current_scene(render_data* data, opt<std::string> break_on) {
+  void renderer::render_current_scene(render_data* data, opt<std::string> break_on, opt<glm::ivec2> at) {
     if (pipeline_ids.empty()) {
       return;
     }
@@ -1076,9 +1083,15 @@ namespace other {
         continue;
       }
 
+      render_pipeline* drawn_by = pl;
+      if (at.has_value()) {
+        if (render_pipeline* twin = pl->twin_at(*at); twin != nullptr) {
+          drawn_by = twin;
+        }
+      }
       rendering()->api()->debug_group_begin(std::format("Render Pipeline: {}", pl->get_name()).c_str());
-      pl->prepare_frame(scene_data);
-      pl->render_frame(this);
+      drawn_by->prepare_frame(scene_data);
+      drawn_by->render_frame(this);
       rendering()->api()->debug_group_end();
 
       if (break_on.has_value() && pl->get_name() == *break_on) {
@@ -1093,6 +1106,11 @@ namespace other {
     const glm::ivec2 first = glm::ivec2(glm::round(from * glm::vec2(size)));
     const glm::ivec2 last = glm::ivec2(glm::round(to * glm::vec2(size)));
     return { first.x, size.y - last.y, last.x - first.x, last.y - first.y };
+  }
+
+  glm::ivec2 rectangle_window_size(const glm::ivec4& place, const float render_scale) {
+    const float scale = std::clamp(render_scale, renderer::kLeastRenderScale, 1.f);
+    return glm::max(glm::ivec2(glm::round(glm::vec2(place.z, place.w) / scale)), glm::ivec2{ 1 });
   }
 
   void renderer::draw_screen_cameras(render_pipeline& drawn_by, const glm::vec2& shape, const uint32_t main_view, const resource_handle& into) {
@@ -1110,8 +1128,7 @@ namespace other {
       if (part.cam == nullptr || place.z <= 0 || place.w <= 0) {
         continue;
       }
-      /// the camera is given its rectangle's shape: the pipeline draws at the window's
-      ///  size, and the copy brings its picture to the rectangle's
+      /// the camera is given its rectangle's shape
       const glm::vec2 seen = glm::max(shape * glm::vec2(place.z, place.w) / glm::vec2(picture_size), glm::vec2{ 1.f });
       part.cam->set_viewport_size(seen);
       part.cam->calculate_matrices(glm::ivec2(seen));
@@ -1126,18 +1143,24 @@ namespace other {
       if (!first) {
         OTHER_STAT_COUNT("draw.views-drawn", 1);
       }
-      render_current_scene(scene_data, drawn_by.get_name());
-
       if (place == glm::ivec4{ 0, 0, picture_size.x, picture_size.y }) {
+        render_current_scene(scene_data, drawn_by.get_name());
         const blit_data src = { .handle = picture, .level = 0, .x = 0, .y = 0, .z = 0 };
         const blit_data dest = { .handle = into, .level = 0, .x = 0, .y = 0, .z = 0 };
         rendering()->api()->blit_texture(src, dest, glm::ivec3(picture_size, depth));
       } else {
+        /// a rectangle of the picture is drawn at its own size, by the pipeline's twin at it
+        const glm::ivec2 own = rectangle_window_size(place, render_scale);
+        render_current_scene(scene_data, drawn_by.get_name(), own);
+        const render_pipeline* const twin = drawn_by.twin_at(own);
+        if (twin != nullptr) {
+          OTHER_STAT_COUNT("draw.views-at-own-size", 1);
+        }
         /// what no camera draws to is black
         if (first) {
           rendering()->api()->clear_texture(into, glm::vec4{ 0.f, 0.f, 0.f, 1.f });
         }
-        rendering()->api()->copy_texture_into(picture, into, place);
+        rendering()->api()->copy_texture_into(twin != nullptr ? twin->get_screen_texture() : picture, into, place);
       }
       first = false;
     }

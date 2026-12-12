@@ -82,9 +82,20 @@ namespace other {
     /// frames_too false: the frame's own data is with the card, the view's alone is sent
     void bind_frame_resources(const render_data& data, bool frames_too = true);
     void render_frame(renderer* renderer_ptr);
+    /// the window's size, or a twin's own
     glm::ivec2 get_window_size() const;
     /// the size of a texture that takes the window's and is not marked unscaled
     glm::ivec2 get_render_size() const;
+
+    /// this pipeline with its window-sized pictures at another size, for a view that is
+    ///  smaller than the window: made the first time it is asked for at a size and kept.
+    ///  its buffers, shaders and fixed-size pictures are this pipeline's own. nullptr where
+    ///  it can not be one: a size that is none, or a window-sized picture that is another's
+    render_pipeline* twin_at(const glm::ivec2& window_size);
+    /// every twin is let go: what they borrowed is about to change
+    void drop_twins();
+    bool is_twin() const { return twin_of != nullptr; }
+    size_t twin_count() const { return twins.size(); }
 
     /// a pass that binds the material tag has the frame's materials, packed against this
     ///  pipeline's layout, and its texture slots bound for each draw; the samplers' uniforms
@@ -221,8 +232,24 @@ namespace other {
     light_shadows light_maps;
     /// a scene with more lights than the shaders are given is told of once, not each frame
     bool told_of_lights_left_out = false;
-    /// the filling of the frame's own data the buffers hold (render_data::filling)
+    /// the filling of the frame's own data the buffers hold (render_data::filling). a
+    ///  twin's buffers are its pipeline's, so it reads and says its pipeline's
     natural_t sent_filling = 0;
+
+    /// the most twins kept: one more lets the one drawn longest ago go
+    static constexpr size_t kMostTwins = 4;
+    struct twin_kept {
+      glm::ivec2 size{ 0 };
+      render_pipeline* twin = nullptr;
+      std::chrono::steady_clock::time_point drawn;
+    };
+    ostd::vector<twin_kept> twins;
+    /// set in a twin: the pipeline it is one of, and the size it takes for the window's
+    render_pipeline* twin_of = nullptr;
+    glm::ivec2 own_window{ 0 };
+    /// the pipeline whose buffers and shaders these are: itself, but for a twin
+    render_pipeline& owner() { return twin_of != nullptr ? *twin_of : *this; }
+    const render_pipeline& owner() const { return twin_of != nullptr ? *twin_of : *this; }
     std::array<culled_draws, kMostLightShadowMaps> culled_lights;
     /// which lights reach each part of this view, as the shading reads them
     light_lists lights_by_cell;

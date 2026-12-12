@@ -68,7 +68,10 @@ namespace other {
     graph->end_pipeline();
 
     build_pass_runtimes();
-    report_unattached_blocks();
+    /// a twin's blocks are its pipeline's, which has said what it found
+    if (!is_twin()) {
+      report_unattached_blocks();
+    }
 
     validate();
 
@@ -84,6 +87,8 @@ namespace other {
 
   void render_pipeline::shutdown_pipeline() {
     PROFILE_SECTION("render_pipeline::shutdown_pipeline");
+    /// before what they borrowed goes
+    drop_twins();
     destroy_resources();
 
     material_pack_cache.clear();
@@ -134,9 +139,9 @@ namespace other {
 
     /// before the lights are sent: each is told which map is its own
     choose_shadowed_lights(*data);
-    const bool frames_too = frame_data_unsent(data->filling, sent_filling);
+    const bool frames_too = frame_data_unsent(data->filling, owner().sent_filling);
     bind_frame_resources(*data, frames_too);
-    sent_filling = data->filling;
+    owner().sent_filling = data->filling;
     if (frames_too) {
       OTHER_STAT_COUNT("draw.frame-sends", 1);
     }
@@ -329,6 +334,10 @@ namespace other {
   }
 
   opt<resource_handle> render_pipeline::surface_twin(const resource_handle& pass_shader, const surface_shader& surface) {
+    /// the pass's shader is its pipeline's, and so is what is built from it
+    if (is_twin()) {
+      return twin_of->surface_twin(pass_shader, surface);
+    }
     surface_twin_entry& entry = surface_twins[{ pass_shader.id, surface.key }];
     if (entry.revision == surface.revision) {
       return entry.twin;
@@ -700,6 +709,14 @@ namespace other {
       return;
     }
 
+    /// the renderer finds a pass's pipeline by the pass's number, which a twin shares
+    ///  with its pipeline: it is told whose passes these are
+    struct drawing_said {
+      renderer* to;
+      ~drawing_said() { to->set_drawing_pipeline(nullptr); }
+    } const said{ renderer_ptr };
+    renderer_ptr->set_drawing_pipeline(this);
+
     const shadow_cascades cascades = sun_cascades(*frame_render_data);
     const glm::ivec2 shadow_size = shadow_map_size();
     glm::vec4 cascade_reaches{ 0.f };
@@ -731,7 +748,7 @@ namespace other {
       constexpr float kWholeTurn = 6.2831853f;
       const float across = static_cast<float>(renderer_ptr->get_resource<texture>(sky).get_size().x);
       const camera* seen = frame_render_data->primary_camera;
-      const float pixel = seen != nullptr ? glm::radians(seen->fov) / static_cast<float>(std::max(renderer_ptr->get_render_size().y, 1)) : 0.f;
+      const float pixel = seen != nullptr ? glm::radians(seen->fov) / static_cast<float>(std::max(get_render_size().y, 1)) : 0.f;
       const float level = pixel > 0.f ? std::max(std::log2(pixel * across / kWholeTurn), 0.f) : 0.f;
       sky_picture = glm::vec4(1.f, frame_render_data->sky_rotation, frame_render_data->sky_intensity, level);
     } else {
@@ -770,7 +787,7 @@ namespace other {
     ///  second view asking for it while the first is still drawn has SMAA, and a view
     ///  not drawn for a while, or at another size, starts from the frame itself
     anti_aliasing aliasing = aliasing_of(frame_render_data->view_post, frame_render_data->game_picture, probe.active);
-    const glm::ivec2 drawn_size = renderer_ptr->get_render_size();
+    const glm::ivec2 drawn_size = get_render_size();
     bool picture_kept = false;
     glm::vec2 shift{ 0.f };
     if (aliasing == anti_aliasing::TEMPORAL) {
@@ -823,7 +840,7 @@ namespace other {
         continue;
       }
       /// the sky's light is as it was made while the sky is the one it was made from
-      if (runtime.sky_light && sky_light_made.has_value() && *sky_light_made == sky_source) {
+      if (runtime.sky_light && owner().sky_light_made.has_value() && *owner().sky_light_made == sky_source) {
         continue;
       }
       /// a probe's face is taken from the picture of a view that is that face, and its
@@ -865,7 +882,8 @@ namespace other {
           const glm::vec4 cell = cascade_cell(iter, cascades.count) * glm::vec4(shadow_size, shadow_size);
           renderer_ptr->rendering()->api()->set_viewport(static_cast<int32_t>(cell.x), static_cast<int32_t>(cell.y), static_cast<int32_t>(cell.z), static_cast<int32_t>(cell.w));
         }
-        if (!set_values.empty() && n.pass->shader_handle.has_value()) {
+        /// set on a pipeline by its name: a twin has its pipeline's
+        if (const auto& set_values = owner().set_values; !set_values.empty() && n.pass->shader_handle.has_value()) {
           if (const auto set_itr = set_values.find(pass->name); set_itr != set_values.end()) {
             apply_uniforms(renderer_ptr->get_resource<shader>(*n.pass->shader_handle), set_itr->second);
           }
@@ -900,7 +918,7 @@ namespace other {
             .set_uniform("OE_sky_picture", sky_picture)
             .set_uniform("OE_sky_light_made", makes_sky_light ? 1.f : 0.f)
             .set_uniform("OE_sky_turn", sky_turn)
-            .set_uniform("OE_window_size", glm::vec2(renderer_ptr->get_render_size()))
+            .set_uniform("OE_window_size", glm::vec2(get_render_size()))
             .set_uniform("OE_time", frame_render_data->shader_time);
         }
 
@@ -979,7 +997,7 @@ namespace other {
     }
     /// said after every pass: more than one may make it, a level of a cube each
     if (made_sky_light) {
-      sky_light_made = sky_source;
+      owner().sky_light_made = sky_source;
     }
     OTHER_STAT_COUNT("draw.sky-lights-made", made_sky_light ? 1 : 0);
   }
@@ -1030,15 +1048,67 @@ namespace other {
 
   glm::ivec2 render_pipeline::get_window_size() const {
     OTHER_ASSERT(renderer_ptr != nullptr, "render_pipeline::get_window_size: no renderer available.");
-    return renderer_ptr->get_window_size();
+    return is_twin() ? own_window : renderer_ptr->get_window_size();
   }
 
   glm::ivec2 render_pipeline::get_render_size() const {
     OTHER_ASSERT(renderer_ptr != nullptr, "render_pipeline::get_render_size: no renderer available.");
-    return renderer_ptr->get_render_size();
+    return is_twin() ? renderer::scaled_size(own_window, renderer_ptr->get_render_scale()) : renderer_ptr->get_render_size();
+  }
+
+  render_pipeline* render_pipeline::twin_at(const glm::ivec2& window_size) {
+    ASSERT_MAIN_THREAD();
+    if (is_twin() || !valid || window_size.x <= 0 || window_size.y <= 0) {
+      return nullptr;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (const auto kept = std::ranges::find(twins, window_size, &twin_kept::size); kept != twins.end()) {
+      kept->drawn = now;
+      return kept->twin;
+    }
+    /// a window-sized picture given from outside is the window's size, whatever a twin's is
+    for (const pipeline_texture_definition& tex_def : definition.textures) {
+      if (tex_def.use_window_size && std::ranges::find(borrowed_textures, FNV(tex_def.name)) != borrowed_textures.end()) {
+        return nullptr;
+      }
+    }
+    PROFILE_SECTION("render_pipeline::twin_at");
+
+    if (twins.size() >= kMostTwins) {
+      const auto oldest = std::ranges::min_element(twins, {}, &twin_kept::drawn);
+      oldest->twin->shutdown_pipeline();
+      arena_allocator<render_pipeline>{}.free(oldest->twin);
+      twins.erase(oldest);
+    }
+
+    render_pipeline* twin = arena_allocator<render_pipeline>{}.allocate(definition);
+    twin->twin_of = this;
+    twin->own_window = window_size;
+    twin->initialize_pipeline(renderer_ptr);
+    if (!twin->valid) {
+      CORE_LOG_ERROR("Pipeline '{}' could not be made at {}x{}: its views of that size are drawn at the window's.", definition.name, window_size.x, window_size.y);
+      twin->shutdown_pipeline();
+      arena_allocator<render_pipeline>{}.free(twin);
+      return nullptr;
+    }
+    /// said by its pipeline, and once is enough
+    twin->told_of_lights_left_out = true;
+    twins.push_back({ .size = window_size, .twin = twin, .drawn = now });
+    CORE_LOG_DEBUG("Pipeline '{}' has a twin at {}x{} ({} kept).", definition.name, window_size.x, window_size.y, twins.size());
+    return twin;
+  }
+
+  void render_pipeline::drop_twins() {
+    for (const twin_kept& kept : twins) {
+      kept.twin->shutdown_pipeline();
+      arena_allocator<render_pipeline>{}.free(kept.twin);
+    }
+    twins.clear();
   }
 
   void render_pipeline::register_texture_resource(const std::string_view name, resource_handle handle) {
+    /// a twin holds what was there
+    drop_twins();
     auto hash = FNV(name);
     auto itr = texture_resources.find(hash);
     if (itr == texture_resources.end()) {
@@ -1052,6 +1122,8 @@ namespace other {
   }
 
   void render_pipeline::register_buffer_resource(const std::string_view name, resource_handle handle) {
+    /// a twin holds what was there
+    drop_twins();
     auto hash = FNV(name);
     auto itr = buffer_resources.find(hash);
     if (itr == buffer_resources.end()) {
@@ -1074,6 +1146,8 @@ namespace other {
   }
 
   void render_pipeline::register_shader_resource(const std::string_view name, resource_handle handle) {
+    /// a twin holds what was there
+    drop_twins();
     auto hash = FNV(name);
     auto itr = shader_handles.find(hash);
     if (itr == shader_handles.end()) {
@@ -1338,9 +1412,12 @@ namespace other {
   void render_pipeline::build_pass_runtimes() {
     PROFILE_SECTION("render_pipeline::build_pass_runtimes");
     pass_runtimes.clear();
-    /// the textures are new ones: the sky's light is made again
+    /// the textures are new ones: the sky's light is made again. a twin's are its
+    ///  pipeline's, with the light in them
     makes_sky_light = false;
-    sky_light_made.reset();
+    if (!is_twin()) {
+      sky_light_made.reset();
+    }
     bool made_probe_capture = false;
     bool made_probe_light = false;
     bool made_grid_light = false;
@@ -1435,7 +1512,15 @@ namespace other {
     PROFILE_SECTION("render_pipeline::create_resources_from_def");
     for (const auto& buf_def : definition.buffers) {
       PROFILE_SECTION("render_pipeline::create_resources_from_def--buffer");
-      resource_handle handle = gpu_buffer::create(get_pipeline_name(buf_def.name), buf_def.type, buf_def.usage);
+      /// a twin's buffers are its pipeline's: the frame's data is in them once
+      resource_handle handle;
+      if (is_twin()) {
+        const opt<resource_handle> its = twin_of->find_buffer_by_name(buf_def.name);
+        OTHER_ASSERT(its.has_value(), "Pipeline '{}' has no buffer '{}' for its twin.", definition.name, buf_def.name);
+        handle = *its;
+      } else {
+        handle = gpu_buffer::create(get_pipeline_name(buf_def.name), buf_def.type, buf_def.usage);
+      }
       natural_t name_hash = FNV(buf_def.name);
 
       auto [itr, inserted] = buffer_resources.insert({
@@ -1446,11 +1531,21 @@ namespace other {
       CORE_LOG_DEBUG("Created buffer resource [{}] with handle {}.", buf_def.name, handle);
     }
 
-    const glm::ivec2 window_size = get_renderer()->get_window_size();
-    const glm::ivec2 render_size = get_renderer()->get_render_size();
+    const glm::ivec2 window_size = get_window_size();
+    const glm::ivec2 render_size = get_render_size();
 
     for (const auto& tex_def : definition.textures) {
       PROFILE_SECTION("render_pipeline::create_resources_from_def--texture");
+      /// and so is every picture that is not the window's size: shadow maps, the sky's
+      ///  light, a probe's cube
+      if (is_twin() && !tex_def.use_window_size) {
+        const opt<resource_handle> its = twin_of->find_texture_by_name(tex_def.name);
+        OTHER_ASSERT(its.has_value(), "Pipeline '{}' has no texture '{}' for its twin.", definition.name, tex_def.name);
+        const natural_t name_hash = FNV(tex_def.name);
+        texture_resources.insert({ name_hash, named_resource{ .name = tex_def.name, .handle = *its, .tag = tex_def.tag } });
+        borrowed_textures.push_back(name_hash);
+        continue;
+      }
       glm::ivec2 size = tex_def.fixed_size;
       if (tex_def.use_window_size) {
         size = glm::max((tex_def.unscaled ? window_size : render_size) / static_cast<int32_t>(tex_def.divide), glm::ivec2(1));
@@ -1513,6 +1608,13 @@ namespace other {
       });
       OTHER_ASSERT(inserted, "Duplicate texture resource name [{}] in pipeline definition.", tex_def.name);
       CORE_LOG_DEBUG("Created texture resource [{}] with handle {}.", tex_def.name, handle);
+    }
+
+    /// with its shaders and its quad
+    if (is_twin()) {
+      shader_handles = twin_of->shader_handles;
+      quad_mesh_handle = twin_of->quad_mesh_handle;
+      return;
     }
 
     for (const auto& shader_def : definition.shaders) {
@@ -1619,6 +1721,8 @@ namespace other {
     }
 
     CORE_LOG_DEBUG("Replacing texture resource [{}] in pipeline '{}' with new handle {}.", name, definition.name, new_handle);
+    /// a twin holds the one that is going
+    drop_twins();
     graph->replace_texture_resource(itr->second.handle, new_handle);
     const bool borrowed = std::ranges::find(borrowed_textures, hash) != borrowed_textures.end();
     if (!borrowed && renderer_ptr->resource_exists(itr->second.handle)) {
@@ -1636,6 +1740,8 @@ namespace other {
     }
 
     CORE_LOG_DEBUG("Replacing buffer resource '{}' in pipeline '{}' with new handle {}.", name, definition.name, new_handle);
+    /// a twin holds the one that is going
+    drop_twins();
     graph->replace_buffer_resource(itr->second.handle, new_handle);
     if (renderer_ptr->resource_exists(itr->second.handle)) {
       renderer_ptr->destroy_resource(itr->second.handle);
@@ -1652,6 +1758,8 @@ namespace other {
     }
 
     CORE_LOG_DEBUG("Replacing shader resource '{}' in pipeline '{}' with new handle {}.", name, definition.name, new_handle);
+    /// a twin holds the one that is going
+    drop_twins();
     graph->replace_pass_shader(itr->second, new_handle);
     /// a buffer keeps the shader of the pass that read it last, and is bound to that one
     ///  when the next frame fills it
@@ -1729,23 +1837,26 @@ namespace other {
 
   void render_pipeline::destroy_resources() {
     PROFILE_SECTION("render_pipeline::destroy_resources");
-    for (const auto& [hash, res] : buffer_resources) {
-      get_renderer()->destroy_resource(res.handle);
-    }
     for (const auto& [hash, res] : texture_resources) {
       if (std::ranges::find(borrowed_textures, hash) == borrowed_textures.end()) {
         get_renderer()->destroy_resource(res.handle);
       }
     }
     borrowed_textures.clear();
-    destroy_surface_twins(0);
-    for (const auto& [name, handle] : shader_handles) {
-      get_renderer()->destroy_resource(handle);
+    /// a twin's own are its window-sized pictures alone
+    if (!is_twin()) {
+      for (const auto& [hash, res] : buffer_resources) {
+        get_renderer()->destroy_resource(res.handle);
+      }
+      destroy_surface_twins(0);
+      for (const auto& [name, handle] : shader_handles) {
+        get_renderer()->destroy_resource(handle);
+      }
+      if (quad_mesh_handle.has_value()) {
+        get_renderer()->destroy_resource(*quad_mesh_handle);
+      }
     }
-    if (quad_mesh_handle.has_value()) {
-      get_renderer()->destroy_resource(*quad_mesh_handle);
-      quad_mesh_handle = std::nullopt;
-    }
+    quad_mesh_handle = std::nullopt;
 
     buffer_resources.clear();
     texture_resources.clear();
@@ -1835,11 +1946,11 @@ namespace other {
     for (const auto& ref : pass_def.outputs) {
       const auto written = std::ranges::find(definition.textures, ref.resource_name, &pipeline_texture_definition::name);
       if (written != definition.textures.end() && written->use_window_size && (written->unscaled || written->divide > 1)) {
-        const glm::ivec2 whole = written->unscaled ? get_renderer()->get_window_size() : get_renderer()->get_render_size();
+        const glm::ivec2 whole = written->unscaled ? get_window_size() : get_render_size();
         return glm::max(whole / static_cast<int32_t>(written->divide), glm::ivec2(1));
       }
     }
-    return get_renderer()->get_render_size();
+    return get_render_size();
   }
 
   bool render_pipeline::is_buffer_resource(const std::string_view name) const {

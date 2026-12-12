@@ -22,6 +22,7 @@
 #include "driver/systems/vm_system.hpp"
 #include "scripting/component_fields.hpp"
 #include "scripting/component_reach.hpp"
+#include "scripting/lua_bindings/lua_value_types.hpp"
 #include "scripting/lua_environment_info.hpp"
 #include "scripting/other_abi.hpp"
 #include "scripting/script_assets.hpp"
@@ -125,6 +126,10 @@ namespace other {
       return whole != 0;
     }
 
+    /// where a state keeps the text 'native_id': made once, and not for every object read.
+    ///  not a constant: the linker may give two constants that are alike one address
+    char native_id_key = 0;
+
     /// the table Lua holds for an object, or the object's id
     bool read_object(lua_State* lua, const int index, natural_t& object) {
       if (lua_isinteger(lua, index) != 0) {
@@ -134,7 +139,12 @@ namespace other {
       if (!lua_istable(lua, index)) {
         return false;
       }
-      lua_pushstring(lua, "native_id");
+      if (lua_rawgetp(lua, LUA_REGISTRYINDEX, &native_id_key) != LUA_TSTRING) {
+        lua_pop(lua, 1);
+        lua_pushstring(lua, "native_id");
+        lua_pushvalue(lua, -1);
+        lua_rawsetp(lua, LUA_REGISTRYINDEX, &native_id_key);
+      }
       lua_rawget(lua, index);
       const bool held = lua_isinteger(lua, -1) != 0;
       if (held) {
@@ -180,21 +190,24 @@ namespace other {
           return true;
         }
 
+        /// a value sol made is read straight; anything else is sol's to say
         case device_value_kind::VEC2: {
-          if (!sol::stack::check<glm::vec2>(lua, index, sol::no_panic)) {
+          const glm::vec2* const held = held_value<glm::vec2>(lua, index);
+          if (held == nullptr && !sol::stack::check<glm::vec2>(lua, index, sol::no_panic)) {
             return false;
           }
-          const glm::vec2& vector = sol::stack::get<glm::vec2&>(lua, index);
+          const glm::vec2& vector = held != nullptr ? *held : sol::stack::get<glm::vec2&>(lua, index);
           value.components[0] = vector.x;
           value.components[1] = vector.y;
           return true;
         }
 
         case device_value_kind::VEC3: {
-          if (!sol::stack::check<glm::vec3>(lua, index, sol::no_panic)) {
+          const glm::vec3* const held = held_value<glm::vec3>(lua, index);
+          if (held == nullptr && !sol::stack::check<glm::vec3>(lua, index, sol::no_panic)) {
             return false;
           }
-          const glm::vec3& vector = sol::stack::get<glm::vec3&>(lua, index);
+          const glm::vec3& vector = held != nullptr ? *held : sol::stack::get<glm::vec3&>(lua, index);
           value.components[0] = vector.x;
           value.components[1] = vector.y;
           value.components[2] = vector.z;
@@ -202,10 +215,11 @@ namespace other {
         }
 
         case device_value_kind::VEC4: {
-          if (!sol::stack::check<glm::vec4>(lua, index, sol::no_panic)) {
+          const glm::vec4* const held = held_value<glm::vec4>(lua, index);
+          if (held == nullptr && !sol::stack::check<glm::vec4>(lua, index, sol::no_panic)) {
             return false;
           }
-          const glm::vec4& vector = sol::stack::get<glm::vec4&>(lua, index);
+          const glm::vec4& vector = held != nullptr ? *held : sol::stack::get<glm::vec4&>(lua, index);
           value.components[0] = vector.x;
           value.components[1] = vector.y;
           value.components[2] = vector.z;
@@ -214,10 +228,11 @@ namespace other {
         }
 
         case device_value_kind::QUAT: {
-          if (!sol::stack::check<glm::quat>(lua, index, sol::no_panic)) {
+          const glm::quat* const held = held_value<glm::quat>(lua, index);
+          if (held == nullptr && !sol::stack::check<glm::quat>(lua, index, sol::no_panic)) {
             return false;
           }
-          const glm::quat& turn = sol::stack::get<glm::quat&>(lua, index);
+          const glm::quat& turn = held != nullptr ? *held : sol::stack::get<glm::quat&>(lua, index);
           value.components[0] = turn.x;
           value.components[1] = turn.y;
           value.components[2] = turn.z;

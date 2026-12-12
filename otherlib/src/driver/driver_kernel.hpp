@@ -76,6 +76,21 @@ namespace other {
       return get_core_system<T>();
     }
 
+    /// the core system of that type, or null when the kernel has none. for what asks many
+    ///  times a frame: the type's number is worked out once, and nothing is cast by name
+    template <typename T>
+    T* find_core_system() const {
+      static const size_t id = typeid(T).hash_code();
+      const auto it = registered_core_systems.find(id);
+      if (it == registered_core_systems.end()) {
+        return nullptr;
+      }
+      driver_system* const system = builtin_systems[static_cast<size_t>(it->second)];
+      /// registered under T's own number, so it is a T
+      OTHER_ASSERT(system == nullptr || typeid(*system) == typeid(T), "The core system kept as a {} is not one.", typeid(T).name());
+      return static_cast<T*>(system);
+    }
+
     template <typename T>
     bool has_core_system() const {
       auto id = typeid(T).hash_code();

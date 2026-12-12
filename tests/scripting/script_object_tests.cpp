@@ -24,6 +24,8 @@
 #include "object/transform.hpp"
 #include "scene/object_transforms.hpp"
 
+#include "scripting/lua_bindings/lua_value_types.hpp"
+
 #include "script_api_tests.hpp"
 
 namespace other {
@@ -491,6 +493,41 @@ namespace other {
     /// what Lua's own files give an object under a row's name stays theirs
     EXPECT_EQ(lua_says("T:Text(debug.getinfo(tip.Name, 'S').what)\nT:Text(debug.getinfo(tip.AddComponent, 'S').what)\nT:Text(debug.getinfo(tip.Forward, 'S').what)"),
               (std::vector<std::string>{ "Lua", "Lua", "C" }));
+  }
+
+  TEST_F(script_object_tests, a_row_reads_a_vector_and_an_object_however_lua_holds_them) {
+    arm_scene at;
+    const glm::vec3 began = object_transforms::world_position(at.s, at.tip);
+    /// a vector made, one an operator gave, and one that is a part of another value, which
+    ///  Lua holds by pointer. the object by its table and by its number
+    ASSERT_EQ(lua_error(std::format("{}tip:Move(Vec3.new(1, 0, 0))\n"
+                                    "t:Move(tip, Vec3.new(0, 1, 0) * 2)\n"
+                                    "local along = Ray.new(Vec3.new(0, 0, 3), Vec3.new(0, 0, 1))\n"
+                                    "t:Move({}, along.origin)",
+                                    kLuaNames, at.tip)),
+              "");
+    const glm::vec3 moved = object_transforms::world_position(at.s, at.tip);
+    EXPECT_NEAR(glm::distance(moved, began + glm::vec3(1.f, 2.f, 3.f)), 0.f, 1e-4f) << text_of(moved);
+
+    /// what is no vector is refused in the row's own words, another kind of value too
+    for (const std::string_view given : { "Quat.new(1, 0, 0, 0)", "Vec2.new(1, 2)", "{ 1, 2, 3 }", "3", "nil" }) {
+      const std::string error = lua_error(std::format("{}tip:Move({})", kLuaNames, given));
+      EXPECT_NE(error.find("takes a vec3 as its by"), std::string::npos) << given << ": " << error;
+    }
+    EXPECT_NE(lua_error(std::format("{}t:Move('tip', Vec3.new(1, 0, 0))", kLuaNames)).find("takes a object as its object"), std::string::npos);
+    EXPECT_NEAR(glm::distance(object_transforms::world_position(at.s, at.tip), moved), 0.f, 1e-6f);
+
+    /// a vector Lua made is read without asking sol what it is; one held by pointer is sol's
+    lua_State* const state = project->state().lua_state();
+    ASSERT_EQ(lua_error("__made = Vec3.new(1, 2, 3)\n__held = Ray.new(Vec3.new(4, 5, 6), Vec3.new(0, 0, 1))\n__part = __held.origin"), "");
+    lua_getglobal(state, "__made");
+    const glm::vec3* const made = held_value<glm::vec3>(state, -1);
+    ASSERT_NE(made, nullptr);
+    EXPECT_EQ(*made, glm::vec3(1.f, 2.f, 3.f));
+    EXPECT_EQ(held_value<glm::quat>(state, -1), nullptr);
+    lua_getglobal(state, "__part");
+    EXPECT_EQ(held_value<glm::vec3>(state, -1), nullptr);
+    lua_pop(state, 2);
   }
 
   TEST_F(script_object_tests, an_object_that_is_not_there_is_refused_and_said_why) {

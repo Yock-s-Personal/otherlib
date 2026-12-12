@@ -175,9 +175,10 @@ namespace other {
     void fixed_update(double delta_time);
     /// a fixed tick in its two halves. the first: what walks and what is pushed, and the
     ///  physics step. the second: the step's poses taken and scripts told of it (contacts,
-    ///  a joint that broke, FixedUpdate). update() leaves a frame's last tick begun and
+    ///  a joint that broke, FixedUpdate). update() leaves a frame's last tick begun, its
+    ///  step running beside the rest of the frame on a thread of its own (beside), and
     ///  ends it at the next frame's start (physics_environment::steps_beside_frame)
-    void begin_fixed_step(double delta_time);
+    void begin_fixed_step(double delta_time, bool beside = false);
     void end_fixed_step();
     bool fixed_step_is_begun() const { return step_begun; }
 

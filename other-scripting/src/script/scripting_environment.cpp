@@ -387,8 +387,27 @@ namespace other {
   }
 
   void scripting_environment::set_object_owner(integer_t id, uint64_t owner) {
-    if (script_object* obj = get_object(id); obj != nullptr) {
-      obj->owner = owner;
+    script_object* obj = get_object(id);
+    if (obj == nullptr || obj->owner == owner) {
+      return;
+    }
+    obj->owner = owner;
+
+    /// a runtime with no object of its own knows a scene object by its id, and gave it to
+    ///  each behaviour when it joined: a scene put back after a play has made the object
+    ///  again, so they join the one it is now. .NET's are told through its own object
+    for (script_object::behavior_handle& handle : obj->behavior_handles) {
+      if (handle.language == behavior_language::DOTNET || handle.instance == nullptr) {
+        continue;
+      }
+      const behavior_runtime* runtime = get_behavior_runtime(handle.language);
+      if (runtime == nullptr || runtime->attach == nullptr) {
+        continue;
+      }
+      uint32_t callbacks = 0;
+      if (!runtime->attach(object_handle(obj, handle.language), handle.instance, handle.type_name.c_str(), &callbacks)) {
+        CORE_LOG_ERROR("The behavior '{}' on '{}' could not be given its object again.", handle.type_name, obj->name);
+      }
     }
   }
 

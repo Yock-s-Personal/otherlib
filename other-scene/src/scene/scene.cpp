@@ -645,7 +645,7 @@ namespace other {
     end_fixed_step();
   }
 
-  void scene::begin_fixed_step(double delta_time) {
+  void scene::begin_fixed_step(double delta_time, bool beside) {
     ASSERT_MAIN_THREAD();
     if (!playing) {
       return;
@@ -661,7 +661,7 @@ namespace other {
       walk_characters(delta_time);         /// what walks goes its step, and its entity with it
       push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
       hear_contacts();
-      storage->physics->begin_step(delta_time);  /// exactly one fixed step
+      storage->physics->begin_step(delta_time, beside);  /// exactly one fixed step
     }
   }
 
@@ -1600,13 +1600,14 @@ namespace other {
       uint32_t steps = 0;
       const bool beside = subsystem<physics_environment>::get()->steps_beside_frame();
       while (fixed_accumulator >= step && steps < most_steps) {
-        begin_fixed_step(step);
         fixed_accumulator -= step;
         ++steps;
-        /// the last one owed is left begun, to run beside the rest of the frame. every
-        ///  other is a full fixed tick here: physics + scripts (§4)
+        /// the last one owed is left begun, its step running beside the rest of the frame.
+        ///  every other is a full fixed tick here: physics + scripts (§4)
         const bool more = fixed_accumulator >= step && steps < most_steps;
-        if (more || !beside) {
+        const bool left = beside && !more;
+        begin_fixed_step(step, left);
+        if (!left) {
           end_fixed_step();
         }
       }

@@ -10,6 +10,7 @@ target_sources(other_physics
 
     src/physics/physics_api.cpp
     src/physics/physics_environment.cpp
+    src/physics/step_thread.cpp
 )
 
 # ABI-sensitive defines matching the prebuilt extern/jolt 5.7.0 binaries; no Jolt header escapes

@@ -44,6 +44,15 @@ function Life:OnDestroy() T:Text('destroy') end
 return Life
 )lua";
 
+    constexpr std::string_view kNamer = R"lua(
+local Namer = Other.Behavior()
+local T = Other:Tell()
+function Namer:OnUpdate(delta)
+  T:Text(string.format('%d %s', self.object:GetId(), tostring(self.object:GetBehavior('Namer') == self)))
+end
+return Namer
+)lua";
+
     constexpr std::string_view kFields = R"lua(
 local Fields = Other.Behavior()
 Fields.speed = 90
@@ -232,6 +241,36 @@ return Faulty
     env->detach_dotnet_behavior(scripts, "Life");
     EXPECT_EQ(tells(), told({ "disable", "destroy" }));
     EXPECT_TRUE(env->get_object(scripts)->behavior_handles.empty());
+  }
+
+  TEST_F(lua_behavior_tests, a_behaviors_object_is_its_scenes_again_when_a_stopped_scene_is_played_again) {
+    write("Namer.lua", kNamer);
+    ASSERT_TRUE(opens());
+    bound_scene at;
+    /// others beside it, so that what is put back is not given the places it had
+    for (int i = 0; i < 8; ++i) {
+      at.s.create_object(std::format("Other{}", i));
+    }
+    const integer_t scripts = put(at.s, "Named", "Namer");
+    const natural_t first = at.s.find_object(std::string_view{ "Named" })->id;
+
+    /// the object it holds is its scene's, and asked for its behaviour gives the behaviour
+    at.s.play();
+    env->call_behaviors(scripts, behavior_callback::UPDATE);
+    EXPECT_EQ(tells(), told({ std::format("{} true", first) }));
+    at.s.stop();
+    tells();
+
+    /// the scene is put back: the object is made again, and its script object is the one it had
+    scene_object* again = at.s.find_object(std::string_view{ "Named" });
+    ASSERT_NE(again, nullptr);
+    ASSERT_EQ(at.s.get_component<script_component>(again)->script_object_id, scripts);
+    EXPECT_NE(again->id, first);
+
+    at.s.play();
+    env->call_behaviors(scripts, behavior_callback::UPDATE);
+    EXPECT_EQ(tells(), told({ std::format("{} true", again->id) }));
+    at.s.stop();
   }
 
   TEST_F(lua_behavior_tests, a_callback_that_fails_switches_its_behavior_off) {

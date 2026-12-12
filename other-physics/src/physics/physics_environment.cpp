@@ -5,7 +5,9 @@
 
 #include <toml++/toml.h>
 
+#include "core/engine_stats.hpp"
 #include "core/fnv.hpp"
+#include "core/profiler.hpp"
 
 #include "physics/backends/box3d_api.hpp"
 #include "physics/backends/jolt_api.hpp"
@@ -35,7 +37,18 @@ namespace other {
     }
   }
 
+  void physics_environment::step_beside(const natural_t world_id, physics_world* world, const double delta_time) {
+    class physics_api* backend = physics_backend.get();
+    OTHER_ASSERT(backend != nullptr, "A physics step was begun with no backend to run it.");
+    stepper.run([backend, world_id, world, delta_time]() -> void {
+      PROFILE_SECTION("physics_environment::step_beside");
+      OTHER_STAT_TIME("physics.step");
+      backend->step_simulation(world_id, world, delta_time);
+    });
+  }
+
   void physics_environment::unload_backend() {
+    stepper.end();
     physics_backend->shutdown();
     physics_backend = nullptr;
   }
@@ -72,6 +85,7 @@ namespace other {
     while (!worlds.empty()) {
       destroy_world(worlds.begin()->first);
     }
+    stepper.end();
     physics_shapes = nullptr;
     physics_bodies = nullptr;
   }

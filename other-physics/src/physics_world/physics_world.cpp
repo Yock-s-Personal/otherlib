@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtx/quaternion.hpp>
 
+#include "core/engine_stats.hpp"
 #include "core/job_system.hpp"
 #include "math/matrix.hpp"
 
@@ -56,7 +57,7 @@ namespace other {
     end_step();
   }
 
-  void physics_world::begin_step(double delta_time) {
+  void physics_world::begin_step(double delta_time, bool beside) {
     PROFILE_SECTION("physics_world::begin_step");
 
     auto* phys_env = subsystem<physics_environment>::get();
@@ -66,6 +67,12 @@ namespace other {
     ++steps;
     step_begun = true;
     begun_step = delta_time;
+    if (beside) {
+      awake_at_begin = physics_api()->awake_body_count(world_id, this);
+      phys_env->step_beside(world_id, this, delta_time);
+      return;
+    }
+    OTHER_STAT_TIME("physics.step");
     physics_api()->step_simulation(world_id, this, delta_time);
   }
 
@@ -286,6 +293,10 @@ namespace other {
   }
 
   size_t physics_world::awake_body_count() const {
+    /// asked every frame, for what is shown of the engine: not worth the wait for a step
+    if (step_begun && subsystem<physics_environment>::get()->step_is_running()) {
+      return awake_at_begin;
+    }
     return physics_api()->awake_body_count(world_id, this);
   }
 

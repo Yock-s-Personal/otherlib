@@ -1,8 +1,13 @@
 /**
  * \file tests/physics/step_beside_frame_tests.cpp
  *  a frame's last fixed step left begun and ended at the next frame's start: what is shown,
- *  what is told and when, against the same scene with every step ended in its own frame
+ *  what is told and when, against the same scene with every step ended in its own frame.
+ *  and the thread it runs on meanwhile: who waits for it, and who does not
  **/
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include "lua/lua_sandbox.hpp"
 #include "physics/physics_environment.hpp"
 #include "physics_world/physics_body.hpp"
@@ -26,6 +31,38 @@ namespace other {
     static double fixed_step() {
       return subsystem<physics_environment>::get()->get_fixed_step();
     }
+
+    /// the thread that steps is given work that does not end until it is let go, a little
+    ///  later and from another thread: whoever waits for the step is then seen to have waited
+    struct held_step {
+      std::atomic<bool> let_go = false;
+      std::atomic<bool> done = false;
+      std::thread letting_go;
+
+      void hold() {
+        subsystem<physics_environment>::get()->stepper.run([this]() -> void {
+          while (!let_go.load()) {
+            std::this_thread::yield();
+          }
+          done.store(true);
+        });
+      }
+
+      void let_go_soon() {
+        letting_go = std::thread([this]() -> void {
+          std::this_thread::sleep_for(std::chrono::milliseconds(40));
+          let_go.store(true);
+        });
+      }
+
+      ~held_step() {
+        let_go.store(true);
+        if (letting_go.joinable()) {
+          letting_go.join();
+        }
+        subsystem<physics_environment>::get()->wait_for_step();
+      }
+    };
 
     static void tick(scene& s, const double dt, const int n = 1) {
       scope<asset_handler> assets = nullptr;
@@ -340,6 +377,131 @@ namespace other {
     EXPECT_EQ(s.fixed_steps_taken(), 3u);
     EXPECT_LT(made.upper_body->body->get_current_position().y, 3.f);
     s.stop();
+  }
+
+  TEST_F(step_beside_frame_tests, a_step_left_begun_is_done_when_it_is_waited_for) {
+    beside(true);
+    auto* physics = subsystem<physics_environment>::get();
+    scene s("Waited");
+    const stack made = make_stack(s);
+    s.play();
+    tick(s, fixed_step(), 2);
+    ASSERT_TRUE(s.fixed_step_is_begun());
+
+    physics->wait_for_step();
+    EXPECT_FALSE(physics->step_is_running());
+    /// done, and its poses still not taken: that is the frame's to do
+    EXPECT_TRUE(s.get_storage().physics->step_is_begun());
+    s.stop();
+    EXPECT_FALSE(physics->step_is_running());
+  }
+
+  TEST_F(step_beside_frame_tests, whoever_reaches_the_backend_waits_for_the_step) {
+    beside(true);
+    auto* physics = subsystem<physics_environment>::get();
+    scene s("Reaches");
+    const stack made = make_stack(s);
+    s.play();
+    physics_world& world = *s.get_storage().physics;
+
+    held_step held;
+    held.hold();
+    ASSERT_TRUE(physics->step_is_running());
+    held.let_go_soon();
+    const raycast_hit hit = world.cast_ray(glm::vec3(0.f, 10.f, 0.f), glm::vec3(0.f, -1.f, 0.f), 50.f);
+    EXPECT_TRUE(held.done.load());
+    EXPECT_FALSE(physics->step_is_running());
+    EXPECT_TRUE(hit.hit);
+    s.stop();
+  }
+
+  TEST_F(step_beside_frame_tests, how_many_are_awake_is_told_without_waiting_for_the_step) {
+    beside(true);
+    auto* physics = subsystem<physics_environment>::get();
+    scene s("Awake");
+    const stack made = make_stack(s);
+    s.play();
+    physics_world& world = *s.get_storage().physics;
+    tick(s, fixed_step(), 2);
+    ASSERT_TRUE(world.step_is_begun());
+    physics->wait_for_step();
+
+    {
+      held_step held;
+      held.hold();
+      ASSERT_TRUE(physics->step_is_running());
+      EXPECT_EQ(world.awake_body_count(), 2u);
+      EXPECT_FALSE(held.done.load());
+      EXPECT_TRUE(physics->step_is_running());
+    }
+    s.stop();
+  }
+
+  TEST_F(step_beside_frame_tests, a_scene_stopped_while_a_step_runs_waits_for_it) {
+    beside(true);
+    auto* physics = subsystem<physics_environment>::get();
+    scene s("StoppedRunning");
+    const stack made = make_stack(s);
+    s.play();
+    tick(s, fixed_step(), 2);
+    ASSERT_TRUE(s.fixed_step_is_begun());
+    physics->wait_for_step();
+
+    held_step held;
+    held.hold();
+    held.let_go_soon();
+    s.stop();
+    EXPECT_TRUE(held.done.load());
+    EXPECT_FALSE(s.fixed_step_is_begun());
+    EXPECT_FALSE(physics->step_is_running());
+  }
+
+  TEST_F(step_beside_frame_tests, a_scene_let_go_while_a_step_runs_waits_for_it) {
+    beside(true);
+    auto* physics = subsystem<physics_environment>::get();
+    held_step held;
+    {
+      scene s("LetGoRunning");
+      const stack made = make_stack(s);
+      s.play();
+      tick(s, fixed_step(), 2);
+      ASSERT_TRUE(s.fixed_step_is_begun());
+      physics->wait_for_step();
+
+      held.hold();
+      held.let_go_soon();
+    }
+    EXPECT_TRUE(held.done.load());
+    EXPECT_FALSE(physics->step_is_running());
+  }
+
+  TEST_F(step_beside_frame_tests, a_push_given_in_a_frame_acts_on_the_next_step_either_way) {
+    constexpr int kSteps = 90;
+    auto run = [](const std::string& name, const bool on) -> glm::mat4 {
+      beside(on);
+      scene s(name);
+      const stack made = make_stack(s);
+      s.play();
+      physics_world& world = *s.get_storage().physics;
+      for (int i = 0; i < kSteps; ++i) {
+        tick(s, fixed_step());
+        /// after the frame's step is begun, as a script's Update is
+        if (i % 10 == 4) {
+          world.add_impulse(made.upper_body->body, glm::vec3(0.4f, 1.5f, 0.f));
+        }
+      }
+      if (on) {
+        tick(s, fixed_step() * 0.25);
+      }
+      const glm::mat4 pose = made.upper_body->body->current_transform;
+      s.stop();
+      return pose;
+    };
+
+    const glm::mat4 whole = run("PushWhole", false);
+    const glm::mat4 later = run("PushLater", true);
+    EXPECT_GT(whole[3].x, 0.3f);  /// the pushes moved it
+    EXPECT_TRUE(whole == later);
   }
 
 }  // namespace other

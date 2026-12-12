@@ -40,7 +40,9 @@ namespace other {
     void step_simulation(double delta_time);
     /// a step in its two halves: the backend's step, and its poses taken. between the two
     ///  the bodies' poses are still those of the step before
-    void begin_step(double delta_time);
+    /// beside: the step runs on the thread that steps and this comes back at once.
+    ///  whatever then reaches the backend waits for it, and end_step is the first to
+    void begin_step(double delta_time, bool beside = false);
     void end_step();
     bool step_is_begun() const { return step_begun; }
 
@@ -151,6 +153,8 @@ namespace other {
     uint64_t steps = 0;
     bool step_begun = false;
     double begun_step = 0.0;
+    /// how many were awake when a step was begun beside the frame: the answer while it runs
+    size_t awake_at_begin = 0;
     ostd::vector<physics_body*> moving;
 
     void forget_moving(physics_body* body);

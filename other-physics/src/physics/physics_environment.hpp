@@ -10,6 +10,7 @@
 
 #include "physics/physics_api.hpp"
 #include "physics/physics_layers.hpp"
+#include "physics/step_thread.hpp"
 #include "physics_world/physics_world.hpp"
 
 namespace other {
@@ -21,7 +22,12 @@ namespace other {
     physics_environment() = default;
     virtual ~physics_environment() = default;
 
-    scope<physics_api>& api() { return physics_backend; }
+    /// a step that runs on the thread that steps has the backend to itself, every world's:
+    ///  its scratch memory and its workers are one. whoever asks for it waits for the step
+    scope<physics_api>& api() {
+      stepper.wait();
+      return physics_backend;
+    }
     bool has_api() const { return physics_backend != nullptr; }
     float get_fixed_step() const { return fixed_step; }
     /// a frame's last step is left to run beside the rest of the frame and is met at the
@@ -29,6 +35,10 @@ namespace other {
     ///  step comes then (physics.step-beside-frame, on as it comes)
     bool steps_beside_frame() const { return step_beside_frame; }
     void set_step_beside_frame(bool beside) { step_beside_frame = beside; }
+    /// a world's step, run on the thread that steps: this comes back at once
+    void step_beside(natural_t world_id, physics_world* world, double delta_time);
+    void wait_for_step() const { stepper.wait(); }
+    bool step_is_running() const { return stepper.running(); }
     const physics_world_config& world_defaults() const { return default_world_config; }
 
     /// the layers the open project names; one, default, while none does
@@ -46,6 +56,9 @@ namespace other {
     void destroy_world(natural_t id);
 
    private:
+#ifdef OTHER_TEST_ENVIRONMENT
+    friend class step_beside_frame_tests;
+#endif
     ostd::map<natural_t, physics_world*> worlds;
     scope<physics_api> physics_backend = nullptr;
 
@@ -54,6 +67,7 @@ namespace other {
 
     float fixed_step = kDefaultFixedStep;
     bool step_beside_frame = true;
+    step_thread stepper;
     physics_world_config default_world_config;
     physics_layers project_layers;
 

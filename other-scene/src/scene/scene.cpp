@@ -1632,7 +1632,7 @@ namespace other {
       auto* scripts = subsystem<scripting_environment>::get();
       const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.update.size(); ++i) {
-        scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE);
+        scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE, &delta_time);
       }
     }
 
@@ -1765,7 +1765,7 @@ namespace other {
     {
       const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.late_update.size(); ++i) {
-        scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE);
+        scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE, &delta_time);
       }
     }
 

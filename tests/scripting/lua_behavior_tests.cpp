@@ -129,6 +129,14 @@ end
 return Faulty
 )lua";
 
+    constexpr std::string_view kStepped = R"lua(
+local Stepped = Other.Behavior()
+local T = Other:Tell()
+function Stepped:OnUpdate(delta) T:Text(string.format('update %.3f', delta)) end
+function Stepped:OnLateUpdate(delta) T:Text(string.format('late %.3f', delta)) end
+return Stepped
+)lua";
+
   }  // namespace
 
   class lua_behavior_tests : public script_api_test {
@@ -285,6 +293,46 @@ return Faulty
     EXPECT_FALSE(handle(scripts).enabled);
     frame(scripts);
     EXPECT_EQ(tells(), told{}) << "it is said once, and not once a frame";
+  }
+
+  TEST_F(lua_behavior_tests, a_callback_that_fails_leaves_the_state_and_the_other_behaviors_as_they_were) {
+    write("Faulty.lua", kFaulty);
+    write("Life.lua", kLife);
+    ASSERT_TRUE(opens());
+    bound_scene at;
+    const integer_t scripts = put(at.s, "Faller", "Faulty");
+    put(at.s, "Faller", "Life");
+    env->set_object_playing(scripts, true);
+    tells();
+
+    /// the engine's own call into Lua leaves nothing on Lua's stack, failed or not
+    const int held = lua_gettop(project->state().lua_state());
+    frame(scripts);
+    EXPECT_EQ(tells(), told({ "start", "fixed number", "update", "update number", "late" }));
+    EXPECT_EQ(lua_gettop(project->state().lua_state()), held);
+    EXPECT_FALSE(handle(scripts, 0).enabled);
+    EXPECT_TRUE(handle(scripts, 1).enabled);
+    frame(scripts);
+    EXPECT_EQ(tells(), told({ "fixed number", "update number", "late" }));
+    EXPECT_EQ(lua_gettop(project->state().lua_state()), held);
+  }
+
+  TEST_F(lua_behavior_tests, an_update_is_told_the_delta_its_caller_gives) {
+    write("Stepped.lua", kStepped);
+    ASSERT_TRUE(opens());
+    bound_scene at;
+    const integer_t scripts = put(at.s, "Stepper", "Stepped");
+    env->set_object_playing(scripts, true);
+    tells();
+
+    /// the scene gives a stage's delta once for all it calls
+    const double delta = 0.125;
+    env->call_behaviors(scripts, behavior_callback::UPDATE, &delta);
+    env->call_behaviors(scripts, behavior_callback::LATE_UPDATE, &delta);
+    EXPECT_EQ(tells(), told({ "update 0.125", "late 0.125" }));
+    /// and a caller that gives none leaves it to be asked for: no frame has gone by here
+    env->call_behaviors(scripts, behavior_callback::UPDATE);
+    EXPECT_EQ(tells(), told({ "update 0.000" }));
   }
 
   TEST_F(lua_behavior_tests, a_field_is_what_its_value_or_the_fields_table_says) {

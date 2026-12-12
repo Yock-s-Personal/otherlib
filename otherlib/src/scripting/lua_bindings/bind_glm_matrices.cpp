@@ -10,6 +10,8 @@
 #include "core/profiler.hpp"
 #include "math/definitions.hpp"
 
+#include "scripting/lua_bindings/lua_value_types.hpp"
+
 namespace other {
 
   void bind_glm_matrix_types(sol::state& lua_state) {
@@ -103,6 +105,10 @@ namespace other {
     mat4_type.set_function("transpose", [](const glm::mat4& self) { return glm::transpose(self); });
     mat4_type.set_function("inverse", [](const glm::mat4& self) { return glm::inverse(self); });
     mat4_type.set_function("determinant", [](const glm::mat4& self) { return glm::determinant(self); });
+
+    without_finalizer<glm::mat2>(lua_state);
+    without_finalizer<glm::mat3>(lua_state);
+    without_finalizer<glm::mat4>(lua_state);
 
     auto* type_db = subsystem<type_database>::get();
     OTHER_ASSERT(type_db != nullptr, "Type database subsystem is not initialized.");

@@ -306,6 +306,61 @@ namespace other {
               (std::vector<std::string>{ "1.0000", "8.0000", "0.2500", "150.0000", "5.0000", "2.5000", "1.5000", "0.5000", "20.0000", "360.0000", "true", "3.1416" }));
   }
 
+  TEST_F(script_maths_api_tests, a_vector_and_a_rotation_are_made_in_lua_from_what_they_always_took) {
+    const glm::quat degrees = quat_from_euler({ 30.f, 40.f, 50.f });
+    const glm::quat between = glm::quat(glm::vec3{ 1.f, 0.f, 0.f }, glm::vec3{ 0.f, 1.f, 0.f });
+    const std::array<float, 4> degrees_parts = { degrees.x, degrees.y, degrees.z, degrees.w };
+    const std::array<float, 4> between_parts = { between.x, between.y, between.z, between.w };
+    const std::array<float, 4> none = { 0.f, 0.f, 0.f, 0.f };
+    const std::array<float, 4> written = { 2.f, 3.f, 4.f, 1.f };
+
+    const std::vector<std::string> wanted = {
+      script_api::as_text(none.data(), 2),
+      script_api::as_text(std::array<float, 2>{ 2.f, 2.f }.data(), 2),
+      script_api::as_text(std::array<float, 2>{ 1.f, 2.f }.data(), 2),
+      text_of(glm::vec3{ 0.f }),
+      text_of(glm::vec3{ 2.f }),
+      text_of(glm::vec3{ 1.f, 2.f, 3.f }),
+      text_of(glm::vec3{ 1.f, 2.f, 3.f }),
+      script_api::as_text(none.data(), 4),
+      script_api::as_text(std::array<float, 4>{ 2.f, 2.f, 2.f, 2.f }.data(), 4),
+      script_api::as_text(std::array<float, 4>{ 1.f, 2.f, 3.f, 4.f }.data(), 4),
+      script_api::as_text(none.data(), 4),
+      script_api::as_text(written.data(), 4),
+      script_api::as_text(written.data(), 4),
+      script_api::as_text(degrees_parts.data(), 4),
+      script_api::as_text(between_parts.data(), 4),
+      script_api::as_text(written.data(), 4),
+    };
+    EXPECT_EQ(lua_tells("local T = Other:Tell()\n"
+                        "T:Vec2(Vec2.new()) T:Vec2(Vec2.new(2)) T:Vec2(Vec2.new(1, 2))\n"
+                        "T:Vec3(Vec3.new()) T:Vec3(Vec3.new(2)) T:Vec3(Vec3.new(1, 2, 3)) T:Vec3(Vec3:new(1, 2, 3))\n"
+                        "T:Vec4(Vec4.new()) T:Vec4(Vec4.new(2)) T:Vec4(Vec4.new(1, 2, 3, 4))\n"
+                        "T:Quat(Quat.new()) T:Quat(Quat.new(1, 2, 3, 4)) T:Quat(Quat.new(1, Vec3.new(2, 3, 4)))\n"
+                        "T:Quat(Quat.new(Vec3.new(30, 40, 50))) T:Quat(Quat.new(Vec3.new(1, 0, 0), Vec3.new(0, 1, 0))) T:Quat(Quat:new(1, 2, 3, 4))\n"),
+              wanted);
+
+    /// what they never took is said, and not made into something
+    EXPECT_NE(lua_error("local v = Vec3.new(1, 2)").find("Vec3.new takes nothing, one number or 3 numbers"), std::string::npos);
+    EXPECT_NE(lua_error("local v = Vec3.new('1')").find("Vec3.new takes"), std::string::npos);
+    EXPECT_NE(lua_error("local v = Vec2.new(Vec2.new())").find("Vec2.new takes"), std::string::npos);
+    EXPECT_NE(lua_error("local v = Vec4.new(1, 2, 3)").find("Vec4.new takes"), std::string::npos);
+    EXPECT_NE(lua_error("local q = Quat.new(1, 2, 3)").find("Quat.new takes"), std::string::npos);
+    EXPECT_NE(lua_error("local q = Quat.new(Vec3.new(), 1)").find("Quat.new takes"), std::string::npos);
+  }
+
+  TEST_F(script_maths_api_tests, a_small_value_held_by_lua_has_no_finalizer) {
+    /// one made by 'new', one an operator gave and one the engine gave: none is kept a
+    ///  collection longer for a destructor that does nothing
+    EXPECT_EQ(lua_tells("local T = Other:Tell()\n"
+                        "local made = { Vec2.new(), Vec3.new(), Vec4.new(), Quat.new(), Vec3.new(1) + Vec3.new(2), Vec3.new(1) * 2, Quat.new() * Quat.new(),\n"
+                        "  Mat4.TRS(Vec3.new(), Quat.new(1, 0, 0, 0), Vec3.new(1)), Plane.new(), Bounds.new(Vec3.new(), Vec3.new(1)), Ray.new(Vec3.new(), Vec3.new(1)) }\n"
+                        "local with = 0\n"
+                        "for _, value in ipairs(made) do if getmetatable(value).__gc ~= nil then with = with + 1 end end\n"
+                        "T:Whole(#made) T:Whole(with)\n"),
+              std::vector<std::string>({ "11", "0" }));
+  }
+
   TEST_F(script_maths_api_tests, the_vector_and_turn_rows_of_math_give_what_the_engines_maths_does) {
     constexpr glm::vec3 a = { 1.f, 2.f, 3.f };
     constexpr glm::vec3 b = { 4.f, 0.5f, 6.f };

@@ -76,8 +76,11 @@ namespace other {
     bool reload(pipeline_definition&& new_def);
     void rebuild();
 
+    /// before each view drawn. the frame's own data goes to the card with the first view
+    ///  of a filling of it, and what is a view's with every one
     void prepare_frame(render_data* data);
-    void bind_frame_resources(const render_data& data);
+    /// frames_too false: the frame's own data is with the card, the view's alone is sent
+    void bind_frame_resources(const render_data& data, bool frames_too = true);
     void render_frame(renderer* renderer_ptr);
     glm::ivec2 get_window_size() const;
     /// the size of a texture that takes the window's and is not marked unscaled
@@ -218,6 +221,8 @@ namespace other {
     light_shadows light_maps;
     /// a scene with more lights than the shaders are given is told of once, not each frame
     bool told_of_lights_left_out = false;
+    /// the filling of the frame's own data the buffers hold (render_data::filling)
+    natural_t sent_filling = 0;
     std::array<culled_draws, kMostLightShadowMaps> culled_lights;
     /// which lights reach each part of this view, as the shading reads them
     light_lists lights_by_cell;

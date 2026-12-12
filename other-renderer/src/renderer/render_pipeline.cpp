@@ -57,6 +57,8 @@ namespace other {
     /// stale packs must not survive a reload - the layout itself may have changed
     material_pack_cache.clear();
     default_material_pack.clear();
+    /// and its buffers are new ones, with nothing in them
+    sent_filling = 0;
 
     create_resources_from_def();
     build_tag_maps();
@@ -132,7 +134,12 @@ namespace other {
 
     /// before the lights are sent: each is told which map is its own
     choose_shadowed_lights(*data);
-    bind_frame_resources(*data);
+    const bool frames_too = frame_data_unsent(data->filling, sent_filling);
+    bind_frame_resources(*data, frames_too);
+    sent_filling = data->filling;
+    if (frames_too) {
+      OTHER_STAT_COUNT("draw.frame-sends", 1);
+    }
   }
 
   void render_pipeline::choose_shadowed_lights(render_data& data) {
@@ -168,7 +175,7 @@ namespace other {
     }
   }
 
-  void render_pipeline::bind_frame_resources(const render_data& data) {
+  void render_pipeline::bind_frame_resources(const render_data& data, const bool frames_too) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("render_pipeline::pump_pipeline_per_frame_bindings");
 
@@ -200,7 +207,9 @@ namespace other {
         /// the frame's materials are packed against this pipeline's own layout: the pipeline
         ///  has the shaders' side of it, which a producer that knows no pipeline has not
         if (bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) {
-          upload_frame_materials(data, handle);
+          if (frames_too) {
+            upload_frame_materials(data, handle);
+          }
           runtime.state.per_frame_handles[i] = handle;
           continue;
         }
@@ -220,7 +229,11 @@ namespace other {
           continue;
         }
 
-        auto binder = reg.find_per_frame(bd.tag);
+        /// a producer the registry does not know says nothing of whose its data is: it is
+        ///  taken as a view's
+        const frame_producer* known = reg.find(bd.tag);
+        per_frame_producer_fn binder = known != nullptr ? known->fill : nullptr;
+        const bool every_view = known == nullptr || known->every_view;
         if (binder == nullptr) {
           auto* resolver = renderer_ptr->get_pass_executor_resolver();
           if (resolver != nullptr) {
@@ -234,7 +247,9 @@ namespace other {
           continue;
         }
 
-        binder(*this, data, handle);
+        if (every_view || frames_too) {
+          binder(*this, data, handle);
+        }
         runtime.state.per_frame_handles[i] = handle;
       }
     }
@@ -1882,7 +1897,7 @@ namespace other {
           ok = !bd.tag.is_none() &&
             ((bd.tag.value() == resource_tag::kMaterialTag && definition.materials.has_value()) || bd.tag.value() == resource_tag::kVisibleTag ||
              bd.tag.value() == resource_tag::kLightListsTag ||
-             reg.find_per_frame(bd.tag) != nullptr || renderer_ptr->frame_binder_resolves(bd.tag));
+             reg.find(bd.tag) != nullptr || renderer_ptr->frame_binder_resolves(bd.tag));
           break;
         default:
           OTHER_ASSERT(false, "Unsupported binding scope {} for pass '{}', binding '{}'", bd.scope, pass_def.name, bd.name);

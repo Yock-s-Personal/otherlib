@@ -78,6 +78,11 @@ namespace other {
   struct render_data {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
 
+    /// which filling of the frame's own data this is (its instances, poses, materials and
+    ///  environment, the same for every view): the renderer's, said as it takes the data. a
+    ///  pipeline sends that data once for a filling. 0: not said, sent for every view
+    natural_t filling = 0;
+
     camera* primary_camera = nullptr;             //< tag = 'main-camera'
     /// the seconds a shader's OE_time has this frame: the scene's own time while it plays,
     ///  which stops with it, and the program's while it is edited
@@ -535,6 +540,8 @@ namespace other {
     render_pipeline* get_pass_pipeline(natural_t pass_id) const;
 
     void partition_draw_calls(render_data& data);
+    /// the last render_data::filling given
+    natural_t fillings = 0;
     void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt);
     void render_scene_to_viewports(std::span<viewport> viewports, render_data* data);
     /// with no view: the game's picture is the pipeline's own, which is presented

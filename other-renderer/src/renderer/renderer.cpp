@@ -798,15 +798,19 @@ namespace other {
     if (materials.empty()) {
       materials.push_back(nullptr);
       material_places.insert({ nullptr, 0 });
+      filling = 0;
     }
     const auto [itr, added] = material_places.insert({ mat, static_cast<int32_t>(materials.size()) });
     if (added) {
       materials.push_back(mat);
+      /// no longer what a pipeline may have sent
+      filling = 0;
     }
     return itr->second;
   }
 
   uint32_t render_data::add_instance(const glm::mat4& model, const material* mat, const glm::vec4& tint, const glm::ivec2& pose) {
+    filling = 0;
     instances.push_back({ .model = model, .tint = tint, .place = glm::ivec4{ pose.x, pose.y, place_of(mat), 0 } });
     return static_cast<uint32_t>(instances.size() - 1);
   }
@@ -819,6 +823,8 @@ namespace other {
 
   void renderer::partition_draw_calls(render_data& data) {
     PROFILE_SECTION("renderer::partition_draw_calls");
+    /// the data is drawn from here on, by every view there is of it
+    data.filling = ++fillings;
     data.opaque_draws.clear();
     data.transparent_draws.clear();
     data.own_light_draws.clear();

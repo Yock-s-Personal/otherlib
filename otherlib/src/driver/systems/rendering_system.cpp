@@ -851,8 +851,10 @@ namespace other {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in register_builtin_resource_tags.");
 
     auto& reg = renderer_ptr->get_binding_registry();
-    reg.register_per_frame(resource_tag(resource_tag::kCameraTag), &detail::upload_camera_buffer_per_frame);
-    reg.register_per_frame(resource_tag(resource_tag::kLightTag), &detail::upload_light_buffer_per_frame);
+    /// a view's own: its camera, and the lights, each told which shadow map the view gives it
+    reg.register_per_view(resource_tag(resource_tag::kCameraTag), &detail::upload_camera_buffer_per_frame);
+    reg.register_per_view(resource_tag(resource_tag::kLightTag), &detail::upload_light_buffer_per_frame);
+    /// the frame's: the same for every camera it is drawn from, and sent once
     reg.register_per_frame(resource_tag(resource_tag::kSimulationEnvironmentTag), &detail::upload_simulation_environment_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kPaletteTag), &detail::upload_palette_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kScreenTag), &detail::no_op_upload_per_frame);

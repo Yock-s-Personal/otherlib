@@ -38,12 +38,19 @@ namespace other {
     void stop_simulation();
 
     void step_simulation(double delta_time);
+    /// a step in its two halves: the backend's step, and its poses taken. between the two
+    ///  the bodies' poses are still those of the step before
+    void begin_step(double delta_time);
+    void end_step();
+    bool step_is_begun() const { return step_begun; }
 
     /// hard-set a body's pose. as the options stand: zero velocities, and not woken
     void teleport_body(physics_body* body, const glm::mat4& world_transform, const teleport_options& how = {});
     /// sweep a kinematic body toward the target pose over one fixed step
     void move_kinematic(physics_body* body, const glm::mat4& world_transform, double step);
-    void interpolate_active_transforms(double alpha);
+    /// a_step_later: between the two steps before the one that is begun, which a frame
+    ///  can be shown from without waiting for it
+    void interpolate_active_transforms(double alpha, bool a_step_later = false);
 
     /// the backend, each step, for a body that is awake: where it is now
     void take_pose(physics_body* body, const glm::mat4& pose);
@@ -142,6 +149,8 @@ namespace other {
     bool every_contact_heard = false;
     uint64_t bodies_made = 0;
     uint64_t steps = 0;
+    bool step_begun = false;
+    double begun_step = 0.0;
     ostd::vector<physics_body*> moving;
 
     void forget_moving(physics_body* body);

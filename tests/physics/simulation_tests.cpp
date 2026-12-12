@@ -199,6 +199,8 @@ namespace other {
   }
 
   TEST_F(physics_simulation_tests, presentation_interpolates_between_steps) {
+    /// the picture of a step ended in its own frame. a step later is step_beside_frame_tests
+    subsystem<physics_environment>::get()->set_step_beside_frame(false);
     scene s("Interp");
     scene_object& obj = s.create_object("faller", glm::vec3(0.f, 10.f, 0.f));
     add_body(s, obj, physics_body::DYNAMIC);

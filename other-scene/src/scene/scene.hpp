@@ -173,6 +173,13 @@ namespace other {
     /// one fixed tick (physics step + script FixedUpdate surfaces)
     /// only ever invoked at the configured fixed step (physics_environment::get_fixed_step, 60 Hz default) by update()'s accumulator
     void fixed_update(double delta_time);
+    /// a fixed tick in its two halves. the first: what walks and what is pushed, and the
+    ///  physics step. the second: the step's poses taken and scripts told of it (contacts,
+    ///  a joint that broke, FixedUpdate). update() leaves a frame's last tick begun and
+    ///  ends it at the next frame's start (physics_environment::steps_beside_frame)
+    void begin_fixed_step(double delta_time);
+    void end_fixed_step();
+    bool fixed_step_is_begun() const { return step_begun; }
 
     /// per frame updates called with variable timestep. each is handed the frame's real
     ///  length, and tells what is the scene's that length by the scene's time scale
@@ -595,6 +602,8 @@ namespace other {
     void destroy_scene_joints();
     void check_joint_breaks(double step);
     void dispatch_joint_break_to(natural_t object_id, float force);
+    /// a begun tick is ended with nobody told: its scene is stopping
+    void drop_begun_step();
 
     ostd::vector<contact_event> step_contacts = {};
     ostd::vector<physics_notice> physics_notices = {};
@@ -606,6 +615,9 @@ namespace other {
 
     double fixed_accumulator = 0.0;
     uint64_t fixed_steps = 0;
+    /// a tick whose second half is still owed, and its length
+    bool step_begun = false;
+    double begun_step = 0.0;
     /// the behaviours and the bodies as they were when the bodies were last told who hears
     uint64_t heard_behaviors_at = ~0ull;
     uint64_t heard_bodies_at = ~0ull;

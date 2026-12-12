@@ -127,6 +127,7 @@ namespace other {
     physics_component& body = faller(s);
     s.play();
     tick(s, fixed_step(), 20);
+    s.end_fixed_step();  /// a frame's last step may be left begun: its pose is asked for now
     const float before = height(body);
 
     ASSERT_TRUE(s.set_time_scale(0.0));
@@ -145,6 +146,7 @@ namespace other {
     s.play();
     ASSERT_TRUE(s.set_time_scale(0.5));
     tick(s, fixed_step(), 20);
+    s.end_fixed_step();  /// a frame's last step may be left begun: its pose is asked for now
     const float before = height(body);
     const double clock = s.time_played();
 

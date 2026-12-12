@@ -45,6 +45,7 @@ namespace other {
     physics_bodies = make_scope<memory_pool<physics_body>>();
     physics_shapes = make_scope<memory_pool<physics_shape>>();
     fixed_step = configuration.get_value<float>("physics.fixed_step", kDefaultFixedStep);
+    step_beside_frame = configuration.get_value<bool>("physics.step-beside-frame", true);
 
     /// per-world creation settings; backends consume what applies to them
     if (configuration.has_path("physics.gravity")) {

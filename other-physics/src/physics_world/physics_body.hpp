@@ -77,6 +77,9 @@ namespace other {
     uint64_t posed_at = 0;  /// the step its pose was last taken while it was awake
     bool at_rest = false;   /// still among them and changing no more: let go once it has been shown
 
+    /// where it was two steps ago: a frame shown a step later is between this and the
+    ///  previous one while no step is running (physics_world::interpolate_active_transforms)
+    glm::mat4 older_transform = glm::mat4(1.0f);
     glm::mat4 previous_transform = glm::mat4(1.0f);
     glm::mat4 current_transform = glm::mat4(1.0f);
     glm::mat4 interpolated_transform = glm::mat4(1.0f);

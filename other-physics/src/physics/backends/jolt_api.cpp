@@ -811,6 +811,7 @@ namespace other {
     }
 
     /// keep the presentation buffer coherent so nothing blends from the stale pose
+    body->older_transform = world_transform;
     body->previous_transform = world_transform;
     body->current_transform = world_transform;
     body->interpolated_transform = world_transform;

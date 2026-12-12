@@ -52,27 +52,47 @@ namespace other {
 
   void physics_world::step_simulation(double delta_time) {
     PROFILE_SECTION("physics_world::step_simulation");
+    begin_step(delta_time);
+    end_step();
+  }
+
+  void physics_world::begin_step(double delta_time) {
+    PROFILE_SECTION("physics_world::begin_step");
 
     auto* phys_env = subsystem<physics_environment>::get();
     OTHER_ASSERT(phys_env != nullptr, "Physics environment is not initialized.");
+    OTHER_ASSERT(!step_begun, "Physics world '{}' began a step before the last one was ended.", name);
 
     ++steps;
+    step_begun = true;
+    begun_step = delta_time;
     physics_api()->step_simulation(world_id, this, delta_time);
-    /// pull the post-step poses into the previous/current buffer, exactly once per step;
+  }
+
+  void physics_world::end_step() {
+    if (!step_begun) {
+      return;
+    }
+    PROFILE_SECTION("physics_world::end_step");
+    step_begun = false;
+
+    /// pull the post-step poses into the buffer of poses, exactly once per step;
     ///  interpolation between the buffered poses is a pure read and can run per frame
-    physics_api()->update_active_transforms(world_id, this, delta_time);
+    physics_api()->update_active_transforms(world_id, this, begun_step);
 
     /// one that was moving and is awake no more has stopped. the step it fell asleep in
-    ///  moved it, so its pose is taken once more, and when two steps agree it is at rest
+    ///  moved it, so its pose is taken once more. it is at rest when every pose a frame
+    ///  may be shown between is the one it stopped at
     for (physics_body* body : moving) {
       if (body->posed_at == steps) {
         continue;
       }
+      body->older_transform = body->previous_transform;
       body->previous_transform = body->current_transform;
       if (body->in_world) {
         body->current_transform = physics_api()->body_pose(world_id, this, body);
       }
-      body->at_rest = body->previous_transform == body->current_transform;
+      body->at_rest = body->older_transform == body->previous_transform && body->previous_transform == body->current_transform;
     }
   }
 
@@ -83,6 +103,7 @@ namespace other {
 
   void physics_world::pose_body(physics_body* body, const glm::mat4& pose) {
     OTHER_ASSERT(body != nullptr, "A pose was given for a body that is not there.");
+    body->older_transform = body->previous_transform;
     body->previous_transform = body->current_transform;
     body->current_transform = pose;
     body->posed_at = steps;
@@ -374,16 +395,20 @@ namespace other {
     physics_api()->move_kinematic(world_id, this, body, world_transform, step);
   }
 
-  void physics_world::interpolate_active_transforms(double alpha) {
+  void physics_world::interpolate_active_transforms(double alpha, bool a_step_later) {
     PROFILE_SECTION("physics_world::interpolate_active_transforms");
+    /// the poses of a step that is begun are not taken yet, so the last two there are lie
+    ///  before it already. with none begun, a step later is the two before the last
+    const bool from_older = a_step_later && !step_begun;
     /// one at rest is shown where it stopped already. each is its own: over the workers
     constexpr static size_t kBodiesAPiece = 256;
-    parallel_for(moving.size(), kBodiesAPiece, [this, alpha](const size_t first, const size_t last, uint32_t) {
+    parallel_for(moving.size(), kBodiesAPiece, [this, alpha, from_older](const size_t first, const size_t last, uint32_t) {
       for (size_t i = first; i < last; ++i) {
         physics_body* body = moving[i];
-        if (body->active) {
-          body->interpolated_transform = interpolate_transform(body->previous_transform, body->current_transform, alpha);
+        if (!body->active) {
+          continue;
         }
+        body->interpolated_transform = from_older ? interpolate_transform(body->older_transform, body->previous_transform, alpha) : interpolate_transform(body->previous_transform, body->current_transform, alpha);
       }
     });
   }
@@ -410,6 +435,7 @@ namespace other {
     live_obj.object->in_world = true;
     resolve_layers(live_obj.object);
 
+    live_obj.object->older_transform = world_transform;
     live_obj.object->previous_transform = world_transform;
     live_obj.object->current_transform = world_transform;
     live_obj.object->interpolated_transform = world_transform;

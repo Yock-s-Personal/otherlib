@@ -446,6 +446,7 @@ namespace other {
       b3Body_SetAwake(body_id, true);
     }
 
+    body->older_transform = world_transform;
     body->previous_transform = world_transform;
     body->current_transform = world_transform;
     body->interpolated_transform = world_transform;

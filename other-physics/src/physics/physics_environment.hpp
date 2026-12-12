@@ -24,6 +24,11 @@ namespace other {
     scope<physics_api>& api() { return physics_backend; }
     bool has_api() const { return physics_backend != nullptr; }
     float get_fixed_step() const { return fixed_step; }
+    /// a frame's last step is left to run beside the rest of the frame and is met at the
+    ///  next frame's start: bodies are shown a step later, and what a script is told of a
+    ///  step comes then (physics.step-beside-frame, on as it comes)
+    bool steps_beside_frame() const { return step_beside_frame; }
+    void set_step_beside_frame(bool beside) { step_beside_frame = beside; }
     const physics_world_config& world_defaults() const { return default_world_config; }
 
     /// the layers the open project names; one, default, while none does
@@ -48,6 +53,7 @@ namespace other {
     scope<memory_pool<physics_shape>> physics_shapes = nullptr;
 
     float fixed_step = kDefaultFixedStep;
+    bool step_beside_frame = true;
     physics_world_config default_world_config;
     physics_layers project_layers;
 

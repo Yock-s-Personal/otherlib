@@ -319,6 +319,7 @@ namespace other {
     }
     PROFILE_SECTION("scene::stop");
 
+    drop_begun_step();
     if (storage->physics != nullptr) {
       destroy_scene_joints();  /// welds go before the restore tears their bodies down
     }
@@ -640,20 +641,56 @@ namespace other {
   }
 
   void scene::fixed_update(double delta_time) {
+    begin_fixed_step(delta_time);
+    end_fixed_step();
+  }
+
+  void scene::begin_fixed_step(double delta_time) {
     ASSERT_MAIN_THREAD();
     if (!playing) {
       return;
     }
-    PROFILE_SECTION("scene::fixed_update");
+    PROFILE_SECTION("scene::begin_fixed_step");
+    OTHER_ASSERT(!step_begun, "scene '{}' began a fixed step before the last one was ended", name);
     ++fixed_steps;
+    step_begun = true;
+    begun_step = delta_time;
+
+    if (storage->physics != nullptr) {
+      OTHER_STAT_TIME("scene.physics");
+      walk_characters(delta_time);         /// what walks goes its step, and its entity with it
+      push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
+      hear_contacts();
+      storage->physics->begin_step(delta_time);  /// exactly one fixed step
+    }
+  }
+
+  void scene::drop_begun_step() {
+    if (!step_begun) {
+      return;
+    }
+    step_begun = false;
+    if (storage->physics != nullptr) {
+      storage->physics->end_step();
+      step_contacts.clear();
+      storage->physics->drain_contacts(step_contacts);
+      step_contacts.clear();
+    }
+  }
+
+  void scene::end_fixed_step() {
+    ASSERT_MAIN_THREAD();
+    if (!step_begun) {
+      return;
+    }
+    PROFILE_SECTION("scene::end_fixed_step");
+    step_begun = false;
+    const double delta_time = begun_step;
 
     if (storage->physics != nullptr) {
       {
         OTHER_STAT_TIME("scene.physics");
-        walk_characters(delta_time);         /// what walks goes its step, and its entity with it
-        push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
-        hear_contacts();
-        storage->physics->step_simulation(delta_time);  /// exactly one fixed step
+        storage->physics->end_step();
         step_contacts.clear();
         storage->physics->drain_contacts(step_contacts);
       }
@@ -723,7 +760,7 @@ namespace other {
 
   void scene::sync_physics_transforms(float alpha) {
     PROFILE_SECTION("scene::sync_physics_transforms");
-    storage->physics->interpolate_active_transforms(alpha);
+    storage->physics->interpolate_active_transforms(alpha, subsystem<physics_environment>::get()->steps_beside_frame());
 
     const scene_object* top = &root_object();
     const glm::mat4 top_world = get_world_transform(top->id);
@@ -1545,6 +1582,9 @@ namespace other {
     // check_synchronization_updates();
 
     if (playing && storage->physics != nullptr) {
+      /// the tick begun last frame ran beside the rest of it: its poses are taken and
+      ///  scripts are told of it before anything is made of this frame
+      end_fixed_step();
       revalidate_physics();  /// live settings/shape edits apply at frame granularity
 
       /// gaffer-on-games accumulator
@@ -1558,10 +1598,17 @@ namespace other {
 
       fixed_accumulator += delta_time;
       uint32_t steps = 0;
+      const bool beside = subsystem<physics_environment>::get()->steps_beside_frame();
       while (fixed_accumulator >= step && steps < most_steps) {
-        fixed_update(step);  /// full fixed tick: physics + scripts (§4)
+        begin_fixed_step(step);
         fixed_accumulator -= step;
         ++steps;
+        /// the last one owed is left begun, to run beside the rest of the frame. every
+        ///  other is a full fixed tick here: physics + scripts (§4)
+        const bool more = fixed_accumulator >= step && steps < most_steps;
+        if (more || !beside) {
+          end_fixed_step();
+        }
       }
 
       if (steps == most_steps && fixed_accumulator >= step) {

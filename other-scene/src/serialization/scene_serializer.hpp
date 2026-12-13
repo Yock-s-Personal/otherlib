@@ -74,6 +74,13 @@ namespace other {
     void note_good_scene_file(const filepath& path, const ostd::vector<std::string>& warnings);
     opt<ostd::vector<std::string>> good_scene_file(const filepath& path);
 
+    /// a scene file is read whole to find what it names, and read again to be laid down:
+    ///  the first reading is kept for the second, which takes it. nothing when none is
+    ///  kept or the file has been written since. what nobody took goes with the drop
+    void keep_scene_document(const filepath& path, scene_parse_result&& parsed);
+    opt<scene_parse_result> take_scene_document(const filepath& path);
+    void drop_kept_scene_documents();
+
     /// every asset reference the document's component payloads carry, as stored (hook script is
     /// separate: scene_document::script); engine-free - this is what manifest parsing rides
     ostd::vector<component_asset_ref> collect_scene_asset_refs(const scene_document& doc);

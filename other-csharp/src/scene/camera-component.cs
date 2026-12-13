@@ -22,10 +22,18 @@ namespace Other
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float> NativeCameraGetFov;
     [NativeFunction("CameraSetFov")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, void> NativeCameraSetFov;
+    [NativeFunction("CameraGetProjection")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, uint*, float*, void> NativeCameraGetProjection;
+    [NativeFunction("CameraSetProjection")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, uint, float, void> NativeCameraSetProjection;
     [NativeFunction("CameraGetClipPlanes")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, float*, void> NativeCameraGetClipPlanes;
     [NativeFunction("CameraSetClipPlanes")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, void> NativeCameraSetClipPlanes;
+    [NativeFunction("CameraGetFocus")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float*, float*, void> NativeCameraGetFocus;
+    [NativeFunction("CameraSetFocus")]
+    internal static unsafe delegate* unmanaged[Cdecl]<UInt64, float, float, void> NativeCameraSetFocus;
     [NativeFunction("CameraSetTarget")]
     internal static unsafe delegate* unmanaged[Cdecl]<UInt64, UInt64, NativeBool32> NativeCameraSetTarget;
     [NativeFunction("CameraTarget")]
@@ -102,6 +110,74 @@ namespace Other
       }
     }
 
+    /// on: a thing is drawn the same size however far it is, as on a map or a plan
+    public bool Orthographic {
+      get
+      {
+        unsafe
+        {
+          uint projection = 0;
+          float size = 0f;
+          NativeCameraGetProjection(ObjectId, &projection, &size);
+          return projection == 1;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          uint projection = 0;
+          float size = 0f;
+          NativeCameraGetProjection(ObjectId, &projection, &size);
+          NativeCameraSetProjection(ObjectId, value ? 1u : 0u, size);
+        }
+      }
+    }
+
+    /// half the height of what it sees while it is orthographic, in the world's units
+    public float Size {
+      get
+      {
+        unsafe
+        {
+          uint projection = 0;
+          float size = 0f;
+          NativeCameraGetProjection(ObjectId, &projection, &size);
+          return size;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          uint projection = 0;
+          float size = 0f;
+          NativeCameraGetProjection(ObjectId, &projection, &size);
+          NativeCameraSetProjection(ObjectId, projection, value);
+        }
+      }
+    }
+
+    /// on: it draws to the screen beside the main camera, into its rectangle. the main
+    ///  camera always does, and one that draws into a texture does not
+    [NativeField("on_screen")]
+    public bool OnScreen { get => GetBool(); set => SetBool(value); }
+    /// where on the screen it draws: x and y from the top left, then width and height,
+    ///  each a share of the screen from 0 to 1
+    [NativeField("rectangle")]
+    public Vec4 Rectangle { get => GetVec4(); set => SetVec4(value); }
+    /// among the cameras of the screen the lower is drawn first, a higher one over it
+    [NativeField("order")]
+    public int Order { get => GetI32(); set => SetI32(value); }
+    /// what its picture has where it draws nothing: Sky = 0, Color = 1
+    [NativeField("clear")]
+    public uint Clear { get => GetU32(); set => SetU32(value); }
+    [NativeField("clear_color")]
+    public Vec4 ClearColor { get => GetVec4(); set => SetVec4(value); }
+    /// the layers it draws, a bit for each as the project names them
+    [NativeField("draws_layers")]
+    public uint DrawsLayers { get => GetU32(); set => SetU32(value); }
+
     public float NearPlane {
       get
       {
@@ -140,6 +216,51 @@ namespace Other
           float near = 0f, far = 0f;
           NativeCameraGetClipPlanes(ObjectId, &near, &far);
           NativeCameraSetClipPlanes(ObjectId, near, value);
+        }
+      }
+    }
+
+    /// its depth of field, in degrees: how wide its lens is seen from the place it is
+    ///  focused on. at 0 everything is sharp
+    public float DefocusAngle {
+      get
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          return angle;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          NativeCameraSetFocus(ObjectId, value, distance);
+        }
+      }
+    }
+
+    /// how far before it a thing is sharp, where it has a defocus angle
+    public float FocusDistance {
+      get
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          return distance;
+        }
+      }
+      set
+      {
+        unsafe
+        {
+          float angle = 0f, distance = 0f;
+          NativeCameraGetFocus(ObjectId, &angle, &distance);
+          NativeCameraSetFocus(ObjectId, angle, value);
         }
       }
     }

@@ -21,7 +21,8 @@ namespace other {
       sol::constructors<point_light()>(),
       "position", &point_light::position,
       "color", &point_light::color,
-      "intensity", &point_light::intensity);
+      "intensity", &point_light::intensity,
+      "range", &point_light::range);
 
     lua_state.new_usertype<direction_light>(
       "__native_directional_light",

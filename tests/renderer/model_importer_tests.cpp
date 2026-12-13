@@ -129,6 +129,65 @@ namespace other {
     /// the uri is captured verbatim; resolving it is the material system's job
     EXPECT_EQ(data.materials[0].name, "textured_mat");
     EXPECT_EQ(data.materials[0].base_color_texture, "../textures/checker4x4.png");
+    /// what a file leaves unsaid
+    EXPECT_TRUE(data.materials[0].occlusion_texture.empty());
+    EXPECT_FLOAT_EQ(data.materials[0].emissive_strength, 1.f);
+    EXPECT_FLOAT_EQ(data.materials[0].normal_strength, 1.f);
+    EXPECT_FLOAT_EQ(data.materials[0].occlusion_strength, 1.f);
+    /// glTF's own word for a material that has none
+    EXPECT_EQ(data.materials[0].alpha, alpha_mode::kOpaque);
+    EXPECT_FALSE(data.materials[0].two_sided);
+    EXPECT_FALSE(data.materials[0].unlit);
+  }
+
+  TEST_F(model_importer_tests, an_image_inside_the_models_file_is_decoded_with_it) {
+    model_import_result result = import(filepath{ "tests/resources/models/embedded-texture.gltf" });
+    ASSERT_TRUE(result.data.has_value()) << result.error;
+
+    /// the material names it by its place among the file's images
+    ASSERT_FALSE(result.data->materials.empty());
+    EXPECT_EQ(result.data->materials[0].base_color_texture, "embedded:0");
+
+    ASSERT_EQ(result.data->embedded_textures.size(), 1u);
+    const texture_importer::texture_data& inside = result.data->embedded_textures[0];
+    ASSERT_TRUE(inside.valid());
+    EXPECT_EQ(inside.width, 2);
+    EXPECT_EQ(inside.height, 2);
+    /// its first row first, as an image's file has it: red, then green
+    ASSERT_EQ(inside.pixels.size(), 16u);
+    EXPECT_EQ(inside.pixels[0], 255);
+    EXPECT_EQ(inside.pixels[1], 0);
+    EXPECT_EQ(inside.pixels[5], 255);
+    EXPECT_EQ(inside.pixels[15], 128);
+
+    /// a model whose images are files of their own carries none
+    model_import_result apart = import(filepath{ "tests/resources/models/textured.gltf" });
+    ASSERT_TRUE(apart.data.has_value()) << apart.error;
+    EXPECT_TRUE(apart.data->embedded_textures.empty());
+  }
+
+  TEST_F(model_importer_tests, every_map_of_a_material_and_how_strong_each_is) {
+    model_import_result result = import(filepath{ "tests/resources/models/material-maps.gltf" });
+    ASSERT_TRUE(result.data.has_value()) << result.error;
+
+    ASSERT_FALSE(result.data->materials.empty());
+    const imported_material& mat = result.data->materials[0];
+    EXPECT_EQ(mat.name, "mapped_mat");
+    EXPECT_EQ(mat.base_color_texture, "../textures/base.png");
+    EXPECT_EQ(mat.metallic_roughness_texture, "../textures/rough-metal.png");
+    EXPECT_EQ(mat.normal_texture, "../textures/normal.png");
+    EXPECT_EQ(mat.occlusion_texture, "../textures/occlusion.png");
+    EXPECT_EQ(mat.emissive_texture, "../textures/emissive.png");
+    EXPECT_FLOAT_EQ(mat.roughness, 0.5f);
+    EXPECT_FLOAT_EQ(mat.metalness, 0.75f);
+    EXPECT_EQ(mat.emissive_color, glm::vec3(1.f, 0.5f, 0.25f));
+    EXPECT_FLOAT_EQ(mat.emissive_strength, 4.f);
+    EXPECT_FLOAT_EQ(mat.normal_strength, 0.5f);
+    EXPECT_FLOAT_EQ(mat.occlusion_strength, 0.25f);
+    EXPECT_EQ(mat.alpha, alpha_mode::kCutout);
+    EXPECT_FLOAT_EQ(mat.alpha_cutoff, 0.3f);
+    EXPECT_TRUE(mat.two_sided);
+    EXPECT_FALSE(mat.unlit);
   }
 
   /// regression: at 138,256 points the list of them asked the arena for more than its
@@ -165,6 +224,9 @@ namespace other {
     EXPECT_EQ(data.indices.size(), kTriangles);
     EXPECT_EQ(data.vertices.size(), size_t{ kTriangles } * 3);
     EXPECT_GT(data.vertices.size() * sizeof(vertex), arena::kLargestBlockRequest);
+    /// held for as long as the model is loaded, so with no room to spare
+    EXPECT_EQ(data.vertices.capacity(), data.vertices.size());
+    EXPECT_EQ(data.indices.capacity(), data.indices.size());
     /// the last triangle is as it was written, with its points where they were written
     const index& last = data.indices.back();
     EXPECT_LT(last.v2, data.vertices.size());

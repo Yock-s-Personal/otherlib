@@ -23,6 +23,7 @@
 #include "driver/systems/scripting_system.hpp"
 #include "render/default_pass_executor_resolver.hpp"
 #include "scripting/game_input.hpp"
+#include "scripting/script_pictures.hpp"
 #include "ui/field_ui.hpp"
 #include "ui/folder_dialog.hpp"
 #include "ui/inspector_widgets.hpp"
@@ -40,6 +41,7 @@ namespace other {
     render_graph::pass_executor make_draw_scene(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene_transparent(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_draw_scene_transparent_summed(const pipeline_pass_definition&, render_pipeline*);
+    render_graph::pass_executor make_draw_scene_own_light(const pipeline_pass_definition&, render_pipeline*);
     render_graph::pass_executor make_fullscreen_quad(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
     render_graph::pass_executor make_window_sized_compute_dispatch(const pipeline_pass_definition& def, render_pipeline* pl);
@@ -61,8 +63,9 @@ namespace other {
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
     void upload_palette_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
-    void upload_model_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
-    void upload_bone_buffer_per_draw(const render_data&, size_t draw_idx, std::span<uint8_t> data);
+    void upload_instance_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
+    void upload_instance_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
+    void upload_palette_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h);
 
     inline void no_op_upload_per_frame(render_pipeline&, const render_data&, resource_handle) {}
 
@@ -71,6 +74,10 @@ namespace other {
   void rendering_system::initialize(driver_kernel* kernel) {
     PROFILE_SECTION("rendering_system::initialize");
     renderer_ptr = make_scope<renderer>(get_driver().configuration());
+    set_render_scale(static_cast<float>(get_driver().get_config_value<double>("rendering.render-scale", 1.0)));
+    watch_shaders = get_driver().get_config_value<bool>("filesystem.watch-assets", false);
+    shader_watch_interval = get_driver().get_config_value<double>("filesystem.watch-interval-ms", 250.0) / 1000.0;
+    renderer_ptr->set_render_scale(wanted_render_scale);
     register_builtin_resource_tags();
     register_builtin_render_executors();
     register_builtin_draw_streams();
@@ -144,6 +151,15 @@ namespace other {
   void rendering_system::tick(driver_kernel* kernel, double dt) {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in rendering system tick.");
     PROFILE_SECTION("rendering_system::tick");
+    if (!watch_shaders) {
+      return;
+    }
+    shader_watch_waited += dt;
+    if (shader_watch_waited < shader_watch_interval) {
+      return;
+    }
+    shader_watch_waited = 0.0;
+    renderer_ptr->reload_changed_shaders();
   }
 
   void rendering_system::shutdown(driver_kernel* kernel) {
@@ -365,12 +381,14 @@ namespace other {
       get_driver().on_begin_frame(data_ptr);
       if (data_ptr != nullptr) {
         draw_camera_targets(*active_scene, *asset_mgr);
+        draw_reflection_probes(*active_scene, *data_ptr);
       }
 
       {
         OTHER_STAT_TIME("draw.views");
         renderer_ptr->render(viewports);
       }
+      script_pictures::frame_drawn(*renderer_ptr, get_driver().get_job_system(), game_picture(), camera_targets);
       get_driver().on_render();
       get_driver().on_debug_render(data_ptr);
 
@@ -395,7 +413,23 @@ namespace other {
     }
   }
 
+  resource_handle rendering_system::game_picture() {
+    /// in views, the first shown that draws the game with its UI; else the one presented
+    for (const viewport& view : viewports) {
+      if (view.game_ui && view.visible && view.cam != nullptr) {
+        return view.texture;
+      }
+    }
+    if (!viewports.empty()) {
+      return {};
+    }
+    const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
+    const render_pipeline* drawn_by = renderer_ptr->get_pipeline(pipeline);
+    return drawn_by != nullptr && drawn_by->is_valid() ? drawn_by->get_screen_texture() : resource_handle{};
+  }
+
   void rendering_system::draw_camera_targets(scene& drawn, asset_handler& assets) {
+    camera_targets.clear();
     const ostd::vector<camera_component*> cameras = drawn.target_cameras();
     if (cameras.empty()) {
       return;
@@ -417,14 +451,69 @@ namespace other {
         held->target_asset_id = 0;
         continue;
       }
+      camera_targets.push_back(texture_asset);
       /// applied this frame, it is the renderer's in a later one
       if (!assets.asset_loaded(texture_asset)) {
         continue;
       }
       const resource_handle texture = subsystem<renderer_backend>::get()->get_texture(assets.get_asset_hash(texture_asset));
-      if (texture.id != 0) {
-        renderer_ptr->render_to_texture(held->camera, pipeline, texture);
+      if (texture.id != 0 && renderer_ptr->render_to_texture(held->camera, pipeline, texture, held->draws_layers, clear_of(*held))) {
+        script_pictures::target_drawn(*renderer_ptr, pipeline, texture_asset, texture, held->camera);
       }
+    }
+  }
+
+  void rendering_system::draw_reflection_probes(const scene& drawn, render_data& data) {
+    const std::string pipeline = get_driver().get_config_value<std::string>("rendering.main-pipeline", "default-instancing");
+    const render_pipeline* drawn_by = renderer_ptr->get_pipeline(pipeline);
+    /// a pipeline written before there were probes makes none, and reads none
+    if (drawn_by == nullptr || !drawn_by->is_valid() || !(drawn_by->makes_probes() || drawn_by->makes_grid())) {
+      return;
+    }
+    PROFILE_SECTION("rendering_system::draw_reflection_probes");
+    probe_slots& slots = renderer_ptr->reflection_probes();
+    probe_grid& grid = renderer_ptr->grid_probes();
+    /// another scene's objects may have the ids and the places this one's had: what was
+    ///  drawn for those is not these probes' light
+    if (probes_scene != &drawn) {
+      probes_scene = &drawn;
+      slots.forget();
+      grid.forget();
+    }
+    const uint64_t loaded = renderer_ptr->rendering()->resources_changed_count();
+    const probe_face face = drawn_by->makes_probes() ? slots.next_face(data.probes, loaded) : probe_face{};
+    data.lit_probes = slots.shaded();
+    grid.update(drawn_by->makes_grid() ? data.grid : std::nullopt, loaded);
+    data.lit_grid = grid.shaded();
+    if (grid.cut_down() && !grid_cut_down_said) {
+      CORE_LOG_WARN("[RENDERING] the scene's probe grid asks for more than the {} probes the pipeline '{}' keeps: it is drawn with fewer cells.", kMostGridProbes, pipeline);
+      grid_cut_down_said = true;
+    }
+    if (slots.left_out() > 0 && !probes_left_out_said) {
+      CORE_LOG_WARN("[RENDERING] the scene has {} reflection probes more than the {} the pipeline '{}' keeps: the last are not used.", slots.left_out(), kMostProbes, pipeline);
+      probes_left_out_said = true;
+    }
+    /// the faces of a probe are taken into one cube whichever kind it is: one that is
+    ///  begun is finished before another kind is begun, and a reflection probe goes first
+    const bool grids_turn = grid.part_drawn() || !face.active;
+    if (!face.active && !grid.next_face().active) {
+      return;
+    }
+    OTHER_STAT_TIME("draw.probes");
+    /// as far as the game's own camera sees, and from nearer than a wall a probe may stand by
+    const float far_plane = data.primary_camera != nullptr ? data.primary_camera->clip.far_plane : 1000.f;
+    if (!grids_turn) {
+      if (renderer_ptr->render_probe_face(face, pipeline, 0.05f, far_plane)) {
+        slots.face_drawn();
+      }
+      return;
+    }
+    for (uint32_t i = 0; i < kGridFacesAFrame; ++i) {
+      const probe_face of_grid = grid.next_face();
+      if (!of_grid.active || !renderer_ptr->render_probe_face(of_grid, pipeline, 0.05f, far_plane)) {
+        break;
+      }
+      grid.face_drawn();
     }
   }
 
@@ -442,6 +531,12 @@ namespace other {
     if (pipelines_window_size.x == 0) {
       pipelines_window_size = size;
     }
+    /// a scale is asked for, not dragged to: nothing to wait for
+    if (render_scale() != renderer_ptr->get_render_scale()) {
+      renderer_ptr->set_render_scale(render_scale());
+      remake_pipelines_at(size);
+      return;
+    }
     if (size == pipelines_window_size) {
       window_size_still_frames = 0;
       return;
@@ -454,7 +549,14 @@ namespace other {
     if (++window_size_still_frames < kStillFrames) {
       return;
     }
+    remake_pipelines_at(size);
+  }
 
+  void rendering_system::set_render_scale(const float scale) {
+    wanted_render_scale = std::clamp(scale, renderer::kLeastRenderScale, 1.f);
+  }
+
+  void rendering_system::remake_pipelines_at(const glm::ivec2& size) {
     PROFILE_SECTION("rendering_system::follow_window_size--remake");
     const auto begun = std::chrono::steady_clock::now();
     renderer_ptr->remake_pipelines();
@@ -471,7 +573,8 @@ namespace other {
     pipelines_window_size = size;
     window_size_still_frames = 0;
     const double taken_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
-    CORE_LOG_INFO("[RENDERING] the window is {}x{} now: the pipelines and {} views were made again at that size in {:.0f} ms", size.x, size.y, viewports.size(), taken_ms);
+    const glm::ivec2 drawn = renderer_ptr->get_render_size();
+    CORE_LOG_INFO("[RENDERING] the window is {}x{} and the scene is drawn at {}x{} now: the pipelines and {} views were made again in {:.0f} ms", size.x, size.y, drawn.x, drawn.y, viewports.size(), taken_ms);
   }
 
   void rendering_system::open_ui_window(const std::string_view name) {
@@ -573,7 +676,7 @@ namespace other {
   void rendering_system::show_open_folder_dialog(file_dialog_callback_fn callback_fn, void* user_data, uint32_t props) {
     /// over the main window, so that it is in front of it and the window waits for it
     renderer_backend* backend = subsystem<renderer_backend>::get();
-    ui::show_folder_dialog(backend != nullptr ? backend->get_main_window() : nullptr, callback_fn, user_data);
+    ui::show_folder_dialog(get_driver().get_job_system(), backend != nullptr ? backend->get_main_window() : nullptr, callback_fn, user_data);
   }
 
   void rendering_system::show_save_file_dialog(file_dialog_callback_fn callback_fn, void* user_data, uint32_t props) {
@@ -718,6 +821,7 @@ namespace other {
       modified |= ui::inspector::property_vec3("Position", pl.position, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_vec4("Color", pl.color, ctx.flags.speed.value_or(0.01));
       modified |= ui::inspector::property_float("Intensity", pl.intensity, ctx.flags.speed.value_or(0.01));
+      modified |= ui::inspector::property_float("Range", pl.range, ctx.flags.speed.value_or(0.01));
 
       ImGui::PopID();
       return modified;
@@ -747,15 +851,18 @@ namespace other {
     OTHER_ASSERT(renderer_ptr != nullptr, "Renderer is not initialized in register_builtin_resource_tags.");
 
     auto& reg = renderer_ptr->get_binding_registry();
-    reg.register_per_frame(resource_tag(resource_tag::kCameraTag), &detail::upload_camera_buffer_per_frame);
-    reg.register_per_frame(resource_tag(resource_tag::kLightTag), &detail::upload_light_buffer_per_frame);
+    /// a view's own: its camera, and the lights, each told which shadow map the view gives it
+    reg.register_per_view(resource_tag(resource_tag::kCameraTag), &detail::upload_camera_buffer_per_frame);
+    reg.register_per_view(resource_tag(resource_tag::kLightTag), &detail::upload_light_buffer_per_frame);
+    /// the frame's: the same for every camera it is drawn from, and sent once
     reg.register_per_frame(resource_tag(resource_tag::kSimulationEnvironmentTag), &detail::upload_simulation_environment_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kPaletteTag), &detail::upload_palette_buffer_per_frame);
     reg.register_per_frame(resource_tag(resource_tag::kScreenTag), &detail::no_op_upload_per_frame);
-    /// no material producer here: material slices pack against the owning pipeline's declared
-    ///  layout inside render_pipeline::bind_draw_resources
-    reg.register_per_draw(resource_tag(resource_tag::kModelTag), &detail::upload_model_buffer_per_draw);
-    reg.register_per_draw(resource_tag(resource_tag::kBoneTag), &detail::upload_bone_buffer_per_draw);
+    /// no material producer here: the frame's materials are packed against the owning
+    ///  pipeline's declared layout, in render_pipeline::upload_frame_materials
+    reg.register_per_frame(resource_tag(resource_tag::kInstanceTag), &detail::upload_instance_buffer_per_frame);
+    reg.register_per_frame(resource_tag(resource_tag::kInstanceBeforeTag), &detail::upload_instance_before_buffer_per_frame);
+    reg.register_per_frame(resource_tag(resource_tag::kPaletteBeforeTag), &detail::upload_palette_before_buffer_per_frame);
   }
 
   void rendering_system::register_builtin_render_executors() {
@@ -766,11 +873,28 @@ namespace other {
     reg.register_executor("draw_scene", &detail::make_draw_scene);
     reg.register_executor("draw_scene_transparent", &detail::make_draw_scene_transparent);
     reg.register_executor("draw_scene_transparent_summed", &detail::make_draw_scene_transparent_summed);
+    reg.register_executor("draw_scene_own_light", &detail::make_draw_scene_own_light);
     reg.register_executor("fullscreen_quad", &detail::make_fullscreen_quad);
     reg.register_executor("compute_dispatch", &detail::make_compute_dispatch);
     reg.register_executor("window_sized_compute_dispatch", &detail::make_window_sized_compute_dispatch);
     reg.register_executor("voxelize", &detail::make_voxelize);
     reg.register_executor("downsample_chain", &detail::make_downsample_chain);
+    /// the bloom's two passes, the bright part of the picture and its smaller levels:
+    ///  the same work under names of their own, so that they are not begun with no bloom
+    reg.register_executor("bloom_source", &detail::make_fullscreen_quad);
+    reg.register_executor("bloom_chain", &detail::make_downsample_chain);
+    /// a camera's depth of field, and an exposure taken from the picture: the same
+    ///  again, not begun for a camera with no lens or a scene that sets its exposure
+    reg.register_executor("depth_of_field", &detail::make_fullscreen_quad);
+    reg.register_executor("auto_exposure", &detail::make_compute_dispatch);
+    /// what moved, spread along its way: the fastest movement about each place, then
+    ///  the blur. neither is begun in a view with no motion blur
+    reg.register_executor("motion_tiles", &detail::make_fullscreen_quad);
+    reg.register_executor("motion_blur", &detail::make_fullscreen_quad);
+    reg.register_executor("smaa_edges", &detail::make_fullscreen_quad);
+    reg.register_executor("smaa_weights", &detail::make_fullscreen_quad);
+    reg.register_executor("temporal_resolve", &detail::make_fullscreen_quad);
+    reg.register_executor("temporal_keep", &detail::make_fullscreen_quad);
     reg.register_executor("debug_overlay", &detail::make_debug_overlay);
     reg.register_executor("debug_overlay_blit", &detail::make_debug_overlay_blit);
     reg.register_executor("debug_overlay_occluded", &detail::make_debug_overlay_occluded);
@@ -785,9 +909,47 @@ namespace other {
     reg.register_idle_check("game_ui", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, false);
     });
+    /// a frame with no solid thing that has a light function: the pass is not begun
+    reg.register_idle_check("draw_scene_own_light", [](const render_data& data) -> bool {
+      return data.own_light_draws.empty();
+    });
     reg.register_idle_check("world_canvases", [](const render_data& data) -> bool {
       return !detail::draws_a_canvas(data, true);
     });
+    reg.register_idle_check("bloom_source", [](const render_data& data) -> bool {
+      return !draws_bloom(data.view_post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("bloom_chain", [](const render_data& data) -> bool {
+      return !draws_bloom(data.view_post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("depth_of_field", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || data.primary_camera->orthographic() || !draws_focus(data.primary_camera->defocus_angle, data.drawing_probe.active);
+    });
+    reg.register_idle_check("auto_exposure", [](const render_data& data) -> bool {
+      return !meters_exposure(data.view_post, data.drawing_probe.active);
+    });
+    reg.register_idle_check("motion_tiles", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || !draws_motion(data.view_post, data.game_picture, data.drawing_probe.active);
+    });
+    reg.register_idle_check("motion_blur", [](const render_data& data) -> bool {
+      return data.primary_camera == nullptr || !draws_motion(data.view_post, data.game_picture, data.drawing_probe.active);
+    });
+    /// the anti-aliasing a view is drawn with: the passes of the others are not begun
+    reg.register_idle_check("smaa_edges", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::SMAA;
+    });
+    reg.register_idle_check("smaa_weights", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::SMAA;
+    });
+    reg.register_idle_check("temporal_resolve", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::TEMPORAL;
+    });
+    reg.register_idle_check("temporal_keep", [](const render_data& data) -> bool {
+      return data.view_aliasing != anti_aliasing::TEMPORAL;
+    });
+    /// what lights a place can be behind the camera: the voxels are filled from everything
+    ///  in their own box
+    reg.register_cull_volume("voxelize", cull_against::LIGHTING_VOLUME);
   }
 
   void rendering_system::register_builtin_draw_streams() {
@@ -947,9 +1109,12 @@ namespace other {
       };
     }
 
-    render_graph::pass_executor make_draw_scene(const pipeline_pass_definition&, render_pipeline*) {
-      return [](pass_context& ctx) {
-        ctx.draw_stream();
+    render_graph::pass_executor make_draw_scene(const pipeline_pass_definition& def, render_pipeline*) {
+      /// a pass that draws for a shadow says so: a wall casts one whichever side the light is
+      const auto told = def.executor.params.find("every_face");
+      const bool every_face = told != def.executor.params.end() && told->second.type() == value_type::INT32 && static_cast<int32_t>(told->second) != 0;
+      return [every_face](pass_context& ctx) {
+        ctx.draw_stream(draw_set::kOpaque, every_face);
       };
     }
 
@@ -982,6 +1147,21 @@ namespace other {
 
         api->set_depth_mask(true);
         api->set_additive_blending(false);
+      };
+    }
+
+    /// the solid things whose material has a light function of its own, drawn again where
+    ///  the geometry pass left them dark: at the depth it wrote, which is not written again
+    render_graph::pass_executor make_draw_scene_own_light(const pipeline_pass_definition&, render_pipeline*) {
+      return [](pass_context& ctx) {
+        auto& api = ctx.get_renderer().rendering()->api();
+        api->set_depth_func(depth_func::DEPTH_LEQUAL);
+        api->set_depth_mask(false);
+
+        ctx.draw_stream(draw_set::kOwnLight);
+
+        api->set_depth_mask(true);
+        api->set_depth_func(depth_func::DEPTH_LESS);
       };
     }
 
@@ -1020,7 +1200,8 @@ namespace other {
       }
       return [g = groups, b = barrier, pass_name = def.name, pl](pass_context& ctx) {
         OTHER_ASSERT(pl != nullptr, "window_sized_compute_dispatch: no render pipeline provided for pass '{}'", pass_name);
-        const glm::ivec2 win = pl->get_window_size();
+        /// what such a pass writes is a texture of the window's size, which the scale makes smaller
+        const glm::ivec2 win = pl->get_render_size();
         const glm::uvec3 local = glm::uvec3(g.x, g.y, g.z);
         const glm::uvec3 groups((win.x + local.x - 1) / local.x, (win.y + local.y - 1) / local.y, 1u);
         ctx.dispatch(groups, b);
@@ -1044,7 +1225,8 @@ namespace other {
         api->set_depth_test(false);
 
         ctx.get_renderer().get_resource<texture>(*vol).bind_image(0, 0, true, 0, texture::format::RGBA16F, WRITE);
-        ctx.draw_stream();
+        /// a face fills its voxels whichever way it is turned
+        ctx.draw_stream(draw_set::kOpaque, true);
 
         api->set_color_mask(true);
         api->set_depth_mask(true);
@@ -1071,9 +1253,13 @@ namespace other {
         auto& r = ctx.get_renderer();
         auto& tex = r.get_resource<texture>(target);
         const uint32_t levels = tex.mip_levels;  // public field; getter optional
+        glm::ivec2 sz = tex.get_size();          // base-level size
+        /// a texture of the window's size has one level when the window is a pixel across
+        if (levels <= 1 && sz.x <= 1 && sz.y <= 1) {
+          return;
+        }
         OTHER_ASSERT(levels > 1, "downsample_chain: target of pass '{}' has <= 1 mip level", pass_name);
 
-        glm::ivec2 sz = tex.get_size();  // base-level size
         const texture::format fmt = tex.get_format();
         for (uint32_t i = 0; i + 1 < levels; ++i) {
           const glm::ivec2 dst = { std::max(1, sz.x >> 1), std::max(1, sz.y >> 1) };
@@ -1083,7 +1269,8 @@ namespace other {
           ctx.dispatch({ (dst.x + gs.x - 1) / gs.x, (dst.y + gs.y - 1) / gs.y, 1u }, shader::compute_barrier_type::SHADER_IMAGE_ACCESS);
           sz = dst;
         }
-        // if later pass samples pyramid, it needs to request TEXTURE_FETCH barrier. image-access alone doesn't order texture fetches.
+        /// what reads the levels next reads them as a texture: image access alone does not order that
+        r.rendering()->api()->memory_barrier(shader::compute_barrier_type::TEXTURE_FETCH);
       };
     }
 
@@ -1219,6 +1406,10 @@ namespace other {
     /// the canvases that are things of the world are drawn in the world's own pass, and
     ///  every other over the finished picture
     bool draws_a_canvas(const render_data& data, bool things_of_the_world) {
+      /// of the game's picture, only the main camera's part has the screen's canvases
+      if (!things_of_the_world && data.game_picture && !data.screen_canvases) {
+        return false;
+      }
       return std::ranges::any_of(data.canvases, [things_of_the_world](const canvas_draw& canvas) -> bool {
         return (canvas.place == canvas_place::IN_WORLD) == things_of_the_world;
       });
@@ -1339,15 +1530,26 @@ namespace other {
       }
 
       auto gpu = d.primary_camera->to_gpu_data();
+      /// the temporal anti-aliasing draws a view shifted by a part of a pixel: everything
+      ///  drawn with this buffer is shifted alike, and what is culled or lit by is not
+      if (d.view_shift != glm::vec2(0.f)) {
+        glm::mat4 shifted{ 1.f };
+        shifted[3][0] = d.view_shift.x * 2.f;
+        shifted[3][1] = d.view_shift.y * 2.f;
+        gpu.projection_matrix = shifted * gpu.projection_matrix;
+      }
       r.upload_buffer(h, &gpu, sizeof(gpu));
     }
 
     void upload_light_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
-      gpu::light_buffer buf{};
-      for (size_t i = 0; i < d.lights.size() && i < gpu::kMaxLights; ++i) {
-        buf.lights[i] = d.lights[i];
+      /// a frame with no light still gives the block a buffer: an upload of nothing is refused
+      static const gpu::light kNoLight{};
+      if (d.lights.empty()) {
+        r.upload_to_handle(h, &kNoLight, sizeof(gpu::light));
+        return;
       }
-      r.upload_to_handle(h, &buf, sizeof(gpu::light_buffer));
+      /// the lights there are, and no more than the shaders are told of
+      r.upload_to_handle(h, d.lights.data(), std::min(d.lights.size(), gpu::kMaxLights) * sizeof(gpu::light));
     }
 
     void upload_simulation_environment_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
@@ -1364,22 +1566,47 @@ namespace other {
       r.upload_to_handle(h, d.palettes.data(), d.palettes.size() * sizeof(glm::mat4));
     }
 
-    void upload_model_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
-      OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
-      OTHER_ASSERT(data.size() == sizeof(gpu::model_matrix_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::model_matrix_buffer));
-
-      const auto& models = d.model_buffers[draw_idx];
-      std::span bytes{ reinterpret_cast<const uint8_t*>(&models), sizeof(gpu::model_matrix_buffer) };
-      std::ranges::copy(bytes, data.begin());
+    void upload_instance_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      /// a frame with nothing drawn still gives the block a buffer: an upload of nothing is refused
+      static const gpu::instance kNothing{};
+      if (d.instances.empty()) {
+        r.upload_to_handle(h, &kNothing, sizeof(gpu::instance));
+        return;
+      }
+      r.upload_to_handle(h, d.instances.data(), d.instances.size() * sizeof(gpu::instance));
     }
 
-    void upload_bone_buffer_per_draw(const render_data& d, size_t draw_idx, std::span<uint8_t> data) {
-      OTHER_ASSERT(draw_idx < d.draw_calls.size(), "Draw index {} out of range for draw calls of size {}", draw_idx, d.draw_calls.size());
-      OTHER_ASSERT(data.size() == sizeof(gpu::bone_range_buffer), "Data span size {} does not match expected size {}", data.size(), sizeof(gpu::bone_range_buffer));
+    void upload_instance_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      /// a frame nothing is blurred in sends one matrix: the block has its buffer and no
+      ///  shader reads it
+      static const glm::mat4 kStill{ 1.f };
+      if (d.instances.empty() || !keeps_motion(d.post, d.volumes)) {
+        r.upload_to_handle(h, &kStill, sizeof(glm::mat4));
+        return;
+      }
+      if (d.instances_before.size() == d.instances.size()) {
+        r.upload_to_handle(h, d.instances_before.data(), d.instances_before.size() * sizeof(glm::mat4));
+        return;
+      }
+      /// an instance with none has not moved
+      ostd::frame_vector<glm::mat4> whole;
+      whole.reserve(d.instances.size());
+      for (size_t at = 0; at < d.instances.size(); ++at) {
+        whole.push_back(at < d.instances_before.size() ? d.instances_before[at] : d.instances[at].model);
+      }
+      r.upload_to_handle(h, whole.data(), whole.size() * sizeof(glm::mat4));
+    }
 
-      const auto& bones = d.bone_buffers[draw_idx];
-      std::span bytes{ reinterpret_cast<const uint8_t*>(&bones), sizeof(gpu::bone_range_buffer) };
-      std::ranges::copy(bytes, data.begin());
+    void upload_palette_before_buffer_per_frame(render_pipeline& r, const render_data& d, resource_handle h) {
+      static const glm::mat4 kNoPose{ 1.f };
+      if (d.palettes.empty() || !keeps_motion(d.post, d.volumes)) {
+        r.upload_to_handle(h, &kNoPose, sizeof(glm::mat4));
+        return;
+      }
+      /// poses with none of the frame before have not moved: this frame's stand for them
+      const bool kept = d.palettes_before.size() == d.palettes.size();
+      const ostd::frame_vector<glm::mat4>& sent = kept ? d.palettes_before : d.palettes;
+      r.upload_to_handle(h, sent.data(), sent.size() * sizeof(glm::mat4));
     }
 
   }  // namespace detail

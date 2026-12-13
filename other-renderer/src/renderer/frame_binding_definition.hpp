@@ -12,8 +12,6 @@ namespace other {
     PER_PIPELINE = 0,   // persistent state, uploaded once on initialization/reload
     PER_FRAME = 1,      // upload once per frame
     PER_PASS = 2,       // upload once per pass, indexed by pass index
-    PER_DRAW_CALL = 3,  // upload once per draw call in a frame, indexed by draw call index
-    PER_INSTANCE = 4,   // upload once per instance in a draw call, indexed by draw call index and instance index
   };
 
   enum class binding_type : uint8_t {
@@ -38,7 +36,7 @@ namespace other {
 
     // for arrays, number of elements in array, for non-arrays should be 1
     uint32_t array_size = 1;
-    uint32_t element_size = 0;  // required for PER_DRAW_CALL/PER_INSTANCE
+    uint32_t element_size = 0;
   };
 
 }  // namespace other

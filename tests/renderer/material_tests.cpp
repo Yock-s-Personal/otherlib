@@ -130,38 +130,65 @@ namespace other {
     EXPECT_FLOAT_EQ(float_at(blob, 28), 1.f);  // roughness stayed default
   }
 
-  TEST_F(material_tests, fold_base_color_tint) {
-    const material_layout layout = standard_layout();
-    ostd::vector<uint8_t> blob(layout.element_size);
-    layout.pack(nullptr, blob);
+  TEST_F(material_tests, how_a_draw_is_set_up_is_read_from_a_materials_parameters) {
+    /// none, and one that says nothing: one-sided, and see-through by its alpha
+    EXPECT_EQ(surface_of(nullptr).alpha, alpha_mode::kAuto);
+    EXPECT_FALSE(surface_of(nullptr).two_sided);
+    material mat;
+    EXPECT_EQ(surface_of(&mat).alpha, alpha_mode::kAuto);
+    EXPECT_FALSE(surface_of(&mat).two_sided);
 
-    layout.fold_base_color_tint(blob, glm::vec4(0.5f, 0.25f, 1.f, 1.f));
-    EXPECT_FLOAT_EQ(float_at(blob, 0), 0.5f);
-    EXPECT_FLOAT_EQ(float_at(blob, 4), 0.25f);
-    EXPECT_FLOAT_EQ(float_at(blob, 8), 1.f);
-    /// non-base_color params never fold
-    EXPECT_FLOAT_EQ(float_at(blob, 28), 1.f);
+    mat.params[FNV("alpha_mode")] = material_value::from(static_cast<int32_t>(alpha_mode::kCutout));
+    mat.params[FNV("two_sided")] = material_value::from(true);
+    EXPECT_EQ(surface_of(&mat).alpha, alpha_mode::kCutout);
+    EXPECT_TRUE(surface_of(&mat).two_sided);
+
+    /// a number that is no mode, and a value of another kind, are as if unsaid
+    mat.params[FNV("alpha_mode")] = material_value::from(static_cast<int32_t>(9));
+    mat.params[FNV("two_sided")] = material_value::from(1.f);
+    EXPECT_EQ(surface_of(&mat).alpha, alpha_mode::kAuto);
+    EXPECT_FALSE(surface_of(&mat).two_sided);
   }
 
   TEST_F(material_tests, default_pipeline_layout_derivation) {
     /// the shipped pipeline is the ABI anchor: its layout must derive the element size the
-    ///  GLSL block was written against (48 std430) and size the per-draw binding from it
+    ///  GLSL block was written against (64 std430)
     register_declaration_readers();
     const pipeline_definition def = read_pipeline_definition_from_file(filepath{ "resources/editor-assets/default-pipeline.oass" });
     ASSERT_TRUE(def.materials.has_value());
-    EXPECT_EQ(def.materials->element_size, 48u);
-    EXPECT_EQ(def.materials->instance_capacity, 100u);
-    ASSERT_EQ(def.materials->texture_slots.size(), 2u);
-    EXPECT_EQ(def.materials->texture_slots[0].unit, 8u);
-    EXPECT_EQ(def.materials->texture_slots[1].unit, 9u);
+    EXPECT_EQ(def.materials->element_size, 64u);
+
+    /// basic-material.glsl has the three strengths in what was the block's padding, and
+    ///  then how a surface's alpha and faces are taken
+    const auto offset_of = [&def](const std::string_view name) -> opt<uint32_t> {
+      const auto param = std::ranges::find(def.materials->params, name, &material_layout::param::name);
+      return param != def.materials->params.end() ? opt<uint32_t>{ param->offset } : std::nullopt;
+    };
+    EXPECT_EQ(offset_of("metalness"), 32u);
+    EXPECT_EQ(offset_of("emissive_strength"), 36u);
+    EXPECT_EQ(offset_of("normal_strength"), 40u);
+    EXPECT_EQ(offset_of("occlusion_strength"), 44u);
+    EXPECT_EQ(offset_of("alpha_cutoff"), 48u);
+    EXPECT_EQ(offset_of("alpha_mode"), 52u);
+    EXPECT_EQ(offset_of("two_sided"), 56u);
+    EXPECT_EQ(offset_of("unlit"), 60u);
+
+    /// the slots a model's importer names, each at a unit of its own above a pass's inputs
+    const std::string_view slots[] = { "base_color", "normal", "emissive", "metallic_roughness", "occlusion" };
+    ASSERT_EQ(def.materials->texture_slots.size(), std::size(slots));
+    for (size_t i = 0; i < std::size(slots); ++i) {
+      EXPECT_EQ(def.materials->texture_slots[i].name, slots[i]);
+      EXPECT_EQ(def.materials->texture_slots[i].unit, 8u + i);
+    }
 
     const auto pass = std::ranges::find(def.passes, "geometry-pass", &pipeline_pass_definition::name);
     ASSERT_NE(pass, def.passes.end());
     const auto binding = std::ranges::find_if(pass->bindings, [](const frame_binding_definition& bd) {
       return bd.tag.value() == resource_tag::kMaterialTag;
     });
+    /// the frame's materials are a list, filled once a frame by the pipeline itself
     ASSERT_NE(binding, pass->bindings.end());
-    EXPECT_EQ(binding->element_size, def.materials->element_size * def.materials->instance_capacity);
+    EXPECT_EQ(binding->scope, binding_scope::PER_FRAME);
   }
 
 }  // namespace other

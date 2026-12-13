@@ -49,12 +49,36 @@ namespace other {
     ostd::map<natural_t, std::string> texture_paths;  //< FNV(slot name) -> as-authored path ("" = none)
     ostd::map<natural_t, std::string> texture_names;  //< FNV(slot name) -> name, kept so the material can be written back
     ostd::map<natural_t, natural_t> texture_hashes;   //< FNV(slot name) -> texture asset path_hash (resolved at load)
+    /// its own shader's file as its own file names it ("" = none), and what the renderer
+    ///  holds that shader under once it is read (0 = none, or one that could not be read)
+    std::string surface_path;
+    natural_t surface_hash = 0;
 
     /// registry identity + revision, stamped by renderer_backend when registered;
     ///  pipeline pack caches key off (key, revision) so reloads repack and reuse never aliases
     natural_t key = 0;
     uint32_t revision = 0;
   };
+
+  /// how much of a surface its alpha covers. k-prefixed because wingdi.h claims OPAQUE
+  /// \note basic-material.glsl has the same numbers, and C#'s AlphaMode the same list
+  enum class alpha_mode : int32_t {
+    kAuto,    //< see-through when its colour's alpha or a tint is under 1: what says nothing has this
+    kOpaque,  //< its picture's alpha is not looked at
+    kCutout,  //< no surface where the alpha is under the cutoff
+    kBlend,   //< always drawn with the see-through things
+  };
+  /// the words a material's file has for them, in the same order
+  constexpr std::string_view kAlphaModeWords[] = { "auto", "opaque", "cutout", "blend" };
+
+  /// what of a material is how its draw is set up, and not a number for its shader alone:
+  ///  read from its parameters "alpha_mode" and "two_sided", whatever a pipeline's layout has
+  struct material_surface {
+    alpha_mode alpha = alpha_mode::kAuto;
+    bool two_sided = false;
+  };
+  /// a material that says nothing, or none at all, is one-sided and kAuto
+  material_surface surface_of(const material* mat);
 
   /// scene_parse_result discipline: files are data, so malformed input is an error result with
   ///  a message plus non-fatal warnings - never an assert
@@ -72,8 +96,8 @@ namespace other {
   ///  is the TOML a material once was, and is refused
   material_parse_result read_material_file(const filepath& path);
 
-  /// the same parameters with the same values, and the same textures by their paths:
-  ///  what a file holds of a material. what it is registered as is not looked at
+  /// the same parameters with the same values, the same textures by their paths and
+  ///  the same shader by its path: what a file holds of a material. what it is registered as is not looked at
   bool same_material_values(const material& a, const material& b);
 
   /// a value as a file writes it. a float always has a point, so that it is read back as

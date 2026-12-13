@@ -217,6 +217,7 @@ namespace other {
     &detail::empty_parser,                    // font
     &detail::parse_scene_manifest,            // prefab: a scene's document, and reaches what one reaches
     &detail::parse_animation_graph_manifest,  // animation-graph
+    &detail::empty_parser,                    // surface-graph
     &detail::empty_parser                     // empty
   };
 
@@ -237,6 +238,7 @@ namespace other {
     nullptr,                                // font
     nullptr,                                // prefab
     nullptr,                                // animation-graph
+    nullptr,                                // surface-graph
     nullptr                                 // empty
   };
 
@@ -257,6 +259,7 @@ namespace other {
     nullptr,                                // font
     nullptr,                                // prefab
     nullptr,                                // animation-graph
+    nullptr,                                // surface-graph
     nullptr                                 // empty
   };
 
@@ -732,6 +735,8 @@ namespace other {
           CORE_LOG_WARN("failed to resolve declared asset: {}", ref.path);
         }
       }
+      /// the scene's own load comes next as a rule, and takes this reading as its own
+      serialization::keep_scene_document(scene_path, std::move(parsed));
       return out;
     }
 

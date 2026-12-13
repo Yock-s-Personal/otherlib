@@ -3,20 +3,54 @@
  **/
 #include "gpu_resource/shader.hpp"
 
-#include <fstream>
-
-#include "renderer/gpu_structs.hpp"
-
-#define STB_INCLUDE_LINE_GLSL
-#define STB_INCLUDE_IMPLEMENTATION
-#include <stb/stb_include.h>
+#include <algorithm>
+#include <array>
 
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
+#include "gpu_resource/shader_source.hpp"
+#include "gpu_resource/surface_shader.hpp"
+#include "renderer/gpu_structs.hpp"
 #include "renderer/renderer_backend.hpp"
 
 namespace other {
+
+  namespace {
+
+    struct stage_file {
+      filepath file;
+      shader::source_type stage;
+    };
+
+    /// every stage's text is made before the driver is given one: what it says of any
+    ///  names the files of all
+    resource_handle create_from_files(const std::string_view name, const std::span<const stage_file> stages, const std::span<const shader::setting> settings) {
+      ostd::vector<filepath> files;
+      ostd::vector<std::string> texts;
+      for (const stage_file& stage : stages) {
+        std::string text = shader::preprocess_file(stage.file, settings, files);
+        if (text.empty()) {
+          CORE_LOG_ERROR("shader '{}' is not made: its file {} is not read", name, stage.file.generic_string());
+          return { 0, resource_type::EMPTY };
+        }
+        texts.push_back(std::move(text));
+      }
+      const resource_handle handle = shader::create_handle(name);
+      if (handle.id == 0) {
+        return { 0, resource_type::EMPTY };
+      }
+      shader& made = *subsystem<renderer_backend>::get()->api()->get_resource_as<shader>(handle);
+      made.files = std::move(files);
+      for (size_t i = 0; i < stages.size(); ++i) {
+        made.add_source(texts[i], stages[i].stage);
+      }
+      made.finalize_shader();
+      CORE_LOG_DEBUG("Created shader resource with name: {}, handle ID: {}", name, handle.id);
+      return handle;
+    }
+
+  }  // namespace
 
   void shader::setting::define(std::string& str) const {
     str.append("#define ");
@@ -30,85 +64,20 @@ namespace other {
 
   resource_handle shader::create(const std::string_view name, const filepath& filepath, const std::span<const setting> settings) {
     PROFILE_SECTION("shader::create");
-    resource_handle handle = create_handle(name);
-    if (handle.id == 0) {
-      return { 0, resource_type::EMPTY };
-    }
-
-    CORE_LOG_DEBUG("Creating shader resource with name: {}, from file: {}, handle ID: {}", name, filepath.string(), handle.id);
-    std::string source = preprocess_file(filepath, settings);
-    if (source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess shader source from file: {}", filepath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    (*subsystem<renderer_backend>::get()->api()->get_resource_as<shader>(handle))
-      .add_source(source, source_type::COMPUTE_SHADER)
-      .finalize_shader();
-
-    CORE_LOG_DEBUG("Created shader resource with name: {}, handle ID: {}", name, handle.id);
-    return handle;
+    const stage_file stages[] = { { filepath, source_type::COMPUTE_SHADER } };
+    return create_from_files(name, stages, settings);
   }
 
   resource_handle shader::create(const std::string_view name, const filepath& vertpath, const filepath& fragpath, const std::span<const setting> settings) {
     PROFILE_SECTION("shader::create");
-    resource_handle handle = create_handle(name);
-    if (handle.id == 0) {
-      return { 0, resource_type::EMPTY };
-    }
-
-    std::string vert_source = preprocess_file(vertpath, settings);
-    if (vert_source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess vertex shader source from file: {}", vertpath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    std::string frag_source = preprocess_file(fragpath, settings);
-    if (frag_source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess fragment shader source from file: {}", fragpath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    (*subsystem<renderer_backend>::get()->api()->get_resource_as<shader>(handle))
-      .add_source(vert_source, source_type::VERTEX_SHADER)
-      .add_source(frag_source, source_type::FRAGMENT_SHADER)
-      .finalize_shader();
-
-    return handle;
+    const stage_file stages[] = { { vertpath, source_type::VERTEX_SHADER }, { fragpath, source_type::FRAGMENT_SHADER } };
+    return create_from_files(name, stages, settings);
   }
 
   resource_handle shader::create(const std::string_view name, const filepath& vertpath, const filepath& geompath, const filepath& fragpath, const std::span<const setting> settings) {
     PROFILE_SECTION("shader::create");
-    resource_handle handle = create_handle(name);
-    if (handle.id == 0) {
-      return { 0, resource_type::EMPTY };
-    }
-
-    std::string vert_source = preprocess_file(vertpath, settings);
-    if (vert_source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess vertex shader source from file: {}", vertpath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    std::string geom_source = preprocess_file(geompath, settings);
-    if (geom_source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess geometry shader source from file: {}", geompath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    std::string frag_source = preprocess_file(fragpath, settings);
-    if (frag_source.empty()) {
-      CORE_LOG_ERROR("Failed to preprocess fragment shader source from file: {}", fragpath.string());
-      return { 0, resource_type::EMPTY };
-    }
-
-    (*subsystem<renderer_backend>::get()->api()->get_resource_as<shader>(handle))
-      .add_source(vert_source, source_type::VERTEX_SHADER)
-      .add_source(geom_source, source_type::GEOMETRY_SHADER)
-      .add_source(frag_source, source_type::FRAGMENT_SHADER)
-      .finalize_shader();
-
-    return handle;
+    const stage_file stages[] = { { vertpath, source_type::VERTEX_SHADER }, { geompath, source_type::GEOMETRY_SHADER }, { fragpath, source_type::FRAGMENT_SHADER } };
+    return create_from_files(name, stages, settings);
   }
 
   resource_handle shader::create(const std::string_view name, const std::string_view source, source_type type) {
@@ -148,68 +117,56 @@ namespace other {
     return handle;
   }
 
-  std::string shader::preprocess_file(const filepath& file, const std::span<const setting> setting_definitions) {
+  std::string shader::preprocess_file(const filepath& file, const std::span<const setting> setting_definitions, ostd::vector<filepath>& files) {
     PROFILE_SECTION("shader::preprocess_file");
     CORE_LOG_DEBUG(" - Attempting to preprocess shader source from file: {}", file.string());
-    std::ifstream file_stream(file);
-    if (!file_stream.is_open()) {
-      CORE_LOG_ERROR("Failed to open shader file: {}", file.string());
-      return {};
-    }
 
-    std::string raw_source;
-    {
-      std::stringstream ss;
-      ss << file_stream.rdbuf();
-      file_stream.close();
-      raw_source = ss.str();
-    }
-
-    char error_message[256];
-    std::memset(error_message, 0, sizeof(error_message));
-
-    std::string src;
-    src.append("#version 460 core\n");
+    std::string head;
+    head.append("#version 460 core\n");
 
     const auto builtin_settings = std::array{
-      shader::setting{ "MAX_OBJECTS", std::to_string(gpu::kMaxObjects) },
       shader::setting{ "MAX_VERTEX_BONE_INFLUENCE", "4" },
       shader::setting{ "MAX_BONES", std::to_string(kMaxBones) },
-      shader::setting{ "MAX_MATERIALS", std::to_string(gpu::kMaxMaterials) },
       shader::setting{ "MAX_LIGHTS", std::to_string(gpu::kMaxLights) },
-      shader::setting{ "POINT_LIGHT_INTENSITY", "1" },
-      shader::setting{ "DIST_FACTOR", "1.1f" },
-      shader::setting{ "CONSTANT", "1" },
-      shader::setting{ "LINEAR", "1" },
-      shader::setting{ "QUADRATIC", "0" },
     };
 
     for (const auto& setting : setting_definitions) {
-      setting.define(src);
+      setting.define(head);
     }
     for (const auto& setting : builtin_settings) {
-      setting.define(src);
+      setting.define(head);
     }
-    src.append(raw_source);
 
-    std::string dir_path = file.parent_path().string();
-    std::string name = file.filename().string();
-    CORE_LOG_DEBUG("   Including shader source from directory: {}, name: {}", dir_path, name);
-
-    char* buffer = src.data();
-    char* dir_str_buffer = dir_path.data();
-    char* name_buffer = name.data();
-
-    char* included_source = stb_include_string(buffer, nullptr, dir_str_buffer, name_buffer, error_message);
-    if (included_source == nullptr) {
-      CORE_LOG_ERROR("Failed to include shader source: {}", error_message);
+    shader_text made = expand_shader_file(file, head, files);
+    if (!made.success()) {
+      CORE_LOG_ERROR("{}", made.error);
       return {};
     }
+    return std::move(made.text);
+  }
 
-    std::string res = std::string(included_source);
-    free(included_source);
-
-    return res;
+  void shader::report(const std::string_view what, const std::string_view driver_log) const {
+    const std::string named = name_shader_log(driver_log, [this](uint32_t number) -> opt<std::string> {
+      if (number == kSurfaceSourceNumber && !surface_file.empty()) {
+        return shown_shader_file(surface_file);
+      }
+      return number < files.size() ? opt<std::string>{ shown_shader_file(files[number]) } : std::nullopt;
+    });
+    bool said = false;
+    size_t at = 0;
+    while (at < named.size()) {
+      const size_t end = std::min(named.find('\n', at), named.size());
+      const std::string_view line = std::string_view{ named }.substr(at, end - at);
+      at = end + 1;
+      if (line.find_first_not_of(" \t\r-") == std::string_view::npos) {
+        continue;
+      }
+      CORE_LOG_ERROR("shader '{}' {}: {}", name, what, line);
+      said = true;
+    }
+    if (!said) {
+      CORE_LOG_ERROR("shader '{}' {}, and the driver does not say why", name, what);
+    }
   }
 
   shader& shader::bind() {

@@ -119,6 +119,20 @@ namespace other {
     }
   }
 
+  natural_t driver::frame_rate_limit() const {
+    if (frame_limit.has_value()) {
+      return *frame_limit;
+    }
+    if (get_config_value<bool>("application.uncap-frame-rate", false)) {
+      return 0;
+    }
+    return get_config_value<uint32_t>("application.frame-rate-limit", 120);
+  }
+
+  void driver::set_frame_rate_limit(const natural_t frames_a_second) {
+    frame_limit = frames_a_second;
+  }
+
   void driver::run() {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("driver::main_loop");
@@ -126,8 +140,8 @@ namespace other {
     CORE_LOG_DEBUG("Entering main driver loop");
 
     /// frames a second the loop is held to; 0 holds it to none
-    bool uncap_frame_rate = get_config_value<bool>("application.uncap-frame-rate", false);
-    frame_rate_enforcer frame_rate_guard{ static_cast<integer_t>(get_config_value<uint32_t>("application.frame-rate-limit", 120)) };
+    frame_limit = frame_rate_limit();
+    frame_rate_enforcer frame_rate_guard{ 0 };
     /// a driver with no window to show them in can have its frames written to the log
     const bool write_statistics = get_config_value<bool>("application.log-frame-statistics", false);
     do {
@@ -141,9 +155,9 @@ namespace other {
       const loop_time updated = std::chrono::steady_clock::now();
       render();
       const loop_time rendered = std::chrono::steady_clock::now();
-      if (!uncap_frame_rate) {
-        frame_rate_guard.wait();
-      }
+      /// a script may have set another in this frame
+      frame_rate_guard.set_rate(static_cast<integer_t>(frame_limit.value_or(0)));
+      frame_rate_guard.wait();
       record_frame(begun, updated, rendered, std::chrono::steady_clock::now(), write_statistics);
     } while (current_driver_state() != driver_state::DRIVER_STATE_STOPPED);
   }
@@ -512,10 +526,6 @@ namespace other {
 
   bool driver::should_auto_play_scenes() const {
     return get_config_value<bool>("application.auto-play-loaded-scenes", true);
-  }
-
-  bool driver::loads_every_scene() const {
-    return get_config_value<bool>("application.load-every-scene", false);
   }
 
   bool driver::project_loaded() const {

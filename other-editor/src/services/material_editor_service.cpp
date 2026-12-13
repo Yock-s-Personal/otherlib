@@ -121,6 +121,20 @@ namespace other {
         all.push_back(std::move(listed));
       }
     }
+    /// the numbers of its own shader, which the shader's file gives where the material does not
+    if (const surface_shader* own = surface_of ? surface_of(working.surface_hash) : nullptr; own != nullptr) {
+      for (const surface_param& param : own->params) {
+        if (param.picture || std::ranges::contains(all, param.name, &row::name)) {
+          continue;
+        }
+        all.push_back({ .name = param.name,
+                        .kind = param.starting.value_kind,
+                        .value = surface_value_of(param, &working),
+                        .otherwise = param.starting,
+                        .set = working.params.contains(param.name_hash),
+                        .in_surface = true });
+      }
+    }
     /// what the material has that the layout does not: shown as it is and kept
     for (const std::string& name : material_param_order(working)) {
       if (std::ranges::contains(all, name, &row::name)) {
@@ -145,6 +159,13 @@ namespace other {
     if (const material_layout* declared = layout ? layout() : nullptr; declared != nullptr) {
       for (const material_layout::texture_slot& known : declared->texture_slots) {
         all.push_back({ .name = known.name, .path = path_of(known.name_hash), .in_layout = true });
+      }
+    }
+    if (const surface_shader* own = surface_of ? surface_of(working.surface_hash) : nullptr; own != nullptr) {
+      for (const surface_param& param : own->params) {
+        if (param.picture && !std::ranges::contains(all, param.name, &slot::name)) {
+          all.push_back({ .name = param.name, .path = path_of(param.name_hash), .in_surface = true });
+        }
       }
     }
     for (const std::string& name : material_texture_order(working)) {
@@ -241,6 +262,30 @@ namespace other {
       end_step();
     }
     return {};
+  }
+
+  std::string material_editor_service::set_surface(const std::string_view shader_path) {
+    if (!opened) {
+      return "No material is open.";
+    }
+    if (working.surface_path == shader_path) {
+      return {};
+    }
+
+    const bool alone = !open_step.has_value();
+    if (alone) {
+      begin_step(shader_path.empty() ? "Take the Surface Shader Away" : "Change the Surface Shader");
+    }
+    working.surface_path = std::string{ shader_path };
+    working.surface_hash = 0;
+    if (resolve_textures) {
+      resolve_textures(working, path);
+    }
+    changed();
+    if (alone) {
+      end_step();
+    }
+    return !shader_path.empty() && working.surface_hash == 0 && resolve_textures ? std::string{ "That file is not read as a surface shader: the log says why." } : std::string{};
   }
 
   void material_editor_service::begin_step(const std::string_view name) {

@@ -3,6 +3,7 @@
  **/
 #include "asset/asset_pipeline.hpp"
 
+#include <charconv>
 #include <filesystem>
 
 #include "core/job_system.hpp"
@@ -101,6 +102,7 @@ namespace other {
     detail::load_font,
     detail::load_prefab,
     detail::load_animation_graph,
+    detail::load_stub_asset,  // SURFACE_GRAPH: the editor's alone, nothing loads one
     detail::empty_loader,
   };
 
@@ -121,6 +123,7 @@ namespace other {
     detail::unload_font,
     detail::unload_stub_asset,
     detail::unload_animation_graph,
+    detail::unload_stub_asset,
     detail::empty_unloader,
   };
 
@@ -146,6 +149,7 @@ namespace other {
       case asset::FONT: return make_scope<font_pipeline>(events, handler);
       case asset::PREFAB: return make_scope<stub_pipeline>(events, handler);
       case asset::ANIMATION_GRAPH: return make_scope<animation_graph_pipeline>(events, handler);
+      case asset::SURFACE_GRAPH: return make_scope<stub_pipeline>(events, handler);
       default:
         OTHER_ASSERT(false, "No asset pipeline for asset type {}", type);
     }
@@ -344,6 +348,7 @@ namespace other {
       const filepath source_path = made ? asset_ptr->virtual_path : asset_ptr->absolute_path;
       texture_importer::texture_data data;
       texture_importer::texture_settings settings;
+      ostd::vector<std::string> warnings;
       ostd::vector<natural_t> dependencies = {};
       if (made) {
         texture_pipeline* made_by = reinterpret_cast<texture_pipeline*>(pipeline);
@@ -367,9 +372,10 @@ namespace other {
             .priority = job::priority::LOW,
             .thread_affinity = job::affinity::WORKER_THREAD,
           },
-          [&data, source_path]() {
+          [&data, &settings, &warnings, source_path]() {
             /// local to this coroutine; the upload job depends on this one, so no concurrent access
             data = texture_importer::load_texture_data(source_path);
+            settings = texture_importer::read_texture_settings(source_path, warnings);
           });
         dependencies.push_back(decode_job->id);
       }
@@ -381,8 +387,11 @@ namespace other {
           /// gpu upload must happen on the thread owning the gl context
           .thread_affinity = job::affinity::MAIN_THREAD,
         },
-        [asset_ptr, d = &data, s = &settings, source_path]() {
+        [asset_ptr, d = &data, s = &settings, w = &warnings, source_path]() {
           OTHER_ASSERT(asset_ptr != nullptr, "Asset pointer is null in upload texture job");
+          for (const std::string& warning : *w) {
+            CORE_LOG_WARN("texture '{}': {}", source_path.string(), warning);
+          }
           if (!d->valid()) {
             throw std::runtime_error(std::format("Failed to decode texture asset: {}", source_path.string()));
           }
@@ -398,9 +407,7 @@ namespace other {
         },
         dependencies);
 
-      do {
-        co_await task::yield();
-      } while (!upload_job->done());
+      co_await task::until_done(upload_job);
 
       if (upload_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<texture_pipeline>(pipeline, on_success);
@@ -488,9 +495,7 @@ namespace other {
         },
         std::array{ decode_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<audio_pipeline>(pipeline, on_success);
@@ -554,9 +559,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<animation_pipeline>(pipeline, on_success);
@@ -569,12 +572,33 @@ namespace other {
 
     /// promotes the importer's value-sets to plain materials owned by the model_source (derived
     ///  data, not assets/files); gltf textures are resolver-declared (dedupes), legacy formats get a lazy kick-off here
-    static ostd::vector<material> build_imported_materials(const model_data& data, asset* asset_ptr, asset_handler* handler) {
+    static ostd::vector<material> build_imported_materials(const model_data& data, std::span<texture_importer::texture_data> inside, asset* asset_ptr, asset_handler* handler) {
       PROFILE_SECTION("build_imported_materials");
       ostd::vector<material> out;
       if (data.materials.empty()) {
         return out;
       }
+
+      /// a texture the model's file carries is made once, as an asset in memory named
+      ///  after the model, and is every material's that names it. 0: it could not be made
+      ostd::vector<natural_t> made(inside.size(), 0);
+      const auto embedded = [&](const std::string_view authored) -> natural_t {
+        const std::string_view digits = authored.substr(authored.find(':') + 1);
+        size_t at = 0;
+        if (std::from_chars(digits.data(), digits.data() + digits.size(), at).ec != std::errc{} || at >= inside.size()) {
+          return 0;
+        }
+        if (made[at] != 0 || !inside[at].valid()) {
+          return made[at];
+        }
+        const std::string name = std::format("{}-{:08x}-texture-{}", data.name, asset_ptr->path_hash & 0xffffffffu, at);
+        if (handler->add_texture_asset(name, { inside[at].width, inside[at].height }, inside[at].pixels, {}) != 0) {
+          made[at] = FNV(handler->memory_asset_path(asset::type::TEXTURE, name));
+        }
+        /// the asset has its own copy of the pixels
+        inside[at].pixels = {};
+        return made[at];
+      };
 
       auto* fs = subsystem<file_system>::get();
       out.reserve(data.materials.size());
@@ -591,13 +615,27 @@ namespace other {
         set_param("emissive_color", material_value::from(imp.emissive_color));
         set_param("roughness", material_value::from(imp.roughness));
         set_param("metalness", material_value::from(imp.metalness));
+        set_param("emissive_strength", material_value::from(imp.emissive_strength));
+        set_param("normal_strength", material_value::from(imp.normal_strength));
+        set_param("occlusion_strength", material_value::from(imp.occlusion_strength));
+        set_param("alpha_cutoff", material_value::from(imp.alpha_cutoff));
+        set_param("alpha_mode", material_value::from(static_cast<int32_t>(imp.alpha)));
+        set_param("two_sided", material_value::from(imp.two_sided));
+        set_param("unlit", material_value::from(imp.unlit));
 
         const auto set_slot = [&](std::string_view slot_name, const std::string& authored) {
           if (authored.empty()) {
             return;
           }
           if (authored.starts_with("embedded:")) {
-            CORE_LOG_WARN("model '{}': embedded texture '{}' is not supported yet; slot binds a 1x1 fallback", asset_ptr->load_path.string(), authored);
+            const natural_t texture_hash = embedded(authored);
+            if (texture_hash == 0) {
+              CORE_LOG_WARN("model '{}': the texture inside it that '{}' names is not there or is no image; slot binds a 1x1 fallback", asset_ptr->load_path.string(), authored);
+              return;
+            }
+            const natural_t hash = FNV(slot_name);
+            mat.texture_paths[hash] = authored;
+            mat.texture_hashes[hash] = texture_hash;
             return;
           }
           filepath abs = resolve_relative(asset_ptr->absolute_path, authored);
@@ -608,11 +646,14 @@ namespace other {
           if (fs != nullptr && fs->deep_search_for_mount(abs).is_valid()) {
             abs = absolute_of(virtualize(abs));  /// canonical form, byte-identical with resolver dispatch
           }
-          const natural_t texture_id = handler->load_asset(abs);
+          /// held, not only loaded: no scene's file names it, so it goes when the model does
+          std::string why;
+          const natural_t texture_id = handler->hold_asset(abs, asset::type::TEXTURE, &why, /*by_script=*/false);
           if (texture_id == 0) {
-            CORE_LOG_WARN("model '{}': texture '{}' could not begin loading; slot binds a 1x1 fallback", asset_ptr->load_path.string(), abs.string());
+            CORE_LOG_WARN("model '{}': texture '{}' could not begin loading ({}); slot binds a 1x1 fallback", asset_ptr->load_path.string(), abs.string(), why);
             return;
           }
+          asset_ptr->held_assets.push_back(texture_id);
           const natural_t hash = FNV(slot_name);
           mat.texture_paths[hash] = authored;
           mat.texture_hashes[hash] = handler->get_asset_hash(texture_id);
@@ -621,6 +662,7 @@ namespace other {
         set_slot("normal", imp.normal_texture);
         set_slot("metallic_roughness", imp.metallic_roughness_texture);
         set_slot("emissive", imp.emissive_texture);
+        set_slot("occlusion", imp.occlusion_texture);
       }
       return out;
     }
@@ -683,8 +725,11 @@ namespace other {
                                                  r->error.empty() ? "model data invalid" : r->error));
           }
 
+          /// decoded pixels are not kept with the model: its materials' textures take them
+          ostd::vector<texture_importer::texture_data> inside = std::move(r->data->embedded_textures);
+          r->data->embedded_textures.clear();
           ref<model_source> src = make_ref<model_source>(std::move(*r->data));
-          src->set_imported_materials(build_imported_materials(src->source_data(), asset_ptr, handler));
+          src->set_imported_materials(build_imported_materials(src->source_data(), inside, asset_ptr, handler));
 
           renderer_backend* renderer = subsystem<renderer_backend>::get();
           renderer->upload_model(*src);
@@ -694,9 +739,7 @@ namespace other {
         dependencies);
 
       /// waiting on this will also wait on the import job
-      do {
-        co_await task::yield();
-      } while (!store_job->done());
+      co_await task::until_done(store_job);
       OTHER_ASSERT(store_job->done(), "Store job for model source asset in invalid state. Status: {}", store_job->get_status());
 
       if (store_job->get_status() == job::status::COMPLETED) {
@@ -712,33 +755,15 @@ namespace other {
       verify_parameters(handler, asset_ptr, on_success, on_failure, pipeline);
 
       filepath project_path = asset_ptr->absolute_path;
-      auto& jobs = handler->get_job_system();
 
-      ref<job> build_project_job = jobs.submit(
-        {
-          .name = std::format("Build .NET project '{}'", project_path.string()),
-          .priority = job::priority::LOW,
-          .thread_affinity = job::affinity::WORKER_THREAD,
-        },
-        [path = project_path]() {
-          /// csproj generation is a project-creation concern; the resolver refuses a
-          //  missing root long before this pipeline runs
-          OTHER_ASSERT(std::filesystem::exists(path), "csproj '{}' vanished between resolve and build", path.string());
-          PROFILE_SECTION("load_script_project--dotnet-build");
-          /// a process started from here, no managed build tool: this is a worker thread
-          const int32_t result = project_tool::build_project(path);
-
-          if (result == 0) {
-            CORE_LOG_DEBUG("Successfully built .NET project '{}'", path.string());
-          } else {
-            throw std::runtime_error(std::format("Failed to build .NET project '{}'. Build result code: {}", path.string(), result));
-          }
-        });
+      /// a project that was a root is being built since before the roots were read
+      ref<job> build_project_job = handler->take_early_build(project_path);
+      if (build_project_job == nullptr) {
+        build_project_job = handler->build_script_project(project_path);
+      }
       OTHER_ASSERT(build_project_job != nullptr, "Failed to create job for building .NET project.");
 
-      do {
-        co_await task::yield();
-      } while (!build_project_job->done());
+      co_await task::until_done(build_project_job);
 
       if (build_project_job->get_status() != job::status::COMPLETED) {
         call_pipeline_fn<script_project_pipeline>(pipeline, on_failure, std::format("Loading built assembly for .NET project '{}' was cancelled.", project_path.string()));
@@ -844,7 +869,9 @@ namespace other {
       /// activation instantiates it on the main thread (scene::instantiate_pending_document)
       const std::string extension = asset_ptr->load_path.extension().string();
       if (serialization::is_scene_file_extension(extension)) {
-        serialization::scene_parse_result parsed = serialization::load_scene_document(asset_ptr->absolute_path);
+        /// the resolver read the file whole to find what it names: that reading is this one
+        opt<serialization::scene_parse_result> kept = serialization::take_scene_document(asset_ptr->absolute_path);
+        serialization::scene_parse_result parsed = kept.has_value() ? std::move(*kept) : serialization::load_scene_document(asset_ptr->absolute_path);
         if (!parsed.success()) {
           call_pipeline_fn<scene_pipeline>(pipeline, on_failure, std::format("failed to parse scene document '{}': {}", asset_ptr->load_path.string(), parsed.error));
           co_return;
@@ -975,8 +1002,16 @@ namespace other {
             mat.texture_hashes[slot] = handler->get_asset_hash(texture_id);
           }
 
-          /// one that stayed registered through a reload is given its new values where it is
           renderer_backend* backend = subsystem<renderer_backend>::get();
+          /// its own shader is no asset: it is read here, from where the material's file says
+          if (!mat.surface_path.empty()) {
+            mat.surface_hash = backend->load_surface_shader(resolve_relative(asset_ptr->absolute_path, mat.surface_path));
+            if (mat.surface_hash == 0) {
+              CORE_LOG_WARN("material '{}': its surface shader '{}' could not be read; it is drawn without it", asset_ptr->load_path.string(), mat.surface_path);
+            }
+          }
+
+          /// one that stayed registered through a reload is given its new values where it is
           if (backend->get_material(asset_ptr->path_hash) != nullptr) {
             backend->update_material(asset_ptr->path_hash, std::move(mat));
           } else {
@@ -986,9 +1021,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<material_pipeline>(pipeline, on_success);
@@ -1076,9 +1109,7 @@ namespace other {
         },
         std::array{ parse_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<animation_graph_pipeline>(pipeline, on_success);
@@ -1145,9 +1176,7 @@ namespace other {
         },
         std::array{ make_job->id });
 
-      do {
-        co_await task::yield();
-      } while (!register_job->done());
+      co_await task::until_done(register_job);
 
       if (register_job->get_status() == job::status::COMPLETED) {
         call_pipeline_fn<font_pipeline>(pipeline, on_success);
@@ -1225,6 +1254,11 @@ namespace other {
       OTHER_ASSERT(renderer != nullptr, "Renderer backend subsystem is not available in unload_scene");
 
       renderer->remove_model_source(asset_ptr->path_hash);
+      /// its textures go with it, but for one something else still has
+      for (const natural_t held : asset_ptr->held_assets) {
+        handler->release_hold(held, /*by_script=*/false);
+      }
+      asset_ptr->held_assets.clear();
       call_pipeline_fn<model_source_pipeline>(pipeline, on_success);
       co_return;
     }

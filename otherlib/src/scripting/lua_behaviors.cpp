@@ -43,11 +43,14 @@ namespace other {
         sol::protected_function detach;
         sol::protected_function set_enabled;
         sol::protected_function call;
+        sol::protected_function failed;
         sol::protected_function message;
         sol::protected_function behavior;
         sol::protected_function described;
         sol::protected_function names;
         sol::protected_function warnings;
+        /// Lua's own debug.traceback: what a callback that fails is said with
+        sol::function traceback;
       };
 
       state_in_use& in_use() {
@@ -78,6 +81,40 @@ namespace other {
           return std::nullopt;
         }
         return result;
+      }
+
+      /// a callback of a behaviour, in the one protected call there is between the engine
+      ///  and it: made here with Lua's traceback as its handler, and the glue calls the
+      ///  behaviour straight. false when the callback failed, which the glue has then said
+      template <typename... Args>
+      bool call_callback(const int64_t id, const int32_t callback, Args&&... args) {
+        state_in_use& state = in_use();
+        /// a state that is gone has nothing to fail
+        if (state.lua == nullptr || !state.call.valid()) {
+          return true;
+        }
+        PROFILE_SECTION_VERBOSE("lua_behaviors::call_callback");
+
+        lua_State* const lua = state.call.lua_state();
+        const project_lua::running_call running{ *state.lua };
+        const int top = lua_gettop(lua);
+        const int handler = state.traceback.valid() ? top + 1 : 0;
+        if (handler != 0) {
+          state.traceback.push(lua);
+        }
+        state.call.push(lua);
+        const int given = sol::stack::multi_push(lua, id, callback, std::forward<Args>(args)...);
+        if (lua_pcall(lua, given, 0, handler) == LUA_OK) {
+          lua_settop(lua, top);
+          return true;
+        }
+
+        size_t length = 0;
+        const char* const text = luaL_tolstring(lua, -1, &length);
+        const std::string problem = text != nullptr ? std::string{ text, length } : std::string{};
+        lua_settop(lua, top);
+        (void)ask(&state_in_use::failed, id, callback, problem);
+        return false;
       }
 
       scripting_environment* environment() {
@@ -493,28 +530,29 @@ namespace other {
       }
 
       nbool32 call(void* instance, int32_t callback, const void* data) {
-        opt<sol::protected_function_result> result = std::nullopt;
         switch (static_cast<behavior_callback>(callback)) {
           case behavior_callback::UPDATE:
-          case behavior_callback::LATE_UPDATE: result = ask(&state_in_use::call, id_of(instance), callback, game_time::delta(abi::oe_get_registry().get_driver(), abi::oe_scene_or_none())); break;
-          case behavior_callback::FIXED_UPDATE: result = ask(&state_in_use::call, id_of(instance), callback, game_time::fixed_step()); break;
+          case behavior_callback::LATE_UPDATE: {
+            /// the scene tells the stage's delta, worked out once for all it calls
+            const double delta = data != nullptr ? *static_cast<const double*>(data) : game_time::delta(abi::oe_get_registry().get_driver(), abi::oe_scene_or_none());
+            return call_callback(id_of(instance), callback, delta);
+          }
+
+          case behavior_callback::FIXED_UPDATE: return call_callback(id_of(instance), callback, game_time::fixed_step());
           case behavior_callback::COLLISION_ENTER:
           case behavior_callback::COLLISION_EXIT:
           case behavior_callback::TRIGGER_ENTER:
           case behavior_callback::TRIGGER_EXIT: {
             if (data == nullptr) {
-              result = ask(&state_in_use::call, id_of(instance), callback);
-              break;
+              return call_callback(id_of(instance), callback);
             }
             const auto* contact = static_cast<const behavior_contact*>(data);
-            result = ask(&state_in_use::call, id_of(instance), callback, lua_id(contact->other_object_id), glm::vec3{ contact->point[0], contact->point[1], contact->point[2] }, glm::vec3{ contact->normal[0], contact->normal[1], contact->normal[2] });
-          } break;
+            return call_callback(id_of(instance), callback, lua_id(contact->other_object_id), glm::vec3{ contact->point[0], contact->point[1], contact->point[2] }, glm::vec3{ contact->normal[0], contact->normal[1], contact->normal[2] });
+          }
 
-          case behavior_callback::JOINT_BREAK: result = ask(&state_in_use::call, id_of(instance), callback, data != nullptr ? static_cast<double>(*static_cast<const float*>(data)) : 0.0); break;
-          default: result = ask(&state_in_use::call, id_of(instance), callback); break;
+          case behavior_callback::JOINT_BREAK: return call_callback(id_of(instance), callback, data != nullptr ? static_cast<double>(*static_cast<const float*>(data)) : 0.0);
+          default: return call_callback(id_of(instance), callback);
         }
-        /// a state that is gone has nothing to fail
-        return !result.has_value() || result->get<bool>();
       }
 
       void set_enabled(void* instance, nbool32 enabled) {
@@ -668,6 +706,8 @@ namespace other {
       state.detach = (*glue)["detach"];
       state.set_enabled = (*glue)["set_enabled"];
       state.call = (*glue)["call"];
+      state.failed = (*glue)["failed"];
+      state.traceback = lua.state()["debug"]["traceback"];
       state.message = (*glue)["message"];
       state.behavior = (*glue)["behavior"];
       state.described = (*glue)["described"];

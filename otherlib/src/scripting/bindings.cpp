@@ -11,12 +11,17 @@
 #include "object/audio_listener_component.hpp"
 #include "object/audio_source_component.hpp"
 #include "object/character_controller_component.hpp"
+#include "object/fog_component.hpp"
 #include "object/grid_component.hpp"
 #include "object/light_component.hpp"
 #include "object/network_component.hpp"
 #include "object/network_settings_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
+#include "object/probe_grid_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/script_component.hpp"
 #include "object/sky_component.hpp"
 #include "object/transform.hpp"
@@ -424,6 +429,10 @@ namespace other {
       .bind<bindings::native_material_path>("MaterialPath")
       .bind<bindings::native_material_set_texture>("MaterialSetTexture")
       .bind<bindings::native_material_get_texture>("MaterialGetTexture")
+      .bind<bindings::native_material_set_surface>("MaterialSetSurface")
+      .bind<bindings::native_material_get_surface>("MaterialGetSurface")
+      .bind<bindings::native_material_surface_param_count>("MaterialSurfaceParamCount")
+      .bind<bindings::native_material_surface_param_at>("MaterialSurfaceParamAt")
       .bind<bindings::native_material_release>("MaterialRelease")
       .bind<bindings::native_material_save>("MaterialSave")
       .bind<bindings::native_texture_path>("TexturePath")
@@ -432,6 +441,10 @@ namespace other {
       .bind<bindings::native_texture_read_file>("TextureReadFile")
       .bind<bindings::native_texture_take_read>("TextureTakeRead")
       .bind<bindings::native_texture_release>("TextureRelease")
+      .bind<bindings::native_texture_read_back>("TextureReadBack")
+      .bind<bindings::native_texture_take_read_back>("TextureTakeReadBack")
+      .bind<bindings::native_screen_capture>("ScreenCapture")
+      .bind<bindings::native_screen_capturing>("ScreenCapturing")
       .bind<bindings::native_assets_referrers>("AssetsReferrers")
       .bind<bindings::native_assets_referrers_when_read>("AssetsReferrersWhenRead")
       .bind<bindings::native_assets_listed>("AssetsListed")
@@ -723,8 +736,12 @@ namespace other {
       .bind<bindings::native_camera_component_look>("CameraLook")
       .bind<bindings::native_camera_component_get_fov>("CameraGetFov")
       .bind<bindings::native_camera_component_set_fov>("CameraSetFov")
+      .bind<bindings::native_camera_component_get_projection>("CameraGetProjection")
+      .bind<bindings::native_camera_component_set_projection>("CameraSetProjection")
       .bind<bindings::native_camera_component_get_clip_planes>("CameraGetClipPlanes")
       .bind<bindings::native_camera_component_set_clip_planes>("CameraSetClipPlanes")
+      .bind<bindings::native_camera_component_get_focus>("CameraGetFocus")
+      .bind<bindings::native_camera_component_set_focus>("CameraSetFocus")
       .bind<bindings::native_point_light_get_position>("PointLightGetPosition")
       .bind<bindings::native_point_light_set_position>("PointLightSetPosition")
       .bind<bindings::native_point_light_get_color>("PointLightGetColor")
@@ -799,6 +816,19 @@ namespace other {
       .bind<bindings::native_window_set_title>("WindowSetTitle")
       .bind<bindings::native_window_has_keyboard>("WindowHasKeyboard")
       .bind<bindings::native_window_in_editor>("WindowInEditor")
+      .bind<bindings::native_window_vsync>("WindowGetVSync")
+      .bind<bindings::native_window_set_vsync>("WindowSetVSync")
+      .bind<bindings::native_window_frame_limit>("WindowGetFrameLimit")
+      .bind<bindings::native_window_set_frame_limit>("WindowSetFrameLimit")
+      .bind<bindings::native_window_render_scale>("WindowGetRenderScale")
+      .bind<bindings::native_window_set_render_scale>("WindowSetRenderScale")
+      .bind<bindings::native_window_display_count>("WindowDisplayCount")
+      .bind<bindings::native_window_display>("WindowGetDisplay")
+      .bind<bindings::native_window_set_display>("WindowSetDisplay")
+      .bind<bindings::native_window_display_name>("WindowDisplayName")
+      .bind<bindings::native_window_display_mode_count>("WindowDisplayModeCount")
+      .bind<bindings::native_window_display_mode>("WindowDisplayMode")
+      .bind<bindings::native_window_set_fullscreen_mode>("WindowSetFullscreenMode")
       .bind<bindings::native_application_quit>("ApplicationQuit");
 
     bindings::binding_context{ dn_host }
@@ -1030,7 +1060,13 @@ namespace other {
       bind_lua_component<grid_component>(lua_state, "__native_grid_component");
       bind_lua_component<point_light_component>(lua_state, "__native_point_light_component");
       bind_lua_component<direction_light_component>(lua_state, "__native_direction_light_component");
+      bind_lua_component<spot_light_component>(lua_state, "__native_spot_light_component");
       bind_lua_component<sky_component>(lua_state, "__native_sky_component");
+      bind_lua_component<reflection_probe_component>(lua_state, "__native_reflection_probe_component");
+      bind_lua_component<probe_grid_component>(lua_state, "__native_probe_grid_component");
+      bind_lua_component<post_effects_component>(lua_state, "__native_post_effects_component");
+      bind_lua_component<post_volume_component>(lua_state, "__native_post_volume_component");
+      bind_lua_component<fog_component>(lua_state, "__native_fog_component");
       bind_lua_component<animation_component>(lua_state, "__native_animation_component");
       bind_lua_component<audio_source_component>(lua_state, "__native_audio_source_component");
       bind_lua_component<audio_listener_component>(lua_state, "__native_audio_listener_component");
@@ -1117,7 +1153,13 @@ namespace other {
     detail::describe_component<grid_component>("Grid", tint::kComponentGrid);
     detail::describe_component<point_light_component>("Point Light", tint::kComponentPointLight);
     detail::describe_component<direction_light_component>("Directional Light", tint::kComponentDirectionLight);
+    detail::describe_component<spot_light_component>("Spot Light", tint::kComponentPointLight);
     detail::describe_component<sky_component>("Sky", tint::kComponentDirectionLight);
+    detail::describe_component<reflection_probe_component>("Reflection Probe", tint::kComponentDirectionLight);
+    detail::describe_component<probe_grid_component>("Probe Grid", tint::kComponentDirectionLight);
+    detail::describe_component<post_effects_component>("Post Effects", tint::kComponentCamera);
+    detail::describe_component<post_volume_component>("Post Volume", tint::kComponentCamera);
+    detail::describe_component<fog_component>("Fog", tint::kComponentCamera);
     detail::describe_component<animation_component>("Animation", tint::kComponentAnimation);
     detail::describe_component<audio_source_component>("Audio Source", tint::kComponentAudio);
     detail::describe_component<audio_listener_component>("Audio Listener", tint::kComponentAudio);

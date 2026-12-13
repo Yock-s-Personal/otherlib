@@ -177,10 +177,12 @@ namespace other {
         return bound;
       }
       driver* native_driver = detail::bindings().get_driver();
-      if (native_driver == nullptr || !native_driver->get_kernel().has_core_system<scene_system>()) {
+      if (native_driver == nullptr) {
         return nullptr;
       }
-      return native_driver->get_active_scene();
+      /// asked by every row a script calls
+      scene_system* const scenes = native_driver->get_kernel().find_core_system<scene_system>();
+      return scenes != nullptr ? scenes->get_active_scene() : nullptr;
     }
 
     nbool32 oe_validate_handle(uint64_t obj_id, uint32_t generation, uint32_t scene_id) {

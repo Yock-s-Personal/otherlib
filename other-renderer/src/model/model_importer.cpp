@@ -4,12 +4,16 @@
 #include "model/model_importer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <limits>
 #include <set>
 #include <string>
+#include <string_view>
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/config.h>
 #include <assimp/material.h>
@@ -17,7 +21,10 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
+#include <meshoptimizer.h>
+
 #include "core/fnv.hpp"
+#include "core/job_system.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 
@@ -396,6 +403,19 @@ namespace other {
       PROFILE_SECTION("model_importer::import_assimp--process-meshes");
       const aiScene* scene = ctx.scene;
 
+      /// room for what the meshes hold and no more: grown a point at a time a vector ends
+      ///  with up to half as much again, and a model keeps that for as long as it is loaded
+      size_t points = 0;
+      size_t faces = 0;
+      for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
+        if (ctx.submesh_of_mesh[i] != assimp_import_ctx::kSkipped) {
+          points += scene->mMeshes[i]->mNumVertices;
+          faces += scene->mMeshes[i]->mNumFaces;
+        }
+      }
+      data.vertices.reserve(points);
+      data.indices.reserve(faces);
+
       for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
         if (ctx.submesh_of_mesh[i] == assimp_import_ctx::kSkipped) {
           continue;
@@ -515,7 +535,7 @@ namespace other {
       }
     }
 
-    std::string texture_path(const aiMaterial* ai_material, std::initializer_list<aiTextureType> candidates) {
+    std::string texture_path(const aiScene* scene, const aiMaterial* ai_material, std::initializer_list<aiTextureType> candidates) {
       for (aiTextureType type : candidates) {
         if (ai_material->GetTextureCount(type) == 0) {
           continue;
@@ -531,7 +551,11 @@ namespace other {
           continue;
         }
 
-        /// '*N' references a texture embedded in the file (common in .glb)
+        /// a texture the file carries inside it (common in .glb), named by its place
+        ///  ('*N') or by the name of the file it was
+        if (const auto [inside, at] = scene->GetEmbeddedTextureAndIndex(result.c_str()); inside != nullptr && at >= 0) {
+          return std::format("embedded:{}", at);
+        }
         if (result.front() == '*') {
           return std::format("embedded:{}", result.substr(1));
         }
@@ -539,6 +563,37 @@ namespace other {
       }
 
       return {};
+    }
+
+    /// pass 5a - the images the file carries, decoded here so the main thread only uploads them
+    void process_assimp_textures(const aiScene* scene, model_data& data) {
+      PROFILE_SECTION("model_importer::import_assimp--process-textures");
+
+      data.embedded_textures.resize(scene->mNumTextures);
+      for (uint32_t i = 0; i < scene->mNumTextures; ++i) {
+        const aiTexture* inside = scene->mTextures[i];
+        /// an image file's bytes, mWidth of them
+        if (inside->mHeight == 0) {
+          const std::span<const uint8_t> bytes{ reinterpret_cast<const uint8_t*>(inside->pcData), inside->mWidth };
+          data.embedded_textures[i] = texture_importer::decode_texture_data(bytes, std::format("{} (texture {} inside it)", data.name, i));
+          continue;
+        }
+
+        /// or its pixels as they are
+        texture_importer::texture_data& made = data.embedded_textures[i];
+        made.width = static_cast<int32_t>(inside->mWidth);
+        made.height = static_cast<int32_t>(inside->mHeight);
+        made.source_channels = 4;
+        const size_t count = static_cast<size_t>(inside->mWidth) * inside->mHeight;
+        made.pixels.resize(count * 4);
+        for (size_t at = 0; at < count; ++at) {
+          const aiTexel& texel = inside->pcData[at];
+          made.pixels[at * 4 + 0] = texel.r;
+          made.pixels[at * 4 + 1] = texel.g;
+          made.pixels[at * 4 + 2] = texel.b;
+          made.pixels[at * 4 + 3] = texel.a;
+        }
+      }
     }
 
     /// pass 5 - import-side material handoff; texture paths stay relative to the model file's directory
@@ -576,13 +631,45 @@ namespace other {
           mat.metalness = 0.f;
         }
 
-        mat.base_color_texture = texture_path(ai_material, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE });
-        mat.normal_texture = texture_path(ai_material, { aiTextureType_NORMALS, aiTextureType_HEIGHT });
-        mat.metallic_roughness_texture = texture_path(ai_material, { aiTextureType_METALNESS, aiTextureType_DIFFUSE_ROUGHNESS, aiTextureType_UNKNOWN });
-        mat.emissive_texture = texture_path(ai_material, { aiTextureType_EMISSIVE });
+        mat.base_color_texture = texture_path(scene, ai_material, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE });
+        mat.normal_texture = texture_path(scene, ai_material, { aiTextureType_NORMALS, aiTextureType_HEIGHT });
+        mat.metallic_roughness_texture = texture_path(scene, ai_material, { aiTextureType_METALNESS, aiTextureType_DIFFUSE_ROUGHNESS, aiTextureType_UNKNOWN });
+        mat.emissive_texture = texture_path(scene, ai_material, { aiTextureType_EMISSIVE });
+        /// glTF's occlusion map is handed over as a lightmap
+        mat.occlusion_texture = texture_path(scene, ai_material, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP });
 
-        CORE_LOG_DEBUG(" - Material[{}] '{}': roughness: {}, metalness: {}, textures: [base: '{}', normal: '{}', metallic-roughness: '{}', emissive: '{}']",
-                       i, mat.name, mat.roughness, mat.metalness, mat.base_color_texture, mat.normal_texture, mat.metallic_roughness_texture, mat.emissive_texture);
+        /// each stays at 1 where the file has no such number
+        float said = 1.f;
+        if (ai_material->Get(AI_MATKEY_EMISSIVE_INTENSITY, said) == aiReturn_SUCCESS) {
+          mat.emissive_strength = said;
+        }
+        if (ai_material->Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), said) == aiReturn_SUCCESS) {
+          mat.normal_strength = said;
+        }
+        /// the assimp in the tree keeps it under the texture's own key, and a later one under glTF's
+        if (ai_material->Get(_AI_MATKEY_TEXTURE_BASE ".strength", aiTextureType_LIGHTMAP, 0, said) == aiReturn_SUCCESS ||
+            ai_material->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), said) == aiReturn_SUCCESS) {
+          mat.occlusion_strength = said;
+        }
+
+        /// glTF says opaque where its file says nothing, so every glTF material has one of the three
+        aiString mode;
+        if (ai_material->Get(AI_MATKEY_GLTF_ALPHAMODE, mode) == aiReturn_SUCCESS) {
+          const std::string_view word{ mode.C_Str() };
+          mat.alpha = word == "MASK" ? alpha_mode::kCutout : word == "BLEND" ? alpha_mode::kBlend :
+                                                                               alpha_mode::kOpaque;
+        }
+        if (ai_material->Get(AI_MATKEY_GLTF_ALPHACUTOFF, said) == aiReturn_SUCCESS) {
+          mat.alpha_cutoff = said;
+        }
+        bool both = false;
+        mat.two_sided = ai_material->Get(AI_MATKEY_TWOSIDED, both) == aiReturn_SUCCESS && both;
+        int shading = 0;
+        mat.unlit = ai_material->Get(AI_MATKEY_SHADING_MODEL, shading) == aiReturn_SUCCESS && shading == aiShadingMode_Unlit;
+
+        CORE_LOG_DEBUG(" - Material[{}] '{}': roughness: {}, metalness: {}, textures: [base: '{}', normal: '{}', metallic-roughness: '{}', emissive: '{}', occlusion: '{}']",
+                       i, mat.name, mat.roughness, mat.metalness, mat.base_color_texture, mat.normal_texture, mat.metallic_roughness_texture, mat.emissive_texture,
+                       mat.occlusion_texture);
       }
     }
 
@@ -656,6 +743,126 @@ namespace other {
     }
 
     return { .error = std::format("unsupported model format '{}'", extension) };
+  }
+
+  void make_detail_levels(model_data& data) {
+    PROFILE_SECTION("model_importer::make_detail_levels");
+    static_assert(sizeof(index) == 3 * sizeof(uint32_t), "a triangle is read as its three corners");
+    /// the most a level may be from the one before, as a share of the part's size: past
+    ///  this the simplifier stops short, and a level that is not much shorter is not kept
+    constexpr float kMostStepError = 0.05f;
+    /// a level made across hard edges is lit wrongly at some corners, which the
+    ///  simplifier's measure of shape says nothing of: its error counts this many times
+    ///  over, so a view takes it only where the part is that much smaller
+    constexpr float kCrossedEdgeError = 4.f;
+
+    data.detail_indices.clear();
+    const size_t own = data.indices.size() * 3;
+    /// what makes two vertices one for the simplifier: where it is, its normal, its place
+    ///  in a texture and its joints. not its tangents, which are worked out a corner at a
+    ///  time and differ in their last digits
+    struct corner_values {
+      std::array<uint32_t, 16> words{};
+      bool operator==(const corner_values&) const = default;
+    };
+    struct corner_hash {
+      size_t operator()(const corner_values& values) const {
+        return std::hash<std::string_view>{}(std::string_view{ reinterpret_cast<const char*>(values.words.data()), sizeof(values.words) });
+      }
+    };
+    /// a part a piece over the workers: a part's levels are made of nothing but the part,
+    ///  into a list of its own, and the lists are put end to end after in the parts' order
+    ostd::vector<ostd::vector<uint32_t>> made_of(data.submeshes.size());
+    parallel_for(data.submeshes.size(), 1, [&](size_t first_part, size_t last_part, uint32_t) -> void {
+      ostd::vector<uint32_t> from;
+      ostd::vector<uint32_t> made;
+      ostd::vector<uint32_t> same;
+      ostd::unordered_map<corner_values, uint32_t, corner_hash> first_of;
+      for (size_t part = first_part; part < last_part; ++part) {
+        submesh& sm = data.submeshes[part];
+        ostd::vector<uint32_t>& levels = made_of[part];
+        sm.levels = {};
+        sm.level_count = 0;
+        const bool whole =
+          sm.idx_cnt >= kLeastDetailTriangles * 3 && sm.idx_cnt % 3 == 0 && sm.base_idx % 3 == 0 &&
+          static_cast<size_t>(sm.base_idx) + sm.idx_cnt <= own &&
+          static_cast<size_t>(sm.base_vertex) + sm.vert_cnt <= data.vertices.size();
+        if (!whole) {
+          continue;
+        }
+        const uint32_t* const corners = &data.indices[sm.base_idx / 3].v0;
+        from.assign(corners, corners + sm.idx_cnt);
+        /// a corner that names no vertex of the part is bad data, which the simplifier asserts on
+        if (std::ranges::any_of(from, [&sm](uint32_t corner) -> bool { return corner >= sm.vert_cnt; })) {
+          continue;
+        }
+
+        /// many files give every triangle three vertices of its own, and the simplifier
+        ///  takes triangles to meet only where they name the same vertex: corners whose
+        ///  vertices are the same name the first of them. the part's own triangles and the
+        ///  vertices are left as they are
+        first_of.clear();
+        same.resize(sm.vert_cnt);
+        for (uint32_t v = 0; v < sm.vert_cnt; ++v) {
+          const vertex& one = data.vertices[sm.base_vertex + v];
+          corner_values values;
+          std::memcpy(&values.words[0], &one.position, sizeof(float) * 3);
+          std::memcpy(&values.words[3], &one.normal, sizeof(float) * 3);
+          std::memcpy(&values.words[6], &one.tex_coord, sizeof(float) * 2);
+          std::memcpy(&values.words[8], &one.bone_ids, sizeof(uint32_t) * 4);
+          std::memcpy(&values.words[12], &one.bone_weights, sizeof(float) * 4);
+          same[v] = first_of.try_emplace(values, v).first->second;
+        }
+        for (uint32_t& corner : from) {
+          corner = same[corner];
+        }
+
+        const float* const positions = &data.vertices[sm.base_vertex].position.x;
+        float error = 0.f;
+        /// set once a level could not be made with every hard edge and seam kept
+        uint32_t options = 0;
+        while (sm.level_count < kMostDetailLevels && from.size() >= kLeastDetailTriangles * 3) {
+          const size_t target = (from.size() / 6) * 3;
+          const size_t most = from.size() - from.size() / 4;
+          made.resize(from.size());
+          float step = 0.f;
+          size_t count = meshopt_simplify(made.data(), from.data(), from.size(), positions, sm.vert_cnt, sizeof(vertex), target, kMostStepError, options, &step);
+          /// a faceted part is all hard edges, each face with normals of its own, and none
+          ///  of it can go while they are kept: tried again with triangles let across them.
+          ///  a corner of such a level may be lit by the normal of the face beside it
+          if ((count == 0 || count > most) && options == 0) {
+            options = meshopt_SimplifyPermissive;
+            count = meshopt_simplify(made.data(), from.data(), from.size(), positions, sm.vert_cnt, sizeof(vertex), target, kMostStepError, options, &step);
+          }
+          /// less than a quarter taken away: a level that saves so little is not worth a
+          ///  draw of its own
+          if (count == 0 || count > most) {
+            break;
+          }
+          /// each level is made from the one before, so it is at most this far from the part
+          error += options != 0 ? step * kCrossedEdgeError : step;
+          sm.levels[sm.level_count++] = {
+            /// from the start of the part's own list, until the lists are put end to end
+            .base_idx = static_cast<uint32_t>(levels.size()),
+            .idx_cnt = static_cast<uint32_t>(count),
+            .error = error,
+          };
+          levels.insert(levels.end(), made.begin(), made.begin() + static_cast<ptrdiff_t>(count));
+          made.resize(count);
+          from.swap(made);
+        }
+      }
+    });
+
+    for (size_t part = 0; part < data.submeshes.size(); ++part) {
+      submesh& sm = data.submeshes[part];
+      const uint32_t base = static_cast<uint32_t>(own + data.detail_indices.size());
+      for (uint32_t level = 0; level < sm.level_count; ++level) {
+        sm.levels[level].base_idx += base;
+      }
+      data.detail_indices.insert(data.detail_indices.end(), made_of[part].begin(), made_of[part].end());
+    }
+    data.detail_indices.shrink_to_fit();
   }
 
   model_data build(const std::string& name, std::span<const vertex> vertices, std::span<const index> indices, std::span<const mesh_part> parts) {
@@ -805,6 +1012,7 @@ namespace other {
       map_accepted_meshes(ctx);
       process_assimp_meshes(ctx, bctx, data);
       process_assimp_nodes(ctx, bctx, data);
+      process_assimp_textures(scene, data);
       process_assimp_materials(scene, data);
       process_assimp_animations(ctx, data);
 
@@ -817,6 +1025,7 @@ namespace other {
         for (uint32_t v = 0; v < data.vertices.size(); ++v) {
           const bone_influence& infl = bctx.influences[v];
           vertex& vert = data.vertices[v];
+          bool moved = false;
           for (uint32_t b = 0; b < bone_influence::kMaxInfluences; ++b) {
             vert.bone_ids[b] = infl.joint_ids[b];
             vert.bone_weights[b] = infl.weights[b];
@@ -825,13 +1034,22 @@ namespace other {
               bounding_box& jb = data.skel.joints[infl.joint_ids[b]].influenced_bounds;
               jb.min = glm::min(jb.min, vert.position);
               jb.max = glm::max(jb.max, vert.position);
+              moved = true;
             }
+          }
+          if (!moved && !data.skel.empty()) {
+            bounding_box& still = data.skel.unposed_bounds;
+            still.min = glm::min(still.min, vert.position);
+            still.max = glm::max(still.max, vert.position);
           }
         }
       }
 
       if (!data.valid()) {
         return { .error = std::format("'{}' contains no importable geometry", file_path.string()), .warnings = std::move(ctx.warnings) };
+      }
+      if (limits.detail_levels) {
+        make_detail_levels(data);
       }
 
       return { .data = std::move(data), .warnings = std::move(ctx.warnings) };

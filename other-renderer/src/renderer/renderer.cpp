@@ -52,6 +52,10 @@ namespace other {
     for (auto& [_, res] : stream_shaders) {
       destroy_resource(res);
     }
+    if (game_composite.id != 0) {
+      destroy_texture(game_composite);
+      game_composite = {};
+    }
 
     for (auto& [_, pl] : pipelines) {
       if (pl != nullptr) {
@@ -70,6 +74,7 @@ namespace other {
       partition_draw_calls(*data);
       rendering()->api()->set_clear_color(data->clear_color);
       OTHER_STAT_COUNT("draw.scene-draws", data->num_draw_calls);
+      OTHER_STAT_COUNT("draw.gathered", data->instances.size());
       OTHER_STAT_COUNT("draw.lights", data->lights.size());
     }
     rendering()->api()->begin_frame();
@@ -106,7 +111,7 @@ namespace other {
     PROFILE_SECTION("renderer::render");
 
     if (viewports.empty()) {
-      render_current_scene(scene_data);
+      render_game_picture();
     } else {
       render_scene_to_viewports(viewports, scene_data);
     }
@@ -185,7 +190,7 @@ namespace other {
     scene_data = scenes;
   }
 
-  bool renderer::render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target) {
+  bool renderer::render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target, const uint32_t layers, const glm::vec4& clear) {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("renderer::render_to_texture");
     render_pipeline* drawn_by = get_pipeline(pipeline);
@@ -208,9 +213,17 @@ namespace other {
     camera* const scenes_camera = scene_data->primary_camera;
     scene_data->primary_camera = &from;
     scene_data->game_picture = false;
+    /// the last of the places a view keeps its exposure in: it is not a view of those
+    ///  drawn to the screen, and at one of theirs it would pull that view's about
+    scene_data->view_index = kExposureViews - 1;
+    scene_data->view_layers = layers;
+    scene_data->view_clear = clear;
     render_current_scene(scene_data, drawn_by->get_name());
     scene_data->primary_camera = scenes_camera;
     scene_data->game_picture = true;
+    scene_data->view_index = 0;
+    scene_data->view_layers = ~0u;
+    scene_data->view_clear = glm::vec4(0.f);
 
     const resource_handle picture = drawn_by->get_screen_texture();
     const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
@@ -219,6 +232,39 @@ namespace other {
     /// the scene's own camera may be the one: it is left the shape it had
     from.set_viewport_size(shape_before);
     from.calculate_matrices(glm::ivec2(shape_before));
+    rendering()->api()->debug_group_end();
+    return true;
+  }
+
+  bool renderer::render_probe_face(const probe_face& face, const std::string_view pipeline, const float near_plane, const float far_plane) {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::render_probe_face");
+    render_pipeline* drawn_by = get_pipeline(pipeline);
+    if (scene_data == nullptr || drawn_by == nullptr || !drawn_by->is_valid() || !face.active) {
+      return false;
+    }
+    OTHER_STAT_COUNT("draw.views-drawn", 1);
+    OTHER_STAT_COUNT("draw.probe-faces-drawn", 1);
+    rendering()->api()->debug_group_begin("Render Probe Face");
+
+    /// a quarter turn wide and as high: six of them are everything round the place. the
+    ///  pipeline draws at the window's size, and its pass brings the picture to the cube's
+    camera from;
+    from.fov = 90.f;
+    from.clip = { .near_plane = near_plane, .far_plane = far_plane };
+    from.look(face.place, face.place + probe_face_direction(face.face));
+    from.set_viewport_size(glm::vec2(1.f));
+    from.calculate_matrices(glm::ivec2(1));
+
+    camera* const scenes_camera = scene_data->primary_camera;
+    scene_data->primary_camera = &from;
+    scene_data->game_picture = false;
+    scene_data->drawing_probe = face;
+    render_current_scene(scene_data, drawn_by->get_name());
+    scene_data->drawing_probe = {};
+    scene_data->primary_camera = scenes_camera;
+    scene_data->game_picture = true;
+
     rendering()->api()->debug_group_end();
     return true;
   }
@@ -310,6 +356,33 @@ namespace other {
     }
     for (const texture_link& link : texture_links) {
       apply_texture_link(link);
+    }
+    /// the cubes the probes' light was in are other textures now
+    probes.forget();
+    grid_of_probes.forget();
+  }
+
+  void renderer::reload_changed_shaders() {
+    ASSERT_MAIN_THREAD();
+    PROFILE_SECTION("renderer::reload_changed_shaders");
+    ostd::vector<filepath> watched;
+    for (const auto& [id, pl] : pipelines) {
+      if (pl != nullptr) {
+        pl->shader_files(watched);
+      }
+    }
+    rendering()->surface_shader_files(watched);
+    for (const filepath& file : shader_files.changed(watched)) {
+      ++changed_shader_files;
+      /// a pass builds a material's own shader anew at its next draw
+      if (rendering()->reload_surface_shader(file)) {
+        continue;
+      }
+      for (const auto& [id, pl] : pipelines) {
+        if (pl != nullptr) {
+          pl->rebuild_shaders_of(file);
+        }
+      }
     }
   }
 
@@ -553,20 +626,6 @@ namespace other {
     return pass_exec_resolver->can_resolve_frame_binder(tag);
   }
 
-  bool renderer::draw_binder_resolves(const resource_tag& tag) const {
-    if (pass_exec_resolver == nullptr) {
-      return false;
-    }
-    return pass_exec_resolver->can_resolve_draw_binder(tag);
-  }
-
-  bool renderer::instance_binder_resolves(const resource_tag& tag) const {
-    if (pass_exec_resolver == nullptr) {
-      return false;
-    }
-    return pass_exec_resolver->can_resolve_instance_binder(tag);
-  }
-
   render_graph::pass_executor renderer::attempt_executor_resolution(const std::string_view name, const pipeline_pass_definition& def, render_pipeline* pl) {
     OTHER_ASSERT(pl != nullptr, "Pipeline can not be null while resolving a pass executor!");
 
@@ -603,6 +662,24 @@ namespace other {
   void renderer::set_window_size(const glm::ivec2& size) {
     ASSERT_MAIN_THREAD();
     cached_window_size = size;
+  }
+
+  void renderer::set_render_scale(const float scale) {
+    ASSERT_MAIN_THREAD();
+    render_scale = std::clamp(scale, kLeastRenderScale, 1.f);
+  }
+
+  glm::ivec2 renderer::get_render_size() {
+    return scaled_size(get_window_size(), render_scale);
+  }
+
+  glm::ivec2 renderer::scaled_size(const glm::ivec2& window, const float scale) {
+    /// a window that is no size stays none: there is nothing to draw into
+    if (window.x <= 0 || window.y <= 0) {
+      return window;
+    }
+    const glm::vec2 scaled = glm::round(glm::vec2(window) * std::clamp(scale, kLeastRenderScale, 1.f));
+    return glm::max(glm::ivec2(scaled), glm::ivec2{ 1, 1 });
   }
 
   void renderer::set_clear_color(const glm::vec4& color) {
@@ -697,44 +774,89 @@ namespace other {
 
   namespace {
 
-    /// a draw is transparent when its material's base_color alpha < 1 or any live instance tint
-    ///  alpha < 1 - both fold into the packed base_color, surfacing as fragment alpha in the forward pass
-    bool draw_call_is_transparent(const render_data& data, natural_t index) {
+    /// a draw is transparent when its material blends, when its material leaves it to its
+    ///  base_color and that alpha < 1, or when any live instance tint alpha < 1 - the last two
+    ///  fold into the packed base_color, surfacing as fragment alpha in the forward pass
+    bool draw_call_is_transparent(const render_data& data, natural_t index, alpha_mode mode) {
+      if (mode == alpha_mode::kBlend) {
+        return true;
+      }
       const material* mat = index < data.draw_materials.size() ? data.draw_materials[index] : nullptr;
-      if (mat != nullptr) {
+      if (mat != nullptr && mode == alpha_mode::kAuto) {
         const auto it = mat->params.find(FNV("base_color"));
         if (it != mat->params.end() && it->second.value_kind == material_value::kind::VEC4 && it->second.data.a < 1.f) {
           return true;
         }
       }
 
-      if (index < data.draw_tints.size()) {
-        const draw_call& call = data.draw_calls[index];
-        const uint32_t instances = std::min<uint32_t>(call.instance_count, gpu::kMaxMaterials);
-        for (uint32_t i = 0; i < instances; ++i) {
-          if (data.draw_tints[index].tints[i].a < 1.f) {
-            return true;
-          }
-        }
-      }
-      return false;
+      return std::ranges::any_of(data.instances_of(data.draw_calls[index]), [](const gpu::instance& drawn) -> bool { return drawn.tint.a < 1.f; });
     }
 
   }  // namespace
 
+  int32_t render_data::place_of(const material* mat) {
+    if (materials.empty()) {
+      materials.push_back(nullptr);
+      material_places.insert({ nullptr, 0 });
+      filling = 0;
+    }
+    const auto [itr, added] = material_places.insert({ mat, static_cast<int32_t>(materials.size()) });
+    if (added) {
+      materials.push_back(mat);
+      /// no longer what a pipeline may have sent
+      filling = 0;
+    }
+    return itr->second;
+  }
+
+  uint32_t render_data::add_instance(const glm::mat4& model, const material* mat, const glm::vec4& tint, const glm::ivec2& pose) {
+    filling = 0;
+    instances.push_back({ .model = model, .tint = tint, .place = glm::ivec4{ pose.x, pose.y, place_of(mat), 0 } });
+    return static_cast<uint32_t>(instances.size() - 1);
+  }
+
+  std::span<const gpu::instance> render_data::instances_of(const draw_call& call) const {
+    OTHER_ASSERT(static_cast<size_t>(call.base_instance) + call.instance_count <= instances.size(), "a draw of {} instances from {} is past the frame's {}", call.instance_count,
+                 call.base_instance, instances.size());
+    return std::span<const gpu::instance>{ instances }.subspan(call.base_instance, call.instance_count);
+  }
+
   void renderer::partition_draw_calls(render_data& data) {
     PROFILE_SECTION("renderer::partition_draw_calls");
+    /// the data is drawn from here on, by every view there is of it
+    data.filling = ++fillings;
     data.opaque_draws.clear();
     data.transparent_draws.clear();
+    data.own_light_draws.clear();
+    data.draw_surfaces.clear();
+    data.draw_surfaces.resize(data.num_draw_calls);
     for (natural_t i = 0; i < data.num_draw_calls; ++i) {
       if (data.draw_calls[i].instance_count == 0) {
         continue;
       }
-      (draw_call_is_transparent(data, i) ? data.transparent_draws : data.opaque_draws).push_back(i);
+      data.draw_surfaces[i] = surface_of(i < data.draw_materials.size() ? data.draw_materials[i] : nullptr);
+      (draw_call_is_transparent(data, i, data.draw_surfaces[i].alpha) ? data.transparent_draws : data.opaque_draws).push_back(i);
+    }
+    /// a pass changes shader where a draw's material has another shader of its own than
+    ///  the draw before: those of one shader are put side by side, the plain ones first
+    const auto shader_of = [&](natural_t i) -> natural_t {
+      return i < data.draw_materials.size() && data.draw_materials[i] != nullptr ? data.draw_materials[i]->surface_hash : 0;
+    };
+    if (std::ranges::any_of(data.opaque_draws, [&](natural_t i) -> bool { return shader_of(i) != 0; })) {
+      std::ranges::stable_sort(data.opaque_draws, {}, shader_of);
+      /// and those a pass draws again by their own light, in the same order
+      renderer_backend* backend = rendering();
+      for (const natural_t i : data.opaque_draws) {
+        const natural_t named = shader_of(i);
+        const surface_shader* surface = named != 0 && backend != nullptr ? backend->get_surface_shader(named) : nullptr;
+        if (surface != nullptr && surface->lights()) {
+          data.own_light_draws.push_back(i);
+        }
+      }
     }
   }
 
-  void renderer::execute_draw_calls(frame_node* current_node, draw_set set) {
+  void renderer::execute_draw_calls(frame_node* current_node, draw_set set, bool every_face) {
     OTHER_ASSERT(current_node != nullptr, "Current node must not be null.");
     ASSERT_MAIN_THREAD();
     if (scene_data == nullptr || scene_data->draw_calls.empty()) {
@@ -753,14 +875,15 @@ namespace other {
       ///  instance's translation - ordering instances within one batch is instancing-rework territory
       const glm::vec3 cam_pos = scene_data->primary_camera->position;
       std::sort(scene_data->transparent_draws.begin(), scene_data->transparent_draws.end(), [&](natural_t a, natural_t b) {
-        const glm::vec3 pa = glm::vec3(scene_data->model_buffers[a].model_matrices[0][3]);
-        const glm::vec3 pb = glm::vec3(scene_data->model_buffers[b].model_matrices[0][3]);
+        const glm::vec3 pa = glm::vec3(scene_data->instances[scene_data->draw_calls[a].base_instance].model[3]);
+        const glm::vec3 pb = glm::vec3(scene_data->instances[scene_data->draw_calls[b].base_instance].model[3]);
         const glm::vec3 da = pa - cam_pos;
         const glm::vec3 db = pb - cam_pos;
         return glm::dot(da, da) > glm::dot(db, db);
       });
     }
-    const auto& draws = set == draw_set::kTransparent ? scene_data->transparent_draws : scene_data->opaque_draws;
+    const auto& draws = set == draw_set::kTransparent ? scene_data->transparent_draws : set == draw_set::kOwnLight ? scene_data->own_light_draws :
+                                                                                                                     scene_data->opaque_draws;
     if (draws.empty()) {
       return;
     }
@@ -774,23 +897,111 @@ namespace other {
       pl->apply_material_sampler_uniforms(current_node);
     }
 
+    /// what this view draws of the frame, for a pass that is tested against something: a
+    ///  draw is then a stretch of the visible list, and the shader is told to read through it
+    const culled_draws* seen = pl->culled_draws_of(runtime);
+    if (current_node->pass->shader_handle.has_value()) {
+      get_resource<shader>(*current_node->pass->shader_handle).set_uniform("OE_culled", static_cast<int32_t>(seen != nullptr ? 1 : 0));
+    }
+
+    /// what the draw before left set, so a run of like draws sets nothing. outside this
+    ///  loop no face is left out, which every other thing that draws counts on
+    bool culling = false;
+    bool mirrored = false;
+    /// the shader that is drawing: 0 is the pass's own, else the twin of it that has a
+    ///  material's own shader in it. and the material that twin last had its values from
+    const opt<resource_handle> pass_shader = current_node->pass->shader_handle;
+    renderer_backend* backend = rendering();
+    natural_t drawing_with = 0;
+    const material* valued = nullptr;
     uint64_t instances = 0;
+    uint64_t triangles = 0;
+    uint64_t sent = 0;
     for (const natural_t i : draws) {
       PROFILE_SECTION("renderer::execute_draw_calls--draw");
-      const draw_call& call = scene_data->draw_calls[i];
-      instances += call.instance_count;
+      draw_call call = scene_data->draw_calls[i];
       OTHER_ASSERT(call.instance_count > 0, "partitioned draw {} has no live instances", i);
+      /// how many of its stretch the view draws at each level, where the view has said
+      const std::array<uint32_t, kMostDetailLevels + 1>* at_level = nullptr;
+      if (seen != nullptr) {
+        OTHER_ASSERT(i < seen->ranges.size(), "draw {} is past the {} this view was tested for", i, seen->ranges.size());
+        const culled_draws::range& stretch = seen->ranges[i];
+        if (stretch.count == 0) {
+          continue;
+        }
+        call.base_instance = stretch.first;
+        call.instance_count = stretch.count;
+        if (seen->levels[i][0] != stretch.count) {
+          at_level = &seen->levels[i];
+        }
+      }
+      instances += call.instance_count;
 
-      pl->bind_draw_resources(runtime, *scene_data, i);
       if (material_pass) {
         pl->bind_material_textures(*scene_data, i);
       }
 
+      const material* mat = i < scene_data->draw_materials.size() ? scene_data->draw_materials[i] : nullptr;
+      if (pass_shader.has_value() && (drawing_with != 0 || (mat != nullptr && mat->surface_hash != 0))) {
+        const surface_shader* surface = mat != nullptr ? backend->get_surface_shader(mat->surface_hash) : nullptr;
+        const opt<resource_handle> twin = surface != nullptr ? pl->surface_twin(*pass_shader, *surface) : std::nullopt;
+        const natural_t wanted = twin.has_value() ? twin->id : 0;
+        if (wanted != drawing_with) {
+          if (twin.has_value()) {
+            api->use_shader_twin(*pass_shader, *twin);
+          } else {
+            api->bind_shader_resource(*pass_shader);
+          }
+          drawing_with = wanted;
+          valued = nullptr;
+        }
+        if (twin.has_value() && valued != mat) {
+          pl->bind_surface_values(*twin, *surface, mat);
+          valued = mat;
+        }
+      }
+
       const auto& key = scene_data->mesh_keys[i];
-      api->execute_draw_call(key.render_state, key.draw_mode, call);
+      const bool cull = !every_face && !(i < scene_data->draw_surfaces.size() && scene_data->draw_surfaces[i].two_sided);
+      if (cull != culling || key.mirrored != mirrored) {
+        api->set_face_culling(cull, key.mirrored);
+        culling = cull;
+        mirrored = key.mirrored;
+      }
+      if (at_level == nullptr) {
+        api->execute_draw_call(key.render_state, key.draw_mode, call);
+        triangles += static_cast<uint64_t>(call.index_count / 3) * call.instance_count;
+        ++sent;
+        continue;
+      }
+      /// the stretch is in the order of the levels: a draw for each that has instances,
+      ///  with that level's run of the part's triangles
+      draw_call part = call;
+      for (uint32_t level = 0; level <= call.level_count && level <= kMostDetailLevels; ++level) {
+        part.instance_count = (*at_level)[level];
+        if (part.instance_count == 0) {
+          continue;
+        }
+        if (level > 0) {
+          part.index_offset = call.levels[level - 1].base_idx;
+          part.index_count = call.levels[level - 1].idx_cnt;
+        }
+        api->execute_draw_call(key.render_state, key.draw_mode, part);
+        triangles += static_cast<uint64_t>(part.index_count / 3) * part.instance_count;
+        ++sent;
+        part.base_instance += part.instance_count;
+      }
     }
-    OTHER_STAT_COUNT("draw.calls", draws.size());
+    api->end_draw_calls();
+    if (drawing_with != 0) {
+      api->bind_shader_resource(*pass_shader);
+    }
+    if (culling || mirrored) {
+      api->set_face_culling(false, false);
+    }
+    OTHER_STAT_COUNT("draw.calls", sent);
     OTHER_STAT_COUNT("draw.instances", instances);
+    OTHER_STAT_COUNT("draw.triangles", triangles);
   }
 
   renderer_backend* renderer::rendering() {
@@ -836,7 +1047,14 @@ namespace other {
     return order;
   }
 
+  glm::ivec2 renderer::drawing_window_size() {
+    return drawing_pipeline != nullptr ? drawing_pipeline->get_window_size() : get_window_size();
+  }
+
   render_pipeline* renderer::get_pass_pipeline(natural_t pass_id) const {
+    if (drawing_pipeline != nullptr && drawing_pipeline->has_pass(pass_id)) {
+      return drawing_pipeline;
+    }
     for (const auto& [_, pl] : pipelines) {
       if (!pl->is_valid()) {
         continue;
@@ -848,7 +1066,7 @@ namespace other {
     return nullptr;
   }
 
-  void renderer::render_current_scene(render_data* data, opt<std::string> break_on) {
+  void renderer::render_current_scene(render_data* data, opt<std::string> break_on, opt<glm::ivec2> at) {
     if (pipeline_ids.empty()) {
       return;
     }
@@ -865,9 +1083,15 @@ namespace other {
         continue;
       }
 
+      render_pipeline* drawn_by = pl;
+      if (at.has_value()) {
+        if (render_pipeline* twin = pl->twin_at(*at); twin != nullptr) {
+          drawn_by = twin;
+        }
+      }
       rendering()->api()->debug_group_begin(std::format("Render Pipeline: {}", pl->get_name()).c_str());
-      pl->prepare_frame(scene_data);
-      pl->render_frame(this);
+      drawn_by->prepare_frame(scene_data);
+      drawn_by->render_frame(this);
       rendering()->api()->debug_group_end();
 
       if (break_on.has_value() && pl->get_name() == *break_on) {
@@ -876,11 +1100,131 @@ namespace other {
     }
   }
 
+  glm::ivec4 screen_rectangle_pixels(const glm::vec4& rectangle, const glm::ivec2& size) {
+    const glm::vec2 from = glm::clamp(glm::vec2{ rectangle.x, rectangle.y }, glm::vec2{ 0.f }, glm::vec2{ 1.f });
+    const glm::vec2 to = glm::clamp(from + glm::max(glm::vec2{ rectangle.z, rectangle.w }, glm::vec2{ 0.f }), glm::vec2{ 0.f }, glm::vec2{ 1.f });
+    const glm::ivec2 first = glm::ivec2(glm::round(from * glm::vec2(size)));
+    const glm::ivec2 last = glm::ivec2(glm::round(to * glm::vec2(size)));
+    return { first.x, size.y - last.y, last.x - first.x, last.y - first.y };
+  }
+
+  glm::ivec2 rectangle_window_size(const glm::ivec4& place, const float render_scale) {
+    const float scale = std::clamp(render_scale, renderer::kLeastRenderScale, 1.f);
+    return glm::max(glm::ivec2(glm::round(glm::vec2(place.z, place.w) / scale)), glm::ivec2{ 1 });
+  }
+
+  void renderer::draw_screen_cameras(render_pipeline& drawn_by, const glm::vec2& shape, const uint32_t main_view, const resource_handle& into) {
+    PROFILE_SECTION("renderer::draw_screen_cameras");
+    camera* const scenes_camera = scene_data->primary_camera;
+    const resource_handle picture = drawn_by.get_screen_texture();
+    const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
+    const uint32_t depth = get_resource<texture>(picture).depth;
+
+    uint32_t others = 0;
+    bool first = true;
+    for (uint32_t i = 0; i < scene_data->screen_camera_count; ++i) {
+      const screen_camera part = scene_data->screen_cameras[i];
+      const glm::ivec4 place = screen_rectangle_pixels(part.rectangle, picture_size);
+      if (part.cam == nullptr || place.z <= 0 || place.w <= 0) {
+        continue;
+      }
+      /// the camera is given its rectangle's shape
+      const glm::vec2 seen = glm::max(shape * glm::vec2(place.z, place.w) / glm::vec2(picture_size), glm::vec2{ 1.f });
+      part.cam->set_viewport_size(seen);
+      part.cam->calculate_matrices(glm::ivec2(seen));
+
+      scene_data->primary_camera = part.cam;
+      scene_data->screen_canvases = part.main;
+      /// each keeps its exposure and where it was in a place of its own: the main camera
+      ///  in the view's, the others from the last but one down
+      scene_data->view_index = part.main ? main_view : kExposureViews - 2 - others++;
+      scene_data->view_layers = part.layers;
+      scene_data->view_clear = part.clear;
+      if (!first) {
+        OTHER_STAT_COUNT("draw.views-drawn", 1);
+      }
+      if (place == glm::ivec4{ 0, 0, picture_size.x, picture_size.y }) {
+        render_current_scene(scene_data, drawn_by.get_name());
+        const blit_data src = { .handle = picture, .level = 0, .x = 0, .y = 0, .z = 0 };
+        const blit_data dest = { .handle = into, .level = 0, .x = 0, .y = 0, .z = 0 };
+        rendering()->api()->blit_texture(src, dest, glm::ivec3(picture_size, depth));
+      } else {
+        /// a rectangle of the picture is drawn at its own size, by the pipeline's twin at it
+        const glm::ivec2 own = rectangle_window_size(place, render_scale);
+        render_current_scene(scene_data, drawn_by.get_name(), own);
+        const render_pipeline* const twin = drawn_by.twin_at(own);
+        if (twin != nullptr) {
+          OTHER_STAT_COUNT("draw.views-at-own-size", 1);
+        }
+        /// what no camera draws to is black
+        if (first) {
+          rendering()->api()->clear_texture(into, glm::vec4{ 0.f, 0.f, 0.f, 1.f });
+        }
+        rendering()->api()->copy_texture_into(twin != nullptr ? twin->get_screen_texture() : picture, into, place);
+      }
+      first = false;
+    }
+
+    scene_data->primary_camera = scenes_camera;
+    scene_data->screen_canvases = true;
+    scene_data->view_index = 0;
+    scene_data->view_layers = ~0u;
+    scene_data->view_clear = glm::vec4(0.f);
+  }
+
+  void renderer::render_game_picture() {
+    if (scene_data == nullptr || scene_data->screen_camera_count == 0) {
+      render_current_scene(scene_data);
+      return;
+    }
+    /// the main camera alone over the whole picture: drawn as it stands, whoever shaped it
+    const screen_camera& only = scene_data->screen_cameras[0];
+    if (scene_data->screen_camera_count == 1 && only.rectangle == glm::vec4{ 0.f, 0.f, 1.f, 1.f }) {
+      scene_data->view_layers = only.layers;
+      scene_data->view_clear = only.clear;
+      render_current_scene(scene_data);
+      scene_data->view_layers = ~0u;
+      scene_data->view_clear = glm::vec4(0.f);
+      return;
+    }
+
+    /// the last pipeline is the one whose picture is presented
+    render_pipeline* drawn_by = nullptr;
+    for (const natural_t id : pipeline_ids) {
+      const auto itr = pipelines.find(id);
+      if (itr != pipelines.end() && itr->second != nullptr && itr->second->is_valid()) {
+        drawn_by = itr->second;
+      }
+    }
+    const glm::ivec2 window = get_window_size();
+    if (drawn_by == nullptr || window.x <= 0 || window.y <= 0) {
+      return;
+    }
+    /// put together in a texture of their own, which is then the pipeline's picture
+    const resource_handle picture = drawn_by->get_screen_texture();
+    const glm::ivec2 picture_size = get_resource<texture>(picture).get_size();
+    if (game_composite.id == 0 || game_composite_size != picture_size) {
+      if (game_composite.id != 0) {
+        destroy_texture(game_composite);
+      }
+      game_composite = copy_texture(drawn_by->get_name(), picture, "game-composite");
+      game_composite_size = picture_size;
+    }
+    draw_screen_cameras(*drawn_by, glm::vec2(window), 0, game_composite);
+    const blit_data src = { .handle = game_composite, .level = 0, .x = 0, .y = 0, .z = 0 };
+    const blit_data dest = { .handle = picture, .level = 0, .x = 0, .y = 0, .z = 0 };
+    rendering()->api()->blit_texture(src, dest, glm::ivec3(picture_size, get_resource<texture>(picture).depth));
+  }
+
   void renderer::render_scene_to_viewports(std::span<viewport> viewports, render_data* data) {
     OTHER_ASSERT(viewports.size() > 0, "viewports must not be empty in render_scene_to_viewports");
 
+    uint32_t view_index = 0;
     for (auto& vp : viewports) {
       OTHER_ASSERT(vp.pipeline != nullptr, "Viewport pipeline must not be null in render_scene_to_viewports");
+      /// a view's place is its place among them all, drawn or not: a view that is hidden
+      ///  for a while comes back to its own
+      const uint32_t view_place = view_index++;
       /// a view nobody can see costs a whole drawing of the scene: it keeps its last picture
       if (vp.cam == nullptr || !vp.visible) {
         continue;
@@ -894,6 +1238,16 @@ namespace other {
 
       rendering()->api()->debug_group_begin(std::format("Render Viewport: {}", vp.name).c_str());
 
+      /// the game's own view is each of the scene's screen cameras in its rectangle
+      if (scene_data != nullptr && vp.game_ui && scene_data->screen_camera_count > 0 && vp.cam == scene_data->primary_camera) {
+        if (vp.size.x == 0 || vp.size.y == 0) {
+          vp.size = get_window_size();
+        }
+        draw_screen_cameras(*vp.pipeline, glm::vec2(vp.size), view_place, vp.texture);
+        rendering()->api()->debug_group_end();
+        continue;
+      }
+
       camera* restore_cam = nullptr;
       if (scene_data != nullptr) {
         if (vp.size.x == 0 || vp.size.y == 0) {
@@ -906,6 +1260,7 @@ namespace other {
         restore_cam = scene_data->primary_camera;
         scene_data->primary_camera = vp.cam;
         scene_data->game_picture = vp.game_ui;
+        scene_data->view_index = view_place;
       }
 
       render_current_scene(scene_data, vp.pipeline->get_name());
@@ -932,6 +1287,7 @@ namespace other {
       if (restore_cam != nullptr) {
         scene_data->primary_camera = restore_cam;
         scene_data->game_picture = true;
+        scene_data->view_index = 0;
       }
       rendering()->api()->debug_group_end();
     }

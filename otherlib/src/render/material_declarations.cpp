@@ -3,6 +3,7 @@
  **/
 #include "render/material_declarations.hpp"
 
+#include <cstring>
 #include <fstream>
 
 #include "core/fnv.hpp"
@@ -17,7 +18,20 @@ namespace other {
     /// the fields the engine's material struct has. a footprint holds the hash of a field's
     ///  name, so these are the names the engine can give back; any other parameter of a
     ///  layout is written 'set name value', which keeps the name
-    constexpr std::string_view kFields[] = { "base_color", "emissive_color", "roughness", "metalness" };
+    constexpr std::string_view kFields[] = { "base_color", "emissive_color", "roughness", "metalness", "alpha_mode", "alpha_cutoff", "two_sided", "unlit" };
+    constexpr std::string_view kAlphaMode = "alpha_mode";
+    constexpr std::string_view kSurface = "surface";
+
+    std::string escaped_path(const std::string_view path) {
+      std::string text;
+      for (const char c : path) {
+        if (c == '\\' || c == '"') {
+          text += '\\';
+        }
+        text += c;
+      }
+      return text;
+    }
 
     bool is_number(const asset_value& value) {
       return value.kind == ASSET_VALUE_INTEGER || value.kind == ASSET_VALUE_DECIMAL;
@@ -62,6 +76,18 @@ namespace other {
     material made;
     made.name = footprint.name.empty() ? source.stem().string() : footprint.name;
     const auto give = [&](const std::string_view name, const asset_value& given) -> void {
+      /// the one parameter a file has words for: the engine keeps which of them it is
+      if (name == kAlphaMode && given.kind == ASSET_VALUE_WORD) {
+        const auto word = std::ranges::find(kAlphaModeWords, std::string_view{ given.text });
+        if (word == std::end(kAlphaModeWords)) {
+          result.warnings.push_back(std::format("material '{}': '{}' is not an alpha mode (auto, opaque, cutout, blend); ignored", source.string(), given.text));
+          return;
+        }
+        const natural_t hash = FNV(name);
+        made.params[hash] = material_value::from(static_cast<int32_t>(word - std::begin(kAlphaModeWords)));
+        made.param_names[hash] = std::string{ name };
+        return;
+      }
       const opt<material_value> value = value_from(given);
       if (!value.has_value()) {
         result.warnings.push_back(
@@ -74,6 +100,14 @@ namespace other {
     };
 
     for (const footprint_field& field : footprint.fields) {
+      if (field.name == asset_hash(kSurface)) {
+        if (field.value.kind == ASSET_VALUE_TEXT) {
+          made.surface_path = field.value.text;
+        } else {
+          result.warnings.push_back(std::format("material '{}': its surface is not the path of a file; ignored", source.string()));
+        }
+        continue;
+      }
       const auto name = std::ranges::find(kFields, field.name, [](const std::string_view known) { return asset_hash(known); });
       if (name == std::end(kFields)) {
         result.warnings.push_back(std::format("material '{}': it has a field the engine has no name for; a parameter that is not one of the material struct's is written 'set name value'; ignored", source.string()));
@@ -104,12 +138,25 @@ namespace other {
 
   std::string material_declaration_text(const material& mat, std::span<const std::string> first) {
     std::string text = std::format("material {} {{\n", mat.name);
+    if (!mat.surface_path.empty()) {
+      text += std::format("  {} = \"{}\"\n", kSurface, escaped_path(mat.surface_path));
+    }
     /// the struct's own fields are written as fields, and any other parameter as a 'set'
     const ostd::vector<std::string> params = material_param_order(mat, first);
     for (const std::string& name : params) {
-      if (std::ranges::contains(kFields, std::string_view{ name })) {
-        text += std::format("  {} = {}\n", name, material_value_text(mat.params.at(FNV(name))));
+      if (!std::ranges::contains(kFields, std::string_view{ name })) {
+        continue;
       }
+      const material_value& value = mat.params.at(FNV(name));
+      if (name == kAlphaMode && value.value_kind == material_value::kind::I32) {
+        int32_t mode = 0;
+        std::memcpy(&mode, &value.data.x, sizeof(mode));
+        if (mode >= 0 && mode < static_cast<int32_t>(std::size(kAlphaModeWords))) {
+          text += std::format("  {} = {}\n", name, kAlphaModeWords[mode]);
+          continue;
+        }
+      }
+      text += std::format("  {} = {}\n", name, material_value_text(value));
     }
     for (const std::string& name : params) {
       if (!std::ranges::contains(kFields, std::string_view{ name })) {
@@ -117,14 +164,7 @@ namespace other {
       }
     }
     for (const std::string& name : material_texture_order(mat)) {
-      std::string path;
-      for (const char c : mat.texture_paths.at(FNV(name))) {
-        if (c == '\\' || c == '"') {
-          path += '\\';
-        }
-        path += c;
-      }
-      text += std::format("  map {} \"{}\"\n", name, path);
+      text += std::format("  map {} \"{}\"\n", name, escaped_path(mat.texture_paths.at(FNV(name))));
     }
     return text + "}\n";
   }

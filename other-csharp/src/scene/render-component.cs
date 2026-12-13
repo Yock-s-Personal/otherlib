@@ -146,6 +146,20 @@ namespace Other
     /// the material in place of the model's own, from one a script holds; null for none
     [NativeField("material_asset_id")]
     public AssetHold? MaterialAsset { set => SetAsset(value); }
+    /// the share of a view's height the whole thing covers under which that view does
+    ///  not draw it; 0 draws it however small
+    [NativeField("hidden_below")]
+    public float HiddenBelow { get => GetF32(); set => SetF32(value); }
+    /// false: it shades nothing from the sun or from a lamp
+    /// the layers it is drawn in, a bit for each as the project names them: a camera
+    ///  draws it when it draws one of them
+    [NativeField("layers")]
+    public uint Layers { get => GetU32(); set => SetU32(value); }
+    [NativeField("casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
+    /// false: no shadow falls on it
+    [NativeField("receives_shadows")]
+    public bool ReceivesShadows { get => GetBool(); set => SetBool(value); }
   }
 #nullable disable
 }

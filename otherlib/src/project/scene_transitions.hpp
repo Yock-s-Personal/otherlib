@@ -43,8 +43,9 @@ namespace other {
     std::string to;
     ostd::vector<transition_function> on_exit;
     ostd::vector<transition_function> on_enter;
-    /// the scene it leads to is not loaded with the scene it leaves, only when asked for
-    bool load_when_asked = false;
+    /// the scene it leads to is loaded when it is asked for: by a change of scene, or
+    ///  ahead of one. false is `load = "with-scene"`: loaded with the scene it leaves
+    bool load_when_asked = true;
 
     bool operator==(const scene_transition&) const = default;
   };

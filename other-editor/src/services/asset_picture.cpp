@@ -67,7 +67,7 @@ namespace other {
         if (ec || size > kLargestModelFile) {
           return made;
         }
-        model_import_result imported = import(file, { .most_vertices = kMostVertices, .most_faces = kMostFaces });
+        model_import_result imported = import(file, { .most_vertices = kMostVertices, .most_faces = kMostFaces, .detail_levels = false });
         if (!imported.data.has_value() || !imported.data->valid()) {
           return made;
         }

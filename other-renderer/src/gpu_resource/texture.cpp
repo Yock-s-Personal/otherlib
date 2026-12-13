@@ -94,6 +94,28 @@ namespace other {
     return handle;
   }
 
+  resource_handle texture::create_cube_array(const std::string& name, format frmt, const std::pair<filter, filter>& filters, uint32_t mip_levels, uint32_t across, uint32_t cubes) {
+    PROFILE_SECTION("texture::create_cube_array");
+    resource_handle handle = subsystem<renderer_backend>::get()->api()->create_resource(name, resource_type::TEXTURE);
+    if (handle.id == 0) {
+      CORE_LOG_ERROR("Failed to create a texture of cubes with name: {}", name);
+      return { 0, resource_type::EMPTY };
+    }
+
+    auto& text = (*subsystem<renderer_backend>::get()->api()->get_resource_as<texture>(handle))
+                   .set_type(texture::tex_type::TEXTURE_CUBE_ARRAY)
+                   .set_format(frmt)
+                   .set_dimensions(glm::vec3(across, across, std::max(cubes, 1u)))
+                   .set_filter(filters.first, filters.second)
+                   .set_wrap_mode(texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE)
+                   .set_mip_levels(mip_levels)
+                   .set_generate_mips(false);
+
+    text.finalize_texture();
+
+    return handle;
+  }
+
   void texture::destroy_texture(resource_handle handle) {
     subsystem<renderer_backend>::get()->api()->destroy_resource(handle);
   }
@@ -108,8 +130,29 @@ namespace other {
     return *this;
   }
 
+  texture& texture::bind_for_material(uint32_t slot, bool color_slot) {
+    const bool as_srgb = texture_content == content::COLOR || (texture_content == content::BY_SLOT && color_slot);
+    subsystem<renderer_backend>::get()->api()->bind_texture_resource(handle(), slot, as_srgb);
+    return *this;
+  }
+
   void texture::unbind(uint32_t slot) {
     subsystem<renderer_backend>::get()->api()->unbind_texture_resource(handle(), slot);
+  }
+
+  texture& texture::set_content(content what) {
+    if (what >= content::NUM_CONTENTS) {
+      CORE_LOG_ERROR("Invalid texture content: out of range.");
+    } else {
+      texture_content = what;
+    }
+    return *this;
+  }
+
+  texture& texture::set_anisotropy(float samples) {
+    anisotropy = std::max(samples, 1.f);
+    subsystem<renderer_backend>::get()->api()->set_texture_anisotropy(handle(), anisotropy);
+    return *this;
   }
 
   texture& texture::set_type(tex_type type) {

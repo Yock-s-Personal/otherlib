@@ -9,6 +9,7 @@
 #include <queue>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 #include "core/defines.hpp"
 #include "core/job_system.hpp"
@@ -108,6 +109,12 @@ namespace other {
 
     job_system& get_job_system() { return jobs; }
 
+    /// a script project's build, on a thread that may wait for the process
+    ref<job> build_script_project(const filepath& project);
+    /// the build of a project that was a root, begun before the roots were read: its load
+    ///  takes it and does not build again. null when none was begun
+    ref<job> take_early_build(const filepath& project);
+
     bool idle() const { return asset_pipelines.empty(); }
     bool empty() const { return all_assets.empty() && idle(); }
 
@@ -178,13 +185,14 @@ namespace other {
     /// -- a script's hold: what a script loads is kept for as long as it holds it
 
     /// the file's asset, held once more, its load begun if nothing has begun it. 0 with
-    ///  why when there is no such file or it is of another kind than the one asked for
-    natural_t hold_asset(const filepath& file_path, asset::type kind, std::string* why = nullptr);
+    ///  why when there is no such file or it is of another kind than the one asked for.
+    ///  a hold that is no script's (an asset's on what it loads) is not a play's to drop
+    natural_t hold_asset(const filepath& file_path, asset::type kind, std::string* why = nullptr, bool by_script = true);
     /// one hold fewer; false when there was none. when the last goes, an asset whose load
     ///  a hold began is unloaded, unless a root reaches it or a component still has it:
     ///  then it goes when no component has (sweep_released). an asset that was loaded
     ///  before it was held is left to whatever loaded it
-    bool release_hold(natural_t asset_id);
+    bool release_hold(natural_t asset_id, bool by_script = true);
     size_t holds_on(natural_t asset_id) const;
     /// holds taken from now until drop_play_holds are a play's
     void begin_play_holds();
@@ -310,6 +318,8 @@ namespace other {
     ostd::vector<natural_t> unloaded_ids;
 
     ostd::unordered_set<natural_t> needs_refresh;
+    /// builds begun by resolve_roots, until their loads take them
+    ostd::vector<std::pair<filepath, ref<job>>> early_builds;
     // stable_id -> id
     ostd::unordered_map<natural_t, natural_t> runtime_by_stable;
     /// the asset last begun for a path's hash: where load_asset looks first. it is only
@@ -334,6 +344,8 @@ namespace other {
       uint32_t count = 0;
       /// how many of them were taken while a scene played
       uint32_t in_play = 0;
+      /// how many are no script's: an asset's on what it loads. never a play's
+      uint32_t not_script = 0;
       /// the first hold began the load: only then does the last one end it
       bool began_load = false;
     };

@@ -70,7 +70,8 @@ namespace other {
     nbool32 (*attach)(void* object, void* instance, const char* type_name, uint32_t* out_callbacks) = nullptr;
     void (*detach)(void* object, void* instance) = nullptr;
     /// false when the callback threw. data is what the callback is told: a
-    ///  behavior_contact, a force (float), or nothing
+    ///  behavior_contact, a force (float), an update's or a late update's delta (double)
+    ///  where the caller has it, or nothing
     nbool32 (*call)(void* instance, int32_t callback, const void* data) = nullptr;
     /// the instance's own copy of the switch, which is the one a script reads
     void (*set_enabled)(void* instance, nbool32 enabled) = nullptr;

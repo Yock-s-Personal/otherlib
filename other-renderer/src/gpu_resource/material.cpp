@@ -29,10 +29,33 @@ namespace other {
       return text;
     }
 
+    /// a whole number or a truth, which a material_value keeps as the bits of its x
+    opt<int32_t> whole_of(const material& mat, const std::string_view name) {
+      const auto found = mat.params.find(FNV(name));
+      if (found == mat.params.end() || (found->second.value_kind != material_value::kind::I32 && found->second.value_kind != material_value::kind::B32)) {
+        return std::nullopt;
+      }
+      int32_t whole = 0;
+      std::memcpy(&whole, &found->second.data.x, sizeof(whole));
+      return whole;
+    }
+
   }  // namespace
 
+  material_surface surface_of(const material* mat) {
+    material_surface surface;
+    if (mat == nullptr) {
+      return surface;
+    }
+    if (const opt<int32_t> mode = whole_of(*mat, "alpha_mode"); mode.has_value() && *mode >= 0 && *mode < static_cast<int32_t>(std::size(kAlphaModeWords))) {
+      surface.alpha = static_cast<alpha_mode>(*mode);
+    }
+    surface.two_sided = whole_of(*mat, "two_sided").value_or(0) != 0;
+    return surface;
+  }
+
   bool same_material_values(const material& a, const material& b) {
-    if (a.params.size() != b.params.size()) {
+    if (a.params.size() != b.params.size() || a.surface_path != b.surface_path) {
       return false;
     }
     for (const auto& [hash, value] : a.params) {

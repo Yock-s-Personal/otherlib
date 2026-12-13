@@ -4,6 +4,7 @@
 #ifndef OTHER_RENDERER_RENDERER_BACKENDS_OPENGL_API_HPP
 #define OTHER_RENDERER_RENDERER_BACKENDS_OPENGL_API_HPP
 
+#include <array>
 #include <string>
 
 #include "gpu_resource/framebuffer.hpp"
@@ -47,6 +48,7 @@ namespace other {
     void set_dynamic_offsets(uint32_t, std::span<const uint32_t>) override;
 
     void execute_draw_call(render_polygon_mode render_state, mesh::primitive_type draw_mode, const draw_call& call) override;
+    void end_draw_calls() override;
 
     void set_viewport(int32_t x, int32_t y, int32_t width, int32_t height) override;
     void clear_viewport(const glm::vec4& clear_color, uint32_t clear_mask) override;
@@ -55,6 +57,7 @@ namespace other {
     void set_depth_test(bool enabled_or_disabled) override;
     void set_blending(bool enabled_or_disabled) override;
     void set_additive_blending(bool enabled_or_disabled) override;
+    void set_face_culling(bool cull_back_faces, bool clockwise_front) override;
     void set_stencil_test(bool enabled) override;
 
     void memory_barrier(shader::compute_barrier_type bits) override;
@@ -74,22 +77,31 @@ namespace other {
     void finalize_shader(const resource_handle& handle) override;
     void dispatch_shader(const resource_handle& handle, const glm::ivec3& group_dims, shader::compute_barrier_type barrier_type) override;
 
-    void bind_texture_resource(const resource_handle& handle, uint32_t index) override;
+    void bind_texture_resource(const resource_handle& handle, uint32_t index, bool as_srgb) override;
     void unbind_texture_resource(const resource_handle& handle, uint32_t index) override;
+    void set_texture_anisotropy(const resource_handle& handle, float samples) override;
     void set_texture_filter(const resource_handle& handle, texture::filter min_filter, texture::filter mag_filter) override;
     void set_texture_wrap_mode(const resource_handle& handle, texture::wrap wrap_s, texture::wrap wrap_t = texture::wrap::CLAMP_TO_EDGE, texture::wrap wrap_r = texture::wrap::CLAMP_TO_EDGE) override;
     void upload_texture(const resource_handle& handle, texture::tex_type type, texture::format format, uint32_t mip_levels, bool generate_mipmaps, const glm::ivec2& img_size, uint32_t depth, void* data, size_t data_size) override;
     void update_texture(const resource_handle& handle, texture::tex_type type, texture::format format, const glm::ivec4& rect, bool generate_mipmaps, const void* data, size_t data_size) override;
     void bind_image(const resource_handle& handle, uint32_t index, uint32_t level, bool layered, int32_t layer, texture::format frmt, access_flags flags) override;
     void* get_texture_gpu_resource(const resource_handle& handle) override;
+    void make_texture_mips(const resource_handle& handle) override;
     void blit_texture(const blit_data& src, const blit_data& dest, const glm::ivec3& size) override;
     void copy_texture_scaled(const resource_handle& src, const glm::ivec4& src_rect, const resource_handle& dest, bool flip_rows) override;
+    void copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) override;
+    void clear_texture(const resource_handle& handle, const glm::vec4& color) override;
+    uint64_t begin_texture_read(const resource_handle& src, const glm::ivec2& size, texture_read_as as, bool flip_rows) override;
+    bool shader_built(const resource_handle& handle) override;
+    void follow_shader(const resource_handle& shader) override;
+    void use_shader_twin(const resource_handle& followed, const resource_handle& twin) override;
+    texture_read_state take_texture_read(uint64_t read, std::span<uint8_t> into) override;
+    void drop_texture_read(uint64_t read) override;
     void present_texture(const resource_handle& handle) override;
 
     void bind_buffer_resource(const resource_handle& handle, gpu_buffer::buf_type type) override;
     void unbind_buffer_resource(const resource_handle& handle) override;
     void bind_shader_buffer_resource(const resource_handle& handle, const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) override;
-    void set_shader_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) override;
     ostd::vector<std::string> shader_block_names(const resource_handle& shader_handle) override;
     void buffer_data(const resource_handle& handle, uint32_t binding_point, const void* data, size_t size) override;
     void buffer_range(const resource_handle& handle, uint32_t binding_point, size_t start, size_t size, const void* data) override;
@@ -98,6 +110,7 @@ namespace other {
     void unbind_mesh_resource(const resource_handle& handle) override;
     void set_mesh_vertex_attributes(const resource_handle& handle, const std::span<const vertex_attribute> attributes) override;
     void draw_mesh(const resource_handle& handle, mesh::primitive_type prim_type, size_t vertex_count, size_t index_count = 0, mesh::attribute_type index_type = mesh::UNSIGNED_BYTE) override;
+    void draw_mesh_part(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_index, size_t index_count, size_t base_vertex) override;
     void draw_mesh_range(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_vertex, size_t vertex_count) override;
     void draw_mesh_instanced(const resource_handle& handle, const draw_call& call) override;
 
@@ -120,8 +133,9 @@ namespace other {
     void set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec4& value) override;
     void set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::mat4& value, bool transpose = false) override;
 
-    uint32_t uniform_buffer_offset_alignment() const override;
-    uint32_t storage_buffer_offset_alignment() const override;
+
+   protected:
+    vsync_mode on_set_vsync(vsync_mode wanted) override;
 
    private:
     /// the GPU's time for a frame's drawing: a query a frame, read some frames on, when
@@ -131,6 +145,8 @@ namespace other {
     size_t frame_timer_at = 0;
     uint64_t frame_timers_begun = 0;
     bool frame_timer_open = false;
+    /// the vertex array execute_draw_call left bound, 0 for none
+    uint32_t drawn_vertex_array = 0;
 
     ostd::map<natural_t, uint32_t> gpu_resources;
     ostd::map<natural_t, resource_type> resource_types;
@@ -151,6 +167,12 @@ namespace other {
     ostd::map<uniform_key, kept_uniform> shader_uniforms;
 
     ostd::map<natural_t, texture> texture_resources;
+    /// a second view of a texture's storage that reads it as sRGB, made when the texture
+    ///  is first bound as a colour. 0: it can have none (not rgba8, or not flat)
+    ostd::map<natural_t, uint32_t> srgb_views;
+    uint32_t srgb_view_of(natural_t id, uint32_t texture_id, const texture& text);
+    /// a view samples by its own settings, so one made before they changed is let go
+    void drop_srgb_view(natural_t id);
     ostd::map<natural_t, cube_map> cube_map_resources;
     ostd::map<natural_t, std::array<uint32_t, cube_map::kCubeFaces>> cube_map_faces;
 
@@ -184,6 +206,58 @@ namespace other {
     uint32_t scaled_draw_framebuffer = 0;
     uint32_t scaled_scratch_texture = 0;
     glm::ivec3 scaled_scratch_size = { 0, 0, 0 };  //< width, height, levels
+
+    /// a texture's pixels on their way back: the buffer they were asked into, and the
+    ///  fence put after the asking, which is passed once the GPU has done it
+    struct texture_read {
+      uint32_t buffer = 0;
+      void* fence = nullptr;
+      size_t bytes = 0;
+    };
+    ostd::map<uint64_t, texture_read> texture_reads;
+    uint64_t last_texture_read = 0;
+
+    /// a value a followed shader was given, by the call it was given through, and the
+    ///  count of the shader's changes when it last became another
+    struct followed_value {
+      enum class kind : uint8_t { WHOLE,
+                                  FLOAT,
+                                  VEC2,
+                                  VEC3,
+                                  VEC4,
+                                  MAT4,
+                                  MAT4_TRANSPOSED };
+      std::string name;
+      kind as = kind::WHOLE;
+      int64_t whole = 0;
+      std::array<float, 16> numbers{};
+      uint64_t changed = 0;
+    };
+    struct followed_block {
+      std::string name;
+      uint32_t binding_point = 0;
+      gpu_buffer::buf_type buffer_type = gpu_buffer::buf_type::UNIFORM_BUFFER;
+      uint64_t changed = 0;
+    };
+    struct followed_shader {
+      ostd::map<natural_t, followed_value> values;
+      ostd::map<natural_t, followed_block> blocks;
+      uint64_t changes = 0;
+      /// each twin's count of the changes it has been given
+      ostd::map<natural_t, uint64_t> given;
+    };
+    ostd::map<natural_t, followed_shader> followed_shaders;
+    ostd::set<natural_t> unbuilt_shaders;
+    /// kept before the shader is asked where the value goes: a twin may read one that
+    ///  the followed shader itself does not
+    void keep_followed(const resource_handle& shader, const std::string_view name, followed_value::kind as, int64_t whole, std::span<const float> numbers);
+    /// what a read at another size, or the other way up, is brought to first: one of
+    ///  bytes, one of floats and one of depth, kept from one read to the next
+    std::array<uint32_t, 3> read_scratch_textures = { 0, 0, 0 };
+    std::array<glm::ivec2, 3> read_scratch_sizes = { glm::ivec2{ 0, 0 }, glm::ivec2{ 0, 0 }, glm::ivec2{ 0, 0 } };
+    std::array<uint32_t, 3> read_scratch_formats = { 0, 0, 0 };
+    uint32_t depth_read_framebuffer = 0;
+    uint32_t depth_draw_framebuffer = 0;
 
     int32_t get_gpu_api_window_flags() const override;
 

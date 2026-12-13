@@ -371,4 +371,40 @@ name = "B"
     EXPECT_FALSE(good_scene_file(file).has_value());
   }
 
+  TEST_F(scene_document_tests, a_scene_file_read_once_is_kept_for_one_taker_until_it_is_written_again) {
+    const filepath file = std::filesystem::temp_directory_path() / "other-kept-scene-test.oscn";
+    {
+      std::ofstream out(file, std::ios::binary | std::ios::trunc);
+      out << "anything";
+    }
+    std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+    drop_kept_scene_documents();
+    EXPECT_FALSE(take_scene_document(file).has_value());
+
+    scene_document doc;
+    doc.name = "kept";
+    keep_scene_document(file, scene_parse_result::ok(doc, { "one warning" }));
+    opt<scene_parse_result> taken = take_scene_document(file);
+    ASSERT_TRUE(taken.has_value());
+    ASSERT_TRUE(taken->success());
+    EXPECT_EQ(taken->document->name, "kept");
+    ASSERT_EQ(taken->warnings.size(), 1u);
+    /// it was taken: the next to ask reads the file
+    EXPECT_FALSE(take_scene_document(file).has_value());
+
+    /// written since it was read: what was kept is not the file
+    keep_scene_document(file, scene_parse_result::ok(doc));
+    std::filesystem::last_write_time(file, std::filesystem::file_time_type::clock::now());
+    EXPECT_FALSE(take_scene_document(file).has_value());
+
+    /// a reading that failed is not kept, and what nobody took goes with the drop
+    keep_scene_document(file, scene_parse_result::fail("bad"));
+    EXPECT_FALSE(take_scene_document(file).has_value());
+    keep_scene_document(file, scene_parse_result::ok(doc));
+    drop_kept_scene_documents();
+    EXPECT_FALSE(take_scene_document(file).has_value());
+
+    std::filesystem::remove(file);
+  }
+
 }  // namespace other

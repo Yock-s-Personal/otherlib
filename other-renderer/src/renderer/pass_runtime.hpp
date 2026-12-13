@@ -15,17 +15,6 @@ namespace other {
 
   struct per_pass_binding_state {
     ostd::vector<resource_handle> per_frame_handles;
-    struct draw_ring {
-      resource_handle ring_buffer;  // GPU-side
-      uint8_t* cpu_staging;         // CPU-side
-      uint32_t capacity;
-      uint32_t element_size;
-      uint32_t stride;  // element_size aligned up to the required alignment for the buffer type
-      uint32_t head;    // bytes consumed this frame
-      uint32_t binding_point;
-      uint32_t set;  // needed for some rendering apis, gl ignores, vk uses, dx12 uses sort of..., etc.
-    };
-    ostd::vector<draw_ring> per_draw_rings;
   };
 
   struct render_data;
@@ -36,6 +25,30 @@ namespace other {
     per_pass_binding_state state;
     /// set for a pass whose executor may have nothing to do: asked before it is begun
     std::function<bool(const render_data&)> idle = nullptr;
+    /// what its draws are tested against, said once when the pipeline is built
+    cull_against cull = cull_against::NOTHING;
+    /// it draws the sun's shadow map: run once a cascade, each into its part of the texture
+    bool sun_shadow = false;
+    /// it draws the lamps' shadow maps: run once a lamp that has one, each into its part
+    bool light_shadow = false;
+    /// it makes the sky's light: run when the sky is another one, and not otherwise
+    bool sky_light = false;
+    /// the samplers of the sky's light it binds. one it does not is given a cube at a
+    ///  unit of its own: left at unit 0 beside a sampler of another kind, the graphics
+    ///  API refuses the draw
+    bool reads_sky_cube = false;
+    bool reads_sky_round_cube = false;
+    /// it takes a face of a reflection probe from the picture: run in a view that is one
+    bool probe_capture = false;
+    /// it makes a probe's light from its six faces: run after the sixth is taken
+    bool probe_light = false;
+    /// it binds the probes' light. one that does not has its samplers pointed at a unit
+    ///  of their own, as the sky's are
+    bool reads_probe_cubes = false;
+    /// it makes the light of a probe of the grid: run after the sixth face of one is taken
+    bool grid_light = false;
+    /// it binds the grid's light
+    bool reads_grid_cubes = false;
   };
 
 }  // namespace other

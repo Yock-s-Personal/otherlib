@@ -3,10 +3,12 @@
  **/
 #include "asset_tests.hpp"
 
+#include <array>
 #include <deque>
 #include <fstream>
 #include <map>
 #include <numeric>
+#include <set>
 #include <vector>
 
 #include <asio/asio.hpp>
@@ -28,7 +30,10 @@
 #include "renderer/renderer_backend.hpp"
 
 #include "object/animation_component.hpp"
+#include "object/camera_component.hpp"
+#include "object/post_effects_component.hpp"
 #include "object/render_component.hpp"
+#include "scene/object_tags.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/driver_mounts.hpp"
@@ -48,6 +53,9 @@ namespace other {
   TEST_F(asset_tests, asset_type_from_extension) {
     EXPECT_EQ(asset::get_type_from_extension(".jpg"), asset::TEXTURE);
     EXPECT_EQ(asset::get_type_from_extension(".png"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".jpeg"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".tga"), asset::TEXTURE);
+    EXPECT_EQ(asset::get_type_from_extension(".bmp"), asset::TEXTURE);
     EXPECT_EQ(asset::get_type_from_extension(".fbx"), asset::MODEL_SOURCE);
     EXPECT_EQ(asset::get_type_from_extension(".obj"), asset::MODEL_SOURCE);
     EXPECT_EQ(asset::get_type_from_extension(".gltf"), asset::MODEL_SOURCE);
@@ -221,7 +229,7 @@ worker_count = {}
   TEST_F(asset_tests, simple_async_load) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
 
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
@@ -395,7 +403,7 @@ worker_count = {}
   TEST_F(asset_tests, mesh_made_again_under_its_name_takes_the_place_of_the_first) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -482,7 +490,7 @@ worker_count = {}
   TEST_F(asset_tests, mesh_made_again_while_the_first_still_loads_is_the_one_kept) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -514,7 +522,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -598,7 +606,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_by_a_script_is_held_and_let_go) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -653,7 +661,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_while_the_first_still_loads_is_the_one_kept) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -686,7 +694,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_once_loaded_is_changed_where_it_is) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -737,7 +745,7 @@ worker_count = {}
   TEST_F(asset_tests, texture_made_again_with_a_new_size_takes_the_place_of_the_first) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -782,7 +790,7 @@ worker_count = {}
   TEST_F(asset_tests, material_made_by_a_script_is_the_renderers_at_once) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -822,7 +830,7 @@ worker_count = {}
   TEST_F(asset_tests, material_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -896,7 +904,7 @@ worker_count = {}
   TEST_F(asset_tests, animation_async_load_and_unload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -955,7 +963,7 @@ worker_count = {}
   TEST_F(asset_tests, backendless_types_load_as_tracked_stubs) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -988,7 +996,7 @@ worker_count = {}
   TEST_F(asset_tests, audio_async_load_unload_reload) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1067,7 +1075,7 @@ worker_count = {}
   TEST_F(asset_tests, a_sound_made_from_samples_is_held_under_its_name_and_made_again) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1137,7 +1145,7 @@ worker_count = {}
   TEST_F(asset_tests, a_failed_load_is_remembered_until_the_file_is_loaded_again) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1231,7 +1239,7 @@ worker_count = {}
   TEST_F(asset_tests, unload_requested_while_loading_defers_and_drains) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1270,7 +1278,7 @@ worker_count = {}
   TEST_F(asset_tests, full_unload_during_load_still_reaches_all_unloaded) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1301,7 +1309,7 @@ worker_count = {}
   TEST_F(asset_tests, a_load_begun_during_a_full_unload_is_unloaded_too) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1334,7 +1342,7 @@ worker_count = {}
   TEST_F(asset_tests, cancelled_plan_dispatches_no_parent) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1394,7 +1402,7 @@ worker_count = {}
 
     /// the matrices one instance of a draw is posed by; none for an instance that is not posed
     std::span<const glm::mat4> pose_of(const render_data& data, size_t draw, size_t instance) {
-      const glm::ivec4 range = data.bone_buffers[draw].ranges[instance];
+      const glm::ivec4 range = data.instances_of(data.draw_calls[draw])[instance].place;
       if (range.y <= 0) {
         return {};
       }
@@ -1409,7 +1417,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, bone_buffers_per_draw) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1454,7 +1462,7 @@ worker_count = {}
     render_data first = s.prepare_render_data(handler);
     ASSERT_EQ(first.draw_calls.size(), 5u);  /// 1 + 1 rigged submeshes + 3 static submeshes
     EXPECT_TRUE(first.palettes.empty());
-    for (size_t i = 0; i < first.bone_buffers.size(); ++i) {
+    for (size_t i = 0; i < first.draw_calls.size(); ++i) {
       EXPECT_TRUE(pose_of(first, i, 0).empty());
     }
 
@@ -1528,6 +1536,27 @@ worker_count = {}
       bounding_box static_box = src.bounds;
       static_box = static_box.transform(s.get_world_transform(rig_a_obj));
       EXPECT_FALSE(animated == static_box);
+
+      /// the instance's own bound, which each view tests, is where the pose has put it: it
+      ///  holds the posed box and is away from where the part was modelled
+      const draw_call& call = data.draw_calls[*rig_a_draw];
+      ASSERT_LT(call.base_instance, data.bounds.size());
+      const instance_bound posed = data.bounds[call.base_instance];
+      ASSERT_TRUE(posed.bounded());
+      for (int32_t axis = 0; axis < 3; ++axis) {
+        EXPECT_LE(posed.center[axis] - posed.half_size[axis], animated.min[axis] + 1e-3f) << axis;
+        EXPECT_GE(posed.center[axis] + posed.half_size[axis], animated.max[axis] - 1e-3f) << axis;
+      }
+      const instance_bound modelled = bound_in_world(src.submeshes[call.submesh_index].bounds, s.get_world_transform(rig_a_obj));
+      ASSERT_TRUE(modelled.bounded());
+      EXPECT_GT(glm::distance(posed.center, modelled.center), 0.5f);
+
+      /// before it was posed its bound was the part's own box
+      const opt<size_t> unposed_draw = find_draw(first, backend->get_model_source(handler->get_asset_hash(rig_a_id))->get_mesh_handle());
+      ASSERT_TRUE(unposed_draw.has_value());
+      const instance_bound unposed = first.bounds[first.draw_calls[*unposed_draw].base_instance];
+      EXPECT_NEAR(glm::distance(unposed.center, modelled.center), 0.f, 1e-4f);
+      EXPECT_NEAR(glm::distance(unposed.half_size, modelled.half_size), 0.f, 1e-4f);
     }
 
     handler = nullptr;
@@ -1535,12 +1564,78 @@ worker_count = {}
     std::filesystem::remove_all(rig_dir, ec);
   }
 
+  /// the game's picture is the main camera's, and each camera's that is ticked to draw to
+  ///  the screen: in their order, each with its rectangle, its layers and what it clears to
+  TEST_F(animation_draw_tests, the_cameras_of_the_screen_are_the_main_one_and_those_ticked_in_their_order) {
+    dtor ___destructor_guard;
+
+    job_system jobs;
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+
+    scene s("Screen Cameras");
+    scene_object& main = s.create_object("Main");
+    scene_object& map = s.create_object("Map");
+    scene_object& unticked = s.create_object("Unticked");
+    scene_object& drawing = s.create_object("Drawing");
+    for (scene_object* one : { &main, &map, &unticked, &drawing }) {
+      s.add_component<camera_component>(one);
+    }
+
+    /// no main camera: nothing is the game's picture, whatever is ticked
+    s.get_component<camera_component>(&map)->on_screen = true;
+    EXPECT_EQ(s.prepare_render_data(handler).screen_camera_count, 0u);
+    s.get_component<camera_component>(&map)->on_screen = false;
+
+    /// as a scene saved before has it: the main camera alone, the whole picture, every
+    ///  layer, the sky
+    ASSERT_TRUE(s.add_object_tag(main.id, object_tags::kMainCamera));
+    render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 1u);
+    EXPECT_EQ(data.screen_cameras[0].cam, &s.get_component<camera_component>(&main)->camera);
+    EXPECT_TRUE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[0].rectangle, glm::vec4(0.f, 0.f, 1.f, 1.f));
+    EXPECT_EQ(data.screen_cameras[0].layers, ~0u);
+    EXPECT_EQ(data.screen_cameras[0].clear, glm::vec4(0.f));
+
+    /// one ticked, and one ticked that draws into a texture: that one is not of the screen
+    camera_component* held = s.get_component<camera_component>(&map);
+    held->on_screen = true;
+    held->rectangle = { 0.7f, 0.f, 0.3f, 0.3f };
+    held->order = -1;
+    held->draws_layers = 2;
+    held->clear = static_cast<uint32_t>(camera_clear::COLOR);
+    held->clear_color = { 0.1f, 0.2f, 0.3f, 0.5f };
+    s.get_component<camera_component>(&drawing)->on_screen = true;
+    s.get_component<camera_component>(&drawing)->target_asset_id = 99;
+
+    data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 2u);
+    /// the lower order is drawn first
+    EXPECT_EQ(data.screen_cameras[0].cam, &held->camera);
+    EXPECT_FALSE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[0].rectangle, glm::vec4(0.7f, 0.f, 0.3f, 0.3f));
+    EXPECT_EQ(data.screen_cameras[0].layers, 2u);
+    EXPECT_EQ(data.screen_cameras[0].clear, glm::vec4(0.1f, 0.2f, 0.3f, 1.f));
+    EXPECT_TRUE(data.screen_cameras[1].main);
+
+    held->order = 3;
+    data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.screen_camera_count, 2u);
+    EXPECT_TRUE(data.screen_cameras[0].main);
+    EXPECT_EQ(data.screen_cameras[1].cam, &held->camera);
+
+    handler = nullptr;
+  }
+
   /// objects of one model in one material are one draw, and each of its instances is still
   ///  posed by its own object's palette: they used all to be drawn as the last one gathered
   TEST_F(animation_draw_tests, instances_of_one_draw_keep_their_own_palettes) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1584,7 +1679,7 @@ worker_count = {}
 
     bool seen[kCopies] = {};
     for (size_t slot = 0; slot < kCopies; ++slot) {
-      const size_t which = static_cast<size_t>(data.draw_tints[0].tints[slot].x);
+      const size_t which = static_cast<size_t>(data.instances_of(data.draw_calls[0])[slot].tint.x);
       ASSERT_LT(which, kCopies);
       seen[which] = true;
       const render_component* render = s.try_get_component<render_component>(objects[which]);
@@ -1603,7 +1698,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, an_unposed_instance_beside_a_posed_one_stays_unposed) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1639,7 +1734,7 @@ worker_count = {}
     ASSERT_EQ(data.draw_calls[0].instance_count, 2u);
     EXPECT_EQ(data.palettes.size(), 2u);
     for (size_t slot = 0; slot < 2; ++slot) {
-      const bool is_posed = data.draw_tints[0].tints[slot].x == 0.f;
+      const bool is_posed = data.instances_of(data.draw_calls[0])[slot].tint.x == 0.f;
       EXPECT_EQ(pose_of(data, 0, slot).size(), is_posed ? 2u : 0u);
     }
 
@@ -1652,7 +1747,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_mesh_in_parts_is_drawn_with_each_parts_material_and_is_never_away) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1728,7 +1823,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_model_taken_off_a_component_stays_off_and_is_put_back_by_its_id) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1770,7 +1865,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_model_unloaded_is_not_drawn_and_one_loaded_again_is) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1823,12 +1918,12 @@ worker_count = {}
     handler = nullptr;
   }
 
-  /// a draw holds gpu::kMaxMaterials instances; the rest roll over into further draws for the
-  ///  same mesh instead of being dropped
-  TEST_F(animation_draw_tests, instances_past_the_per_draw_cap_roll_into_more_draws) {
+  /// however many copies of a model there are, each of its parts is one draw, and a draw's
+  ///  instances are side by side in the frame's list
+  TEST_F(animation_draw_tests, many_copies_are_one_draw_a_part_with_their_instances_side_by_side) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1843,58 +1938,277 @@ worker_count = {}
       return handler->asset_loaded(model_id);
     });
 
-    constexpr uint32_t kCap = static_cast<uint32_t>(gpu::kMaxMaterials);
-    constexpr uint32_t kRemainder = kCap / 2;
-    constexpr size_t kInstances = kCap * 2 + kRemainder;
-    scene s("Instance Rollover Scene");
+    constexpr size_t kInstances = 250;
+    scene s("Instances Scene");
     for (size_t i = 0; i < kInstances; ++i) {
       scene_object& obj = s.create_object(std::format("Instance{}", i));
       render_component render = {};
       render.model_asset_id = model_id;
-      /// the tint tags each instance, so a lost or duplicated slot shows up below
+      /// the tint tags each instance, so a lost or doubled one shows below
       render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
       s.add_component<render_component>(&obj, std::move(render));
     }
 
-    render_data data = s.prepare_render_data(handler);
+    const render_data data = s.prepare_render_data(handler);
 
-    /// 3 submeshes, each split into two full draws and a remainder
-    ASSERT_EQ(data.num_draw_calls, 9u);
-    ASSERT_EQ(data.draw_calls.size(), 9u);
-    ASSERT_EQ(data.mesh_keys.size(), 9u);
-    ASSERT_EQ(data.draw_tints.size(), 9u);
-    ASSERT_EQ(data.model_buffers.size(), 9u);
-    ASSERT_EQ(data.bone_buffers.size(), 9u);
-
-    std::map<uint32_t, std::vector<uint32_t>> counts_by_submesh;
-    std::map<uint32_t, std::vector<float>> tags_by_submesh;
-    for (size_t i = 0; i < data.draw_calls.size(); ++i) {
-      const draw_call& call = data.draw_calls[i];
-      ASSERT_LE(call.instance_count, kCap);
-      /// a rolled-over draw carries its own mesh range, not an empty one
-      EXPECT_GT(call.index_count, 0u);
-
-      const uint32_t submesh = data.mesh_keys[i].submesh_index;
-      EXPECT_EQ(call.submesh_index, submesh);
-      counts_by_submesh[submesh].push_back(call.instance_count);
-      for (uint32_t slot = 0; slot < call.instance_count; ++slot) {
-        tags_by_submesh[submesh].push_back(data.draw_tints[i].tints[slot].x);
-      }
-    }
+    /// 3 submeshes
+    ASSERT_EQ(data.num_draw_calls, 3u);
+    ASSERT_EQ(data.draw_calls.size(), 3u);
+    ASSERT_EQ(data.mesh_keys.size(), 3u);
+    ASSERT_EQ(data.instances.size(), 3 * kInstances);
+    /// the pipeline's own values are first in the frame's materials, whatever is drawn
+    ASSERT_FALSE(data.materials.empty());
+    EXPECT_EQ(data.materials[0], nullptr);
 
     std::vector<float> expected_tags(kInstances);
     std::iota(expected_tags.begin(), expected_tags.end(), 0.f);
+    std::vector<bool> taken(data.instances.size(), false);
+    for (size_t i = 0; i < data.draw_calls.size(); ++i) {
+      const draw_call& call = data.draw_calls[i];
+      EXPECT_EQ(call.instance_count, kInstances);
+      EXPECT_GT(call.index_count, 0u);
+      EXPECT_EQ(call.submesh_index, data.mesh_keys[i].submesh_index);
 
-    ASSERT_EQ(counts_by_submesh.size(), 3u);
-    for (auto& [submesh, counts] : counts_by_submesh) {
-      std::ranges::sort(counts);
-      EXPECT_EQ(counts, (std::vector<uint32_t>{ kRemainder, kCap, kCap }));
-
-      /// every instance landed in exactly one slot
-      std::vector<float>& tags = tags_by_submesh[submesh];
+      /// no two draws have a place of the list between them
+      std::vector<float> tags;
+      for (uint32_t at = call.base_instance; at < call.base_instance + call.instance_count; ++at) {
+        ASSERT_LT(at, taken.size());
+        EXPECT_FALSE(taken[at]);
+        taken[at] = true;
+        tags.push_back(data.instances[at].tint.x);
+        /// not posed, and drawn with its draw's material
+        const glm::ivec4 place = data.instances[at].place;
+        EXPECT_EQ(place.x, 0);
+        EXPECT_EQ(place.y, 0);
+        ASSERT_LT(static_cast<size_t>(place.z), data.materials.size());
+        EXPECT_EQ(data.materials[place.z], data.draw_materials[i]);
+      }
+      /// and every copy is in each draw once
       std::ranges::sort(tags);
       EXPECT_EQ(tags, expected_tags);
     }
+
+    handler = nullptr;
+  }
+
+  /// beside each instance is its box in the world: its part's own box where its object's
+  ///  matrix puts it. a view draws the instances whose boxes may be in it, each at the
+  ///  level of its part that the draw carries, and not under the size its object says
+  TEST_F(animation_draw_tests, each_instance_keeps_a_bound_where_its_object_is) {
+    dtor ___destructor_guard;
+
+    job_system jobs;
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const filepath model_path = "tests/resources/models/suzanne3.fbx";
+    const natural_t model_id = handler->load_asset(model_path);
+    ASSERT_NE(model_id, 0);
+    pump_until(io_context, jobs, *handler, [&] {
+      return handler->asset_loaded(model_id);
+    });
+
+    struct placed {
+      glm::vec3 position;
+      glm::vec3 scale;
+      glm::vec3 turned;
+    };
+    const std::array<placed, 3> places = {
+      placed{ { 0.f, 0.f, 0.f }, { 1.f, 1.f, 1.f }, { 0.f, 0.f, 0.f } },
+      placed{ { 400.f, 0.f, -70.f }, { 2.f, 2.f, 2.f }, { 0.f, 45.f, 0.f } },
+      placed{ { -50.f, 120.f, 30.f }, { 1.f, -3.f, 0.5f }, { 20.f, 0.f, 70.f } },
+    };
+    scene s("Bounds Scene");
+    std::array<natural_t, 3> objects{};
+    for (size_t i = 0; i < places.size(); ++i) {
+      scene_object& obj = s.create_object(std::format("Placed{}", i));
+      objects[i] = obj.id;
+      render_component render = {};
+      render.model_asset_id = model_id;
+      /// the tint says which object an instance is of
+      render.tint = glm::vec4(static_cast<float>(i), 0.f, 0.f, 1.f);
+      /// the second is not drawn where it covers under a quarter of a view's height
+      render.hidden_below = i == 1 ? 0.25f : 0.f;
+      s.add_component<render_component>(&obj, std::move(render));
+
+      transform moved = s.get_transform(obj.id);
+      moved.local_position = places[i].position;
+      moved.local_scale = places[i].scale;
+      moved.set_local_rotation(places[i].turned);
+      s.set_transform(obj.id, moved);
+    }
+
+    const render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), 6u);  /// 3 submeshes, and the mirrored object's are draws of their own
+    ASSERT_EQ(data.instances.size(), 9u);
+    ASSERT_EQ(data.bounds.size(), data.instances.size());
+
+    const model_data& model = subsystem<renderer_backend>::get()->get_model_source(handler->get_asset_hash(model_id))->source_data();
+    const std::span<const submesh> parts = model.submeshes;
+    bool levelled = false;
+    for (const draw_call& call : data.draw_calls) {
+      ASSERT_LT(call.submesh_index, parts.size());
+      /// a draw has its part's coarser levels, for a view to choose among
+      const submesh& part = parts[call.submesh_index];
+      ASSERT_EQ(call.level_count, part.level_count);
+      for (uint32_t level = 0; level < part.level_count; ++level) {
+        EXPECT_EQ(call.levels[level].base_idx, part.levels[level].base_idx);
+        EXPECT_EQ(call.levels[level].idx_cnt, part.levels[level].idx_cnt);
+        EXPECT_EQ(call.levels[level].error, part.levels[level].error);
+        levelled = true;
+      }
+      for (uint32_t at = call.base_instance; at < call.base_instance + call.instance_count; ++at) {
+        const size_t object = static_cast<size_t>(data.instances[at].tint.x);
+        ASSERT_LT(object, objects.size());
+        const glm::mat4 world = s.get_world_transform(objects[object]);
+        const instance_bound expected = bound_in_world(part.bounds, world);
+        const instance_bound& bound = data.bounds[at];
+        ASSERT_TRUE(bound.bounded());
+        EXPECT_NEAR(glm::distance(bound.center, expected.center), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
+        EXPECT_NEAR(glm::distance(bound.half_size, expected.half_size), 0.f, 1e-3f) << "object " << object << " part " << call.submesh_index;
+        /// how far away the whole model is the size its object is drawn down to
+        const float hides_past = object == 1 ? glm::length(bound_in_world(model.bounds, world).half_size) / 0.25f : 0.f;
+        EXPECT_NEAR(bound.hides_past, hides_past, 1e-3f) << "object " << object << " part " << call.submesh_index;
+      }
+    }
+    EXPECT_TRUE(levelled);
+
+    handler = nullptr;
+  }
+
+  /// more different things than the 1,024 draws a frame used to hold: each is drawn, with
+  ///  its own material
+  TEST_F(animation_draw_tests, more_draws_than_there_used_to_be_room_for_are_all_kept) {
+    dtor ___destructor_guard;
+
+    job_system jobs;
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+    renderer_backend* backend = subsystem<renderer_backend>::get();
+
+    const made_mesh one = make_triangles(1);
+    const natural_t mesh_id = handler->add_model_source_asset("leaf", one.vertices, one.indices);
+    ASSERT_NE(mesh_id, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(mesh_id); });
+
+    constexpr size_t kDraws = 1500;
+    std::vector<natural_t> paints(kDraws);
+    for (size_t i = 0; i < kDraws; ++i) {
+      paints[i] = handler->add_material_asset(std::format("paint-{}", i), material{});
+      ASSERT_NE(paints[i], 0u);
+    }
+    pump_until(io_context, jobs, *handler, [&] { return std::ranges::all_of(paints, [&](const natural_t paint) -> bool { return handler->asset_loaded(paint); }); });
+
+    scene s("Many Draws Scene");
+    for (size_t i = 0; i < kDraws; ++i) {
+      scene_object& obj = s.create_object(std::format("Leaf{}", i));
+      render_component render = {};
+      render.model_asset_id = mesh_id;
+      render.material_asset_id = paints[i];
+      s.add_component<render_component>(&obj, std::move(render));
+    }
+
+    const render_data data = s.prepare_render_data(handler);
+    ASSERT_EQ(data.draw_calls.size(), kDraws);
+    ASSERT_EQ(data.instances.size(), kDraws);
+    /// the pipeline's own values first, then each material once
+    ASSERT_EQ(data.materials.size(), kDraws + 1);
+    std::set<const material*> drawn_with;
+    for (size_t i = 0; i < kDraws; ++i) {
+      const draw_call& call = data.draw_calls[i];
+      ASSERT_EQ(call.instance_count, 1u);
+      const gpu::instance& drawn = data.instances[call.base_instance];
+      ASSERT_GT(drawn.place.z, 0);
+      ASSERT_LT(static_cast<size_t>(drawn.place.z), data.materials.size());
+      /// an instance's material is its draw's
+      EXPECT_EQ(data.materials[drawn.place.z], data.draw_materials[i]);
+      drawn_with.insert(data.draw_materials[i]);
+    }
+    EXPECT_EQ(drawn_with.size(), kDraws);
+    for (const natural_t paint : paints) {
+      EXPECT_TRUE(drawn_with.contains(backend->get_material(handler->get_asset_hash(paint))));
+    }
+
+    handler = nullptr;
+  }
+
+  /// how far a thing moved: a frame carries where each instance was the frame before, at
+  ///  the instance's own place, once a Post Effects of the scene asks for motion blur
+  TEST_F(animation_draw_tests, a_frame_says_where_each_thing_was_the_frame_before_once_a_scene_asks) {
+    dtor ___destructor_guard;
+
+    job_system jobs;
+    event_system events{ io_context };
+    config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
+    jobs.initialize(cfg);
+
+    scope<asset_handler> handler = make_scope<asset_handler>(events, jobs);
+    set_up_mock_rendering_api_for_model_uploads(events, 1);
+
+    const made_mesh one = make_triangles(1);
+    const natural_t mesh_id = handler->add_model_source_asset("leaf", one.vertices, one.indices);
+    ASSERT_NE(mesh_id, 0u);
+    pump_until(io_context, jobs, *handler, [&] { return handler->asset_loaded(mesh_id); });
+
+    scene s("Moving Scene");
+    scene_object& still = s.create_object("Still");
+    scene_object& mover = s.create_object("Mover");
+    for (scene_object* obj : { &still, &mover }) {
+      render_component render = {};
+      render.model_asset_id = mesh_id;
+      s.add_component<render_component>(obj, std::move(render));
+    }
+    s.set_transform(still.id, transform(glm::vec3(0.f, 5.f, 0.f)));
+    s.set_transform(mover.id, transform(glm::vec3(1.f, 0.f, 0.f)));
+    const auto place_of = [](const render_data& data, const std::span<const glm::mat4> matrices, const float height) -> glm::vec3 {
+      for (size_t at = 0; at < data.instances.size(); ++at) {
+        if (data.instances[at].model[3].y == height) {
+          return glm::vec3(matrices[at][3]);
+        }
+      }
+      ADD_FAILURE() << "no instance at height " << height;
+      return glm::vec3(0.f);
+    };
+
+    /// no Post Effects asks: nothing is kept of the frame before
+    EXPECT_TRUE(s.prepare_render_data(handler).instances_before.empty());
+
+    scene_object& finish = s.create_object("Post");
+    post_effects_component& post = s.add_component<post_effects_component>(&finish);
+    post.motion_blur = 0.5f;
+
+    /// the first frame that asks: nothing has moved
+    const render_data first = s.prepare_render_data(handler);
+    ASSERT_EQ(first.instances.size(), 2u);
+    ASSERT_EQ(first.instances_before.size(), 2u);
+    EXPECT_EQ(place_of(first, first.instances_before, 0.f), glm::vec3(1.f, 0.f, 0.f));
+
+    s.set_transform(mover.id, transform(glm::vec3(4.f, 0.f, 0.f)));
+    const render_data second = s.prepare_render_data(handler);
+    ASSERT_EQ(second.instances_before.size(), 2u);
+    EXPECT_EQ(place_of(second, second.instances_before, 0.f), glm::vec3(1.f, 0.f, 0.f));
+    EXPECT_EQ(place_of(second, second.instances_before, 5.f), glm::vec3(0.f, 5.f, 0.f));
+
+    /// it stands: the frame before it was where it is
+    const render_data third = s.prepare_render_data(handler);
+    EXPECT_EQ(place_of(third, third.instances_before, 0.f), glm::vec3(4.f, 0.f, 0.f));
+
+    /// hidden for a frame and shown somewhere else: it was not drawn the frame before,
+    ///  so it has not moved, and is not blurred across the picture
+    s.get_component<render_component>(&mover)->visible = false;
+    EXPECT_EQ(s.prepare_render_data(handler).instances.size(), 1u);
+    s.get_component<render_component>(&mover)->visible = true;
+    s.set_transform(mover.id, transform(glm::vec3(-9.f, 0.f, 0.f)));
+    const render_data shown = s.prepare_render_data(handler);
+    EXPECT_EQ(place_of(shown, shown.instances_before, 0.f), glm::vec3(-9.f, 0.f, 0.f));
 
     handler = nullptr;
   }
@@ -1904,7 +2218,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, animation_tick_feeds_draw_palette) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -1972,7 +2286,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_held_joint_is_put_over_its_clip_and_poses_a_model_with_none) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2074,7 +2388,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_clip_that_does_not_loop_stops_at_its_end_and_is_told_once) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2200,7 +2514,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_graph_poses_its_object_and_its_states_are_told) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);
@@ -2332,7 +2646,7 @@ worker_count = {}
   TEST_F(animation_draw_tests, a_graph_in_a_file_drives_its_object_and_is_taken_up_again_when_written) {
     dtor ___destructor_guard;
 
-    job_system jobs{ io_context };
+    job_system jobs;
     event_system events{ io_context };
     config_table cfg = config_table::load_from_source(std::format(kConfig, kNumWorkers));
     jobs.initialize(cfg);

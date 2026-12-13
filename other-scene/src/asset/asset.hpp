@@ -69,6 +69,9 @@ namespace other {
       /// the states an object's animation can be in, and what moves it between them
       ANIMATION_GRAPH,
 
+      /// what the editor writes a surface shader's text from. nothing loads one
+      SURFACE_GRAPH,
+
       EMPTY,
       NUM_ASSET_TYPES,
     };
@@ -87,6 +90,10 @@ namespace other {
     ///  we use string to help avoid confusion since virtual_path is probably not a real filesystem path (although it can be)
     filepath virtual_path = "";
     filepath absolute_path = "";
+
+    /// what its load began and holds, a hold each: a model's textures, which no scene's
+    ///  file names. let go when it is unloaded
+    ostd::vector<natural_t> held_assets = {};
 
     /// what a file of declarations declares: the kind of its asset, as the command language
     ///  names it, and the asset's name
@@ -169,13 +176,19 @@ namespace other {
 
     asset_name{ "animation-graph", "Animation Graph" },
 
+    asset_name{ "surface-graph", "Surface Graph" },
+
     asset_name{ "empty", "Empty" },
   };
 
-  constexpr inline size_t kNumAssetExtensions = 29;
+  constexpr inline size_t kNumAssetExtensions = 33;
   constexpr inline std::array<std::string_view, kNumAssetExtensions> kFileExtensions = {
-    ".jpg",  // TEXTURE
-    ".png",  // TEXTURE
+    ".jpg",   // TEXTURE
+    ".jpeg",  // TEXTURE
+    ".png",   // TEXTURE
+    ".tga",   // TEXTURE
+    ".bmp",   // TEXTURE
+    ".hdr",   // TEXTURE
 
     ".fbx",   // MODEL_SOURCE
     ".obj",   // MODEL_SOURCE
@@ -224,7 +237,11 @@ namespace other {
   constexpr inline std::array<asset_extension, kNumAssetExtensions> kAssetExtensions{
     {
       { asset::TEXTURE, ".jpg" },
+      { asset::TEXTURE, ".jpeg" },
       { asset::TEXTURE, ".png" },
+      { asset::TEXTURE, ".tga" },
+      { asset::TEXTURE, ".bmp" },
+      { asset::TEXTURE, ".hdr" },
 
       { asset::MODEL_SOURCE, ".fbx" },
       { asset::MODEL_SOURCE, ".obj" },

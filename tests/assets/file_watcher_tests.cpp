@@ -85,6 +85,35 @@ namespace other {
     EXPECT_EQ(count_events(file_event::type::MODIFIED), 2u);
   }
 
+  /// the checksum is made a piece of the file at a time: the last byte of a file of
+  ///  several pieces is part of it, and a file written again the same is not a change
+  TEST_F(file_watcher_tests, a_change_to_the_last_byte_of_a_large_file_is_seen) {
+    const filepath target = temp_root / "large.bin";
+    std::string contents((size_t{ 5 } << 19) + 17, 'a');
+    {
+      std::ofstream out(target, std::ios::binary);
+      out << contents;
+    }
+
+    scope<file_watcher> watcher = file_watcher::make_file_watcher(*events, target);
+    {
+      std::ofstream out(target, std::ios::binary);
+      out << contents;
+    }
+    bump_write_time(target, std::chrono::milliseconds(500));
+    watcher->poll();
+    EXPECT_EQ(count_events(file_event::type::MODIFIED), 0u);
+
+    contents.back() = 'b';
+    {
+      std::ofstream out(target, std::ios::binary);
+      out << contents;
+    }
+    bump_write_time(target, std::chrono::milliseconds(1000));
+    watcher->poll();
+    EXPECT_EQ(count_events(file_event::type::MODIFIED), 1u);
+  }
+
   TEST_F(file_watcher_tests, debounce_swallows_rapid_writes) {
     const filepath target = temp_root / "watched.cs";
     write_file(target, "one");

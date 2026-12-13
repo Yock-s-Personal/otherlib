@@ -160,8 +160,11 @@ namespace other {
     int32_t native_editor_scenes_read();
     const char* native_editor_scenes_at(int32_t index, natural_t* out_id, nbool32* out_active, nbool32* out_starting);
     const char* native_editor_scenes_scene_name(int32_t index);
-    /// asks for that scene to be the active one; it is, after the frame
+    /// asks for that scene to be the active one; it is after the frame, or once it is
+    ///  loaded where it was not
     void native_editor_scenes_activate(natural_t scene_id);
+    /// the scene that was asked for and is being loaded. 0 for none
+    natural_t native_editor_scenes_opening();
 
     /// what EditorCompileText and EditorCompileCount are asked for: the first five, the
     ///  two sizes and the scripts' configuration are one text each, the rest are lists.
@@ -238,6 +241,11 @@ namespace other {
     const char* native_editor_material_set(const char* name, int32_t kind, const float* value);
     const char* native_editor_material_unset(const char* name);
     const char* native_editor_material_set_texture(const char* slot, const char* path);
+    /// a slot of the material's own shader, of those last counted
+    nbool32 native_editor_material_slot_in_surface(int32_t index);
+    /// the material's own shader as its file names it, and giving it another. empty: none
+    const char* native_editor_material_surface();
+    const char* native_editor_material_set_surface(const char* path);
     void native_editor_material_step_begin(const char* name);
     void native_editor_material_step_end();
     void native_editor_material_undo();
@@ -425,6 +433,53 @@ namespace other {
     void native_editor_animation_graph_preview_command(int32_t command);
     const char* native_editor_animation_graph_preview_text(int32_t which);
     void native_editor_animation_graph_preview_set_model(const char* model);
+
+    /// the surface graph the editor is changing: a copy of what its file holds, which is
+    ///  the editor's own until it is saved. each that answers text answers empty when it
+    ///  was done, and otherwise why it was not. state: as the animation graph's
+    const char* native_editor_surface_graph_open(const char* file);
+    void native_editor_surface_graph_close();
+    uint32_t native_editor_surface_graph_state(uint64_t* out_revision);
+    /// 0 its file, 1 its name, 2 the `.surface` text it would write, 3 what is wrong with
+    ///  it (a line each: the node's id, a tab, the words), 4 the undo's name, 5 the
+    ///  `.surface` file a save writes
+    const char* native_editor_surface_graph_text(int32_t what);
+    const char* native_editor_surface_graph_save();
+    nbool32 native_editor_surface_graph_check_disk();
+    const char* native_editor_surface_graph_reload();
+    void native_editor_surface_graph_keep_copy();
+    const char* native_editor_surface_graph_create(const char* file);
+    void native_editor_surface_graph_undo();
+    void native_editor_surface_graph_redo();
+    void native_editor_surface_graph_step_begin(const char* name);
+    void native_editor_surface_graph_step_end();
+    /// the kinds of node there are. what: 0 the word a file has, 1 its title, 2 its
+    ///  group. flags: the kind's own in the low byte, then the least and the most numbers
+    ///  one of a chosen size is, then its line's width
+    int32_t native_editor_surface_graph_kind_count();
+    const char* native_editor_surface_graph_kind_at(int32_t index, int32_t what, uint32_t* out_flags);
+    /// the copy's nodes: a node's id, with its kind, its place (2), its value (4), its
+    ///  size and how many inputs and outputs it has
+    int32_t native_editor_surface_graph_node_count();
+    uint64_t native_editor_surface_graph_node_at(int32_t index, int32_t* out_kind, float* out_place, float* out_value, int32_t* out_size, int32_t* out_inputs, int32_t* out_outputs);
+    /// 0 its uniform's name, 1 its code
+    const char* native_editor_surface_graph_node_text(uint64_t id, int32_t what);
+    /// an input's name, with what is joined to it (a node and which of its outputs; 0
+    ///  none), its own value (4), how many numbers are typed for it, and flags: 1 it has
+    ///  a value to type while nothing is joined
+    const char* native_editor_surface_graph_input_at(uint64_t id, int32_t input, uint64_t* out_from, int32_t* out_output, float* out_value, int32_t* out_width, uint32_t* out_flags);
+    /// an output's name, and how many numbers it is as the graph stands
+    const char* native_editor_surface_graph_output_at(uint64_t id, int32_t output, int32_t* out_width);
+    const char* native_editor_surface_graph_add_node(const char* kind, float x, float y, uint64_t* out_id);
+    const char* native_editor_surface_graph_remove_node(uint64_t id);
+    const char* native_editor_surface_graph_link(uint64_t from, int32_t output, uint64_t to, int32_t input);
+    const char* native_editor_surface_graph_unlink(uint64_t to, int32_t input);
+    /// what: 0 its uniform's name, 1 its code
+    const char* native_editor_surface_graph_set_text(uint64_t id, int32_t what, const char* text);
+    /// input below 0: the node's own value
+    const char* native_editor_surface_graph_set_value(uint64_t id, int32_t input, float x, float y, float z, float w);
+    const char* native_editor_surface_graph_set_size(uint64_t id, int32_t size);
+    const char* native_editor_surface_graph_move(uint64_t id, float x, float y);
 
     /// Prefabs: what an object is to a prefab. the answer is the prefab's path, and
     ///  after it a line for each thing that differs: the object, the component, the field

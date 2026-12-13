@@ -6,6 +6,7 @@
  * of a path, a component's asset put from a hold, and a material's value set from each
  * language and read from the others
  **/
+#include <array>
 #include <deque>
 #include <fstream>
 #include <iterator>
@@ -39,6 +40,7 @@
 #include "scripting/script_assets.hpp"
 #include "scripting/script_audio.hpp"
 #include "scripting/script_camera.hpp"
+#include "scripting/script_pictures.hpp"
 #include "scripting/script_pipelines.hpp"
 
 #include "audio/audio_environment.hpp"
@@ -513,6 +515,35 @@ namespace other {
     EXPECT_EQ(csharp<int32_t>("RenderApiProbe", "DrawIntoAndLetGo"), 1);
     EXPECT_TRUE(rig->unloaded(screen_id));
     EXPECT_EQ(camera->target_asset_id, screen_id);
+  }
+
+  TEST_F(script_asset_tests, a_texture_asked_read_back_waits_for_a_frame_and_is_let_go_when_the_play_ends) {
+    walker_scene scene;
+    let_the_renderer_make_textures();
+    ASSERT_EQ(csharp<int32_t>("TextureApiProbe", "Make", int32_t{ 4 }, int32_t{ 4 }), 1);
+    const asset* checker = rig->handler->get_asset_by_virtual_path("assets://textures/probe-checker.texture");
+    ASSERT_NE(checker, nullptr);
+    const natural_t checker_id = checker->id;
+    std::array<uint8_t, 64> pixels{};
+
+    /// nothing is asked of it yet; a file's asset and no asset are never read back
+    EXPECT_EQ(script_pictures::take_read(checker_id, pixels, {}), script_pictures::read_state::NONE);
+    const natural_t hull = script_assets::load(kHull, asset::MATERIAL);
+    ASSERT_TRUE(rig->loaded(hull));
+    EXPECT_FALSE(script_pictures::read_back(hull, false));
+    EXPECT_FALSE(script_pictures::read_back(0, false));
+
+    /// asked, it is on its way until a frame has been drawn, and the play's end lets it go
+    ASSERT_TRUE(script_pictures::read_back(checker_id, true));
+    EXPECT_EQ(script_pictures::take_read(checker_id, pixels, {}), script_pictures::read_state::WAITING);
+    ASSERT_TRUE(script_pictures::read_back(checker_id, false));
+    EXPECT_EQ(script_pictures::take_read(checker_id, pixels, {}), script_pictures::read_state::WAITING);
+    script_pictures::end_play();
+    EXPECT_EQ(script_pictures::take_read(checker_id, pixels, {}), script_pictures::read_state::NONE);
+
+    /// a picture of the game at a path that leads nowhere is refused as it is asked
+    EXPECT_FALSE(script_pictures::capture("").empty());
+    EXPECT_EQ(script_pictures::capturing(), 0u);
   }
 
   TEST_F(script_asset_tests, what_a_script_made_is_written_as_files_the_importers_read_back) {

@@ -53,6 +53,7 @@
 // clang-format on
 
 #include "core/engine_stats.hpp"
+#include "core/job_system.hpp"
 #include "core/profiler.hpp"
 #include "data-structures/std_container.hpp"
 #include "math/matrix.hpp"
@@ -404,6 +405,8 @@ namespace other {
     ostd::vector<held_pair> asleep_touching;
     /// the bodies awake after a step, as jolt lists them (update_active_transforms)
     JPH::BodyIDVector awake;
+    /// and the engine's body for each of them, in the same order
+    ostd::vector<physics_body*> posed;
     /// the drain's own: a step's meetings by their pair, and which of them were dropped
     ostd::vector<begun_contact> begun;
     ostd::vector<uint8_t> dropped;
@@ -808,6 +811,7 @@ namespace other {
     }
 
     /// keep the presentation buffer coherent so nothing blends from the stale pose
+    body->older_transform = world_transform;
     body->previous_transform = world_transform;
     body->current_transform = world_transform;
     body->interpolated_transform = world_transform;
@@ -999,14 +1003,28 @@ namespace other {
     jw.awake.clear();
     jw.system->GetActiveBodies(JPH::EBodyType::RigidBody, jw.awake);
     const JPH::BodyInterface& bodies = jw.system->GetBodyInterfaceNoLock();
-    for (const JPH::BodyID id : jw.awake) {
-      const jolt_body_table::entry* known = jw.table.find(id);
-      if (known == nullptr) {
-        continue;  /// one of jolt's own, that the engine has no body for
+    /// each body's pose is asked and written over the workers: it is the body's own. the
+    ///  world's list of what moves is one thread's, after
+    jw.posed.assign(jw.awake.size(), nullptr);
+    const jolt_body_table& table = jw.table;
+    constexpr static size_t kBodiesAPiece = 256;
+    parallel_for(jw.awake.size(), kBodiesAPiece, [&](const size_t first, const size_t last, uint32_t) {
+      for (size_t i = first; i < last; ++i) {
+        const JPH::BodyID id = jw.awake[i];
+        const jolt_body_table::entry* known = table.find(id);
+        if (known == nullptr) {
+          continue;  /// one of jolt's own, that the engine has no body for
+        }
+        physics_body* b = world->body_by_id(known->engine_id);
+        OTHER_ASSERT(b != nullptr, "Physics body {} in jolt world {} has no engine-side body.", known->engine_id, world_id);
+        world->pose_body(b, pose_of(bodies, id));
+        jw.posed[i] = b;
       }
-      physics_body* b = world->body_by_id(known->engine_id);
-      OTHER_ASSERT(b != nullptr, "Physics body {} in jolt world {} has no engine-side body.", known->engine_id, world_id);
-      world->take_pose(b, pose_of(bodies, id));
+    });
+    for (physics_body* b : jw.posed) {
+      if (b != nullptr) {
+        world->keep_moving(b);
+      }
     }
   }
 

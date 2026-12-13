@@ -27,6 +27,19 @@ namespace other {
     void native_texture_take_read(uint8_t* out_pixels, int32_t byte_count);
     /// false for an asset that is no texture a script made
     nbool32 native_texture_release(natural_t asset_id);
+    /// asks for what the engine holds as the texture, and for how far each of its pixels
+    ///  is from the camera that draws into it. false where nothing is drawn
+    nbool32 native_texture_read_back(natural_t asset_id, nbool32 depth);
+    /// 1 once, with the pixels (and the depth, a float a pixel, where it was asked)
+    ///  written; 0 while they are on their way; 2 where nothing is asked or the counts
+    ///  are not the texture's
+    int32_t native_texture_take_read_back(natural_t asset_id, uint8_t* out_pixels, int32_t byte_count, float* out_depth, int32_t depth_count);
+
+    /// the game's picture of this frame as a PNG at a path a script's file is written
+    ///  by, a frame or two later. false, with why in the log, where it is not asked
+    nbool32 native_screen_capture(const char* path);
+    /// how many are asked and not yet written
+    int32_t native_screen_capturing();
 
   }  // namespace bindings
 }  // namespace other

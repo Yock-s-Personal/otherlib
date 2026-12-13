@@ -71,6 +71,7 @@ namespace other {
       data.draw_calls.emplace_back() = draw_call{
         .mesh_handle = mesh,
         .submesh_index = submesh_index,
+        .base_instance = data.add_instance(placed, drawn_with),
         .instance_count = 1,
         .vertex_offset = part.base_vertex,
         .vertex_count = part.vert_cnt,
@@ -79,13 +80,6 @@ namespace other {
         .line_thickness = 1.f,
       };
       data.draw_materials.emplace_back() = drawn_with;
-      draw_instance_tints tints = {};
-      tints.tints[0] = glm::vec4(1.f);
-      data.draw_tints.emplace_back() = tints;
-      gpu::model_matrix_buffer matrices = {};
-      matrices.model_matrices[0] = placed;
-      data.model_buffers.emplace_back() = matrices;
-      data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
       data.mesh_indices.insert({ key, index });
     }
 
@@ -203,7 +197,7 @@ namespace other {
       made.model.reset();
       backend->upload_model(*model);
       const auto& parts = model->source_data().submeshes;
-      if (model->uploaded() && !parts.empty() && parts.size() <= renderer::kMaxDrawCalls) {
+      if (model->uploaded() && !parts.empty()) {
         for (uint32_t i = 0; i < parts.size(); ++i) {
           const bool has_material = parts[i].material_index < materials.size();
           const material* drawn_with = has_material ? &materials[parts[i].material_index] : nullptr;

@@ -1,0 +1,11 @@
+// a ring lit in three flat bands, by a light function of its own
+uniform float edge = 0.5;
+
+void surface(in oe_point at, inout oe_surface s) {
+  s.mirror = 0.0;
+}
+
+vec3 light(in oe_point at, in oe_surface s, in oe_light l) {
+  float facing = max(dot(s.normal, l.direction), 0.0) * l.reach;
+  return s.color * l.color * (facing > edge ? 1.0 : facing > 0.1 ? 0.55 : 0.2);
+}

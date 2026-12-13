@@ -1,0 +1,32 @@
+#include "shader-modules/simulation-environment.glsl"
+#include "shader-modules/sky-light.glsl"
+#include "shader-modules/cube-faces.glsl"
+
+/// makes one level of the sky's light kept as a cube, or the cube of the light from all
+/// round. it is not run each frame, only when the sky is another one
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(rgba16f) uniform writeonly imageCube OE_sky_cube_out;
+/// the roughness this level is of. 0 is the sky itself, and above 1 the light from all round
+uniform float OE_sky_cube_rough;
+
+void main() {
+  ivec3 texel = ivec3(gl_GlobalInvocationID);
+  ivec2 dim = imageSize(OE_sky_cube_out);
+  if (texel.x >= dim.x || texel.y >= dim.y || texel.z >= 6) {
+    return;
+  }
+
+  vec3 n = normalize(oe_cube_direction(texel.z, (vec2(texel.xy) + 0.5) / vec2(dim) * 2.0 - 1.0));
+  vec3 made;
+  if (OE_sky_cube_rough > 1.5) {
+    made = oe_sky_round(n);
+  } else if (OE_sky_cube_rough < 0.01) {
+    /// the sky itself, read as coarse as a texel of this face is wide
+    made = oe_sky_source(n, 4.0 * OE_PI / float(6 * dim.x * dim.y));
+  } else {
+    made = oe_sky_blurred(n, OE_sky_cube_rough);
+  }
+  imageStore(OE_sky_cube_out, texel, vec4(made, 1.0));
+}

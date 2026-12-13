@@ -35,6 +35,9 @@ namespace other {
     ///  ancestors of the first root joint; bind pose gives root_transform*bind_chain*inverse_bind == identity
     glm::mat4 root_transform{ 1.f };
     ostd::vector<joint> joints;  // topologically ordered at import; capped kMaxBones with warning
+    /// bind-space AABB of the vertices no joint moves (empty when every one is moved): a
+    ///  posed mesh draws them as they were modelled, so its bound holds them there
+    bounding_box unposed_bounds = bounding_box::empty;
 
     inline bool empty() const { return joints.empty(); }
     int16_t find_joint(natural_t name_hash) const;  // linear scan; joint counts are small

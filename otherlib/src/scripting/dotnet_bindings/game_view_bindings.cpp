@@ -7,6 +7,8 @@
 
 #include "core/logger.hpp"
 
+#include "renderer/rendering_api.hpp"
+
 #include "scripting/main_thread_only.hpp"
 #include "scripting/script_assets.hpp"
 #include "scripting/script_camera.hpp"
@@ -237,6 +239,85 @@ namespace other {
     nbool32 native_window_in_editor() {
       ASSERT_MAIN_THREAD();
       return script_window::in_editor() ? 1 : 0;
+    }
+
+    int32_t native_window_vsync() {
+      ASSERT_MAIN_THREAD();
+      return static_cast<int32_t>(script_window::vsync());
+    }
+
+    nbool32 native_window_set_vsync(const int32_t mode) {
+      ASSERT_MAIN_THREAD();
+      if (mode < static_cast<int32_t>(vsync_mode::OFF) || mode > static_cast<int32_t>(vsync_mode::ADAPTIVE)) {
+        return 0;
+      }
+      return script_window::set_vsync(static_cast<vsync_mode>(mode)) ? 1 : 0;
+    }
+
+    int32_t native_window_frame_limit() {
+      ASSERT_MAIN_THREAD();
+      return static_cast<int32_t>(script_window::frame_limit());
+    }
+
+    nbool32 native_window_set_frame_limit(const int32_t frames_a_second) {
+      ASSERT_MAIN_THREAD();
+      return frames_a_second >= 0 && script_window::set_frame_limit(static_cast<natural_t>(frames_a_second)) ? 1 : 0;
+    }
+
+    float native_window_render_scale() {
+      ASSERT_MAIN_THREAD();
+      return script_window::render_scale();
+    }
+
+    nbool32 native_window_set_render_scale(const float scale) {
+      ASSERT_MAIN_THREAD();
+      return script_window::set_render_scale(scale) ? 1 : 0;
+    }
+
+    int32_t native_window_display_count() {
+      ASSERT_MAIN_THREAD();
+      return static_cast<int32_t>(script_window::display_count());
+    }
+
+    int32_t native_window_display() {
+      ASSERT_MAIN_THREAD();
+      return static_cast<int32_t>(script_window::display());
+    }
+
+    nbool32 native_window_set_display(const int32_t display) {
+      ASSERT_MAIN_THREAD();
+      return display >= 0 && script_window::set_display(static_cast<natural_t>(display)) ? 1 : 0;
+    }
+
+    const char* native_window_display_name(const int32_t display) {
+      ASSERT_MAIN_THREAD();
+      return returned_string(display >= 0 ? script_window::display_name(static_cast<natural_t>(display)) : std::string{});
+    }
+
+    int32_t native_window_display_mode_count(const int32_t display) {
+      ASSERT_MAIN_THREAD();
+      return display >= 0 ? static_cast<int32_t>(script_window::display_modes(static_cast<natural_t>(display)).size()) : 0;
+    }
+
+    nbool32 native_window_display_mode(const int32_t display, const int32_t index, int32_t* out_size, float* out_refresh_rate) {
+      ASSERT_MAIN_THREAD();
+      OTHER_ASSERT(out_size != nullptr && out_refresh_rate != nullptr, "A display's mode is written somewhere.");
+      if (display < 0 || index < 0) {
+        return 0;
+      }
+      const ostd::vector<script_window::display_mode> modes = script_window::display_modes(static_cast<natural_t>(display));
+      if (static_cast<size_t>(index) >= modes.size()) {
+        return 0;
+      }
+      out_size[0] = modes[index].size.x;
+      out_size[1] = modes[index].size.y;
+      *out_refresh_rate = modes[index].refresh_rate;
+      return 1;
+    }
+
+    nbool32 native_window_set_fullscreen_mode(const int32_t width, const int32_t height, const float refresh_rate) {
+      ASSERT_MAIN_THREAD();
+      return script_window::set_fullscreen_mode({ .size = { width, height }, .refresh_rate = refresh_rate }) ? 1 : 0;
     }
 
     void native_application_quit() {

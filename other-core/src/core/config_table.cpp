@@ -56,7 +56,8 @@ namespace other {
       } else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>) {
         return n.is_integer();
       } else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
-        return n.is_floating_point();
+        /// a real written with no point (`detail-error = 0`) is the number it says
+        return n.is_floating_point() || n.is_integer();
       } else if constexpr (std::is_same_v<T, bool>) {
         return n.is_boolean();
       } else if constexpr (is_container<T> && !is_stringlike_type<T>) {
@@ -79,6 +80,9 @@ namespace other {
         int64_t v = n.as_integer()->get();
         return static_cast<T>(v);
       } else if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
+        if (const auto* whole = n.as_integer(); whole != nullptr) {
+          return static_cast<T>(whole->get());
+        }
         double v = n.as_floating_point()->get();
         return static_cast<T>(v);
       } else if constexpr (std::is_same_v<T, bool>) {

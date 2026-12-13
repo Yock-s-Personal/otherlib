@@ -4,12 +4,15 @@
 #include "scene/scene.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <ranges>
 
 #include "core/defines.hpp"
 #include "core/engine_stats.hpp"
+#include "core/job_system.hpp"
 #include "core/logger.hpp"
 #include "core/profiler.hpp"
 #include "math/matrix.hpp"
@@ -29,9 +32,14 @@
 #include "object/animation_component.hpp"
 #include "object/camera_component.hpp"
 #include "object/character_controller_component.hpp"
+#include "object/fog_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
 #include "object/physics_joint_component.hpp"
+#include "object/post_effects_component.hpp"
+#include "object/post_volume_component.hpp"
+#include "object/probe_grid_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
 #include "object/script_component.hpp"
@@ -311,6 +319,7 @@ namespace other {
     }
     PROFILE_SECTION("scene::stop");
 
+    drop_begun_step();
     if (storage->physics != nullptr) {
       destroy_scene_joints();  /// welds go before the restore tears their bodies down
     }
@@ -632,20 +641,56 @@ namespace other {
   }
 
   void scene::fixed_update(double delta_time) {
+    begin_fixed_step(delta_time);
+    end_fixed_step();
+  }
+
+  void scene::begin_fixed_step(double delta_time, bool beside) {
     ASSERT_MAIN_THREAD();
     if (!playing) {
       return;
     }
-    PROFILE_SECTION("scene::fixed_update");
+    PROFILE_SECTION("scene::begin_fixed_step");
+    OTHER_ASSERT(!step_begun, "scene '{}' began a fixed step before the last one was ended", name);
     ++fixed_steps;
+    step_begun = true;
+    begun_step = delta_time;
+
+    if (storage->physics != nullptr) {
+      OTHER_STAT_TIME("scene.physics");
+      walk_characters(delta_time);         /// what walks goes its step, and its entity with it
+      push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
+      hear_contacts();
+      storage->physics->begin_step(delta_time, beside);  /// exactly one fixed step
+    }
+  }
+
+  void scene::drop_begun_step() {
+    if (!step_begun) {
+      return;
+    }
+    step_begun = false;
+    if (storage->physics != nullptr) {
+      storage->physics->end_step();
+      step_contacts.clear();
+      storage->physics->drain_contacts(step_contacts);
+      step_contacts.clear();
+    }
+  }
+
+  void scene::end_fixed_step() {
+    ASSERT_MAIN_THREAD();
+    if (!step_begun) {
+      return;
+    }
+    PROFILE_SECTION("scene::end_fixed_step");
+    step_begun = false;
+    const double delta_time = begun_step;
 
     if (storage->physics != nullptr) {
       {
         OTHER_STAT_TIME("scene.physics");
-        walk_characters(delta_time);         /// what walks goes its step, and its entity with it
-        push_kinematic_targets(delta_time);  /// entity transform -> kinematic sweep target
-        hear_contacts();
-        storage->physics->step_simulation(delta_time);  /// exactly one fixed step
+        storage->physics->end_step();
         step_contacts.clear();
         storage->physics->drain_contacts(step_contacts);
       }
@@ -683,51 +728,110 @@ namespace other {
 
   namespace {
 
+    /// how long the program has run, for what moves while a scene is edited
+    float program_seconds() {
+      static const std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
+      return std::chrono::duration<float>(std::chrono::steady_clock::now() - began).count();
+    }
+
     /// two places that are one, given what going through a parent's matrix and back loses
     bool same_place(const glm::vec3& a, const glm::vec3& b) {
       return glm::distance(a, b) <= 1e-4f * std::max(1.f, glm::length(b));
+    }
+
+    /// where the object of a node of the scene's tree is in the world, from the pool of
+    ///  transforms it is given. the pool is asked of the registry once and not here: that
+    ///  asking makes checked iterators, which take the runtime's one lock in a build not
+    ///  optimised, and the workers of a split loop would all wait on it
+    template <typename Node, typename Pool>
+    glm::mat4 world_from(const Node* node, const Pool& transforms) {
+      OTHER_ASSERT(node != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
+
+      /// from the object up to the top: each parent's matrix goes on the left of what is
+      ///  under it. every one of them places, turns and sizes, so the short product does
+      glm::mat4 world = transforms.get(entt::entity(node->object->registry_id)).get_local_model_matrix();
+      for (const Node* above = node->parent; above != nullptr; above = above->parent) {
+        world = multiply_affine(transforms.get(entt::entity(above->object->registry_id)).get_local_model_matrix(), world);
+      }
+      return world;
     }
 
   }  // namespace
 
   void scene::sync_physics_transforms(float alpha) {
     PROFILE_SECTION("scene::sync_physics_transforms");
-    storage->physics->interpolate_active_transforms(alpha);
+    storage->physics->interpolate_active_transforms(alpha, subsystem<physics_environment>::get()->steps_beside_frame());
 
     const scene_object* top = &root_object();
     const glm::mat4 top_world = get_world_transform(top->id);
     const bool top_as_shown = top_world == shown_top;
     shown_top = top_world;
 
+    /// the bodies that can have moved, in the scene's order
+    struct shown_body {
+      natural_t object = 0;
+      physics_component* body_of = nullptr;
+      transform* place = nullptr;
+    };
+    ostd::frame_vector<shown_body> bodies;
     storage->registry.view<object_handle, physics_component, transform>().each(
-      [this, top, top_as_shown](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
-        physics_body* body = phys_comp.body;
+      [&bodies](entt::entity entity, object_handle& handle, physics_component& phys_comp, transform& trans) {
+        const physics_body* body = phys_comp.body;
         if (body == nullptr || !body->active || !body->in_world || body->body_type != physics_body::DYNAMIC) {
           return;  /// statics don't move, kinematics are entity-driven, one out of the world is where its object is
         }
-
-        /// a body at rest whose object is still where this put it has nothing to be told.
-        ///  one something else has put elsewhere is put back, and one under an object that
-        ///  may have moved is worked out again, as every one was each frame before
-        const scene_object* parent = get_parent(handle.id);
-        const bool under_the_top = parent == nullptr || (parent == top && top_as_shown);
-        if (body->moving_at < 0 && under_the_top && phys_comp.shown &&
-            trans.local_position == phys_comp.shown_position && trans.local_rotation_quat == phys_comp.shown_rotation) {
-          return;
-        }
-
-        /// the body pose is world space, the entity stores local TRS under its parent
-        glm::mat4 local = body->interpolated_transform;
-        if (parent != nullptr) {
-          local = multiply_affine(inverse_affine(get_world_transform(parent->id)), local);
-        }
-
-        glm::vec3 unused_scale;  /// physics never writes scale
-        decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
-        phys_comp.shown = true;
-        phys_comp.shown_position = trans.local_position;
-        phys_comp.shown_rotation = trans.local_rotation_quat;
+        bodies.push_back({ .object = handle.id, .body_of = &phys_comp, .place = &trans });
       });
+
+    const auto show = [top, top_as_shown](const shown_body& one, const scene_object* parent, const glm::mat4& from_parent) {
+      physics_component& phys_comp = *one.body_of;
+      transform& trans = *one.place;
+      const physics_body* body = phys_comp.body;
+      /// a body at rest whose object is still where this put it has nothing to be told.
+      ///  one something else has put elsewhere is put back, and one under an object that
+      ///  may have moved is worked out again, as every one was each frame before
+      const bool under_the_top = parent == nullptr || (parent == top && top_as_shown);
+      if (body->moving_at < 0 && under_the_top && phys_comp.shown &&
+          trans.local_position == phys_comp.shown_position && trans.local_rotation_quat == phys_comp.shown_rotation) {
+        return;
+      }
+
+      /// the body pose is world space, the entity stores local TRS under its parent
+      glm::mat4 local = body->interpolated_transform;
+      if (parent != nullptr) {
+        local = multiply_affine(from_parent, local);
+      }
+
+      glm::vec3 unused_scale;  /// physics never writes scale
+      decompose_mat4(local, trans.local_position, trans.local_rotation_quat, unused_scale);
+      phys_comp.shown = true;
+      phys_comp.shown_position = trans.local_position;
+      phys_comp.shown_rotation = trans.local_rotation_quat;
+    };
+
+    /// one right under the top reads only the top's place, which none of these writes: those
+    ///  are split over the workers. one deeper may be under a body, and is shown after, in turn
+    const glm::mat4 from_top = inverse_affine(top_world);
+    std::atomic<bool> deeper = false;
+    constexpr static size_t kBodiesAPiece = 256;
+    parallel_for(bodies.size(), kBodiesAPiece, [&](const size_t first, const size_t last, uint32_t) {
+      for (size_t i = first; i < last; ++i) {
+        const scene_object* parent = storage->tree.get_parent(bodies[i].object);
+        if (parent != nullptr && parent != top) {
+          deeper.store(true, std::memory_order_relaxed);
+          continue;
+        }
+        show(bodies[i], parent, from_top);
+      }
+    });
+    if (deeper.load(std::memory_order_relaxed)) {
+      for (const shown_body& one : bodies) {
+        const scene_object* parent = storage->tree.get_parent(one.object);
+        if (parent != nullptr && parent != top) {
+          show(one, parent, inverse_affine(world_transform_of(parent->id)));
+        }
+      }
+    }
     storage->physics->release_rested();
 
     /// what walks is shown between its last two steps, as a body is. one that was put
@@ -775,6 +879,20 @@ namespace other {
     /// what a light is given to the shaders as: its colour, as strong as it is
     glm::vec4 light_color(const glm::vec4& color, float intensity) {
       return glm::vec4(glm::vec3(color) * std::max(intensity, 0.f), color.a);
+    }
+
+    /// a lamp's range as the shaders divide by it
+    float light_range(float range) {
+      return std::max(range, 0.01f);
+    }
+
+    /// a spot light's cone as the shaders read it: the cosine of its edge, and one over what
+    ///  is between that and the cosine of its full-strength part. both angles are whole widths
+    glm::vec2 light_cone(float angle, float inner_angle) {
+      const float outer = std::clamp(angle, 1.f, 179.f);
+      const float edge = std::cos(glm::radians(outer * 0.5f));
+      const float full = std::cos(glm::radians(std::clamp(inner_angle, 0.f, outer) * 0.5f));
+      return { edge, 1.f / std::max(full - edge, 1e-4f) };
     }
 
     extracted_geometry extract_render_geometry(const model_data& data) {
@@ -1294,16 +1412,24 @@ namespace other {
       build_palette(skel, anim.working_pose, std::span<glm::mat4>{ render.obj_model.bone_matrices.data(), render.obj_model.bone_matrices.size() });
     }
 
-    /// resolves the component's clip, advances its clock, samples the working pose, builds the
-    ///  model's palette; runs after every script surface so state set this frame lands in this frame's pose.
-    ///  true when a clip that does not loop came to its end in this tick
-    bool tick_animation(animation_component& anim, render_component& render, double delta_time, scope<asset_handler>& asset_handler) {
-      PROFILE_SECTION("tick_animation");
+    /// what an object's animation is in a frame. finding it asks the asset tables and the
+    ///  renderer, which is the main thread's; posing it is the object's own and any thread's
+    enum class animation_kind : uint8_t {
+      NOTHING,
+      /// no clip: posed by what a script holds of it
+      HELD,
+      CLIP,
+      GRAPH,
+    };
+
+    /// resolves the component's clip; runs after every script surface so state set this
+    ///  frame lands in this frame's pose
+    animation_kind find_animation_clip(animation_component& anim, render_component& render, scope<asset_handler>& asset_handler) {
       model_source* source = render.obj_model.source.raw_ptr();
       if (source == nullptr || source->source_data().skel.empty()) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
-        return false;
+        return animation_kind::NOTHING;
       }
 
       /// the render_component validation dance, clip flavored
@@ -1331,8 +1457,7 @@ namespace other {
       if (resolved == nullptr) {
         anim.clip = nullptr;
         anim.bound_skeleton = nullptr;
-        pose_held_joints(anim, render, skel);
-        return false;
+        return animation_kind::HELD;
       }
 
       if (anim.clip != resolved || anim.bound_skeleton != &skel || !anim.binding.built_for(*resolved)) {
@@ -1341,7 +1466,14 @@ namespace other {
         anim.bound_skeleton = &skel;
         anim.binding.build(*resolved, skel);
       }
+      return animation_kind::CLIP;
+    }
 
+    /// advances the found clip's clock, samples the working pose, builds the model's palette.
+    ///  true when a clip that does not loop came to its end in this tick
+    bool tick_animation(animation_component& anim, render_component& render, double delta_time) {
+      PROFILE_SECTION("tick_animation");
+      const skeleton& skel = render.obj_model.source->source_data().skel;
       bool ended = false;
       if (anim.playing) {
         anim.time += static_cast<float>(delta_time) * anim.speed;
@@ -1450,6 +1582,9 @@ namespace other {
     // check_synchronization_updates();
 
     if (playing && storage->physics != nullptr) {
+      /// the tick begun last frame ran beside the rest of it: its poses are taken and
+      ///  scripts are told of it before anything is made of this frame
+      end_fixed_step();
       revalidate_physics();  /// live settings/shape edits apply at frame granularity
 
       /// gaffer-on-games accumulator
@@ -1463,10 +1598,18 @@ namespace other {
 
       fixed_accumulator += delta_time;
       uint32_t steps = 0;
+      const bool beside = subsystem<physics_environment>::get()->steps_beside_frame();
       while (fixed_accumulator >= step && steps < most_steps) {
-        fixed_update(step);  /// full fixed tick: physics + scripts (§4)
         fixed_accumulator -= step;
         ++steps;
+        /// the last one owed is left begun, its step running beside the rest of the frame.
+        ///  every other is a full fixed tick here: physics + scripts (§4)
+        const bool more = fixed_accumulator >= step && steps < most_steps;
+        const bool left = beside && !more;
+        begin_fixed_step(step, left);
+        if (!left) {
+          end_fixed_step();
+        }
       }
 
       if (steps == most_steps && fixed_accumulator >= step) {
@@ -1489,7 +1632,7 @@ namespace other {
       auto* scripts = subsystem<scripting_environment>::get();
       const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.update.size(); ++i) {
-        scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE);
+        scripts->call_behaviors(listeners.update[i], behavior_callback::UPDATE, &delta_time);
       }
     }
 
@@ -1511,34 +1654,81 @@ namespace other {
     changed_animation_states.clear();
     /// a player a script began before this tick has entered its first state already
     changed_animation_states.swap(early_animation_states);
-    /// what one object's graph did in its tick, before it is told by the object's id
-    ostd::vector<graph_notice> graph_notices;
-    storage->registry.view<object_handle, animation_component, render_component>().each(
-      [this, delta_time, &asset_handler, &graph_notices](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
-        /// one that is switched off stands where it was
-        if (handle.object != nullptr && !handle.object->active_in_scene) {
-          return;
-        }
-        if (!find_animation_graph(anim, *asset_handler)) {
-          return;
-        }
-        if (anim.graph != nullptr) {
-          graph_notices.clear();
-          tick_animation_graph(anim, render, delta_time, graph_notices);
-          for (const graph_notice& notice : graph_notices) {
-            const graph_state& state = anim.graph->states[notice.state];
-            if (notice.what == graph_notice::FINISHED) {
-              ended_animations.push_back({ .object = handle.id, .clip = state.clip.name, .state = state.name });
-            } else {
-              changed_animation_states.push_back({ .object = handle.id, .state = state.name, .entered = notice.what == graph_notice::ENTERED });
-            }
+    {
+      PROFILE_SECTION("scene::update--animation");
+      /// what each object plays is found here, in the order the scene has them
+      struct posed_object {
+        natural_t object = 0;
+        animation_component* anim = nullptr;
+        render_component* render = nullptr;
+        animation_kind kind = animation_kind::NOTHING;
+        bool ended = false;
+        /// what its graph did in its tick: which thread's list it is in, and where
+        uint32_t told_by = 0;
+        uint32_t told_first = 0;
+        uint32_t told_count = 0;
+      };
+      ostd::vector<posed_object> posed;
+      bool graphs = false;
+      storage->registry.view<object_handle, animation_component, render_component>().each(
+        [&](entt::entity entity, const object_handle& handle, animation_component& anim, render_component& render) {
+          /// one that is switched off stands where it was
+          if (handle.object != nullptr && !handle.object->active_in_scene) {
+            return;
           }
-          return;
-        }
-        if (tick_animation(anim, render, delta_time, asset_handler)) {
-          ended_animations.push_back({ .object = handle.id, .clip = anim.clip->name });
+          if (!find_animation_graph(anim, *asset_handler)) {
+            return;
+          }
+          const animation_kind kind = anim.graph != nullptr ? animation_kind::GRAPH : find_animation_clip(anim, render, asset_handler);
+          if (kind == animation_kind::NOTHING) {
+            return;
+          }
+          graphs = graphs || kind == animation_kind::GRAPH;
+          posed.push_back({ .object = handle.id, .anim = &anim, .render = &render, .kind = kind });
+        });
+
+      /// each is posed from its own clock into its own palette: split over the workers
+      ostd::vector<ostd::vector<graph_notice>> told_by_thread;
+      if (graphs) {
+        told_by_thread.resize(parallel_threads());
+      }
+      constexpr static size_t kPosedAPiece = 8;
+      parallel_for(posed.size(), kPosedAPiece, [&](const size_t first, const size_t last, const uint32_t thread) {
+        for (size_t i = first; i < last; ++i) {
+          posed_object& one = posed[i];
+
+          switch (one.kind) {
+            case animation_kind::GRAPH: {
+              ostd::vector<graph_notice>& told_here = told_by_thread[thread];
+              one.told_by = thread;
+              one.told_first = static_cast<uint32_t>(told_here.size());
+              tick_animation_graph(*one.anim, *one.render, delta_time, told_here);
+              one.told_count = static_cast<uint32_t>(told_here.size()) - one.told_first;
+            } break;
+
+            case animation_kind::CLIP: one.ended = tick_animation(*one.anim, *one.render, delta_time); break;
+            case animation_kind::HELD: pose_held_joints(*one.anim, *one.render, one.render->obj_model.source->source_data().skel); break;
+            default: break;
+          }
         }
       });
+
+      /// and what they did is told in the scene's order, as if each had been posed in turn
+      for (const posed_object& one : posed) {
+        if (one.kind == animation_kind::CLIP && one.ended) {
+          ended_animations.push_back({ .object = one.object, .clip = one.anim->clip->name });
+        }
+        for (uint32_t i = 0; i < one.told_count; ++i) {
+          const graph_notice& notice = told_by_thread[one.told_by][one.told_first + i];
+          const graph_state& state = one.anim->graph->states[notice.state];
+          if (notice.what == graph_notice::FINISHED) {
+            ended_animations.push_back({ .object = one.object, .clip = state.clip.name, .state = state.name });
+          } else {
+            changed_animation_states.push_back({ .object = one.object, .state = state.name, .entered = notice.what == graph_notice::ENTERED });
+          }
+        }
+      }
+    }
   }
 
   graph_player* scene::running_graph(const natural_t object, asset_handler& assets) {
@@ -1575,7 +1765,7 @@ namespace other {
     {
       const scripting_environment::behavior_timing behaviors_timed{ scripts };
       for (size_t i = 0; i < listeners.late_update.size(); ++i) {
-        scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE);
+        scripts->call_behaviors(listeners.late_update[i], behavior_callback::LATE_UPDATE, &delta_time);
       }
     }
 
@@ -2178,18 +2368,11 @@ namespace other {
     ASSERT_MAIN_THREAD();
     /// asked for every object that is drawn and every body, each frame
     PROFILE_SECTION_VERBOSE("scene::get_world_transform");
+    return world_transform_of(id);
+  }
 
-    const scene_tree::node* node = storage->tree.node_at(id);
-    OTHER_ASSERT(node != nullptr, "Node with the given ID does not exist in the scene storage->tree.");
-
-    /// from the object up to the top: each parent's matrix goes on the left of what is
-    ///  under it. every one of them places, turns and sizes, so the short product does
-    const auto& transforms = storage->registry.storage<transform>();
-    glm::mat4 world = transforms.get(entt::entity(node->object->registry_id)).get_local_model_matrix();
-    for (const scene_tree::node* above = node->parent; above != nullptr; above = above->parent) {
-      world = multiply_affine(transforms.get(entt::entity(above->object->registry_id)).get_local_model_matrix(), world);
-    }
-    return world;
+  glm::mat4 scene::world_transform_of(natural_t id) const {
+    return world_from(storage->tree.node_at(id), storage->registry.storage<transform>());
   }
 
   glm::mat4 scene::get_local_transform(scene_object* obj) const {
@@ -2380,6 +2563,26 @@ namespace other {
     return bbox;
   }
 
+  namespace {
+
+    /// the box, in the model's own space, of where a pose has moved what its joints move:
+    ///  each joint's box of the vertices it moves, moved by it, and what no joint moves
+    bounding_box posed_box(const skeleton& skel, std::span<const glm::mat4> palette) {
+      bounding_box box = skel.unposed_bounds;
+      const size_t joints = std::min(palette.size(), skel.joints.size());
+      for (size_t i = 0; i < joints; ++i) {
+        const instance_bound moved = bound_in_world(skel.joints[i].influenced_bounds, palette[i]);
+        if (!moved.bounded()) {
+          continue;
+        }
+        box.min = glm::min(box.min, moved.center - moved.half_size);
+        box.max = glm::max(box.max, moved.center + moved.half_size);
+      }
+      return box;
+    }
+
+  }  // namespace
+
   render_data scene::prepare_render_data(scope<asset_handler>& asset_handler) const {
     ASSERT_MAIN_THREAD();
     PROFILE_SECTION("scene::prepare_render_data");
@@ -2395,11 +2598,31 @@ namespace other {
       }
       glm::vec3 world_pos = get_world_transform(handle.id) * glm::vec4(light.light.position, 1.f);
       gpu::light l{
-        .vector = { world_pos.x, world_pos.y, world_pos.z, 0.f },
+        .position = { world_pos.x, world_pos.y, world_pos.z, 1.f },
         .color = light_color(light.light.color, light.light.intensity),
+        .range = light_range(light.light.range),
         .light_type = gpu::light::kPoint,
       };
       data.lights.push_back(l);
+      data.light_casts.push_back(light.light.casts_shadows ? 1 : 0);
+    });
+
+    storage->registry.view<object_handle, spot_light_component>().each([&](const object_handle& handle, const spot_light_component& light) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      const glm::vec2 cone = light_cone(light.angle, light.inner_angle);
+      gpu::light l{
+        .position = glm::vec4(glm::vec3(get_world_transform(handle.id)[3]), 1.f),
+        .direction = glm::vec4(glm::normalize(object_transforms::forward(*this, handle.id)), 0.f),
+        .color = light_color(light.color, light.intensity),
+        .range = light_range(light.range),
+        .cone_edge = cone.x,
+        .cone_scale = cone.y,
+        .light_type = gpu::light::kSpot,
+      };
+      data.lights.push_back(l);
+      data.light_casts.push_back(light.casts_shadows ? 1 : 0);
     });
 
     const direction_light* scene_ambient_light = nullptr;
@@ -2418,221 +2641,358 @@ namespace other {
         CORE_LOG_WARN("Multiple directional lights with the 'sun' tag detected. Using the first one as the scene ambient light.");
       }
 
-      /// every other directional light shades through the light buffer; vector.xyz keeps
+      /// every other directional light shades through the light buffer; direction.xyz keeps
       ///  the component's TO-the-light convention (the same one sim env's sun_direction uses)
       gpu::light l{
-        .vector = glm::vec4(light_direction(light.light.direction), 0.f),
+        .direction = glm::vec4(light_direction(light.light.direction), 0.f),
         .color = light_color(light.light.color, light.light.intensity),
         .light_type = gpu::light::kDirection,
       };
       data.lights.push_back(l);
+      data.light_casts.push_back(0);
     });
 
-    bool draw_overflow_warned = false;
     {
       PROFILE_SECTION("scene::prepare_render_data--render_view");
+      /// an object that is drawn, as it is met: where it is, which only its own matrices
+      ///  say, is worked out for all of them over the workers
+      struct met_object {
+        natural_t object = 0;
+        render_component* render = nullptr;
+        glm::mat4 world{ 1.f };
+        glm::mat4 before{ 1.f };
+        /// where the pose has moved its rigged parts to, for all of them
+        instance_bound posed_bound;
+        /// how far from a view's camera the whole thing is under the size it is drawn
+        ///  down to, but for the view's lens: its bounding sphere's size over that share
+        float hides_past = 0.f;
+        /// where it was the frame before: one not drawn then has not moved
+        bool drawn_before = false;
+      };
+      /// what the one list of draws asks of an object, read out of it by the workers and
+      ///  put side by side: the thread that makes the list then reads little else, and the
+      ///  object's own memory, which the workers have just had, not at all
+      struct met_draw {
+        const model_source* source = nullptr;
+        const material* override_material = nullptr;
+        /// null for the many that have none
+        const ostd::vector<const material*>* part_materials = nullptr;
+        /// its parts, and the only one of an object of one part
+        const uint32_t* parts = nullptr;
+        uint32_t part_count = 0;
+        uint32_t only_part = 0;
+        natural_t material_key = 0;
+        uint32_t bone_count = 0;
+        /// its three axes as a box's edges: a negative volume is a mirrored object
+        bool mirrored = false;
+        bool unshadowed = false;
+      };
+      /// one of its parts, with the draw it is one of and which of the draw's it is: a draw's
+      ///  instances are put side by side in the frame's list once every draw's count is known
+      struct met_instance {
+        uint32_t object = 0;
+        uint32_t submesh = 0;
+        uint32_t draw = 0;
+        uint32_t nth = 0;
+        glm::ivec4 place{ 0 };
+      };
+      /// how far things moved is kept only while a Post Effects of the scene asks for it
+      bool keeps_moves = false;
+      storage->registry.view<post_effects_component>().each([&keeps_moves](const post_effects_component& post) { keeps_moves = keeps_moves || post.motion_blur > 0.f || post.anti_aliasing == static_cast<uint32_t>(anti_aliasing::TEMPORAL); });
+      const uint64_t frame = ++storage->frames_prepared;
+      ostd::frame_vector<met_object> objects;
+      ostd::frame_vector<met_draw> drawn_as;
+      ostd::frame_vector<met_instance> met;
+      /// where each draw's material is in the frame's list
+      ostd::frame_vector<int32_t> material_places;
       renderer_backend* backend = subsystem<renderer_backend>::get();
       /// a scene with nothing to draw is asked with neither, as it always could be
       const uint64_t asset_changes = asset_handler != nullptr ? asset_handler->tables_changed_count() : 0;
       const uint64_t resource_changes = backend != nullptr ? backend->resources_changed_count() : 0;
-      storage->registry.view<object_handle, render_component>().each([&](const object_handle& handle, render_component& render) {
-        if (!render.visible) {
-          return;
-        }
-        /// hidden or switched off itself, or under what is
-        auto& obj = get_object(handle.id);
-        if (!obj.visible_in_scene || !obj.active_in_scene) {
-          return;
-        }
-
-        /// no model is no mistake: the field was cleared. it stays cleared and nothing is drawn
-        if (render.model_asset_id == 0) {
-          render.last_model_asset_id = 0;
-          render.obj_model = {};
-          render.resolved = {};
-          return;
-        }
-
-        /// what the ids came to is asked of the asset tables and the renderer only when one
-        ///  of those has changed or an id has: this is every drawn object, every frame
-        render_component::resolved_draw& kept = render.resolved;
-        const bool as_kept =
-          kept.asset_changes == asset_changes &&
-          kept.resource_changes == resource_changes &&
-          kept.model_asset_id == render.model_asset_id &&
-          kept.material_asset_id == render.material_asset_id &&
-          render.obj_model.source != nullptr;
-        if (!as_kept) {
-          kept = {};
-
-          bool changed = render.last_model_asset_id != render.model_asset_id;
-          if (changed) {
-            if (!asset_handler->asset_exists(render.model_asset_id)) {
-              CORE_LOG_ERROR("Render component model asset ID {} does not exist for object ID {}.", render.model_asset_id, handle.id);
-              // avoids repeated failed lookups and objects don't disappear from scene
-              render.model_asset_id = render.last_model_asset_id;
-            }
+      const size_t most_objects = storage->registry.storage<render_component>().size();
+      objects.reserve(most_objects);
+      met.reserve(most_objects);
+      {
+        PROFILE_SECTION("scene::prepare_render_data--met");
+        storage->registry.view<object_handle, render_component>().each([&](const object_handle& handle, render_component& render) {
+          if (!render.visible) {
+            return;
           }
-
-          /// the same validation dance for the material override; a bad assignment reverts
-          ///  instead of killing the draw
-          if (render.last_material_asset_id != render.material_asset_id && render.material_asset_id != 0) {
-            if (!asset_handler->asset_exists(render.material_asset_id)) {
-              CORE_LOG_ERROR("Render component material asset ID {} does not exist for object ID {}.", render.material_asset_id, handle.id);
-              render.material_asset_id = render.last_material_asset_id;
-            }
-          }
-          render.last_material_asset_id = render.material_asset_id;
-
-          /// either they are the same or we already validated the change
-          const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
-          if (!is_loaded) {
-            /// loading, or being loaded again: a source it had is gone from the renderer
-            render.obj_model = {};
+          /// hidden or switched off itself, or under what is
+          const scene_object& obj = handle.object != nullptr ? *handle.object : get_object(handle.id);
+          if (!obj.visible_in_scene || !obj.active_in_scene) {
             return;
           }
 
-          natural_t hash = asset_handler->get_asset_hash(render.model_asset_id);
-          OTHER_ASSERT(hash != 0, "Asset hash is 0 for asset ID {}.", render.model_asset_id);
-
-          ref<model_source> model_src = backend->get_model_source(hash);
-          if (model_src == nullptr) {
-            /// unloaded from the renderer (or mid-reload): drop the draw and forget the stale instance
+          /// no model is no mistake: the field was cleared. it stays cleared and nothing is drawn
+          if (render.model_asset_id == 0) {
+            render.last_model_asset_id = 0;
             render.obj_model = {};
+            render.resolved = {};
             return;
           }
-          if (render.obj_model.source != model_src) {
-            /// first sight of this asset, or a hot reload swapped the source under the same hash
-            render.obj_model = model_src->produce_model();
-          }
 
-          /// the model's own shape, checked when it is taken and not once a frame
-          const std::span<const submesh> taken = render.obj_model.source->source_data().submeshes;
-          OTHER_ASSERT(!taken.empty(), "Model source has no submeshes");
-          OTHER_ASSERT(!render.obj_model.submesh_indices.empty(), "Model has no submeshes");
-          for (const uint32_t sm_idx : render.obj_model.submesh_indices) {
-            OTHER_ASSERT(sm_idx < taken.size(), "Submesh index out of bounds");
-            OTHER_ASSERT(render.obj_model.local_submesh_transforms.contains(sm_idx), "Local submesh transform not found for submesh index {}", sm_idx);
-          }
+          /// what the ids came to is asked of the asset tables and the renderer only when one
+          ///  of those has changed or an id has: this is every drawn object, every frame
+          render_component::resolved_draw& kept = render.resolved;
+          const bool as_kept =
+            kept.asset_changes == asset_changes &&
+            kept.resource_changes == resource_changes &&
+            kept.model_asset_id == render.model_asset_id &&
+            kept.material_asset_id == render.material_asset_id &&
+            render.obj_model.source != nullptr;
+          if (!as_kept) {
+            kept = {};
 
-          /// effective material: component override if registered, else model's imported material per
-          ///  submesh, else nullptr = layout defaults; the key keeps batching stable through async load
-          if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
-            kept.material_key = asset_handler->get_asset_hash(render.material_asset_id);
-            kept.override_material = backend->get_material(kept.material_key);
-          }
-          /// a mesh a script made in parts names a material for each, found as the override is
-          const std::span<const natural_t> part_assets = render.obj_model.source->source_data().submesh_material_assets;
-          if (!part_assets.empty()) {
-            kept.part_materials.resize(taken.size(), nullptr);
-            for (size_t part = 0; part < part_assets.size() && part < taken.size(); ++part) {
-              if (part_assets[part] != 0 && asset_handler->asset_exists(part_assets[part])) {
-                kept.part_materials[part] = backend->get_material(asset_handler->get_asset_hash(part_assets[part]));
+            bool changed = render.last_model_asset_id != render.model_asset_id;
+            if (changed) {
+              if (!asset_handler->asset_exists(render.model_asset_id)) {
+                CORE_LOG_ERROR("Render component model asset ID {} does not exist for object ID {}.", render.model_asset_id, handle.id);
+                // avoids repeated failed lookups and objects don't disappear from scene
+                render.model_asset_id = render.last_model_asset_id;
               }
             }
-          }
-          kept.asset_changes = asset_changes;
-          kept.resource_changes = resource_changes;
-          kept.model_asset_id = render.model_asset_id;
-          kept.material_asset_id = render.material_asset_id;
-          render.last_model_asset_id = render.model_asset_id;
-        }
-        const material* override_material = kept.override_material;
-        const natural_t material_key = kept.material_key;
 
-        model* draw_model = &render.obj_model;
-        const std::span<const submesh> submeshes = draw_model->source->source_data().submeshes;
-        const ostd::vector<material>& imported_materials = std::as_const(*draw_model->source).imported_materials();
-
-        /// by reference: this is every drawn object, every frame, and a copy is an allocation
-        const auto& sm_idxs = draw_model->submesh_indices;
-        /// where the object is, once for all its submeshes
-        const glm::mat4 world_transform = get_world_transform(handle.id);
-        /// where its pose is in the frame's palettes, once it has been put there
-        glm::ivec4 bone_range{ 0 };
-        for (const auto& sm_idx : sm_idxs) {
-          mesh_key key = {
-            .model_source_handle = draw_model->source->get_mesh_handle(),
-            .render_state = render_polygon_mode::POLYGON_MODE_FILL,
-            .draw_mode = mesh::primitive_type::TRIANGLES,
-            .submesh_index = sm_idx,
-            .material_key = material_key,
-          };
-
-          const submesh& sm = submeshes[sm_idx];
-          const material* draw_material = override_material;
-          if (draw_material == nullptr && sm_idx < kept.part_materials.size()) {
-            draw_material = kept.part_materials[sm_idx];
-          }
-          if (draw_material == nullptr && sm.material_index < imported_materials.size()) {
-            draw_material = &imported_materials[sm.material_index];
-          }
-
-          /// per-instance slots (tints + model matrices) are fixed arrays of kMaxMaterials, so a
-          ///  full draw rolls over into a new draw for the same key; the map tracks the open one
-          auto it = data.mesh_indices.find(key);
-          if (it == data.mesh_indices.end() || data.draw_calls[it->second].instance_count >= gpu::kMaxMaterials) {
-            /// the per-draw rings hold kMaxDrawCalls slots; one more draw would overrun them
-            if (data.num_draw_calls >= renderer::kMaxDrawCalls) {
-              if (!draw_overflow_warned) {
-                CORE_LOG_WARN("Scene needs more than {} draws; extra instances are dropped this frame.", renderer::kMaxDrawCalls);
-                draw_overflow_warned = true;
+            /// the same validation dance for the material override; a bad assignment reverts
+            ///  instead of killing the draw
+            if (render.last_material_asset_id != render.material_asset_id && render.material_asset_id != 0) {
+              if (!asset_handler->asset_exists(render.material_asset_id)) {
+                CORE_LOG_ERROR("Render component material asset ID {} does not exist for object ID {}.", render.material_asset_id, handle.id);
+                render.material_asset_id = render.last_material_asset_id;
               }
+            }
+            render.last_material_asset_id = render.material_asset_id;
+
+            /// either they are the same or we already validated the change
+            const bool is_loaded = asset_handler->asset_loaded(render.model_asset_id);
+            if (!is_loaded) {
+              /// loading, or being loaded again: a source it had is gone from the renderer
+              render.obj_model = {};
+              return;
+            }
+
+            natural_t hash = asset_handler->get_asset_hash(render.model_asset_id);
+            OTHER_ASSERT(hash != 0, "Asset hash is 0 for asset ID {}.", render.model_asset_id);
+
+            ref<model_source> model_src = backend->get_model_source(hash);
+            if (model_src == nullptr) {
+              /// unloaded from the renderer (or mid-reload): drop the draw and forget the stale instance
+              render.obj_model = {};
+              return;
+            }
+            if (render.obj_model.source != model_src) {
+              /// first sight of this asset, or a hot reload swapped the source under the same hash
+              render.obj_model = model_src->produce_model();
+            }
+
+            /// the model's own shape, checked when it is taken and not once a frame
+            const std::span<const submesh> taken = render.obj_model.source->source_data().submeshes;
+            OTHER_ASSERT(!taken.empty(), "Model source has no submeshes");
+            OTHER_ASSERT(!render.obj_model.submesh_indices.empty(), "Model has no submeshes");
+            for (const uint32_t sm_idx : render.obj_model.submesh_indices) {
+              OTHER_ASSERT(sm_idx < taken.size(), "Submesh index out of bounds");
+              OTHER_ASSERT(render.obj_model.local_submesh_transforms.contains(sm_idx), "Local submesh transform not found for submesh index {}", sm_idx);
+            }
+
+            /// effective material: component override if registered, else model's imported material per
+            ///  submesh, else nullptr = layout defaults; the key keeps batching stable through async load
+            if (render.material_asset_id != 0 && asset_handler->asset_exists(render.material_asset_id)) {
+              kept.material_key = asset_handler->get_asset_hash(render.material_asset_id);
+              kept.override_material = backend->get_material(kept.material_key);
+            }
+            /// a mesh a script made in parts names a material for each, found as the override is
+            const std::span<const natural_t> part_assets = render.obj_model.source->source_data().submesh_material_assets;
+            if (!part_assets.empty()) {
+              kept.part_materials.resize(taken.size(), nullptr);
+              for (size_t part = 0; part < part_assets.size() && part < taken.size(); ++part) {
+                if (part_assets[part] != 0 && asset_handler->asset_exists(part_assets[part])) {
+                  kept.part_materials[part] = backend->get_material(asset_handler->get_asset_hash(part_assets[part]));
+                }
+              }
+            }
+            kept.asset_changes = asset_changes;
+            kept.resource_changes = resource_changes;
+            kept.model_asset_id = render.model_asset_id;
+            kept.material_asset_id = render.material_asset_id;
+            render.last_model_asset_id = render.model_asset_id;
+          }
+          objects.push_back({ .object = handle.id, .render = &render });
+        });
+      }
+
+      constexpr static size_t kObjectsAPiece = 128;
+      drawn_as.resize(objects.size());
+      {
+        PROFILE_SECTION("scene::prepare_render_data--placed");
+        const auto& transforms = storage->registry.storage<transform>();
+        parallel_for(objects.size(), kObjectsAPiece, [&](const size_t first_object, const size_t last_object, uint32_t) {
+          for (size_t i = first_object; i < last_object; ++i) {
+            met_object& one = objects[i];
+            render_component& render = *one.render;
+            const model& draw_model = render.obj_model;
+            const auto& source = draw_model.source->source_data();
+            /// where the object is, once for all its submeshes
+            one.world = world_from(storage->tree.node_at(one.object), transforms);
+            met_draw& as = drawn_as[i];
+            as.source = draw_model.source.raw_ptr();
+            as.override_material = render.resolved.override_material;
+            as.part_materials = render.resolved.part_materials.empty() ? nullptr : &render.resolved.part_materials;
+            as.parts = draw_model.submesh_indices.data();
+            as.part_count = static_cast<uint32_t>(draw_model.submesh_indices.size());
+            as.only_part = draw_model.submesh_indices.front();
+            as.material_key = render.resolved.material_key;
+            as.bone_count = static_cast<uint32_t>(std::min(draw_model.bone_matrices.size(), kMaxBones));
+            as.mirrored = glm::dot(glm::cross(glm::vec3(one.world[0]), glm::vec3(one.world[1])), glm::vec3(one.world[2])) < 0.f;
+            as.unshadowed = !render.receives_shadows;
+            one.drawn_before = keeps_moves && render.before.frame + 1 == frame;
+            one.before = one.drawn_before ? render.before.world : one.world;
+            if (keeps_moves) {
+              render.before.frame = frame;
+              render.before.world = one.world;
+            }
+            if (render.hidden_below > 0.f) {
+              if (const instance_bound whole = bound_in_world(source.bounds, one.world); whole.bounded()) {
+                one.hides_past = glm::length(whole.half_size) / render.hidden_below;
+              }
+            }
+            if (draw_model.bone_matrices.empty()) {
               continue;
             }
+            for (uint32_t part = 0; part < as.part_count; ++part) {
+              if (source.submeshes[as.parts[part]].rigged) {
+                const size_t bone_count = std::min(draw_model.bone_matrices.size(), kMaxBones);
+                one.posed_bound = bound_in_world(posed_box(source.skel, std::span<const glm::mat4>{ draw_model.bone_matrices.data(), bone_count }), one.world);
+                break;
+              }
+            }
+          }
+        });
+      }
 
-            const size_t draw_index = data.num_draw_calls++;
-            data.mesh_keys.emplace_back() = key;
-            data.draw_calls.emplace_back() = draw_call{};
-            data.draw_materials.emplace_back() = draw_material;
-            data.draw_tints.emplace_back() = draw_instance_tints{};
-            data.model_buffers.emplace_back() = gpu::model_matrix_buffer{};
-            data.bone_buffers.emplace_back() = gpu::bone_range_buffer{};
+      /// which draw each part is one of, in the order they were met: this is the one list
+      {
+        PROFILE_SECTION("scene::prepare_render_data--draws");
+        for (size_t at = 0; at < objects.size(); ++at) {
+          const met_draw& as = drawn_as[at];
+          const std::span<const submesh> submeshes = as.source->source_data().submeshes;
+          const ostd::vector<material>& imported_materials = as.source->imported_materials();
+          const uint32_t* const parts = as.part_count == 1 ? &as.only_part : as.parts;
 
+          /// where its pose is in the frame's palettes, once it has been put there
+          glm::ivec4 bone_range{ 0 };
+          for (uint32_t part = 0; part < as.part_count; ++part) {
+            const uint32_t sm_idx = parts[part];
+            mesh_key key = {
+              .model_source_handle = as.source->get_mesh_handle(),
+              .render_state = render_polygon_mode::POLYGON_MODE_FILL,
+              .draw_mode = mesh::primitive_type::TRIANGLES,
+              .submesh_index = sm_idx,
+              .material_key = as.material_key,
+              .mirrored = as.mirrored,
+            };
+
+            const submesh& sm = submeshes[sm_idx];
+            const material* draw_material = as.override_material;
+            if (draw_material == nullptr && as.part_materials != nullptr && sm_idx < as.part_materials->size()) {
+              draw_material = (*as.part_materials)[sm_idx];
+            }
+            if (draw_material == nullptr && sm.material_index < imported_materials.size()) {
+              draw_material = &imported_materials[sm.material_index];
+            }
+
+            /// one draw for everything that is the same part of the same mesh with the same
+            ///  material, however many they are
+            auto it = data.mesh_indices.find(key);
             if (it == data.mesh_indices.end()) {
+              const size_t draw_index = data.num_draw_calls++;
+              data.mesh_keys.emplace_back() = key;
+              data.draw_calls.emplace_back() = draw_call{
+                .mesh_handle = as.source->get_mesh_handle(),
+                .submesh_index = sm_idx,
+                .vertex_offset = sm.base_vertex,
+                .vertex_count = sm.vert_cnt,
+                .index_offset = sm.base_idx,
+                .index_count = sm.idx_cnt,
+                .levels = sm.levels,
+                .level_count = sm.level_count,
+                .line_thickness = 1.f,
+              };
+              data.draw_materials.emplace_back() = draw_material;
+              material_places.push_back(data.place_of(draw_material));
+
               auto [itr, inserted] = data.mesh_indices.insert({ key, draw_index });
               OTHER_ASSERT(inserted, "Failed to insert mesh key into map");
               it = itr;
-            } else {
-              it->second = draw_index;
             }
-          }
-          OTHER_ASSERT(it != data.mesh_indices.end(), "Mesh key not found in map after insertion");
+            const size_t mesh_index = it->second;
+            const uint32_t nth = data.draw_calls[mesh_index].instance_count++;
 
-          size_t mesh_index = it->second;
-
-          draw_call& call = data.draw_calls[mesh_index];
-          if (call.instance_count == 0) {
-            call.submesh_index = sm_idx;
-
-            call.mesh_handle = draw_model->source->get_mesh_handle();
-
-            call.vertex_offset = sm.base_vertex;
-            call.vertex_count = sm.vert_cnt;
-            call.index_offset = sm.base_idx;
-            call.index_count = sm.idx_cnt;
-
-            call.line_thickness = 1.f;
-          }
-
-          size_t index = call.instance_count++;
-          data.draw_tints[mesh_index].tints[index] = render.tint;
-          data.model_buffers[mesh_index].model_matrices[index] = world_transform;
-
-          /// each instance has its own pose: the object's matrices go into the frame's palettes
-          ///  once, at its first rigged submesh, and every instance of it says where they are.
-          ///  an instance with none keeps its zeros and is drawn as it was modelled
-          if (sm.rigged && !draw_model->bone_matrices.empty()) {
-            if (bone_range.y == 0) {
-              const size_t bone_count = std::min(draw_model->bone_matrices.size(), kMaxBones);
-              bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
-              const std::span<const glm::mat4> kept{ draw_model->bone_matrices.data(), bone_count };
-              data.palettes.insert(data.palettes.end(), kept.begin(), kept.end());
+            /// each instance has its own pose: the object's matrices go into the frame's palettes
+            ///  once, at its first rigged submesh, and every instance of it says where they are.
+            ///  an instance with none keeps its zeros and is drawn as it was modelled
+            glm::ivec4 place{ 0, 0, material_places[mesh_index], as.unshadowed ? gpu::instance::kUnshadowed : 0 };
+            if (sm.rigged && as.bone_count > 0) {
+              if (bone_range.y == 0) {
+                /// the few that are posed: their own matrices are read here
+                render_component& render = *objects[at].render;
+                const size_t bone_count = as.bone_count;
+                bone_range = glm::ivec4{ static_cast<int32_t>(data.palettes.size()), static_cast<int32_t>(bone_count), 0, 0 };
+                const std::span<const glm::mat4> posed{ render.obj_model.bone_matrices.data(), bone_count };
+                data.palettes.insert(data.palettes.end(), posed.begin(), posed.end());
+                if (keeps_moves) {
+                  /// its pose of the frame before at the same places. one of another count
+                  ///  of joints is another skeleton's: it has not moved
+                  ostd::vector<glm::mat4>& pose_before = render.before.pose;
+                  const std::span<const glm::mat4> was = objects[at].drawn_before && pose_before.size() == bone_count ? std::span<const glm::mat4>{ pose_before } : posed;
+                  data.palettes_before.insert(data.palettes_before.end(), was.begin(), was.end());
+                  pose_before.assign(posed.begin(), posed.end());
+                }
+              }
+              place.x = bone_range.x;
+              place.y = bone_range.y;
             }
-            data.bone_buffers[mesh_index].ranges[index] = bone_range;
+            met.push_back({ .object = static_cast<uint32_t>(at), .submesh = sm_idx, .draw = static_cast<uint32_t>(mesh_index), .nth = nth, .place = place });
           }
         }
-      });
+      }
+
+      /// every draw's count is known: each is given its stretch of the list, in the order the
+      ///  draws were met, and each instance goes to its place in its draw's
+      uint32_t first = 0;
+      for (draw_call& call : data.draw_calls) {
+        call.base_instance = first;
+        first += call.instance_count;
+      }
+      data.instances.resize(met.size());
+      data.bounds.resize(met.size());
+      if (keeps_moves) {
+        data.instances_before.resize(met.size());
+      }
+      constexpr static size_t kInstancesAPiece = 256;
+      {
+        PROFILE_SECTION("scene::prepare_render_data--written");
+        parallel_for(met.size(), kInstancesAPiece, [&](const size_t first_met, const size_t last_met, uint32_t) {
+          for (size_t i = first_met; i < last_met; ++i) {
+            const met_instance& part = met[i];
+            const met_object& one = objects[part.object];
+            const render_component& render = *one.render;
+            /// a posed part is where its pose has put it, which can be far from where it was
+            ///  modelled; a pose that moves nothing leaves it there
+            const bool posed = part.place.y > 0 && one.posed_bound.bounded();
+            instance_bound bound = posed ? one.posed_bound : bound_in_world(render.obj_model.source->source_data().submeshes[part.submesh].bounds, one.world);
+            bound.hides_past = one.hides_past;
+            bound.casts = render.casts_shadows;
+            bound.layers = render.layers;
+
+            const uint32_t at = data.draw_calls[part.draw].base_instance + part.nth;
+            data.instances[at] = { .model = one.world, .tint = render.tint, .place = part.place };
+            data.bounds[at] = bound;
+            if (keeps_moves) {
+              data.instances_before[at] = one.before;
+            }
+          }
+        });
+      }
     }
 
     /// the light tagged the sun says where the sun is, its colour and how strong it is. the
@@ -2641,6 +3001,7 @@ namespace other {
     if (scene_ambient_light != nullptr) {
       environment.sun_direction = glm::vec4(light_direction(scene_ambient_light->direction), environment.sun_direction.w);
       environment.sun_color = glm::vec4(glm::vec3(scene_ambient_light->color), std::max(scene_ambient_light->intensity, 0.f));
+      data.sun_casts_shadows = scene_ambient_light->casts_shadows;
     } else {
       environment.sun_direction = glm::vec4(glm::normalize(glm::vec3(environment.sun_direction)), environment.sun_direction.w);
     }
@@ -2657,7 +3018,123 @@ namespace other {
       environment.horizon_color = glm::vec4(scene_sky->horizon_color, environment.horizon_color.w);
       environment.ground_color = glm::vec4(scene_sky->ground_color, environment.ground_color.w);
       environment.sun_direction.w = glm::radians(std::max(scene_sky->sun_size, 0.f));
+      /// its picture, once that is loaded: until then the sky is its three colours
+      const natural_t picture = scene_sky->texture_asset_id;
+      if (picture != 0 && asset_handler != nullptr && asset_handler->asset_exists(picture) && asset_handler->asset_loaded(picture)) {
+        data.sky_texture = asset_handler->get_asset_hash(picture);
+        data.sky_rotation = glm::radians(scene_sky->rotation);
+        data.sky_intensity = std::max(scene_sky->intensity, 0.f);
+      }
     }
+
+    /// the reflection probes, in the order the scene has them
+    storage->registry.view<object_handle, reflection_probe_component>().each([&](const object_handle& handle, const reflection_probe_component& probe) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      data.probes.push_back({
+        .object = handle.id,
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(probe.box_size, glm::vec3(0.01f)) * 0.5f,
+        .fade = std::max(probe.fade, 0.f),
+        .intensity = std::max(probe.intensity, 0.f),
+        .asked = probe.captures,
+      });
+    });
+
+    const auto post_of = [](const post_effects_component& post) -> post_settings {
+      return {
+        .from_scene = true,
+        .exposure = std::max(post.exposure, 0.f),
+        .curve = post.tone_curve <= static_cast<uint32_t>(tone_curve::NONE) ? static_cast<tone_curve>(post.tone_curve) : tone_curve::ACES,
+        .bloom = std::max(post.bloom, 0.f),
+        .bloom_threshold = std::max(post.bloom_threshold, 0.f),
+        .bloom_spread = post.bloom_spread,
+        .contrast = post.contrast,
+        .saturation = post.saturation,
+        .color_filter = post.color_filter,
+        .temperature = post.temperature,
+        .vignette = post.vignette,
+        .vignette_size = post.vignette_size,
+        .grain = post.grain,
+        .auto_exposure = post.auto_exposure,
+        .exposure_min = post.exposure_min,
+        .exposure_max = post.exposure_max,
+        .exposure_speed = post.exposure_speed,
+        .motion_blur = std::clamp(post.motion_blur, 0.f, 1.f),
+        .aliasing = post.anti_aliasing <= static_cast<uint32_t>(anti_aliasing::TEMPORAL) ? static_cast<anti_aliasing>(post.anti_aliasing) : anti_aliasing::SMAA,
+      };
+    };
+    const auto fog_of = [](const fog_component& fog) -> fog_settings {
+      return {
+        .color = fog.color,
+        .density = std::max(fog.density, 0.f),
+        .start = std::max(fog.start, 0.f),
+        .height = fog.height,
+        .height_falloff = std::max(fog.height_falloff, 0.f),
+        .max_cover = fog.max_cover,
+        .sky = fog.sky,
+      };
+    };
+
+    /// the first Post Effects that is switched on says how the picture is finished, and
+    ///  the first Fog what the scene's fog is. one on an object with a Post Volume is not
+    ///  the scene's: it is for a camera in that box
+    storage->registry.view<object_handle, post_effects_component>(entt::exclude<post_volume_component>).each([&](const object_handle& handle, const post_effects_component& post) {
+      if (data.post.from_scene || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      data.post = post_of(post);
+    });
+    bool has_fog = false;
+    storage->registry.view<object_handle, fog_component>(entt::exclude<post_volume_component>).each([&](const object_handle& handle, const fog_component& fog) {
+      if (has_fog || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      has_fog = true;
+      data.fog = fog_of(fog);
+    });
+    storage->registry.view<object_handle, post_volume_component>().each([&](const entt::entity entity, const object_handle& handle, const post_volume_component& box) {
+      if (handle.object != nullptr && !handle.object->active_in_scene) {
+        return;
+      }
+      post_volume volume{
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(box.box_size, glm::vec3(0.01f)) * 0.5f,
+        .fade = std::max(box.fade, 0.f),
+        .weight = std::clamp(box.weight, 0.f, 1.f),
+        .priority = box.priority,
+      };
+      if (const post_effects_component* post = storage->registry.try_get<post_effects_component>(entity); post != nullptr) {
+        volume.has_post = true;
+        volume.post = post_of(*post);
+      }
+      if (const fog_component* fog = storage->registry.try_get<fog_component>(entity); fog != nullptr) {
+        volume.has_fog = true;
+        volume.fog = fog_of(*fog);
+      }
+      /// a box with neither changes nothing
+      if (volume.has_post || volume.has_fog) {
+        data.volumes.push_back(volume);
+      }
+    });
+    std::ranges::stable_sort(data.volumes, {}, &post_volume::priority);
+
+    /// the first grid of probes that is switched on is the scene's
+    storage->registry.view<object_handle, probe_grid_component>().each([&](const object_handle& handle, const probe_grid_component& grid) {
+      if (data.grid.has_value() || (handle.object != nullptr && !handle.object->active_in_scene)) {
+        return;
+      }
+      data.grid = grid_source{
+        .object = handle.id,
+        .place = glm::vec3(get_world_transform(handle.id)[3]),
+        .half_size = glm::max(grid.size, glm::vec3(0.01f)) * 0.5f,
+        .counts = { grid.count_x, grid.count_y, grid.count_z },
+        .fade = std::max(grid.fade, 0.f),
+        .intensity = std::max(grid.intensity, 0.f),
+        .asked = grid.captures,
+      };
+    });
 
     /// average of all light contributions for now, we can do something more complex later if needed
     data.simulation_environment.ambient_color = glm::vec4(0.f);
@@ -2672,6 +3149,36 @@ namespace other {
     const glm::vec3 voxel = glm::vec3(2.0f * half / 64.0f);
 
     data.primary_camera = const_cast<camera*>(primary_camera);
+    /// a scene that is edited has no time of its own, and what a shader moves is seen moving
+    data.shader_time = playing || is_paused() ? static_cast<float>(clock) : program_seconds();
+    /// the cameras of the game's picture: the main one, and each that is ticked to draw
+    ///  to the screen and has no texture to draw into. a scene with no main camera has none
+    if (primary_camera != nullptr) {
+      storage->registry.view<object_handle, camera_component>().each([&](const object_handle& handle, const camera_component& held) {
+        const bool main = &held.camera == primary_camera;
+        const bool off = handle.object != nullptr && !handle.object->active_in_scene;
+        if (!main && (!held.on_screen || held.target_asset_id != 0 || off)) {
+          return;
+        }
+        /// more than there is room for: the main one has the last place
+        if (data.screen_camera_count == kMostScreenCameras && !main) {
+          return;
+        }
+        const uint32_t at = std::min(data.screen_camera_count, kMostScreenCameras - 1);
+        data.screen_cameras[at] = {
+          .cam = const_cast<camera*>(&held.camera),
+          .rectangle = held.rectangle,
+          .order = held.order,
+          .layers = held.draws_layers,
+          .clear = clear_of(held),
+          .main = main,
+        };
+        data.screen_camera_count = at + 1;
+      });
+      std::stable_sort(data.screen_cameras.begin(), data.screen_cameras.begin() + data.screen_camera_count, [](const screen_camera& a, const screen_camera& b) -> bool {
+        return a.order < b.order;
+      });
+    }
 
     bounding_box scene_bounding_box = {};
     glm::vec3 c = {};

@@ -61,6 +61,7 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/texture.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/mesh.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/renderer.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/screen.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/draw.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/ui.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer/UI/inspector.cs
@@ -99,6 +100,11 @@ target_sources(OtherCs PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/camera.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/light-components.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/sky-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/reflection-probe-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/probe-grid-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/post-effects-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/post-volume-component.cs
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/fog-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/animation-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/joint-component.cs
   ${CMAKE_CURRENT_SOURCE_DIR}/src/scene/physics-component.cs

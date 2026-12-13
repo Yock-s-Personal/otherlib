@@ -492,29 +492,35 @@ function _Behaviors.set_enabled(id, enabled)
   end
 end
 
---- false when the callback raised an error, which is said here
+--- the engine calls this protected, with Lua's traceback as what an error is said with:
+--- the callback is called straight, and one that raises an error is told to `failed`
 function _Behaviors.call(id, callback, first, second, third)
   local record = _records[id]
   if record == nil
   then
-    return true
+    return
   end
   local called = record.behavior[_callbacks[callback + 1]]
   if type(called) ~= "function"
   then
-    return true
+    return
   end
   if callback >= _first_contact and callback <= _last_contact
   then
     first = _object(first)
   end
+  called(record.behavior, first, second, third)
+end
 
-  local went, problem = xpcall(called, debug.traceback, record.behavior, first, second, third)
-  if not went
+--- a callback raised an error: it is said here, with the behaviour's name
+function _Behaviors.failed(id, callback, problem)
+  local record = _records[id]
+  local name = "?"
+  if record ~= nil
   then
-    OtherLog.Error(string.format("The Lua behavior '%s' failed in %s: %s", record.engine_name, _callbacks[callback + 1], tostring(problem)))
+    name = record.engine_name
   end
-  return went
+  OtherLog.Error(string.format("The Lua behavior '%s' failed in %s: %s", name, tostring(_callbacks[callback + 1]), tostring(problem)))
 end
 
 --- true when the file wrote a function of the message's name and it took it

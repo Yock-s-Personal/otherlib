@@ -36,7 +36,7 @@ namespace other {
     static constexpr std::string_view kMount = "heldassets";
 
     asio::io_context io;
-    job_system jobs{ io };
+    job_system jobs;
     event_system events{ io };
     scope<asset_handler> handler = nullptr;
     filepath folder;

@@ -165,8 +165,7 @@ namespace other {
         const material_layout& layout = *pipeline->materials;
 
         ctx.print("material '{}' vs pipeline '{}'", mat.name, pipeline_path.filename().string());
-        ctx.print("  layout: {} params, {} texture slots, element size {} bytes, capacity {}",
-                  layout.params.size(), layout.texture_slots.size(), layout.element_size, layout.instance_capacity);
+        ctx.print("  layout: {} params, {} texture slots, element size {} bytes", layout.params.size(), layout.texture_slots.size(), layout.element_size);
 
         /// the exact pack the renderer runs per draw (render_pipeline::fill_material_slice),
         ///  with the warning callback collecting instead of logging

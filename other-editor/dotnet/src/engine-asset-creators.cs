@@ -19,6 +19,9 @@ namespace Other.Editor
       /// the orders leave room between them for what a project puts there
       registered.Add(AssetCreators.Register(new NewSceneDialog()));
       registered.Add(AssetCreators.Register("Material", ".oass", file => MaterialEdit.Create(file), 100));
+      registered.Add(AssetCreators.Register(new TemplateDialog("Surface Shader", ".surface", 110, AssetTemplate.SurfaceShader,
+        () => "A material's own shader. A material names it in its\nfile, or in the Material Editor.")));
+      registered.Add(AssetCreators.Register("Surface Graph", ".oass", file => SurfaceGraphEdit.Create(file), 120));
       registered.Add(AssetCreators.Register("Animation Graph", ".oass", file => AnimationGraphEdit.Create(file), 200));
       registered.Add(AssetCreators.Register("Input Map", ".oass", file => AssetCreators.WriteTemplate(AssetTemplate.InputMap, file), 300));
       registered.Add(AssetCreators.Register(new TemplateDialog("Render Pipeline", ".oass", 400, AssetTemplate.RenderPipeline,

@@ -8,7 +8,18 @@
 namespace other {
 
   bool task::job_awaiter::await_ready() const noexcept {
-    return !job_handle->running();
+    return job_handle->done();
+  }
+
+  bool task::job_awaiter::await_suspend(std::coroutine_handle<promise_type> waiting) noexcept {
+    std::atomic<bool>& asleep = waiting.promise().asleep;
+    asleep.store(true, std::memory_order_release);
+    /// it ended between the two asks: carry on at once
+    if (!job_handle->clear_when_done(&asleep)) {
+      asleep.store(false, std::memory_order_release);
+      return false;
+    }
+    return true;
   }
 
   task::awaiter task::yield() {
@@ -30,9 +41,9 @@ namespace other {
     }
   }
 
-  task task::wait_for_job(ref<job> job_handle) {
-    OTHER_ASSERT(job_handle != nullptr, "Job handle is null in wait_for_job");
-    co_await job_awaiter{ job_handle };
+  task::job_awaiter task::until_done(ref<job> job_handle) {
+    OTHER_ASSERT(job_handle != nullptr, "A coroutine cannot wait for a job that is not there.");
+    return job_awaiter{ std::move(job_handle) };
   }
 
 }  // namespace other

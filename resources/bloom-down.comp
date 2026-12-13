@@ -1,0 +1,27 @@
+/// a level of the bloom's picture made from the one above it, half its size each way. run
+/// once a level by the chain that binds the two
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0, rgba16f) uniform readonly image2D OE_larger;
+layout(binding = 1, rgba16f) uniform writeonly image2D OE_smaller;
+
+void main() {
+  ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+  ivec2 size = imageSize(OE_smaller);
+  if (at.x >= size.x || at.y >= size.y) {
+    return;
+  }
+
+  ivec2 last = imageSize(OE_larger) - 1;
+  /// the sixteen texels about its own four, the near ones three times the far: a smooth
+  /// spot, where a plain mean of four leaves squares in a wide glow
+  const float kNear[4] = float[4](1.0, 3.0, 3.0, 1.0);
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      sum += imageLoad(OE_larger, clamp(at * 2 + ivec2(x, y) - 1, ivec2(0), last)).rgb * kNear[x] * kNear[y];
+    }
+  }
+  imageStore(OE_smaller, at, vec4(sum / 64.0, 1.0));
+}

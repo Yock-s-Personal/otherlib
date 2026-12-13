@@ -5,11 +5,14 @@ target_sources(other_renderer
       src/gpu_resource/shader.cpp
       src/gpu_resource/texture.cpp
       src/gpu_resource/texture_importer.cpp
+      src/gpu_resource/texture_exporter.cpp
       src/gpu_resource/cube_map.cpp
       src/gpu_resource/gpu_buffer.cpp
       src/gpu_resource/mesh.cpp
       src/gpu_resource/framebuffer.cpp
       src/gpu_resource/material.cpp
+      src/gpu_resource/surface_shader.cpp
+      src/gpu_resource/shader_source.cpp
       
       src/model/vertex.cpp
       src/model/skeleton.cpp
@@ -37,8 +40,16 @@ target_sources(other_renderer
       src/renderer/render_stream_registry.cpp
       src/renderer/render_stream.cpp
       src/renderer/debug_draw.cpp
+      src/renderer/reflection_probes.cpp
+      src/renderer/probe_grid.cpp
+      src/renderer/post_effects.cpp
+      src/renderer/view_culling.cpp
+      src/renderer/shadow_cascades.cpp
+      src/renderer/light_shadows.cpp
+      src/renderer/light_lists.cpp
       src/renderer/render_pipeline.cpp
       src/renderer/renderer.cpp
+      src/renderer/shader_file_watch.cpp
 
       src/renderer/backends/opengl_api.cpp
       src/renderer/backends/gl_profiler_backend.cpp
@@ -47,6 +58,17 @@ target_sources(other_renderer
       src/text/font_maker.cpp
       src/text/font_source.cpp
       src/text/text_layout.cpp
+
+      ## meshoptimizer's simplifier and the allocator it needs, built in here: model
+      ##  importing is the one thing that calls it, so no driver has a library to link
+      ${OTHER_EXTERN_DIR}/meshoptimizer/simplifier.cpp
+      ${OTHER_EXTERN_DIR}/meshoptimizer/allocator.cpp
+)
+## not this module's code: none of its precompiled headers
+set_source_files_properties(
+  ${OTHER_EXTERN_DIR}/meshoptimizer/simplifier.cpp
+  ${OTHER_EXTERN_DIR}/meshoptimizer/allocator.cpp
+  PROPERTIES SKIP_PRECOMPILE_HEADERS ON
 )
 
 target_include_directories(other_renderer 
@@ -67,6 +89,8 @@ target_include_directories(other_renderer PRIVATE
   ${OTHER_EXTERN_DIR}/msdf-atlas-gen
   ${OTHER_EXTERN_DIR}/msdf-atlas-gen/msdfgen
 )
+## private too: model/model_importer.cpp is the one file that includes it
+target_include_directories(other_renderer PRIVATE ${OTHER_EXTERN_DIR}/meshoptimizer)
 
 ## gpu timestamp zones (gl_profiler.hpp) talk to the host image's tracy client directly;
 ##  renderer objects must never be pulled into an unloadable plugin image (the client's

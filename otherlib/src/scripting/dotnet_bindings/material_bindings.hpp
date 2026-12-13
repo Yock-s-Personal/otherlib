@@ -43,6 +43,13 @@ namespace other {
     nbool32 native_material_set_texture(natural_t material, const char* slot, const char* path);
     /// the path the slot was given. empty for a slot with nothing in it
     const char* native_material_get_texture(natural_t material, const char* slot);
+    /// its own shader, by a path read as any asset path is. an empty path: none
+    nbool32 native_material_set_surface(natural_t material, const char* path);
+    const char* native_material_get_surface(natural_t material);
+    /// what its own shader has a material give it: its numbers and then its pictures.
+    ///  kind is a material_value::kind, or -1 for a picture
+    int32_t native_material_surface_param_count(natural_t material);
+    const char* native_material_surface_param_at(natural_t material, int32_t index, int32_t* out_kind, float* out_default);
     /// false for a material that is no script's own: a file's is let go by what holds it
     nbool32 native_material_release(natural_t material);
     /// the material as it is now, written as a file of declarations (.oass) at a path a

@@ -1,0 +1,6 @@
+# how tiles.bmp is read: sharp squares, laid mirrored
+[texture]
+filter = "nearest"
+wrap = "mirror"
+mipmaps = true
+anisotropy = 4.0

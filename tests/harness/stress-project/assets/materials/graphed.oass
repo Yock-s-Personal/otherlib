@@ -1,0 +1,7 @@
+# a shader the Surface Graph window wrote
+material graphed {
+  surface = "../shaders/made.surface"
+  base_color = [1.0, 1.0, 1.0, 1.0]
+  roughness = 0.5
+  metalness = 0.0
+}

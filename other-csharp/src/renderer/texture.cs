@@ -37,6 +37,10 @@ namespace Other
     internal static delegate* unmanaged[Cdecl]<byte*, int, void> NativeTakeRead;
     [NativeFunction("TextureRelease")]
     internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32> NativeRelease;
+    [NativeFunction("TextureReadBack")]
+    internal static delegate* unmanaged[Cdecl]<ulong, NativeBool32, NativeBool32> NativeReadBack;
+    [NativeFunction("TextureTakeReadBack")]
+    internal static delegate* unmanaged[Cdecl]<ulong, byte*, int, float*, int, int> NativeTakeReadBack;
 
     private byte[] pixels;
     private ulong asset_id;
@@ -45,6 +49,9 @@ namespace Other
     private TextureFilter filter = TextureFilter.Linear;
     private TextureWrap wrap = TextureWrap.Repeat;
     private bool mipmaps = true;
+    private bool read_back_asked;
+    private bool read_back_depth;
+    private float[] depth = Array.Empty<float>();
 
     /// every pixel clear and black until it is set
     public Texture(string name, int width, int height)
@@ -209,6 +216,7 @@ namespace Other
       Width = width;
       Height = height;
       pixels = new byte[width * height * 4];
+      depth = Array.Empty<float>();
       whole_needed = true;
     }
 
@@ -224,6 +232,63 @@ namespace Other
       }
     }
 
+    /// asks for what the engine holds for the texture to be brought into Bytes: after
+    ///  CameraComponent.RenderTo, the camera's picture. it comes a frame or two later,
+    ///  so that no frame waits for it: ReadBackDone says when. with depth, Depth is how
+    ///  far each pixel of that picture is. asked in the frame of RenderTo, it waits for
+    ///  the camera to have drawn; asked again, what was on its way is let go. false,
+    ///  with why in the log, for a texture not applied, and where nothing is drawn
+    public bool ReadBack(bool depth = false)
+    {
+      if (asset_id == 0)
+      {
+        Logger.LogError($"The texture '{Name}' is not applied: the engine holds nothing to read back.");
+        return false;
+      }
+      read_back_asked = NativeReadBack(asset_id, depth);
+      read_back_depth = read_back_asked && depth;
+      return read_back_asked;
+    }
+
+    /// one is asked and has not come
+    public bool ReadBackPending => read_back_asked;
+
+    /// true once, when what was asked has come: Bytes are the engine's picture from then,
+    ///  and Depth its depth. the engine's picture is not changed: Apply would put these
+    ///  same pixels over it. false while it is on its way, and when none is asked
+    public bool ReadBackDone()
+    {
+      if (!read_back_asked)
+      {
+        return false;
+      }
+      float[] far = read_back_depth ? new float[Width * Height] : Array.Empty<float>();
+      int came;
+      fixed (byte* into = pixels)
+      fixed (float* into_depth = far)
+      {
+        came = NativeTakeReadBack(asset_id, into, pixels.Length, into_depth, far.Length);
+      }
+      if (came == 0)
+      {
+        return false;
+      }
+      read_back_asked = false;
+      if (came != 1)
+      {
+        Logger.LogError($"The texture '{Name}' was not read back: it was let go or made another size since it was asked.");
+        return false;
+      }
+      depth = far;
+      return true;
+    }
+
+    /// how far ahead of its camera each pixel of the picture last read back with depth
+    ///  is, in the scene's units along the way the camera looks: a number a pixel, a row
+    ///  after another from the first, and the camera's far plane where nothing was drawn.
+    ///  empty until one has come
+    public ReadOnlySpan<float> Depth => depth;
+
     /// the pixels kept here as the bytes of a PNG file
     public byte[] EncodePng()
     {
@@ -231,8 +296,8 @@ namespace Other
     }
 
     /// writes the pixels kept here as a PNG, at a path Assets.WriteBytes writes by. what
-    ///  a camera draws into the texture is the engine's alone and is not in it. empty
-    ///  when it was written; otherwise why it was not
+    ///  a camera draws into the texture is the engine's and is in it only after a
+    ///  ReadBack has come. empty when it was written; otherwise why it was not
     public string Save(string path)
     {
       return Assets.WriteBytes(path, EncodePng());

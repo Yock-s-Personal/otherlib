@@ -57,7 +57,8 @@ namespace other {
     static resource_handle create(const std::string_view name, const filepath& vertpath, const filepath& geompath, const filepath& fragpath, const std::span<const setting> settings);
     static resource_handle create(const std::string_view name, const std::string_view source, source_type type);
     static resource_handle create(const std::string_view name, const std::string_view vert_source, const std::string_view frag_source);
-    static std::string preprocess_file(const filepath& file, const std::span<const setting> settings);
+    /// the file's text with its includes in it; @p files is added to (see expand_shader_file)
+    static std::string preprocess_file(const filepath& file, const std::span<const setting> settings, ostd::vector<filepath>& files);
 
     resource_type type() const override { return resource_type::SHADER; }
 
@@ -84,6 +85,9 @@ namespace other {
     void unbind();
     void finalize_shader();
 
+    /// one error of the log for each line of a driver's, its numbers said as file(line)
+    void report(const std::string_view what, const std::string_view driver_log) const;
+
     bool complete = false;
     bool compiled = false;
 
@@ -91,6 +95,10 @@ namespace other {
     ostd::vector<source_type> sources_attached;
     ostd::vector<std::string> sources;
     ostd::vector<std::string> setting_definitions;
+    /// the files it was made of: a `#line n k` of its text names files[k]
+    ostd::vector<filepath> files;
+    /// a material's own shader put into it, where it has one: its lines are source 99
+    filepath surface_file;
 
     static resource_handle create_handle(const std::string_view name);
 

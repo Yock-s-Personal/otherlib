@@ -31,6 +31,7 @@
 #include "services/prefab_edits.hpp"
 #include "services/scene_graph_service.hpp"
 #include "services/scene_handles.hpp"
+#include "services/surface_graph_editor_service.hpp"
 #include "services/thumbnail_cache.hpp"
 
 namespace other {
@@ -193,15 +194,22 @@ namespace other {
       std::string scene_name = "";
       bool active = false;
       bool starting = false;
+      /// only the scene in the editor is, and one that is kept
+      bool loaded = false;
     };
 
-    /// set by the driver: the scenes that are loaded, in the scene graph's order
+    /// set by the driver: the project's scenes in its order, loaded or not
     std::function<void(ostd::vector<scene_listing>&)> list_scenes = nullptr;
     /// what list_scenes gave the last time it was asked
     ostd::vector<scene_listing> listed_scenes = {};
     /// a scene asked to be the active one. the driver makes it so after the frame, when
     ///  no window is in the middle of drawing the scene that goes
     opt<natural_t> pending_scene_activation = std::nullopt;
+    /// the one that was asked for and is being loaded: it is the active one once it is
+    opt<natural_t> opening_scene = std::nullopt;
+    /// scenes that were left with edits that are not saved. each stays loaded, as the
+    ///  edits are nowhere else, and is not saved still when it is come back to
+    ostd::vector<natural_t> unsaved_scenes = {};
 
     /// the open project as a compile would see it, and the one compile that can run
     compile_service compile;
@@ -224,6 +232,9 @@ namespace other {
     /// the animation graph that is being edited: the editor's own copy of it
     animation_graph_editor_service animation_graphs;
     graph_preview_state graph_preview;
+
+    /// the surface graph that is being edited: the editor's own copy of it
+    surface_graph_editor_service surface_graphs;
 
     /// the editor's commands as code that is not C# adds and runs them
     outside_commands commands;

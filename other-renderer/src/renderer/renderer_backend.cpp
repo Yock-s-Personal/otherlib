@@ -4,6 +4,12 @@
 #include "renderer/renderer_backend.hpp"
 
 #include <array>
+#include <cstdio>
+#include <cstdlib>
+
+#ifdef OTHER_ENVIRONMENT_WINDOWS
+  #include <io.h>
+#endif
 
 #include "SDL3/SDL_events.h"
 #include "SDL3/SDL_init.h"
@@ -34,6 +40,32 @@ namespace other {
     static constexpr natural_t kVulkanHash = FNV(kVulkan);
 
   }  // namespace backend_keys
+
+  namespace {
+
+    /// a file or a pipe is read by whatever started the program: a build, a test, a proof.
+    ///  a console, or nothing at all, is somebody who started it by hand
+    bool output_goes_to_a_program() {
+#ifdef OTHER_ENVIRONMENT_WINDOWS
+      const int out = _fileno(stdout);
+      return out >= 0 && _isatty(out) == 0;
+#else
+      return true;
+#endif
+    }
+
+    /// the machine cannot draw this program at all: nothing was made that needs taking
+    ///  down, and what is left of starting would use a context that is not there. said in
+    ///  a box only to somebody who would otherwise see a window come and go
+    [[noreturn]] void stop_at_start(const std::string& title, const std::string& why) {
+      CORE_LOG_CRITICAL("Drawing could not start, and the program stops here.\n{}", why);
+      if (!output_goes_to_a_program()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), why.c_str(), nullptr);
+      }
+      std::_Exit(1);
+    }
+
+  }  // namespace
 
   namespace detail {
 
@@ -93,6 +125,16 @@ namespace other {
       OTHER_ASSERT(window != nullptr, "Failed to create main window: {}", SDL_GetError());
 
       set_rendering_api(make_scope<opengl_api>(), std::move(window_mgr));
+      if (const std::string& why = rendering_api_instance->start_failure(); !why.empty()) {
+        stop_at_start(title, why);
+      }
+
+      const std::string waits = config.get_value<std::string>("rendering.vsync", "off");
+      const opt<vsync_mode> vsync = vsync_mode_from_word(waits);
+      if (!vsync.has_value()) {
+        CORE_LOG_WARN("rendering.vsync is 'off', 'on' or 'adaptive', and '{}' is none of them: it is off.", waits);
+      }
+      rendering_api_instance->set_vsync(vsync.value_or(vsync_mode::OFF));
 
       state_flags.backend_loaded = true;
     }
@@ -158,6 +200,7 @@ namespace other {
       }
       model_sources.clear();
       material_assets.clear();
+      surface_shaders.clear();
       ++resource_changes;
 
       if (fallback_white.id != 0) {
@@ -167,6 +210,14 @@ namespace other {
       if (fallback_flat_normal.id != 0) {
         texture::destroy_texture(fallback_flat_normal);
         fallback_flat_normal = {};
+      }
+      if (fallback_cube.id != 0) {
+        texture::destroy_texture(fallback_cube);
+        fallback_cube = {};
+      }
+      if (fallback_cube_array.id != 0) {
+        texture::destroy_texture(fallback_cube_array);
+        fallback_cube_array = {};
       }
 
       bool should_shutdown_imgui = !state_flags.forced_api_set;
@@ -261,6 +312,8 @@ namespace other {
 
     ostd::vector<float> vertex_data = vertex::to_gpu_buffer(data.vertices);
     ostd::vector<uint32_t> index_data = index::to_gpu_buffer(data.indices);
+    /// the coarser levels after the model's own triangles, where each level says it is
+    index_data.insert(index_data.end(), data.detail_indices.begin(), data.detail_indices.end());
 
     resource_handle mesh_handle = api()->create_resource(name + "_vertex_buffer", resource_type::MESH);
     mesh* m = api()->get_resource_as<mesh>(mesh_handle);
@@ -278,6 +331,11 @@ namespace other {
       .finalize_mesh();
 
     OTHER_ASSERT(m->index_handle().has_value(), "Mesh must have an index buffer handle.");
+    /// whoever draws the mesh whole (an outline, a script's wire shape) draws the model's
+    ///  own triangles, each part over its own vertices, and none of the coarser levels
+    for (const submesh& sm : data.submeshes) {
+      m->add_part({ .base_vertex = sm.base_vertex, .first_index = sm.base_idx, .index_count = sm.idx_cnt });
+    }
 
     source.mesh_handle = m->handle();
     source.vertex_buffer_handle = m->vertex_handle();
@@ -413,6 +471,80 @@ namespace other {
     return nullptr;
   }
 
+  natural_t renderer_backend::load_surface_shader(const filepath& file) {
+    PROFILE_SECTION("renderer_backend::load_surface_shader");
+    std::error_code ec;
+    const filepath whole = std::filesystem::weakly_canonical(file, ec);
+    const natural_t handle = FNV((ec ? file : whole).generic_string());
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, ec);
+    if (const auto before = surface_written.find(handle); !ec && surface_shaders.contains(handle) && before != surface_written.end() && before->second == written) {
+      return handle;
+    }
+    surface_written[handle] = written;
+    surface_parse_result read = read_surface_file(file);
+    for (const std::string& warning : read.warnings) {
+      CORE_LOG_WARN("{}", warning);
+    }
+    if (!read.success()) {
+      CORE_LOG_ERROR("{}", read.error);
+      return 0;
+    }
+    read.made->key = handle;
+    read.made->revision = ++surface_revision;
+    read.made->file = ec ? file : whole;
+    surface_shaders[handle] = std::move(*read.made);
+    return handle;
+  }
+
+  void renderer_backend::surface_shader_files(ostd::vector<filepath>& into) const {
+    for (const auto& [handle, surface] : surface_shaders) {
+      if (!surface.file.empty()) {
+        into.push_back(surface.file);
+      }
+    }
+  }
+
+  bool renderer_backend::reload_surface_shader(const filepath& file) {
+    for (const auto& [handle, surface] : surface_shaders) {
+      if (surface.file != file) {
+        continue;
+      }
+      const uint32_t before = surface.revision;
+      const std::string name = surface.name;
+      /// a material loaded again since may have read it already: then nothing is said
+      if (load_surface_shader(file) == 0) {
+        CORE_LOG_ERROR("surface shader '{}' changed and is not read as one: the line above says why, and the one before it is still drawing", name);
+      } else if (const surface_shader* now = get_surface_shader(handle); now != nullptr && now->revision != before) {
+        CORE_LOG_INFO("surface shader '{}' read again: its file changed", name);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  bool renderer_backend::set_surface_shader(natural_t handle, const std::string_view text, const std::string_view name) {
+    surface_parse_result read = read_surface_text(text, name);
+    for (const std::string& warning : read.warnings) {
+      CORE_LOG_WARN("{}", warning);
+    }
+    if (!read.success()) {
+      CORE_LOG_ERROR("{}", read.error);
+      return false;
+    }
+    read.made->key = handle;
+    read.made->revision = ++surface_revision;
+    surface_shaders[handle] = std::move(*read.made);
+    return true;
+  }
+
+  const surface_shader* renderer_backend::get_surface_shader(natural_t handle) const {
+    if (handle == 0) {
+      return nullptr;
+    }
+    const auto found = surface_shaders.find(handle);
+    return found == surface_shaders.end() ? nullptr : &found->second;
+  }
+
   void renderer_backend::remove_material(natural_t handle) {
     auto it = material_assets.find(handle);
     if (it != material_assets.end()) {
@@ -491,6 +623,24 @@ namespace other {
 
   resource_handle renderer_backend::get_fallback_texture(fallback_texture kind) {
     OTHER_ASSERT(rendering_api_instance != nullptr, "Rendering API must be loaded before fallback textures are requested.");
+
+    /// one texel a face, never read for what is in it
+    if (kind == fallback_texture::CUBE) {
+      if (fallback_cube.id == 0) {
+        const std::pair filters{ texture::filter::LINEAR, texture::filter::LINEAR };
+        const std::tuple wraps{ texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE, texture::wrap::CLAMP_TO_EDGE };
+        fallback_cube = texture::create("__sampler_fallback_cube", texture::tex_type::TEXTURE_CUBE, texture::format::RGBA8, filters, wraps, 1, false, 1, 1);
+        OTHER_ASSERT(fallback_cube.id != 0, "Failed to create a cube sampler's fallback texture.");
+      }
+      return fallback_cube;
+    }
+    if (kind == fallback_texture::CUBE_ARRAY) {
+      if (fallback_cube_array.id == 0) {
+        fallback_cube_array = texture::create_cube_array("__sampler_fallback_cube_array", texture::format::RGBA8, std::pair{ texture::filter::LINEAR, texture::filter::LINEAR }, 1, 1, 1);
+        OTHER_ASSERT(fallback_cube_array.id != 0, "Failed to create the fallback texture of a sampler of cubes.");
+      }
+      return fallback_cube_array;
+    }
 
     resource_handle& handle = kind == fallback_texture::FLAT_NORMAL ? fallback_flat_normal : fallback_white;
     if (handle.id != 0) {

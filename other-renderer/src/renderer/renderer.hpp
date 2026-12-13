@@ -4,6 +4,9 @@
 #ifndef OTHER_RENDERER_RENDERER_RENDERER_HPP
 #define OTHER_RENDERER_RENDERER_RENDERER_HPP
 
+#include <algorithm>
+#include <array>
+
 #include <glm/glm.hpp>
 
 #include "core/config_table.hpp"
@@ -18,12 +21,17 @@
 #include "renderer/gpu_structs.hpp"
 #include "renderer/pass_executor_resolver.hpp"
 #include "renderer/pipeline_definition.hpp"
+#include "renderer/post_effects.hpp"
+#include "renderer/probe_grid.hpp"
+#include "renderer/reflection_probes.hpp"
 #include "renderer/render_executor_registry.hpp"
 #include "renderer/render_graph.hpp"
 #include "renderer/render_pipeline.hpp"
 #include "renderer/render_stream.hpp"
 #include "renderer/render_stream_registry.hpp"
 #include "renderer/renderer_backend.hpp"
+#include "renderer/shader_file_watch.hpp"
+#include "renderer/view_culling.hpp"
 
 namespace other {
 
@@ -45,18 +53,78 @@ namespace other {
     glm::vec4 color;
   };
 
-  /// per-instance tint multipliers for one draw, folded into the packed base_color at bind time
-  struct draw_instance_tints {
-    glm::vec4 tints[gpu::kMaxMaterials];
+  /// the most cameras that draw the game's picture in one frame
+  constexpr uint32_t kMostScreenCameras = 8;
+
+  /// one camera's part of the game's picture
+  struct screen_camera {
+    camera* cam = nullptr;
+    /// x and y from the picture's top left, width, height, as shares of the picture
+    glm::vec4 rectangle{ 0.f, 0.f, 1.f, 1.f };
+    /// the lower is drawn first, and a higher one over it
+    int32_t order = 0;
+    /// the layers it draws, a bit for each
+    uint32_t layers = ~0u;
+    /// where it draws nothing: a colour in rgb where a is 1, the sky where a is 0
+    glm::vec4 clear{ 0.f };
+    /// the scene's main camera: the game's UI is drawn with its picture
+    bool main = false;
   };
+
+  /// a screen camera's rectangle in a picture of a size, as a texture has it: x and y from
+  ///  its first row, which is the picture's lowest, then width and height. kept inside it
+  glm::ivec4 screen_rectangle_pixels(const glm::vec4& rectangle, const glm::ivec2& size);
+  /// the window's size a view in that place of a picture is drawn for: the place's own,
+  ///  made larger by what the render scale made the picture smaller. never under a pixel.
+  ///  from the picture and not the window, which is another size while its edge is dragged
+  glm::ivec2 rectangle_window_size(const glm::ivec4& place, float render_scale);
 
   struct render_data {
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
 
+    /// which filling of the frame's own data this is (its instances, poses, materials and
+    ///  environment, the same for every view): the renderer's, said as it takes the data. a
+    ///  pipeline sends that data once for a filling. 0: not said, sent for every view
+    natural_t filling = 0;
+
     camera* primary_camera = nullptr;             //< tag = 'main-camera'
+    /// the seconds a shader's OE_time has this frame: the scene's own time while it plays,
+    ///  which stops with it, and the program's while it is edited
+    float shader_time = 0.f;
     gpu::light* sun_directional_light = nullptr;  //< tag = 'sun'
     ostd::frame_vector<gpu::light> lights;
+    /// beside lights: 1 for a light that casts a shadow where a view gives it a map.
+    ///  shorter than lights when the last do not
+    ostd::frame_vector<uint8_t> light_casts;
+    /// false when the scene's sun is told to cast none: its map is not drawn
+    bool sun_casts_shadows = true;
     gpu::simulation_environment_buffer simulation_environment;
+    /// the sky's picture, the whole sky laid flat, by the hash its texture is held under.
+    ///  0: the sky is the environment's three colours
+    natural_t sky_texture = 0;
+    /// how far the picture is turned about up, in radians, and how strong it is drawn
+    float sky_rotation = 0.f;
+    float sky_intensity = 1.f;
+    /// the scene's reflection probes, in the order the scene has them
+    ostd::frame_vector<probe_source> probes;
+    /// the probes whose light is made, for the shading: the renderer's, said each frame
+    std::span<const shaded_probe> lit_probes;
+    /// set while a face of a probe is drawn: the view is that face
+    probe_face drawing_probe;
+    /// the scene's grid of probes, if it has one, and what the shading reads of it once
+    ///  it is made: the renderer's, said each frame
+    opt<grid_source> grid;
+    shaded_grid lit_grid;
+    /// how the lit picture is finished: the scene's Post Effects, or as it stands here
+    post_settings post;
+    /// the scene's fog, or none
+    fog_settings fog;
+    /// the boxes in which a camera has other values of the two, by priority
+    ostd::frame_vector<post_volume> volumes;
+    /// the two as the view being drawn has them, its camera's place in the boxes taken
+    ///  in: the pipeline's, said as each view is begun
+    post_settings view_post;
+    fog_settings view_fog;
 
     size_t num_draw_calls = 0;
     ostd::map<mesh_key, size_t> mesh_indices;
@@ -65,17 +133,42 @@ namespace other {
     /// effective material per draw (component override, else model's imported material, else
     ///  nullptr = active layout defaults); registry/model-source pointers valid for the frame
     ostd::frame_vector<const material*> draw_materials;
-    ostd::frame_vector<draw_instance_tints> draw_tints;
-    ostd::frame_vector<gpu::model_matrix_buffer> model_buffers;
-    ostd::frame_vector<gpu::bone_range_buffer> bone_buffers;
+    /// every instance of the frame, those of one draw side by side: a draw says where its
+    ///  own begin (draw_call::base_instance) and how many they are
+    ostd::frame_vector<gpu::instance> instances;
+    /// where each instance can be in the world, at its place in the list. shorter than the
+    ///  list when the last have none (add_instance gives none): those are in every view
+    ostd::frame_vector<instance_bound> bounds;
+    /// each material the frame is drawn with, once, in the order place_of met them. the
+    ///  first is no material at all: the pipeline's own values
+    ostd::frame_vector<const material*> materials;
     /// every posed object's bone matrices, one object after another, once each however many
-    ///  draws it is in. a draw's bone buffer says where each of its instances has its own
+    ///  draws it is in. an instance says where its own are
     ostd::frame_vector<glm::mat4> palettes;
+    /// where each instance was the frame before, at its place in the list, and each
+    ///  posed object's bone matrices of that frame at the places of this frame's.
+    ///  shorter than those when the last have none: what has none has not moved
+    ostd::frame_vector<glm::mat4> instances_before;
+    ostd::frame_vector<glm::mat4> palettes_before;
+
+    /// where a material is in the frame's list, put there now if it is not in it. what an
+    ///  instance drawn with it has as its place.z
+    int32_t place_of(const material* mat);
+    /// one more instance at the end of the list, for a draw that is filled as it is made.
+    ///  pose: the first matrix of its pose in the palettes and how many joints
+    uint32_t add_instance(const glm::mat4& model, const material* mat, const glm::vec4& tint = glm::vec4(1.f), const glm::ivec2& pose = glm::ivec2(0));
+    std::span<const gpu::instance> instances_of(const draw_call& call) const;
 
     /// partition of live draws in [0, num_draw_calls), rebuilt in renderer::begin_frame: transparent
-    ///  when the material's or any live tint's base_color alpha < 1 (folds into fragment alpha)
+    ///  by the material's alpha mode, or when any live tint's alpha < 1 (folds into fragment alpha)
     ostd::frame_vector<natural_t> opaque_draws;
     ostd::frame_vector<natural_t> transparent_draws;
+    /// those of opaque_draws whose material's own shader has a light function
+    ostd::frame_vector<natural_t> own_light_draws;
+    /// each draw's material read once for the frame, beside the partition
+    ostd::frame_vector<material_surface> draw_surfaces;
+    /// place_of's own: where each material of the list is
+    ostd::unordered_map<const material*, int32_t> material_places;
 
     /// the game's UI, in the order it is drawn. whoever fills this keeps what it points at
     ///  for the frame
@@ -83,6 +176,23 @@ namespace other {
     /// the view that is drawn is the game's picture: the canvases of the screen are flat
     ///  over it. another view shows them where they are in the world
     bool game_picture = true;
+    /// which of the views drawn this is: one keeps an exposure of its own from frame to
+    ///  frame, taken from its own picture
+    uint32_t view_index = 0;
+    /// what this view's edges are smoothed with, and how far its picture is shifted for
+    ///  the temporal one (1 the picture's width and its height). the pipeline says both
+    ///  as it draws the view: one view alone has the picture kept for it
+    anti_aliasing view_aliasing = anti_aliasing::SMAA;
+    glm::vec2 view_shift{ 0.f };
+    /// the cameras that draw the game's picture, in the order they are drawn. none: the
+    ///  primary camera alone, over the whole of it
+    std::array<screen_camera, kMostScreenCameras> screen_cameras{};
+    uint32_t screen_camera_count = 0;
+    /// of the view that is drawn: the layers it draws, what it has where it draws
+    ///  nothing (screen_camera::clear), and whether the screen's canvases are over it
+    uint32_t view_layers = ~0u;
+    glm::vec4 view_clear{ 0.f };
+    bool screen_canvases = true;
   };
 
   struct viewport {
@@ -120,7 +230,12 @@ namespace other {
   class renderer {
    public:
     renderer(const config_table& config)
-        : config(config) {}
+        : config(config),
+          cull_views(config.get_value<bool>("rendering.cull-views", true)),
+          allowed_detail_error(std::max(config.get_value<float>("rendering.detail-error", 0.002f), 0.f)),
+          sun_shadow_distance(std::max(config.get_value<float>("rendering.shadow-distance", 150.f), 1.f)),
+          most_shadowed_lights(std::min(config.get_value<uint32_t>("rendering.shadowed-lights", 4u), 16u)),
+          list_lights(config.get_value<bool>("rendering.light-lists", true)) {}
     virtual ~renderer() = default;
 
     render_executor_registry& get_executor_registry() { return executor_registry; }
@@ -145,7 +260,14 @@ namespace other {
     /// draws the scene once more from another camera, through every pipeline up to the one
     ///  named, and puts that one's picture into a texture of any size. after begin_frame and
     ///  before render. false where there is no scene, no such pipeline or no texture
-    bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target);
+    bool render_to_texture(camera& from, const std::string_view pipeline, const resource_handle& target, uint32_t layers = ~0u, const glm::vec4& clear = glm::vec4(0.f));
+    /// which probe each of a pipeline's cubes holds, and which is to be drawn
+    probe_slots& reflection_probes() { return probes; }
+    probe_grid& grid_probes() { return grid_of_probes; }
+    /// draws the scene once more as a face of a probe sees it, through every pipeline up
+    ///  to the one named, whose passes take the picture into the probe's cube. after
+    ///  begin_frame and before render. false where there is no scene or no such pipeline
+    bool render_probe_face(const probe_face& face, const std::string_view pipeline, float near_plane, float far_plane);
     void present_texture(const resource_handle& handle);
     void end_frame();
 
@@ -197,6 +319,11 @@ namespace other {
     /// every pipeline is made again from its definition, at the window's size of the
     ///  moment. a pipeline's textures and passes are other resources afterwards
     void remake_pipelines();
+    /// the files the shaders were made of are looked at, and what was made of one that
+    ///  changed is built again: a pipeline's shaders, and a material's own
+    void reload_changed_shaders();
+    /// how many shader files have been acted on: what keeps a picture it drew asks
+    uint32_t shader_changes() const { return changed_shader_files; }
     void register_buffer_resource(const std::string_view pipeline, const std::string_view name, resource_handle handle);
 
     void register_shader_resource(const std::string_view pipeline, const std::string_view name, const filepath& vert_path, const filepath& geom_path, const filepath& frag_path);
@@ -242,8 +369,6 @@ namespace other {
 
     bool executor_resolves(const std::string_view name) const;
     bool frame_binder_resolves(const resource_tag& tag) const;
-    bool draw_binder_resolves(const resource_tag& tag) const;
-    bool instance_binder_resolves(const resource_tag& tag) const;
     render_graph::pass_executor attempt_executor_resolution(const std::string_view name, const pipeline_pass_definition& def, render_pipeline* pl);
 
     inline const config_table& get_config() const { return config; }
@@ -257,6 +382,21 @@ namespace other {
 
     glm::ivec2 get_window_size();
     void set_window_size(const glm::ivec2& size);
+
+    /// the scene is drawn at the window's size times this, and drawn up to the window by
+    ///  the pipeline's last pass. pipelines made before a change keep the size they have
+    ///  until they are made again
+    constexpr static float kLeastRenderScale = 0.25f;
+    float get_render_scale() const { return render_scale; }
+    void set_render_scale(float scale);
+    glm::ivec2 get_render_size();
+
+    /// the pipeline whose passes are being drawn, said by it while it draws. a pass's
+    ///  number is its graph's own, so a pipeline and its twins all have every number
+    void set_drawing_pipeline(render_pipeline* pl) { drawing_pipeline = pl; }
+    /// the window's size as what is being drawn has it: a twin's is its own
+    glm::ivec2 drawing_window_size();
+    static glm::ivec2 scaled_size(const glm::ivec2& window, float scale);
     void clear_cache_window_size() { cached_window_size.reset(); }
     void set_clear_color(const glm::vec4& color);
 
@@ -313,11 +453,28 @@ namespace other {
     void remove_pipeline(const std::string_view name);
 
     virtual void draw_mesh(const resource_handle& mesh_handle);
-    virtual void execute_draw_calls(frame_node* current_node, draw_set set = draw_set::kOpaque);
-
-    constexpr static inline size_t kMaxDrawCalls = 1024;
+    /// every_face: no face is left out for facing away, whatever its material says, as a
+    ///  pass that draws for a shadow wants
+    virtual void execute_draw_calls(frame_node* current_node, draw_set set = draw_set::kOpaque, bool every_face = false);
 
     renderer_backend* rendering();
+
+    /// false when the config says so (`[rendering] cull-views`): every view then draws
+    ///  every instance, for a picture to hold a culled one against
+    bool culls_views() const { return cull_views; }
+    /// the most a thing's coarser level may be from its own shape as a view sees it, as a
+    ///  share of the view's height (`[rendering] detail-error`). 0: everything at its full
+    ///  detail
+    float detail_error() const { return allowed_detail_error; }
+    /// how far from a camera the sun's shadows are drawn (`[rendering] shadow-distance`),
+    ///  where the camera's own far plane is not nearer
+    float shadow_distance() const { return sun_shadow_distance; }
+    /// how many lamps a view gives a shadow map (`[rendering] shadowed-lights`), the nearest
+    ///  to its camera first. 0: no lamp has a shadow
+    uint32_t shadowed_lights() const { return most_shadowed_lights; }
+    /// false when the config says so (`[rendering] light-lists`): the shading then goes
+    ///  through every light, for a frame to hold a listed one against
+    bool lists_lights() const { return list_lights; }
 
    private:
     friend struct frame_node;
@@ -326,7 +483,14 @@ namespace other {
     friend class pass_context;
 
     config_table config;
+    bool cull_views = true;
+    float allowed_detail_error = 0.002f;
+    float sun_shadow_distance = 150.f;
+    uint32_t most_shadowed_lights = 4;
+    bool list_lights = true;
     opt<glm::ivec2> cached_window_size;
+    render_pipeline* drawing_pipeline = nullptr;
+    float render_scale = 1.f;
 
     frame_resources current_frame_resources;
     render_data* scene_data = nullptr;
@@ -340,6 +504,8 @@ namespace other {
     render_stream draw_streams;
     ostd::vector<grid_draw_data> pending_grids;
     ostd::vector<grid_draw_data> pending_debug_grids;
+    probe_slots probes;
+    probe_grid grid_of_probes;
 
     ostd::map<natural_t, resource_handle> stream_meshes;
     ostd::map<natural_t, resource_handle> stream_shaders;
@@ -375,6 +541,8 @@ namespace other {
       std::string source_name;
     };
     ostd::vector<texture_link> texture_links;
+    shader_file_watch shader_files;
+    uint32_t changed_shader_files = 0;
 
     void apply_texture_link(const texture_link& link);
 
@@ -383,8 +551,20 @@ namespace other {
     render_pipeline* get_pass_pipeline(natural_t pass_id) const;
 
     void partition_draw_calls(render_data& data);
-    void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt);
+    /// the last render_data::filling given
+    natural_t fillings = 0;
+    /// at: the view is that size and not the window's, and is drawn by each pipeline's
+    ///  twin at it, where it has one
+    void render_current_scene(render_data* data, opt<std::string> break_on = std::nullopt, opt<glm::ivec2> at = std::nullopt);
     void render_scene_to_viewports(std::span<viewport> viewports, render_data* data);
+    /// with no view: the game's picture is the pipeline's own, which is presented
+    void render_game_picture();
+    /// each of the scene's screen cameras through a pipeline, into its rectangle of a
+    ///  texture the size of the pipeline's picture. shape: the size the whole is shown at
+    void draw_screen_cameras(render_pipeline& drawn_by, const glm::vec2& shape, uint32_t main_view, const resource_handle& into);
+    /// where the screen cameras are put together when there is no view to put them in
+    resource_handle game_composite{};
+    glm::ivec2 game_composite_size{ 0 };
   };
 
 }  // namespace other

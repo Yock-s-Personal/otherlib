@@ -193,8 +193,17 @@ namespace other {
     int64_t used_growth = 0;
     bool memory_ok = true;
     if (samples.size() >= 2) {
-      live_growth = static_cast<int64_t>(samples.back().arena_live_allocations) - static_cast<int64_t>(samples.front().arena_live_allocations);
-      used_growth = static_cast<int64_t>(samples.back().arena_used_memory) - static_cast<int64_t>(samples.front().arena_used_memory);
+      /// counted from the first sample after warmup, as the soak's is: what a scene makes
+      ///  when it is first drawn (probes, shaders, shadow maps) is not growth
+      const memory_sample* baseline = &samples.front();
+      for (const memory_sample& sample : samples) {
+        if (sample.elapsed_seconds >= warmup_seconds) {
+          baseline = &sample;
+          break;
+        }
+      }
+      live_growth = static_cast<int64_t>(samples.back().arena_live_allocations) - static_cast<int64_t>(baseline->arena_live_allocations);
+      used_growth = static_cast<int64_t>(samples.back().arena_used_memory) - static_cast<int64_t>(baseline->arena_used_memory);
       memory_ok = live_growth <= static_cast<int64_t>(max_live_allocation_growth) &&
         used_growth <= static_cast<int64_t>(max_used_memory_growth_bytes);
     }

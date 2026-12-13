@@ -25,6 +25,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/core/frame_statistics_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/engine_stats_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/bounding_box_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core/frustum_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core/euler_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/cli/cli_tool_tests.cpp
@@ -108,16 +109,31 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/box3d_backend_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/query_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/physics/jolt_profiler_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/physics/step_beside_frame_tests.cpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_environment_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_import_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio/audio_scene_tests.cpp
 
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/gpu_buffer_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/view_culling_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/camera_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/reflection_probe_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/probe_grid_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/post_effects_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/detail_level_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/shadow_cascade_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/light_shadow_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/light_list_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/frame_binding_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/model_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/texture_importer_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/surface_shader_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/shader_source_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/shader_file_watch_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/pipeline_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/material_declarations_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/renderer/animation_graph_declarations_tests.cpp
@@ -187,6 +203,7 @@ target_sources(other_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/thumbnail_cache_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/material_editor_service_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/animation_graph_editor_service_tests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/editor/surface_graph_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/asset_picture_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/prefab_edits_tests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/editor/editor_scripts_tests.cpp

@@ -4,6 +4,8 @@
 #ifndef OTHER_RENDERER_MODEL_VERTEX_HPP
 #define OTHER_RENDERER_MODEL_VERTEX_HPP
 
+#include <array>
+
 #include <glm/glm.hpp>
 
 #include "math/bounding_box.hpp"
@@ -103,12 +105,28 @@ namespace other {
     static ostd::vector<uint32_t> to_gpu_buffer(const std::span<const index> indices);
   };
 
+  /// the most coarser runs of triangles a part is given beside its own
+  constexpr size_t kMostDetailLevels = 4;
+
+  /// a coarser run of a part's triangles over the part's own vertices
+  struct detail_level {
+    /// where it is in the model's index buffer, which holds the levels after the model's own
+    uint32_t base_idx = 0;
+    uint32_t idx_cnt = 0;
+    /// how far it is from the part's own shape, as a share of the part's size
+    float error = 0.f;
+  };
+
   struct submesh {
     uint32_t base_vertex = 0;
     uint32_t base_idx = 0;
 
     uint32_t idx_cnt = 0;
     uint32_t vert_cnt = 0;
+
+    /// what a view draws in its place when it is small there, finest first
+    std::array<detail_level, kMostDetailLevels> levels{};
+    uint32_t level_count = 0;
 
     uint32_t material_index = 0;
 

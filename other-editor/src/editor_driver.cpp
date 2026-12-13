@@ -3,10 +3,12 @@
  **/
 #include "editor_driver.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_keycode.h>
+#include <glm/gtc/constants.hpp>
 
 #include "core/profiler.hpp"
 #include "file/path_helpers.hpp"
@@ -16,14 +18,19 @@
 #include "gpu_resource/texture.hpp"
 #include "model/vertex.hpp"
 #include "renderer/colors.hpp"
+#include "renderer/probe_grid.hpp"
 #include "renderer/renderer_backend.hpp"
 #include "script/scripting_environment.hpp"
 
 #include "object/camera_component.hpp"
 #include "object/light_component.hpp"
 #include "object/physics_component.hpp"
+#include "object/post_volume_component.hpp"
+#include "object/probe_grid_component.hpp"
+#include "object/reflection_probe_component.hpp"
 #include "object/render_component.hpp"
 #include "object/scene_object.hpp"
+#include "scene/object_transforms.hpp"
 #include "scene/scene.hpp"
 
 #include "driver/systems/project_system.hpp"
@@ -83,26 +90,28 @@ namespace other {
       const project& current_project = kernel.get_core_system<project_system>().get_project();
       const natural_t starting_scene_id = current_project.get_starting_scene_id();
       const scene* active = get_active_scene();
-      for (const auto& node : kernel.get_core_system<scene_system>().get_scene_graph()) {
-        if (node.value == nullptr) {
+      auto& graph = kernel.get_core_system<scene_system>().get_scene_graph();
+      /// two of the project's names can be one scene's: the first is what it is listed as
+      for (const project::scene& entry : current_project.get_scenes()) {
+        if (entry.scene_id == 0 || std::ranges::contains(listed, entry.scene_id, &editor_services::scene_listing::id)) {
+          continue;
+        }
+        listed.push_back({
+          .id = entry.scene_id,
+          .name = entry.name,
+          .scene_name = entry.path.filename().stem().string(),
+          .active = active != nullptr && active->id == entry.scene_id,
+          .starting = starting_scene_id != 0 && starting_scene_id == entry.scene_id,
+          .loaded = entry.load_state == scene_load_state::LOADED && graph.has_scene(entry.scene_id),
+        });
+      }
+      /// one loaded from a file by hand is none of the project's, and has its file's name
+      for (const auto& node : graph) {
+        if (node.value == nullptr || std::ranges::contains(listed, node.value->id, &editor_services::scene_listing::id)) {
           continue;
         }
         const scene& s = *node.value;
-        /// the project names a scene apart from its file; with no name there, the file's
-        std::string name = s.name;
-        for (const project::scene& entry : current_project.get_scenes()) {
-          if (entry.scene_id == s.id) {
-            name = entry.name;
-            break;
-          }
-        }
-        listed.push_back({
-          .id = s.id,
-          .name = std::move(name),
-          .scene_name = s.name,
-          .active = active != nullptr && active->id == s.id,
-          .starting = starting_scene_id != 0 && starting_scene_id == s.id,
-        });
+        listed.push_back({ .id = s.id, .name = s.name, .scene_name = s.name, .active = active != nullptr && active->id == s.id, .starting = false, .loaded = true });
       }
     };
     /// a small picture is a texture of the editor's own, never an asset
@@ -178,6 +187,15 @@ namespace other {
           mat.texture_hashes[slot] = assets->get_asset_hash(id);
         }
       }
+      /// and its own shader, read as the engine reads it when it loads the material
+      mat.surface_hash = 0;
+      if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr && !mat.surface_path.empty()) {
+        mat.surface_hash = backend->load_surface_shader(resolve_relative(whole, mat.surface_path));
+      }
+    };
+    context.materials.surface_of = [](natural_t hash) -> const surface_shader* {
+      renderer_backend* backend = subsystem<renderer_backend>::get();
+      return backend != nullptr ? backend->get_surface_shader(hash) : nullptr;
     };
     context.materials.show = [this](const material& mat) {
       if (renderer_backend* backend = subsystem<renderer_backend>::get(); backend != nullptr) {
@@ -331,6 +349,13 @@ namespace other {
       context.current_selection.scene_ptr = get_active_scene();
       OTHER_ASSERT(context.current_selection.scene_ptr != nullptr, "Active scene pointer is null in scene.activated event listener.");
       context.reset_scene_edit_tracking();
+      /// one that was left with edits that are not saved is not saved still. it is loaded
+      ///  while it is the active one, kept or not
+      const natural_t entered = data;
+      if (std::erase(context.unsaved_scenes, entered) > 0) {
+        context.forget_edit_history(/*now_unsaved=*/true);
+        get_kernel().get_core_system<scene_system>().keep_scene(entered, false);
+      }
     });
     get_event_system()->add_listener("scene.deactivated", [this](const value& data) {
       OTHER_ASSERT(data.type() == value_type::UINT64, "Expected scene.deactivated event data to be of type UINT64 representing the active scene ID.");
@@ -338,7 +363,19 @@ namespace other {
       ///  unrelated objects in the one that comes
       context.current_selection.objects.clear();
       context.current_selection.scene_ptr = nullptr;
+      /// its edits are only in the scene: one that is not saved stays loaded until it is
+      const natural_t left = data;
+      auto& projects = get_kernel().get_core_system<project_system>();
+      if (context.has_unsaved_scene_edits() && projects.has_project() && projects.get_project().is_loaded() && !std::ranges::contains(context.unsaved_scenes, left)) {
+        context.unsaved_scenes.push_back(left);
+        get_kernel().get_core_system<scene_system>().keep_scene(left, true);
+      }
       context.reset_scene_edit_tracking();
+    });
+    get_event_system()->add_listener("project.unloaded", [this](const value&) {
+      context.unsaved_scenes.clear();
+      context.opening_scene.reset();
+      context.pending_scene_activation.reset();
     });
 
     /// undo, redo, save and the rest are commands, added by the editor's C# API now that
@@ -508,6 +545,71 @@ namespace other {
             pl_comp != nullptr) {
           glm::vec4 world_light_pos = world_trans * glm::vec4(pl_comp->light.position, 1.f);
           in_world.sphere(glm::vec3(world_light_pos), 0.2, pl_comp->light.color, 32);
+          /// how far it reaches
+          in_world.sphere(glm::vec3(world_light_pos), std::max(pl_comp->light.range, 0.01f), pl_comp->light.color * glm::vec4(1.f, 1.f, 1.f, 0.35f), 32);
+        }
+
+        if (auto* probe = scene->try_get_component<reflection_probe_component>(obj.id);
+            probe != nullptr) {
+          /// the box its light is in, and inside it where its light is whole
+          const glm::vec3 middle = glm::vec3(world_trans[3]);
+          const glm::vec3 half = glm::max(probe->box_size, glm::vec3(0.01f)) * 0.5f;
+          in_world.sphere(middle, 0.2, basic_colors::kWhite, 32);
+          in_world.aabb(middle - half, middle + half, basic_colors::kWhite);
+          const glm::vec3 whole = half - glm::vec3(std::max(probe->fade, 0.f));
+          if (probe->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
+            in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
+          }
+        }
+
+        if (auto* volume = scene->try_get_component<post_volume_component>(obj.id);
+            volume != nullptr) {
+          /// the box a camera has its values in, and inside it where they are whole
+          const glm::vec3 middle = glm::vec3(world_trans[3]);
+          const glm::vec3 half = glm::max(volume->box_size, glm::vec3(0.01f)) * 0.5f;
+          in_world.aabb(middle - half, middle + half, basic_colors::kWhite);
+          const glm::vec3 whole = half - glm::vec3(std::max(volume->fade, 0.f));
+          if (volume->fade > 0.f && whole.x > 0.f && whole.y > 0.f && whole.z > 0.f) {
+            in_world.aabb(middle - whole, middle + whole, basic_colors::kWhite * glm::vec4(1.f, 1.f, 1.f, 0.35f));
+          }
+        }
+
+        if (auto* grid = scene->try_get_component<probe_grid_component>(obj.id);
+            grid != nullptr) {
+          /// its box, and a mark where each probe stands
+          const grid_source placed{
+            .place = glm::vec3(world_trans[3]),
+            .half_size = glm::max(grid->size, glm::vec3(0.01f)) * 0.5f,
+            .counts = { grid->count_x, grid->count_y, grid->count_z },
+          };
+          in_world.aabb(placed.place - placed.half_size, placed.place + placed.half_size, basic_colors::kWhite);
+          const glm::uvec3 cells = grid_counts(placed.counts);
+          for (uint32_t slot = 0; slot < cells.x * cells.y * cells.z; ++slot) {
+            in_world.sphere(grid_probe_place(placed, slot), 0.1, basic_colors::kWhite, 8);
+          }
+        }
+
+        if (auto* spot = scene->try_get_component<spot_light_component>(obj.id);
+            spot != nullptr) {
+          /// its cone out to its range: the ring it ends on, and four edges from the light to it
+          constexpr int kRingSteps = 32;
+          const glm::vec3 from = glm::vec3(world_trans[3]);
+          const glm::vec3 along = glm::normalize(object_transforms::forward(*scene, obj.id));
+          const glm::vec3 across = glm::normalize(object_transforms::right(*scene, obj.id));
+          const glm::vec3 over = glm::normalize(object_transforms::up(*scene, obj.id));
+          const float half = glm::radians(std::clamp(spot->angle, 1.f, 179.f) * 0.5f);
+          const float range = std::max(spot->range, 0.01f);
+          const auto on_ring = [&](int step) -> glm::vec3 {
+            const float turn = glm::two_pi<float>() * static_cast<float>(step) / static_cast<float>(kRingSteps);
+            return from + (along * std::cos(half) + (across * std::cos(turn) + over * std::sin(turn)) * std::sin(half)) * range;
+          };
+          in_world.sphere(from, 0.2, spot->color, 32);
+          for (int step = 0; step < kRingSteps; ++step) {
+            in_world.line(on_ring(step), on_ring(step + 1), spot->color);
+            if (step % (kRingSteps / 4) == 0) {
+              in_world.line(from, on_ring(step), spot->color);
+            }
+          }
         }
 
         if (auto* camera_comp = scene->try_get_component<camera_component>(obj.id);
@@ -576,18 +678,49 @@ namespace other {
     auto& kernel = get_kernel();
     auto& rendering_sys = kernel.get_core_system<rendering_system>();
 
+    auto& scenes = kernel.get_core_system<scene_system>();
+    /// a scene that is unsaved is kept for that, whatever else asked for it
+    const auto let_go = [this, &scenes](natural_t scene_id) -> void {
+      if (!std::ranges::contains(context.unsaved_scenes, scene_id)) {
+        scenes.keep_scene(scene_id, false);
+      }
+    };
     if (context.pending_scene_activation.has_value()) {
       const natural_t scene_id = *context.pending_scene_activation;
       context.pending_scene_activation.reset();
+      /// one asked for while another was on its way takes its place
+      if (context.opening_scene.has_value() && *context.opening_scene != scene_id) {
+        let_go(*context.opening_scene);
+        context.opening_scene.reset();
+      }
 
-      /// the scene can leave the graph between the click and this update
-      auto& scenes = kernel.get_core_system<scene_system>();
-      if (scenes.get_scene_graph().has_scene(scene_id)) {
+      /// the scene can leave the project between the click and this update
+      const bool loaded_by_hand = scenes.get_scene_graph().has_scene(scene_id) && scenes.load_state_of(scene_id) == scene_load_state::UNKNOWN;
+      if (loaded_by_hand) {
+        context.current_selection.objects.clear();
+        scenes.set_scene_to_active(scene_id);
+      } else if (scenes.load_state_of(scene_id) == scene_load_state::UNKNOWN) {
+        CORE_LOG_WARN("Scene with ID {} is no longer one of the project's; not activating it.", scene_id);
+      } else {
+        /// only the scene in the editor is loaded: this one is loaded first, kept for it
+        context.opening_scene = scene_id;
+        scenes.keep_scene(scene_id, true);
+      }
+    }
+    if (context.opening_scene.has_value()) {
+      const natural_t scene_id = *context.opening_scene;
+      const scene_load_state state = scenes.load_state_of(scene_id);
+      if (state == scene_load_state::LOADED && scenes.get_scene_graph().has_scene(scene_id)) {
+        context.opening_scene.reset();
         /// object ids are per scene, a kept selection would point at unrelated objects
         context.current_selection.objects.clear();
         scenes.set_scene_to_active(scene_id);
-      } else {
-        CORE_LOG_WARN("Scene with ID {} is no longer in the scene graph; not activating it.", scene_id);
+        /// the scene that was left is unloaded now, unless it is kept for its edits
+        let_go(scene_id);
+      } else if (state == scene_load_state::FAILED || state == scene_load_state::UNKNOWN) {
+        CORE_LOG_ERROR("The scene with ID {} could not be loaded; the scene in the editor stays as it is.", scene_id);
+        context.opening_scene.reset();
+        let_go(scene_id);
       }
     }
 

@@ -15,6 +15,8 @@ namespace other {
     READ = 1 << 0,
     WRITE = 1 << 1,
     SAMPLE = 1 << 2,
+    /// read as an earlier run of its writer left it: the reader is not put after the writer
+    KEPT = 1 << 3,
     READ_WRITE = READ | WRITE,
     NONE = 0
   };

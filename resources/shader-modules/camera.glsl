@@ -1,14 +1,14 @@
 #include "shader-modules/math.glsl"
 
+/// a shader that has this file has a camera: basic-material.glsl asks
+#define OE_CAMERA 1
+
 layout (std140) uniform camera_buffer {
   vec4 camera_position;
   vec4 camera_forward;
 
   /// near & far clip, defocus_angle padding x2
   vec4 camera_features;
-
-  vec4 defocus_disk_u;
-  vec4 defocus_disk_v;
 
   mat4 view_matrix;
   mat4 projection_matrix;
@@ -46,12 +46,21 @@ vec3 view_to_world(vec4 view_coords) {
   return world_coords.xyz;
 }
 
-vec3 sample_defocus_disk(inout uint seed) {
-  vec3 ruv = random_unit_vector(seed);
-  return camera_position.xyz + (ruv.x * defocus_disk_u.xyz) + (ruv.y * defocus_disk_v.xyz);
+/// a camera that does not narrow with distance: an orthographic one
+bool oe_camera_flat() {
+  return projection_matrix[3][3] > 0.5;
+}
+
+/// the way from a place of the world to the eye: to where the camera is, or against the
+/// one way a camera that does not narrow looks
+vec3 oe_to_eye(vec3 place) {
+  return oe_camera_flat() ? -normalize(camera_forward.xyz) : normalize(camera_position.xyz - place);
 }
 
 vec3 oe_view_ray(vec2 tex_coords) {
+  if (oe_camera_flat()) {
+    return normalize(camera_forward.xyz);
+  }
   vec2 ndc = tex_coords * 2.0 - 1.0;
   vec4 view_h = inverse(projection_matrix) * vec4(ndc, 1.0, 1.0);
   vec3 view_dir = normalize(view_h.xyz / view_h.w);

@@ -88,7 +88,7 @@ namespace other {
       }
       const material_editor_service::row& row = rows[index];
       *out_kind = static_cast<int32_t>(row.kind);
-      *out_flags = (row.set ? 1u : 0u) | (row.in_layout ? 2u : 0u);
+      *out_flags = (row.set ? 1u : 0u) | (row.in_layout ? 2u : 0u) | (row.in_surface ? 4u : 0u);
       material_value_floats(row.value, out_value);
       material_value_floats(row.otherwise, out_otherwise);
       return returned_string(row.name);
@@ -129,6 +129,21 @@ namespace other {
     const char* native_editor_material_set_texture(const char* slot, const char* path) {
       material_editor_service* service = materials();
       return returned_string(service != nullptr ? service->set_texture(text_or_empty(slot), text_or_empty(path)) : std::string{ kNoEditor });
+    }
+
+    nbool32 native_editor_material_slot_in_surface(int32_t index) {
+      const auto& slots = listed_slots();
+      return index >= 0 && static_cast<size_t>(index) < slots.size() && slots[index].in_surface;
+    }
+
+    const char* native_editor_material_surface() {
+      const material_editor_service* service = materials();
+      return returned_string(service != nullptr && service->is_open() ? std::string_view{ service->copy().surface_path } : std::string_view{});
+    }
+
+    const char* native_editor_material_set_surface(const char* path) {
+      material_editor_service* service = materials();
+      return returned_string(service != nullptr ? service->set_surface(text_or_empty(path)) : std::string{ kNoEditor });
     }
 
     void native_editor_material_step_begin(const char* name) {

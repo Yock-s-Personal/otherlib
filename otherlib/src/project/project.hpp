@@ -212,7 +212,7 @@ namespace other {
         project_scripts.cs_scripts.empty() && project_scripts.lua_scripts.empty();
     }
     /// every scene that is wanted is loaded: the starting scene and the scenes its edges
-    ///  lead to, or every scene for a driver that keeps them all
+    ///  load with it
     inline bool scene_graph_loaded() const { return all_scenes_loaded; }
     inline bool scene_graph_unloaded() const { return all_scenes_unloaded; }
 
@@ -227,13 +227,15 @@ namespace other {
     inline std::span<project::scene> get_scenes() { return scenes_in_project; }
     inline const std::span<const project::scene> get_scenes() const { return scenes_in_project; }
 
-    /// every scene is kept loaded whatever the graph says: a driver that edits them. set
-    ///  before the project is loaded
-    inline void set_load_every_scene(bool every) { load_every_scene = every; }
-    inline bool loads_every_scene() const { return load_every_scene; }
+    /// the driver edits the project: it opens with its starting scene alone, whatever that
+    ///  scene's edges load, and with the plugins that are for an editor. set before the
+    ///  project is loaded
+    inline void set_edited(bool by_driver) { edited = by_driver; }
+    inline bool is_edited() const { return edited; }
     /// marks the scenes that are to be loaded while that scene is active, the starting scene
-    ///  for 0, and forgets what a script asked for that no edge leads to from it
-    void want_scenes_for(natural_t active_scene_id);
+    ///  for 0: it, the ones kept, and with follow_edges what its edges load with it and
+    ///  what a script asked for. forgets what was asked for that no edge leads to from it
+    void want_scenes_for(natural_t active_scene_id, bool follow_edges, std::span<const natural_t> kept = {});
     /// a script asks for a scene to be loaded. false when the project has no such scene, or
     ///  no edge leads to it from the active scene
     bool ask_for_scene(const std::string_view name, natural_t active_scene_id);
@@ -284,7 +286,7 @@ namespace other {
     ostd::vector<scene> scenes_in_project;
     bool all_scenes_loaded = false;
     bool all_scenes_unloaded = true;
-    bool load_every_scene = false;
+    bool edited = false;
     /// scenes a script asked for, by name: kept while an edge leads to each from the active scene
     ostd::vector<std::string> asked_scenes;
     /// scenes that were dropped because they could not be loaded
@@ -382,6 +384,17 @@ namespace other {
   ///  scene again when the file names it and the project has none. a scene whose file is
   ///  still not there stays dropped. empty when it was put back; otherwise why not
   std::string retry_project_scene(project_scene_lists lists, const std::string_view name, std::span<const project_scene_name> listed, const std::string_view starting_scene);
+
+  /// what marks a project's scenes as wanted: the scene that is active, the ones kept
+  ///  whatever is active, and with follow_edges what the active scene's edges load with it
+  ///  and what was asked for that one of its edges leads to
+  struct wanted_scenes {
+    natural_t active = 0;
+    bool follow_edges = true;
+    std::span<const std::string> asked = {};
+    std::span<const natural_t> kept = {};
+  };
+  void want_project_scenes(std::span<project::scene> scenes, const scene_graph_description& graph, const wanted_scenes& what);
 
 }  // namespace other
 

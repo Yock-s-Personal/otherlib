@@ -43,26 +43,18 @@ namespace other {
   #error "Unsupported environment for GPU alignment."
 #endif
 
-    GPU_ALIGN struct material {
-      int type = INVALID_MATERIAL;
-      int idx = -1;
-    };
+    /// one thing drawn this frame, as the shaders' instance_buffer has it (std430, 96 bytes).
+    ///  place: x = the first matrix of its pose in the frame's palettes, y = how many joints
+    ///  (0 is not posed), z = which of the frame's materials it is drawn with, w = kUnshadowed
+    ///  for one no shadow falls on
+    struct instance {
+      glm::mat4 model{ 1.f };
+      glm::vec4 tint{ 1.f };
+      glm::ivec4 place{ 0 };
 
-    constexpr size_t kMaxMaterials = 100;
-    GPU_ALIGN struct material_buffer {
-      material materials[kMaxMaterials];
+      constexpr static inline int32_t kUnshadowed = 1;
     };
-
-    GPU_ALIGN struct model_matrix_buffer {
-      glm::mat4 model_matrices[kMaxMaterials];
-    };
-
-    /// where each instance of a draw has its pose in the frame's palettes: x = its first
-    ///  matrix, y = how many joints. all zero is an instance that is not posed
-    GPU_ALIGN struct bone_range_buffer {
-      glm::ivec4 ranges[kMaxMaterials] = {};
-    };
-    static_assert(sizeof(bone_range_buffer) == kMaxMaterials * 16, "the shader's bone_buffer block is one ivec4 an instance");
+    static_assert(sizeof(instance) == 96, "the shaders' instance_buffer is a mat4, a vec4 and an ivec4 an instance");
 
     GPU_ALIGN struct lambertian {
       glm::vec3 albedo;
@@ -118,23 +110,26 @@ namespace other {
       object objects[kMaxObjects];
     };
 
-    /// TODO: fix lighting
+    /// a light as the shaders read it (std430): four rows of four numbers
     GPU_ALIGN struct light {
-      glm::vec4 vector;  // depends on light type
-      glm::vec4 color;
-      // 1 = point, 2 = directional etc.
-      // float makes this easier to use on gpu
-      float light_type = 0;
+      glm::vec4 position = glm::vec4(0.f);   //< where a point or a spot light is
+      /// TOWARDS a directional light; the way a spot light shines. w, the view's to say: one
+      ///  more than which of the lamps' shadow maps is its own, 0 for a light with none
+      glm::vec4 direction = glm::vec4(0.f);
+      glm::vec4 color = glm::vec4(0.f);      //< rgb, as strong as it is
+      float range = 0.f;                     //< where a point or a spot light has come to nothing
+      float cone_edge = 0.f;                 //< a spot light's: the cosine of half its cone's width
+      float cone_scale = 0.f;                //< one over (the cosine of half its full-strength part - cone_edge)
+      float light_type = 0.f;                //< a float is the easier to read on the gpu
 
       constexpr static inline float kPoint = 1.0f;
       constexpr static inline float kDirection = 2.0f;
       constexpr static inline float kSpot = 3.0f;
     };
+    static_assert(sizeof(light) == 64, "a light is four rows of four numbers, as basic-lighting.glsl has it");
 
-    constexpr size_t kMaxLights = 100;
-    GPU_ALIGN struct light_buffer {
-      light lights[kMaxLights];
-    };
+    /// how many lights the shaders are given: a scene's lights past this many are not drawn
+    constexpr size_t kMaxLights = 1024;
 
     GPU_ALIGN struct simulation_environment_buffer {
       /// xyz = unit vector TO sun, w = angular radius in radians. what a scene that says
@@ -160,9 +155,6 @@ namespace other {
       // near & far clip, defocus angle, padding
       glm::vec4 camera_features;
 
-      glm::vec4 defocus_disk_u;  /// horizontal
-      glm::vec4 defocus_disk_v;  // vertical
-
       glm::mat4 view_matrix;
       glm::mat4 projection_matrix;
     };
@@ -176,12 +168,6 @@ namespace other {
       int samples_per_pixel = 100;
       int max_depth = 50;
       int frame_index = 0;
-    };
-
-    GPU_ALIGN struct ray_gen_data {
-      glm::vec4 pixel00_loc;
-      glm::vec4 pixel_delta_u;
-      glm::vec4 pixel_delta_v;
     };
 
   }  // namespace gpu

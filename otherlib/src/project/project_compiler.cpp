@@ -1060,14 +1060,14 @@ namespace other {
       /// the dependency graph has a model's textures only for some formats. the importer the
       ///  game loads the model with names them for every format, so it is asked
       const std::string user = std::format("model '{}'", model.filename().string());
-      const model_import_result imported = import(model);
+      const model_import_result imported = import(model, { .detail_levels = false });
       if (!imported.data.has_value()) {
         warn(std::format("model '{}' could not be read, so the textures it names are not known: {}", model.string(), imported.error));
         return;
       }
       std::error_code ec;
       for (const imported_material& material : imported.data->materials) {
-        for (const std::string* authored : { &material.base_color_texture, &material.normal_texture, &material.metallic_roughness_texture, &material.emissive_texture }) {
+        for (const std::string* authored : { &material.base_color_texture, &material.normal_texture, &material.metallic_roughness_texture, &material.emissive_texture, &material.occlusion_texture }) {
           /// one that is not there is the model's own trouble: it draws with a fallback
           if (authored->empty() || authored->starts_with("embedded:")) {
             continue;

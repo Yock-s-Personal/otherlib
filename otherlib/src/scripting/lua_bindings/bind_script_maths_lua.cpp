@@ -17,6 +17,7 @@
 #include "math/ray.hpp"
 #include "math/seeded_random.hpp"
 
+#include "scripting/lua_bindings/lua_value_types.hpp"
 #include "scripting/script_random.hpp"
 
 namespace other {
@@ -137,6 +138,10 @@ namespace other {
         "GetPoint", [](const ray& self, const float distance) -> glm::vec3 { return self.origin + self.direction * distance; },
         "HitPlane", [](const ray& self, const plane& met) -> opt<float> { return ray_plane_distance(self, met); },
         "HitBounds", [](const ray& self, const bounding_box& met) -> opt<float> { return ray_box_distance(self, met); });
+
+      without_finalizer<plane>(lua_state);
+      without_finalizer<bounding_box>(lua_state);
+      without_finalizer<ray>(lua_state);
     }
 
     void bind_mat4(sol::state& lua_state) {

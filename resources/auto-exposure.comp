@@ -1,0 +1,52 @@
+/// an exposure taken from the picture: how bright a view's lit picture is on the whole,
+/// the exposure that asks for, and the view's kept exposure moved toward it by as much
+/// as the time since its last frame allows. one run a view a frame, and only where a
+/// scene's Post Effects asks for it; the tone pass reads what is kept here
+
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+/// each view's exposure, one place a view
+layout(r32f) uniform writeonly image2D OE_exposure_out;
+/// the same, as the frame before left it
+uniform sampler2D OE_exposure_was;
+/// the lit picture, before the tone curve
+uniform sampler2D OE_lit;
+/// the exposure the scene sets
+uniform float OE_exposure;
+/// how far toward the picture's own exposure, the view's place, how much of the way it
+/// goes this frame, and what the picture's mean brightness is drawn as
+uniform vec4 OE_post_exposure;
+/// the least and the most the picture's own exposure may be
+uniform vec4 OE_post_exposure_range;
+
+/// places of the picture read each way
+const int OE_METER_SIDE = 32;
+
+void main() {
+  /// the mean of the brightness's logarithm: a few burning pixels do not move it as they
+  /// would a plain mean, and a dark picture with a lamp in it stays a dark picture
+  float sum = 0.0;
+  for (int y = 0; y < OE_METER_SIDE; ++y) {
+    for (int x = 0; x < OE_METER_SIDE; ++x) {
+      vec3 seen = textureLod(OE_lit, (vec2(x, y) + 0.5) / float(OE_METER_SIDE), 0.0).rgb;
+      float bright = dot(max(seen, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+      /// a number that is none is no brightness at all
+      bright = isnan(bright) || isinf(bright) ? 0.0 : bright;
+      sum += log2(clamp(bright, 1e-4, 1e4));
+    }
+  }
+  float mean = exp2(sum / float(OE_METER_SIDE * OE_METER_SIDE));
+
+  float given = max(OE_exposure, 1e-4);
+  float asked = clamp(OE_post_exposure.w / mean, OE_post_exposure_range.x, OE_post_exposure_range.y);
+  /// between the two as a lens's stops go: half way is the same share brighter than the
+  /// one as darker than the other
+  float wanted = given * pow(asked / given, OE_post_exposure.x);
+
+  ivec2 place = ivec2(int(OE_post_exposure.y), 0);
+  float was = texelFetch(OE_exposure_was, place, 0).r;
+  /// a place nothing was kept in yet takes what is wanted at once
+  bool kept = was > 0.0 && !isinf(was);
+  float now = kept ? was * pow(wanted / was, OE_post_exposure.z) : wanted;
+  imageStore(OE_exposure_out, place, vec4(now));
+}

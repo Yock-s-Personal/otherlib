@@ -1,0 +1,8 @@
+// a ring of green glass that bends what is behind it
+uniform float bend = 0.6;
+
+void surface(in oe_point at, inout oe_surface s) {
+  s.bend = bend;
+  s.through = vec3(0.6, 1.0, 0.7);
+  s.alpha = 0.05;
+}

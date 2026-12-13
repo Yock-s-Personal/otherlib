@@ -60,7 +60,8 @@ namespace other {
     ostd::map<natural_t, buffer_resource> buffer_resources;
     ostd::map<natural_t, uniform> uniforms;
 
-    void bind_pass(renderer* renderer_ptr);
+    /// clear false: what is in its framebuffer is kept, for a pass run again into another part of it
+    void bind_pass(renderer* renderer_ptr, bool clear = true);
     void unbind_pass(renderer* renderer_ptr);
   };
 

@@ -1075,7 +1075,7 @@ namespace other {
 
   TEST_F(project_compiler_tests, what_an_editor_in_the_projects_own_folder_saved_through_the_working_directory_is_packaged) {
     write_content();
-    /// as the 1.0.2 editor, started in the project's own folder, saved a scene and its prefabs
+    /// as the 1.1.0 editor, started in the project's own folder, saved a scene and its prefabs
     write("game/assets/prefabs/crate.oprefab",
           "[scene]\nschema-version = 4\nname = \"Crate\"\n\n"
           "[[objects]]\nid = 1\nname = \"Crate\"\n"
@@ -1503,7 +1503,7 @@ namespace other {
     void SetUp() override {
       project_compiler_tests::SetUp();
       register_builtin_command_devices(bus);
-      jobs = std::make_unique<job_system>(io);
+      jobs = std::make_unique<job_system>();
       jobs->initialize(config_table::load_from_source("[application.async]\nworker_count = 2\n"));
     }
 

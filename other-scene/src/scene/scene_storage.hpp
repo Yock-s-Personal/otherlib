@@ -43,6 +43,9 @@ namespace other {
 
     glm::vec4 clear_color = glm::vec4(0.2f, 0.22f, 0.233f, 1.0f);
     std::optional<render_data> render_data_cache = std::nullopt;
+    /// how many times the picture's data was asked for: an object drawn at the one
+    ///  before this was drawn the frame before
+    uint64_t frames_prepared = 0;
 
     /// the scene's game UI as it is drawn, kept from frame to frame
     gui::scene_canvases canvases;

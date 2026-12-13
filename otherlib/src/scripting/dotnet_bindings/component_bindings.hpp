@@ -83,8 +83,12 @@ namespace other {
     void native_camera_component_look(natural_t object_id, float px, float py, float pz, float tx, float ty, float tz);
     float native_camera_component_get_fov(natural_t object_id);
     void native_camera_component_set_fov(natural_t object_id, float fov);
+    void native_camera_component_get_projection(natural_t object_id, uint32_t* out_projection, float* out_size);
+    void native_camera_component_set_projection(natural_t object_id, uint32_t projection, float size);
     void native_camera_component_get_clip_planes(natural_t object_id, float* out_near, float* out_far);
     void native_camera_component_set_clip_planes(natural_t object_id, float near_plane, float far_plane);
+    void native_camera_component_get_focus(natural_t object_id, float* out_defocus_angle, float* out_focus_dist);
+    void native_camera_component_set_focus(natural_t object_id, float defocus_angle, float focus_dist);
 
     /// light accessors; point positions are local offsets (world-transformed at light
     ///  collection), direction lights keep the TO-the-light convention

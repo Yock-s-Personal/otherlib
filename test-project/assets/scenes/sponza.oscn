@@ -1,0 +1,76 @@
+# other environment scene document
+[scene]
+schema-version = 4
+name = "sponza"
+clear-color = [ 0.2, 0.22, 0.233, 1.0 ]
+
+[[objects]]
+id = 1
+name = "Camera"
+tags = [ "main-camera" ]
+[objects.components.transform]
+local_position = [ -11.0, 2.0, -0.4 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.camera]
+[objects.components.camera.camera]
+position = [ -11.0, 2.0, -0.4 ]
+direction = [ 1.0, 0.0, 0.0 ]
+euler_angles = [ 0.0, 0.0, 0.0 ]
+world_up = [ 0.0, 1.0, 0.0 ]
+defocus_angle = 0.0
+focus_dist = 10.0
+image_width = 2.0
+aspect_ratio = 1.1211072
+samples_per_pixel = 100
+max_bounce_depth = 50
+fov = 75.0
+sensitivity = 10.0
+constrain_pitch = true
+[objects.components.camera.camera.basis]
+i = [ 0.0, 0.0, -1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ 1.0, 0.0, 0.0 ]
+
+[[objects]]
+id = 2
+name = "Sun"
+tags = [ "sun" ]
+[objects.components.transform]
+local_position = [ 0.0, 20.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.direction-light]
+[objects.components.direction-light.light]
+direction = [ 0.2, 1.0, 0.3 ]
+color = [ 1.0, 0.95, 0.86, 1.0 ]
+intensity = 1.6
+[objects.components.sky]
+zenith_color = [ 0.2, 0.38, 0.72 ]
+horizon_color = [ 0.72, 0.8, 0.88 ]
+ground_color = [ 0.3, 0.28, 0.26 ]
+sun_size = 1.1459156
+
+[[objects]]
+id = 3
+name = "Sponza"
+[objects.components.transform]
+local_position = [ 0.0, 0.0, 0.0 ]
+local_scale = [ 0.01, 0.01, 0.01 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "test-project://assets/models/sponza-2/sponza.obj"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]

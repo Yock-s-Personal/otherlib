@@ -328,6 +328,37 @@ namespace other {
     return window_size;
   }
 
+  opt<vsync_mode> vsync_mode_from_word(const std::string_view word) {
+    if (word == "off") {
+      return vsync_mode::OFF;
+    }
+    if (word == "on") {
+      return vsync_mode::ON;
+    }
+    if (word == "adaptive") {
+      return vsync_mode::ADAPTIVE;
+    }
+    return std::nullopt;
+  }
+
+  std::string_view vsync_mode_word(const vsync_mode mode) {
+    switch (mode) {
+      case vsync_mode::ON: return "on";
+      case vsync_mode::ADAPTIVE: return "adaptive";
+      case vsync_mode::OFF:
+      default: return "off";
+    }
+  }
+
+  vsync_mode rendering_api::set_vsync(const vsync_mode wanted) {
+    waits_for_display = on_set_vsync(wanted);
+    return waits_for_display;
+  }
+
+  void rendering_api::fail_start(std::string why) {
+    why_not_started = std::move(why);
+  }
+
   void rendering_api::set_window_size(const glm::ivec2& size) {
     window_size = size;
     SDL_SetWindowSize(window_mgr->get_main_window(), size.x, size.y);

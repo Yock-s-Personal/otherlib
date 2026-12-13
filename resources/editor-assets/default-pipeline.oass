@@ -3,7 +3,7 @@
 # in every build that needs them without a 'use'
 
 pipeline default-instancing {
-  version = 1
+  version = 2
   display = smaa_texture
 
   lighting {
@@ -14,25 +14,91 @@ pipeline default-instancing {
 
   buffer camera_buffer                 uniform dynamic camera
   buffer light_buffer                  storage dynamic light
+  # which of them reach each part of the view that is being drawn: the shading goes through
+  # its own part's lights and not through all of them
+  buffer light_lists_buffer            storage dynamic light_lists
   buffer simulation_environment_buffer uniform dynamic simulation_environment
   # every posed object's bone matrices for the frame; as large as the frame needs
   buffer palette_buffer                storage dynamic palette
+  # every instance of the frame, those of one draw side by side: its matrix, its tint, where
+  # its pose is in palette_buffer and which of material_buffer's it is drawn with
+  buffer instance_buffer               storage dynamic instance
+  # the two as they were the frame before, at the same places: how far a thing moved.
+  # one matrix each in a frame no view is blurred by what moved
+  buffer instance_before_buffer        storage dynamic instance_before
+  buffer palette_before_buffer         storage dynamic palette_before
+  # what the view that is being drawn draws of them: for each thing a pass is tested against
+  # (the camera, the sun's shadow map, the voxels' box), each draw's instances that are in it
+  buffer visible_buffer                storage dynamic visible
+  # each material the frame is drawn with, once, packed against the material layout below
+  buffer material_buffer               storage dynamic material
 
   # basic gbuffer
   texture color_texture    flat rgba16f
   texture normal_texture   flat rgba16f
   texture position_texture flat rgba16f
-  texture depth_texture    flat r16f
+  # the depth as the graphics API has it, kept whole: what is read from the screen
+  # afterwards (the screen's occlusion) finds a place by it
+  texture depth_texture    flat r32f
+  # the light a surface gives off of itself, and in alpha how much of the sky's light its
+  # material lets reach it
+  texture emissive_texture flat rgba16f
+  # how far across the picture each pixel moved in the frame, and in its fourth number
+  # that something was drawn there: the sky has no pixel of its own in these targets
+  texture velocity_texture flat rgba16f
   # real depth attachment written by the geometry pass and shared by the in-scene overlay passes
   texture scene_depth      flat depthf
 
-  # the sun's shadow map covers the whole lighting volume, 55 units across: at the window's
-  # size a texel of it was a hand wide
+  # the sun's shadow map: at the window's size a texel of it was a hand wide
   texture ambient_shadow_map   flat   depthf  [4096, 4096]
+  # the shadow maps of the lamps that have one, each in its own part
+  texture light_shadow_map     flat   depthf  [2048, 2048]
   texture sun_depth_color      flat   rgba16f
   texture voxel_texture        volume rgba16f [128, 128, 128]
   texture environment_map      volume rgba16f [64, 64, 64]
   texture environment_map_prev volume rgba16f [64, 64, 64]
+  # the sky's light as cubes: one whose levels are the sky as a surface of roughness 0 to 1
+  # mirrors it, in even steps, and one of the light from all round
+  texture sky_cube {
+    type = cube
+    format = rgba16f
+    size = [256, 256]
+    mips = 6
+  }
+  texture sky_round_cube       cube rgba16f [32, 32]
+  # the reflection probes' light: the six faces of the one being drawn, with their smaller
+  # levels, and the sky's two cubes over again for each of eight probes
+  texture probe_capture {
+    type = cube
+    format = rgba16f
+    size = [256, 256]
+    mips = 9
+  }
+  texture probe_cubes {
+    type = cube-array
+    format = rgba16f
+    size = [256, 256, 8]
+    mips = 6
+  }
+  texture probe_round_cubes    cube-array rgba16f [32, 32, 8]
+  # the light from all round of each probe of the scene's grid of them (the Probe Grid
+  # component): 64 probes at most
+  texture grid_cubes           cube-array rgba16f [32, 32, 64]
+  # how much of the sky's light reaches each place on the screen past what is near it: as
+  # it is found, and smoothed
+  texture screen_occlusion_raw flat   r8
+  texture screen_occlusion     flat   r8
+  # the lit picture, the part of it that is the sky's mirror image, and what each place of
+  # the screen mirrors of the lit picture: put together into shaded_texture. what is
+  # mirrored is found at every second pixel each way, which is a quarter of the work;
+  # divide = 1 finds it at every pixel
+  texture lit_texture          flat   rgba16f
+  texture sky_mirror_texture   flat   rgba16f
+  texture screen_reflection {
+    type = flat
+    format = rgba16f
+    divide = 2
+  }
   texture shaded_texture       flat   rgba16f
   # the see-through surfaces, summed: their weighted colour, and how much they cover between them
   texture transparent_color_texture flat rgba16f
@@ -52,8 +118,22 @@ pipeline default-instancing {
     size = [64, 16]
     seed = "engine://resources/smaa-search-tex.bin"
   }
-  texture smaa_texture       flat rgba8
+  # the picture that is shown: the window's size whatever the render scale, so the scene is
+  # drawn small, drawn up to this by the last anti-aliasing pass, and the UI over it is not
+  texture smaa_texture {
+    type = flat
+    format = rgba8
+    unscaled = true
+  }
   texture tonemapped_texture flat rgba16f
+  # the bright part of the lit picture at half its size, and five levels each half the one
+  # before: the glow about what is bright, where a scene's Post Effects asks for bloom
+  texture bloom_texture {
+    type = flat
+    format = rgba16f
+    divide = 2
+    mips = 6
+  }
 
   shader voxel_clear_shader { compute = "engine://resources/voxel-clear.comp" }
   shader geometry_pass_shader {
@@ -70,9 +150,28 @@ pipeline default-instancing {
     fragment = "engine://resources/basic-shadow-map.frag"
   }
   shader environment_map_pass { compute = "engine://resources/basic-environment-map.comp" }
+  shader sky_light_shader { compute = "engine://resources/sky-light.comp" }
+  shader probe_capture_shader { compute = "engine://resources/probe-capture.comp" }
+  shader probe_light_shader { compute = "engine://resources/probe-light.comp" }
+  shader screen_occlusion_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-occlusion.frag"
+  }
+  shader screen_occlusion_blur_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-occlusion-blur.frag"
+  }
   shader shading_pass_shader {
     vertex = "engine://resources/basic-shading.vert"
     fragment = "engine://resources/basic-shading.frag"
+  }
+  shader screen_reflection_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-reflection.frag"
+  }
+  shader screen_reflection_resolve_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/screen-reflection-resolve.frag"
   }
   shader smaa_edges_shader {
     vertex = "engine://resources/smaa-edges.vert"
@@ -86,6 +185,57 @@ pipeline default-instancing {
     vertex = "engine://resources/smaa-blend.vert"
     fragment = "engine://resources/smaa-blend.frag"
   }
+  # what a camera's depth of field spreads of the lit picture, and by how many pixels, at
+  # half its size each way: made only for a camera that has a defocus angle, and taken
+  # then over the lit picture
+  texture focused_texture {
+    type = flat
+    format = rgba16f
+    divide = 2
+  }
+  # each view's exposure as its own picture asks for it, one place a view, kept from
+  # frame to frame: where a scene's Post Effects asks for an exposure of the picture's own
+  texture exposure_texture flat r32f [16, 1]
+
+  shader depth_of_field_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/depth-of-field.frag"
+  }
+  shader auto_exposure_shader { compute = "engine://resources/auto-exposure.comp" }
+  # the fastest movement in each square of 16 pixels, in pixels a frame
+  texture velocity_tiles {
+    type = flat
+    format = rgba16f
+    divide = 16
+  }
+  # the lit picture with what moved spread along its way, the depth of field in it: made
+  # only in a view with motion blur, and taken then in place of the lit picture
+  texture moved_texture flat rgba16f
+  # the temporal anti-aliasing: the finished picture mixed into the one kept of the
+  # frames before, and that one, kept for the frame after
+  texture temporal_texture flat rgba16f
+  texture history_texture  flat rgba16f
+  shader temporal_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/temporal-resolve.frag"
+  }
+  shader temporal_keep_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/temporal-keep.frag"
+  }
+  shader motion_tiles_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/motion-tiles.frag"
+  }
+  shader motion_blur_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/motion-blur.frag"
+  }
+  shader bloom_source_shader {
+    vertex = "engine://resources/basic-textured-quad.vert"
+    fragment = "engine://resources/bloom-source.frag"
+  }
+  shader bloom_down_shader { compute = "engine://resources/bloom-down.comp" }
   shader tonemap_pass_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
     fragment = "engine://resources/basic-tonemap.frag"
@@ -110,10 +260,15 @@ pipeline default-instancing {
     vertex = "engine://resources/game-ui.vert"
     fragment = "engine://resources/game-ui.frag"
   }
-  # forward transparent pass reuses the instancing geometry vertex stage; only the fragment differs
+  # the forward transparent pass's vertex stage is the geometry pass's without how far
+  # a thing moved: glass has no pixel of its own in that target
   shader forward_transparent_shader {
-    vertex = "engine://resources/basic-instancing-gbuffer.vert"
+    vertex = "engine://resources/basic-instancing-forward.vert"
     fragment = "engine://resources/basic-forward-transparent.frag"
+  }
+  shader own_light_shader {
+    vertex = "engine://resources/basic-instancing-forward.vert"
+    fragment = "engine://resources/basic-own-light.frag"
   }
   shader transparent_composite_shader {
     vertex = "engine://resources/basic-textured-quad.vert"
@@ -126,25 +281,50 @@ pipeline default-instancing {
     param emissive_color { type = vec3   default = [0.0, 0.0, 0.0] }
     param roughness      { type = float  default = 1.0 }
     param metalness      { type = float  default = 0.0 }
-    slot base_color { uniform = "OE_mat_base_color_map"  unit = 8 }
-    slot normal     { uniform = "OE_mat_normal_map"      unit = 9 }
+    # the emissive colour is black where a material says nothing, so nothing glows until it is given
+    param emissive_strength  { type = float  default = 1.0 }
+    param normal_strength    { type = float  default = 1.0 }
+    param occlusion_strength { type = float  default = 1.0 }
+    # under it a cutout has no surface
+    param alpha_cutoff       { type = float  default = 0.5 }
+    # 0 auto (see-through when its colour's alpha is under 1), 1 opaque, 2 cutout, 3 blend:
+    # a material's file has the words
+    param alpha_mode         { type = int    default = 0 }
+    param two_sided          { type = bool   default = false }
+    param unlit              { type = bool   default = false }
+    slot base_color         { uniform = "OE_mat_base_color_map"          unit = 8   color = true }
+    slot normal             { uniform = "OE_mat_normal_map"              unit = 9 }
+    slot emissive           { uniform = "OE_mat_emissive_map"            unit = 10  color = true }
+    # roughness in green and metalness in blue, as glTF packs them
+    slot metallic_roughness { uniform = "OE_mat_metallic_roughness_map"  unit = 11 }
+    # in red
+    slot occlusion          { uniform = "OE_mat_occlusion_map"           unit = 12 }
   }
 
-  # the per-draw ones are rings: one element for each draw, and no buffer of the pipeline's.
-  # material has no size: it is worked out from the material layout. bone says where each
-  # instance of a draw has its pose in palette, so a pass that binds bone reads palette_buffer
-  binding material               per-draw  storage
-  binding model                  per-draw  uniform 6400
-  binding bone                   per-draw  uniform 1600
+  # what the engine fills each frame. a list has no size: it is as long as the frame needs.
+  # an instance says where its pose is in palette, so a pass that draws the scene reads
+  # palette_buffer beside instance_buffer
   binding camera                 per-frame uniform 208
   binding light                  per-frame storage 4800
+  # a pass that lights things and binds this goes through the lights that reach each part
+  # of its view. without it the pass goes through every light for every place
+  binding light_lists            per-frame storage
   binding simulation_environment per-frame uniform 128
   binding palette                per-frame storage
+  binding instance               per-frame storage
+  # where each instance and each pose was the frame before. the geometry pass's vertex
+  # stage declares both blocks, so a pass that draws with it reads both
+  binding instance_before        per-frame storage
+  binding palette_before         per-frame storage
+  # a pass that draws the scene and binds this draws only what is in its view. without it the
+  # pass draws every instance
+  binding visible                per-frame storage
+  binding material               per-frame storage
 
-  # a buffer reaches a shader's block only through a 'read' (or, for the per-draw rings,
-  # through a 'bind'): a per-frame 'bind' fills the buffer and attaches nothing. a block left
-  # without one reads whatever buffer is at binding 0, so every block a pass's shaders declare
-  # has one, used or not. uniform and storage buffers count their binding points apart
+  # a buffer reaches a shader's block only through a 'read': a 'bind' fills the buffer and
+  # attaches nothing. a block left without one reads whatever buffer is at binding 0, so
+  # every block a pass's shaders declare has one, used or not. uniform and storage buffers
+  # count their binding points apart
 
   pass voxel-clear-pass {
     type = compute
@@ -161,17 +341,26 @@ pipeline default-instancing {
     type = render
     shader = geometry_pass_shader
     run = draw_scene
-    bind model    { at = 0 }
-    bind bone     { at = 1 }
+    bind instance { at = 0 }
     bind material { at = 2 }
     bind camera   { at = 3 }
     bind palette  { at = 4 }
+    bind instance_before { at = 5 }
+    bind palette_before  { at = 6 }
+    bind visible  { at = 7 }
+    read  instance_buffer  { at = 0 }
+    read  material_buffer  { at = 2 }
     read  camera_buffer    { at = 3 }
     read  palette_buffer   { at = 4 }
+    read  instance_before_buffer { at = 5 }
+    read  palette_before_buffer  { at = 6 }
+    read  visible_buffer   { at = 7 }
     write color_texture    { attach = color }
     write normal_texture   { attach = color }
     write position_texture { attach = color }
     write depth_texture    { attach = color }
+    write emissive_texture { attach = color }
+    write velocity_texture { attach = color }
     write scene_depth      { attach = depth }
   }
 
@@ -181,11 +370,13 @@ pipeline default-instancing {
     run = voxelize
     framebuffer = false
     with voxel_dim 128
-    bind model { at = 0 }
+    bind instance { at = 0 }
     bind light { at = 1 }
-    # depth-only passes need the bone ring too or skinned meshes shadow/occlude in bind pose
-    bind bone  { at = 2 }
+    # a pass that draws only depth needs the poses too, or a posed mesh shadows as it was modelled
     bind palette { at = 5 }
+    bind visible { at = 7 }
+    read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
     read  voxel_texture                 { as = "OE_voxel_tex"  at = 0 }
     read  simulation_environment_buffer { at = 3 }
     read  camera_buffer                 { at = 4 }
@@ -199,14 +390,45 @@ pipeline default-instancing {
     shader = shadow_map_shader
     run = draw_scene
     size = [4096, 4096]
-    bind model { at = 0 }
-    bind bone  { at = 1 }
+    # the sun's shadow is four maps in the one texture, each over a slice of the view
+    iterations = 4
+    # a wall casts its shadow whichever side of it the light is on
+    with every_face 1
+    bind instance { at = 2 }
+    # for a cutout, which casts the shadow of what is left of it
+    bind material { at = 1 }
     bind palette { at = 4 }
+    bind visible { at = 7 }
+    read  instance_buffer               { at = 2 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 1 }
     read  camera_buffer                 { at = 2 }
     read  simulation_environment_buffer { at = 3 }
     read  light_buffer                  { at = 0 }
     read  palette_buffer                { at = 4 }
     write ambient_shadow_map            { attach = depth }
+  }
+
+  # the nearest few spot lights to the camera that cast a shadow have a map each, in parts
+  # of the one texture: run once a lamp, and not begun in a frame with none
+  pass light-shadow-pass {
+    type = render
+    shader = shadow_map_shader
+    run = draw_scene
+    size = [2048, 2048]
+    with every_face 1
+    bind instance { at = 2 }
+    bind material { at = 1 }
+    bind palette { at = 4 }
+    bind visible { at = 7 }
+    read  instance_buffer               { at = 2 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 1 }
+    read  camera_buffer                 { at = 2 }
+    read  simulation_environment_buffer { at = 3 }
+    read  light_buffer                  { at = 0 }
+    read  palette_buffer                { at = 4 }
+    write light_shadow_map              { attach = depth }
   }
 
   pass environment-map-pass {
@@ -224,12 +446,124 @@ pipeline default-instancing {
     write environment_map               { as = "OE_env_cubemap"  at = 0 }
   }
 
+  # made from the sky's picture, or from its three colours: run when the sky is another
+  # one, not each frame. a pass a level of the cube, and one for the light from all round
+  pass sky-cube-pass-0 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [16, 16, 6]
+    set OE_sky_cube_rough 0.0
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 0 }
+  }
+
+  pass sky-cube-pass-1 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [8, 8, 6]
+    set OE_sky_cube_rough 0.2
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 1 }
+  }
+
+  pass sky-cube-pass-2 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [4, 4, 6]
+    set OE_sky_cube_rough 0.4
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 2 }
+  }
+
+  pass sky-cube-pass-3 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_sky_cube_rough 0.6
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 3 }
+  }
+
+  pass sky-cube-pass-4 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_sky_cube_rough 0.8
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 4 }
+  }
+
+  pass sky-cube-pass-5 {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_sky_cube_rough 1.0
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_cube                      { as = "OE_sky_cube_out"  at = 0  mip = 5 }
+  }
+
+  pass sky-round-cube-pass {
+    type = compute
+    shader = sky_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_sky_cube_rough 2.0
+    bind simulation_environment { at = 0 }
+    read  simulation_environment_buffer { at = 0 }
+    write sky_round_cube                { as = "OE_sky_cube_out"  at = 0 }
+  }
+
+  # ambient occlusion on the screen. how far it looks is in the world's units; a strength
+  # of 0 is none of it, and more than 1 is darker than what is found
+  pass screen-occlusion-pass {
+    type = render
+    shader = screen_occlusion_shader
+    run = fullscreen_quad
+    set OE_screen_ao_radius 1.0
+    set OE_screen_ao_strength 1.0
+    read  depth_texture  { as = "OE_depth"   at = 0 }
+    read  normal_texture { as = "OE_normal"  at = 1 }
+    read  camera_buffer  { at = 0 }
+    write screen_occlusion_raw { attach = color }
+  }
+
+  pass screen-occlusion-blur-pass {
+    type = render
+    shader = screen_occlusion_blur_shader
+    run = fullscreen_quad
+    read  screen_occlusion_raw { as = "OE_occlusion"  at = 0 }
+    read  depth_texture        { as = "OE_depth"      at = 1 }
+    read  camera_buffer        { at = 0 }
+    write screen_occlusion { attach = color }
+  }
+
   pass shading-pass {
     type = render
     shader = shading_pass_shader
     run = fullscreen_quad
+    set OE_screen_occlusion_made 1.0
     bind light                  { at = 0 }
     bind simulation_environment { at = 1 }
+    bind light_lists            { at = 3 }
     read  color_texture      { as = "OE_gbuff_albedo"    at = 0 }
     read  normal_texture     { as = "OE_gbuff_normal"    at = 1 }
     read  position_texture   { as = "OE_gbuff_position"  at = 2 }
@@ -237,9 +571,97 @@ pipeline default-instancing {
     read  ambient_shadow_map { as = "OE_shadow_map"      at = 4 }
     read  voxel_texture      { as = "OE_voxel_tex"       at = 5 }
     read  environment_map    { as = "OE_env_cubemap"     at = 6 }
+    read  emissive_texture   { as = "OE_gbuff_emissive"  at = 7 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 8 }
+    read  sky_cube           { as = "OE_sky_cube"        at = 9 }
+    read  sky_round_cube     { as = "OE_sky_round_cube"  at = 10 }
+    read  screen_occlusion   { as = "OE_screen_occlusion"  at = 11 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 12  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 13  access = kept }
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 14  access = kept }
     read  camera_buffer                 { at = 0 }
     read  light_buffer                  { at = 1 }
     read  simulation_environment_buffer { at = 2 }
+    read  light_lists_buffer            { at = 3 }
+    write lit_texture        { attach = color }
+    write sky_mirror_texture { attach = color }
+  }
+
+  # the solid things whose material's own shader says how a light is sent to the eye (a
+  # `light` function in its .surface file). the shading pass has no material and cannot
+  # ask it, so the geometry pass leaves such a thing dark and this pass draws it again,
+  # lit where it is drawn, at the depth the geometry pass wrote. not begun in a frame with
+  # none. without this pass such a thing takes the engine's light
+  pass own-light-pass {
+    type = render
+    shader = own_light_shader
+    run = draw_scene_own_light
+    clear = []
+    set OE_screen_occlusion_made 1.0
+    bind instance               { at = 0 }
+    bind material               { at = 2 }
+    bind camera                 { at = 3 }
+    bind light                  { at = 4 }
+    bind simulation_environment { at = 5 }
+    bind palette                { at = 6 }
+    bind visible                { at = 7 }
+    bind light_lists            { at = 1 }
+    read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 2 }
+    read  camera_buffer                 { at = 3 }
+    read  light_buffer                  { at = 4 }
+    read  simulation_environment_buffer { at = 5 }
+    read  palette_buffer                { at = 6 }
+    read  light_lists_buffer            { at = 1 }
+    read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
+    read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
+    read  environment_map    { as = "OE_env_cubemap"  at = 2 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
+    read  sky_cube           { as = "OE_sky_cube"     at = 4 }
+    read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 16  access = kept }
+    # past the units a surface's own pictures are at (18 to 21)
+    read  screen_occlusion   { as = "OE_screen_occlusion"   at = 22 }
+    write lit_texture        { attach = color }
+    write sky_mirror_texture { attach = color }
+    write scene_depth        { attach = depth }
+  }
+
+  # what each place on the screen mirrors of the lit picture, found by a march through the
+  # depth: how far a ray goes (the world's units), how much of it is taken (0 is none) and
+  # the roughness from which nothing is mirrored. where nothing is met the sky's mirror
+  # image stays; the roughness is said to both passes. without the two passes the shading
+  # writes shaded_texture itself
+  pass screen-reflection-pass {
+    type = render
+    shader = screen_reflection_shader
+    run = fullscreen_quad
+    set OE_screen_reflection_reach 40.0
+    set OE_screen_reflection_strength 1.0
+    set OE_screen_reflection_rough 0.6
+    read  depth_texture  { as = "OE_depth"   at = 0 }
+    read  normal_texture { as = "OE_normal"  at = 1 }
+    read  color_texture  { as = "OE_albedo"  at = 2 }
+    read  lit_texture    { as = "OE_lit"     at = 3 }
+    read  camera_buffer  { at = 0 }
+    write screen_reflection { attach = color }
+  }
+
+  pass screen-reflection-resolve-pass {
+    type = render
+    shader = screen_reflection_resolve_shader
+    run = fullscreen_quad
+    set OE_screen_reflection_rough 0.6
+    read  lit_texture        { as = "OE_lit"         at = 0 }
+    read  sky_mirror_texture { as = "OE_sky_mirror"  at = 1 }
+    read  screen_reflection  { as = "OE_reflection"  at = 2 }
+    read  color_texture      { as = "OE_albedo"      at = 3 }
+    read  normal_texture     { as = "OE_normal"      at = 4 }
+    read  depth_texture      { as = "OE_depth"       at = 5 }
+    read  camera_buffer      { at = 0 }
     write shaded_texture { attach = color }
   }
 
@@ -284,21 +706,41 @@ pipeline default-instancing {
     run = draw_scene_transparent_summed
     clear-color = [0.0, 0.0, 0.0, 0.0]
     clear = [color]
-    # the full per-draw ring set (vertex stage) plus the frame lighting buffers (fragment stage)
-    bind model                  { at = 0 }
-    bind bone                   { at = 1 }
+    # what the scene is drawn from (vertex stage) and what it is lit by (fragment stage)
+    bind instance               { at = 0 }
     bind material               { at = 2 }
     bind camera                 { at = 3 }
     bind light                  { at = 4 }
     bind simulation_environment { at = 5 }
     bind palette                { at = 6 }
+    bind visible                { at = 7 }
+    bind light_lists            { at = 1 }
+    read  instance_buffer               { at = 0 }
+    read  visible_buffer                { at = 7 }
+    read  material_buffer               { at = 2 }
     read  camera_buffer                 { at = 3 }
     read  light_buffer                  { at = 4 }
     read  simulation_environment_buffer { at = 5 }
     read  palette_buffer                { at = 6 }
+    read  light_lists_buffer            { at = 1 }
     read  ambient_shadow_map { as = "OE_shadow_map"   at = 0 }
     read  voxel_texture      { as = "OE_voxel_tex"    at = 1 }
     read  environment_map    { as = "OE_env_cubemap"  at = 2 }
+    read  light_shadow_map   { as = "OE_light_shadow_map"  at = 3 }
+    read  sky_cube           { as = "OE_sky_cube"     at = 4 }
+    read  sky_round_cube     { as = "OE_sky_round_cube"  at = 5 }
+    read  probe_cubes        { as = "OE_probe_cubes"        at = 6  access = kept }
+    read  probe_round_cubes  { as = "OE_probe_round_cubes"  at = 7  access = kept }
+    # past the units a material's maps are at (8 to 12) and those the engine keeps (13 to
+    # 15, 17): two kinds of sampler at one unit and no draw of the pass is made
+    read  grid_cubes         { as = "OE_grid_cubes"         at = 16  access = kept }
+    # what is behind a see-through surface, for one whose shader bends or colours it
+    # (`s.bend`, `s.through`, `at.depth_behind`): the solid scene's lit picture and its
+    # depth. past the units a surface's own pictures are at (18 to 21). without the three
+    # lines such a surface is drawn with nothing bent
+    set OE_scene_behind_made 1.0
+    read  shaded_texture     { as = "OE_scene_behind"        at = 22 }
+    read  depth_texture      { as = "OE_scene_behind_depth"  at = 23 }
     write transparent_color_texture { attach = color }
     write transparent_cover_texture { attach = color }
     write scene_depth               { attach = depth }
@@ -314,11 +756,125 @@ pipeline default-instancing {
     write composited_texture { attach = color }
   }
 
-  # anti-aliasing and post-processing passes
+  # a reflection probe (the Reflection Probe component). while one is being drawn the
+  # engine draws a view a frame from its place, one for each face of a cube, and these
+  # passes run in those views alone: the first takes the face from the lit picture, and
+  # after the sixth the others make the probe's light by the sums the sky's is made by,
+  # into its cube of the eight. the shading reads the cubes as kept: what was made when a
+  # probe was last drawn, so these passes are not put before it
+  pass probe-capture-pass {
+    type = compute
+    shader = probe_capture_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [16, 16, 1]
+    bind camera { at = 0 }
+    read  camera_buffer      { at = 0 }
+    read  composited_texture { as = "OE_probe_picture"  at = 1  access = sample }
+    read  normal_texture     { as = "OE_probe_normal"   at = 2  access = sample }
+    write probe_capture      { as = "OE_probe_capture_out"  at = 0  mip = 0 }
+  }
+
+  pass probe-cube-pass-0 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [16, 16, 6]
+    set OE_probe_cube_rough 0.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 0 }
+  }
+
+  pass probe-cube-pass-1 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [8, 8, 6]
+    set OE_probe_cube_rough 0.2
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 1 }
+  }
+
+  pass probe-cube-pass-2 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [4, 4, 6]
+    set OE_probe_cube_rough 0.4
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 2 }
+  }
+
+  pass probe-cube-pass-3 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 0.6
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 3 }
+  }
+
+  pass probe-cube-pass-4 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_probe_cube_rough 0.8
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 4 }
+  }
+
+  pass probe-cube-pass-5 {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [1, 1, 6]
+    set OE_probe_cube_rough 1.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_cubes   { as = "OE_probe_cubes_out"  at = 0  mip = 5 }
+  }
+
+  pass probe-round-cube-pass {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 2.0
+    read  probe_capture     { as = "OE_probe_capture"  at = 1  access = sample }
+    write probe_round_cubes { as = "OE_probe_cubes_out"  at = 0 }
+  }
+
+  # a probe of the scene's grid (the Probe Grid component) is drawn as a reflection probe
+  # is, two faces a frame, and its faces taken by the same pass. after the sixth this
+  # makes its light from all round into its cube of the grid's, and the passes above,
+  # which make a reflection probe's mirror image, do not run
+  pass grid-round-cube-pass {
+    type = compute
+    shader = probe_light_shader
+    run = compute_dispatch
+    with barrier all
+    with groups [2, 2, 6]
+    set OE_probe_cube_rough 2.0
+    read  probe_capture { as = "OE_probe_capture"  at = 1  access = sample }
+    write grid_cubes    { as = "OE_probe_cubes_out"  at = 0 }
+  }
+
+  # anti-aliasing: a scene's Post Effects says which (Anti-Aliasing), and one with none has
+  # SMAA. SMAA's first two passes are not begun in a view drawn with another, the
+  # temporal one's two only in the one view that has its kept picture, and the last pass
+  # draws the picture that is shown whichever it is
   pass smaa-edges {
     type = render
     shader = smaa_edges_shader
-    run = fullscreen_quad
+    run = smaa_edges
     read  tonemapped_texture { as = "OE_color"  at = 0 }
     write smaa_edge_texture  { attach = color }
   }
@@ -326,7 +882,7 @@ pipeline default-instancing {
   pass smaa-weights {
     type = render
     shader = smaa_weights_shader
-    run = fullscreen_quad
+    run = smaa_weights
     read  smaa_edge_texture   { as = "OE_edges"   at = 0 }
     read  smaa_area_texture   { as = "OE_area"    at = 1 }
     read  smaa_search_texture { as = "OE_search"  at = 2 }
@@ -339,7 +895,31 @@ pipeline default-instancing {
     run = fullscreen_quad
     read  tonemapped_texture  { as = "OE_color"    at = 0 }
     read  smaa_weight_texture { as = "OE_weights"  at = 1 }
+    read  temporal_texture    { as = "OE_temporal"  at = 2 }
     write smaa_texture        { attach = color }
+  }
+
+  # the temporal anti-aliasing: this frame's finished picture, drawn shifted by a part of
+  # a pixel, mixed into the picture kept of the frames before, which is found again
+  # where each pixel was by how far it moved. then that picture kept
+  pass temporal-pass {
+    type = render
+    shader = temporal_shader
+    run = temporal_resolve
+    read  tonemapped_texture { as = "OE_color"  at = 0 }
+    read  history_texture    { as = "OE_kept"   at = 1  access = kept }
+    read  velocity_texture   { as = "OE_moved"  at = 2 }
+    read  depth_texture      { as = "OE_depth"  at = 3 }
+    read  camera_buffer      { at = 0 }
+    write temporal_texture { attach = color }
+  }
+
+  pass temporal-keep-pass {
+    type = render
+    shader = temporal_keep_shader
+    run = temporal_keep
+    read  temporal_texture { as = "OE_temporal"  at = 0 }
+    write history_texture  { attach = color }
   }
 
   # the game's UI, over the finished picture: after the tone curve and the anti-aliasing,
@@ -355,6 +935,82 @@ pipeline default-instancing {
     write scene_depth  { attach = depth }
   }
 
+  # a camera's depth of field (its Defocus Angle and Focus Distance): what is nearer or
+  # farther than it is focused, spread. not begun for a camera with no defocus angle,
+  # which the Scene view's is, or in a probe's view
+  pass focus-pass {
+    type = render
+    shader = depth_of_field_shader
+    run = depth_of_field
+    read  composited_texture { as = "OE_lit"    at = 0 }
+    read  depth_texture      { as = "OE_depth"  at = 1 }
+    read  velocity_texture   { as = "OE_drawn"  at = 2 }
+    read  camera_buffer      { at = 0 }
+    write focused_texture { attach = color }
+  }
+
+  # motion blur (a Post Effects' Motion Blur): the fastest movement about each place, then
+  # the lit picture spread along it, the depth of field already in it. neither is begun
+  # with no motion blur, in a view that is not the game's own picture, or in a probe's
+  pass motion-tiles-pass {
+    type = render
+    shader = motion_tiles_shader
+    run = motion_tiles
+    read  velocity_texture { as = "OE_moved"  at = 0 }
+    read  camera_buffer    { at = 0 }
+    write velocity_tiles { attach = color }
+  }
+
+  pass motion-blur-pass {
+    type = render
+    shader = motion_blur_shader
+    run = motion_blur
+    read  composited_texture { as = "OE_lit"      at = 0 }
+    read  focused_texture    { as = "OE_focused"  at = 1 }
+    read  velocity_texture   { as = "OE_moved"    at = 2 }
+    read  velocity_tiles     { as = "OE_tiles"    at = 3 }
+    read  depth_texture      { as = "OE_depth"    at = 4 }
+    read  camera_buffer      { at = 0 }
+    write moved_texture { attach = color }
+  }
+
+  # an exposure taken from the picture: how bright a view's lit picture is, and the
+  # view's own exposure moved toward what that asks for. not begun unless a scene's Post
+  # Effects asks (Auto Exposure), or in a probe's view. it reads what it kept the frame
+  # before and writes it again
+  pass exposure-pass {
+    type = compute
+    shader = auto_exposure_shader
+    run = auto_exposure
+    with barrier all
+    with groups [1, 1, 1]
+    read  composited_texture { as = "OE_lit"           at = 1  access = sample }
+    read  exposure_texture   { as = "OE_exposure_was"  at = 2  access = kept }
+    write exposure_texture   { as = "OE_exposure_out"  at = 0 }
+  }
+
+  # bloom: the bright part of the lit picture, then its smaller levels. neither is begun
+  # in a scene whose Post Effects has no bloom, or with no Post Effects, or in a probe's view
+  pass bloom-source-pass {
+    type = render
+    shader = bloom_source_shader
+    run = bloom_source
+    read  composited_texture { as = "OE_lit"      at = 0 }
+    read  focused_texture    { as = "OE_focused"  at = 1 }
+    read  moved_texture      { as = "OE_moved"    at = 2 }
+    write bloom_texture { attach = color }
+  }
+
+  pass bloom-chain-pass {
+    type = compute
+    shader = bloom_down_shader
+    run = bloom_chain
+    with groups [8, 8, 1]
+    write bloom_texture { as = "OE_smaller"  at = 1 }
+  }
+
+  # the lit picture finished: bloom, exposure, the tone curve, grading and the vignette.
+  # the exposure here is a scene's with no Post Effects; one with it is drawn with its own
   pass tonemap-pass {
     type = render
     shader = tonemap_pass_shader
@@ -362,6 +1018,10 @@ pipeline default-instancing {
     set OE_exposure 0.6
     set OE_gamma 2.2
     read  composited_texture { as = "OE_texture"  at = 0 }
+    read  bloom_texture      { as = "OE_bloom_texture"  at = 1 }
+    read  focused_texture    { as = "OE_focused_texture"  at = 2 }
+    read  exposure_texture   { as = "OE_exposure_texture"  at = 3 }
+    read  moved_texture      { as = "OE_moved_texture"  at = 4 }
     write tonemapped_texture { attach = color }
   }
 
@@ -369,4 +1029,5 @@ pipeline default-instancing {
   voxel-clear-pass |> voxelize-pass
   shading-pass |> world-canvas-pass |> grid-pass |> scene-overlay-pass |> transparent-pass |> transparent-composite-pass
   smaa-blend |> ui-pass
+  bloom-source-pass |> bloom-chain-pass |> tonemap-pass
 }

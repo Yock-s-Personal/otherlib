@@ -134,6 +134,34 @@ namespace other {
     EXPECT_EQ(rig.handler->holds_on(before), 2u);
   }
 
+  TEST_F(asset_hold_tests, a_hold_that_is_no_scripts_outlives_the_play_it_was_taken_in) {
+    asset_rig rig;
+    const filepath walk = rig.clip("walk");
+
+    /// as a model holds its textures: the model is loaded while the scene plays, and stays
+    rig.handler->begin_play_holds();
+    const natural_t held = rig.handler->hold_asset(walk, asset::ANIMATION, nullptr, /*by_script=*/false);
+    ASSERT_NE(held, 0u);
+    EXPECT_EQ(rig.handler->hold_asset(walk, asset::ANIMATION), held);
+    EXPECT_EQ(rig.handler->hold_asset(walk, asset::ANIMATION), held);
+    ASSERT_TRUE(rig.loaded(held));
+
+    /// one the script lets go itself is not the other's, and the stop takes the script's last
+    EXPECT_TRUE(rig.handler->release_hold(held));
+    EXPECT_EQ(rig.handler->drop_play_holds().size(), 1u);
+    EXPECT_EQ(rig.handler->holds_on(held), 1u);
+    EXPECT_TRUE(rig.handler->drop_play_holds().empty());
+    rig.step();
+    EXPECT_TRUE(rig.handler->asset_loaded(held));
+    /// a script has none of its own left to let go
+    EXPECT_FALSE(rig.handler->release_hold(held));
+
+    /// it goes when what took it lets it go, and that is let go once
+    EXPECT_TRUE(rig.handler->release_hold(held, /*by_script=*/false));
+    EXPECT_FALSE(rig.handler->release_hold(held, /*by_script=*/false));
+    ASSERT_TRUE(rig.unloaded(held));
+  }
+
   TEST_F(asset_hold_tests, an_asset_loaded_before_it_was_held_is_left_loaded) {
     asset_rig rig;
     const filepath walk = rig.clip("walk");

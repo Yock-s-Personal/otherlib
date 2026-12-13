@@ -33,8 +33,40 @@ vec3 oe_sky_color(vec3 dir, float spread) {
   return mix(ground, sky, smoothstep(-edge, edge, up));
 }
 
-/// the sky as the background shows it: its colour, and the sun's disk with its glare
+/// the sky's picture, where a scene's sky has one: the whole sky laid flat, its top row
+/// straight up and its middle over -z, where a camera looks to begin with. x is 1 when there is one, y how far it is turned about up in radians, z how
+/// strong it is drawn, w the level of it whose texels are a pixel's size
+uniform sampler2D OE_sky_map;
+uniform vec4 OE_sky_picture;
+
+/// where a direction is in a picture of the whole sky: x across from 0 to 1, y down from
+/// straight up. turn is how far the picture is turned about up, in radians
+vec2 oe_sky_place(vec3 dir, float turn) {
+  vec3 d = normalize(dir);
+  /// straight up and down have no way round
+  float about = abs(d.x) + abs(d.z) > 1e-6 ? atan(d.z, d.x) : 0.0;
+  return vec2(fract((about + turn) / 6.28318530718 + 0.75), acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359);
+}
+
+/// the picture at a place of it, as it is before it is dimmed. level is how coarse it is
+/// read: 0 is the picture, each one more twice as coarse
+vec3 oe_sky_picture_at(vec2 place, float level) {
+  /// its top and bottom rows are not blended with each other
+  float edge = min(0.5 * exp2(level) / float(textureSize(OE_sky_map, 0).y), 0.5);
+  place.y = clamp(place.y, edge, 1.0 - edge);
+  return textureLod(OE_sky_map, place, level).rgb;
+}
+
+vec3 oe_sky_picture(vec3 dir) {
+  return oe_sky_picture_at(oe_sky_place(dir, OE_sky_picture.y), OE_sky_picture.w) * OE_sky_picture.z;
+}
+
+/// the sky as the background shows it: its picture, or its colour and the sun's disk with
+/// its glare. a picture has its own sun in it
 vec3 oe_sky_radiance(vec3 dir) {
+  if (OE_sky_picture.x > 0.5) {
+    return oe_sky_picture(dir);
+  }
   // sun_direction.w = angular radius in radians
   float cd = dot(normalize(dir), normalize(sun_direction.xyz));
   float radius = max(sun_direction.w, 1e-3);

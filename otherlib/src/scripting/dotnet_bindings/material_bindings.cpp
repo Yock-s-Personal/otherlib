@@ -208,6 +208,57 @@ namespace other {
       return true;
     }
 
+    nbool32 native_material_set_surface(natural_t material, const char* path) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_material_set_surface");
+      const struct material* found = loaded(material);
+      if (found == nullptr) {
+        return false;
+      }
+      const std::string_view asked = text_of(path);
+      struct material changed = *found;
+      changed.surface_path = std::string{ asked };
+      changed.surface_hash = 0;
+      if (!asked.empty()) {
+        const asset_path file = find_asset_path(asked);
+        if (!file.found()) {
+          CORE_LOG_ERROR("A material was not given a surface shader: the path '{}' {}.", asked, file.problem.empty() ? std::string{ "leads nowhere" } : file.problem);
+          return false;
+        }
+        /// why a file is no surface shader is said where it is read
+        changed.surface_hash = subsystem<renderer_backend>::get()->load_surface_shader(file.resolved);
+        if (changed.surface_hash == 0) {
+          return false;
+        }
+      }
+      subsystem<renderer_backend>::get()->update_material(material, std::move(changed));
+      return true;
+    }
+
+    const char* native_material_get_surface(natural_t material) {
+      const struct material* found = loaded(material);
+      return returned_string(found != nullptr ? std::string_view{ found->surface_path } : std::string_view{});
+    }
+
+    int32_t native_material_surface_param_count(natural_t material) {
+      const struct material* found = loaded(material);
+      const surface_shader* own = found != nullptr ? subsystem<renderer_backend>::get()->get_surface_shader(found->surface_hash) : nullptr;
+      return own != nullptr ? static_cast<int32_t>(own->params.size()) : 0;
+    }
+
+    const char* native_material_surface_param_at(natural_t material, int32_t index, int32_t* out_kind, float* out_default) {
+      const struct material* found = loaded(material);
+      const surface_shader* own = found != nullptr ? subsystem<renderer_backend>::get()->get_surface_shader(found->surface_hash) : nullptr;
+      if (own == nullptr || index < 0 || static_cast<size_t>(index) >= own->params.size()) {
+        *out_kind = 0;
+        return returned_string({});
+      }
+      const surface_param& param = own->params[index];
+      *out_kind = param.picture ? -1 : static_cast<int32_t>(param.starting.value_kind);
+      material_value_floats(param.starting, out_default);
+      return returned_string(param.name);
+    }
+
     const char* native_material_get_texture(natural_t material, const char* slot) {
       const struct material* found = loaded(material);
       if (found == nullptr) {
@@ -243,6 +294,10 @@ namespace other {
       }
       /// a material's file names its textures from its own folder, and a script from anywhere
       struct material written = *found;
+      if (const asset_path own = find_asset_path(written.surface_path); !written.surface_path.empty() && own.found()) {
+        const filepath from_file = own.resolved.lexically_relative(file.parent_path());
+        written.surface_path = (from_file.empty() ? own.resolved : from_file).generic_string();
+      }
       for (auto& [slot, given] : written.texture_paths) {
         if (const asset_path texture = find_asset_path(given); texture.found()) {
           const filepath from_file = texture.resolved.lexically_relative(file.parent_path());

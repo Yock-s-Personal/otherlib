@@ -26,6 +26,8 @@ namespace Other
     Prefab,
     /// the states an object's animation can be in, and what moves it between them
     AnimationGraph,
+    /// what the editor writes a surface shader's text from. nothing loads one
+    SurfaceGraph,
     /// a folder, or a file of no kind the engine knows
     Other,
   }

@@ -36,6 +36,9 @@ namespace Other.Editor
 
     private string message = "";
     private float message_left;
+    /// the surface shader's path while it is typed, which is not yet the copy's
+    private string surface_typed = "";
+    private bool surface_typing;
     /// the texts of the rows, made when the copy changes and not each frame
     private ulong labelled;
     private bool labels_made;
@@ -139,6 +142,7 @@ namespace Other.Editor
       UIWidgets.SameLine();
       if (UIWidgets.BeginChild("material-values", 0f, height, ChildFlags.Borders))
       {
+        DrawSurface();
         DrawRows();
         DrawSlots();
       }
@@ -257,6 +261,53 @@ namespace Other.Editor
       UIWidgets.TextDisabled("Drag on it to turn it.");
     }
 
+    /// the material's own shader: its file's path typed, or the file dragged here from
+    ///  the asset browser
+    private void DrawSurface()
+    {
+      UIWidgets.SeparatorText("Surface Shader");
+      if (!surface_typing)
+      {
+        surface_typed = MaterialEdit.Surface;
+      }
+      UIWidgets.SetNextItemWidth(-40f);
+      UIWidgets.InputTextWithHint("###material-surface", "none: a .surface file's path from this file", ref surface_typed, 260);
+      surface_typing = UIWidgets.IsItemActive();
+      if (UIWidgets.IsItemDeactivatedAfterEdit())
+      {
+        Say(MaterialEdit.SetSurface(surface_typed.Trim().Replace('\\', '/')));
+      }
+      if (Widgets.AssetDropTarget() is string dropped)
+      {
+        if (dropped.EndsWith(".surface", StringComparison.OrdinalIgnoreCase))
+        {
+          Say(MaterialEdit.SetSurface(FromTheFile(dropped)));
+        }
+        else
+        {
+          Say("A surface shader is a .surface file.");
+        }
+      }
+      if (MaterialEdit.Surface.Length > 0)
+      {
+        UIWidgets.SameLine();
+        if (UIWidgets.SmallButton("x###material-surface-clear"))
+        {
+          Say(MaterialEdit.SetSurface(""));
+        }
+      }
+
+      /// the shader's own numbers are under it, before what every material has
+      IReadOnlyList<MaterialRow> rows = MaterialEdit.Rows;
+      for (int i = 0; i < rows.Count && i < row_labels.Count; i++)
+      {
+        if (!rows[i].InLayout && rows[i].InSurface)
+        {
+          DrawRow(rows[i], row_labels[i], unset_labels[i]);
+        }
+      }
+    }
+
     private void DrawRows()
     {
       UIWidgets.SeparatorText("Parameters");
@@ -267,7 +318,7 @@ namespace Other.Editor
         MaterialRow row = rows[i];
         if (!row.InLayout)
         {
-          others = true;
+          others |= !row.InSurface;
           continue;
         }
         DrawRow(row, row_labels[i], unset_labels[i]);
@@ -281,7 +332,7 @@ namespace Other.Editor
       UIWidgets.SeparatorText("Not the pipeline's");
       for (int i = 0; i < rows.Count && i < row_labels.Count; i++)
       {
-        if (!rows[i].InLayout)
+        if (!rows[i].InLayout && !rows[i].InSurface)
         {
           DrawRow(rows[i], row_labels[i], unset_labels[i]);
         }
@@ -329,7 +380,27 @@ namespace Other.Editor
         case MaterialValueKind.Int:
         {
           int whole = (int)value.X;
-          changed = UIWidgets.DragInt(label, ref whole);
+          /// the one whole number that is one of a few words
+          if (row.Name == "alpha_mode")
+          {
+            string[] modes = Enum.GetNames<AlphaMode>();
+            if (UIWidgets.BeginCombo(label, whole >= 0 && whole < modes.Length ? modes[whole] : whole.ToString()))
+            {
+              for (int mode = 0; mode < modes.Length; mode++)
+              {
+                if (UIWidgets.Selectable(modes[mode], mode == whole))
+                {
+                  whole = mode;
+                  changed = true;
+                }
+              }
+              UIWidgets.EndCombo();
+            }
+          }
+          else
+          {
+            changed = UIWidgets.DragInt(label, ref whole);
+          }
           value = new Vec4(whole, 0f, 0f, 0f);
           break;
         }
@@ -367,7 +438,7 @@ namespace Other.Editor
       }
 
       /// a value the material does not say is the pipeline's: it can be said, and unsaid
-      if (row.IsSet && row.InLayout)
+      if (row.IsSet && (row.InLayout || row.InSurface))
       {
         UIWidgets.SameLine();
         if (UIWidgets.SmallButton(unset_label))
@@ -376,13 +447,13 @@ namespace Other.Editor
         }
         if (UIWidgets.IsItemHovered())
         {
-          UIWidgets.SetTooltip("Leave it to the pipeline");
+          UIWidgets.SetTooltip(row.InSurface ? "Leave it to the shader's file" : "Leave it to the pipeline");
         }
       }
       else if (!row.IsSet)
       {
         UIWidgets.SameLine();
-        UIWidgets.TextDisabled("the pipeline's");
+        UIWidgets.TextDisabled(row.InSurface ? "the shader's" : "the pipeline's");
       }
     }
 
@@ -413,7 +484,7 @@ namespace Other.Editor
         }
         if (UIWidgets.IsItemHovered())
         {
-          UIWidgets.SetTooltip(slot.InLayout ? "Drag a texture here from the Assets window" : "The pipeline's materials have no such slot: it is kept, and not drawn");
+          UIWidgets.SetTooltip(slot.InLayout ? "Drag a texture here from the Assets window" : slot.InSurface ? "A picture of the surface shader's own: drag a texture here from the Assets window" : "The pipeline's materials have no such slot: it is kept, and not drawn");
         }
         if (slot.Path.Length > 0)
         {

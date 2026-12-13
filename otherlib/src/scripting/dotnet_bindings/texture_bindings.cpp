@@ -19,6 +19,7 @@
 #include "scripting/dotnet_bindings/driver_bindings.hpp"
 #include "scripting/main_thread_only.hpp"
 #include "scripting/script_assets.hpp"
+#include "scripting/script_pictures.hpp"
 
 namespace other {
   namespace bindings {
@@ -107,6 +108,10 @@ namespace other {
 
       /// why an image was not read is said where it is read
       read_image() = texture_importer::load_texture_data(found.resolved);
+      if (read_image().valid() && read_image().pixels.empty()) {
+        CORE_LOG_ERROR("No image was read for a texture: '{}' is a picture of floats, and a script is given the bytes of one", asked);
+        read_image() = {};
+      }
       if (!read_image().valid()) {
         read_image() = {};
         return false;
@@ -135,6 +140,53 @@ namespace other {
       }
       assets->unload_asset(asset_id);
       return true;
+    }
+
+    nbool32 native_texture_read_back(natural_t asset_id, nbool32 depth) {
+      ASSERT_MAIN_THREAD();
+      if (assets_that_draw() == nullptr) {
+        CORE_LOG_WARN("Rendering is not enabled, no texture is read back");
+        return false;
+      }
+      if (!script_pictures::read_back(asset_id, depth != 0)) {
+        CORE_LOG_ERROR("Asset {} is no texture a script made: nothing is read back.", asset_id);
+        return false;
+      }
+      return true;
+    }
+
+    int32_t native_texture_take_read_back(natural_t asset_id, uint8_t* out_pixels, int32_t byte_count, float* out_depth, int32_t depth_count) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_texture_take_read_back");
+      if (out_pixels == nullptr || byte_count <= 0 || depth_count < 0 || (out_depth == nullptr && depth_count > 0)) {
+        return 2;
+      }
+      const std::span<float> depth = out_depth != nullptr ? std::span<float>{ out_depth, static_cast<size_t>(depth_count) } : std::span<float>{};
+      switch (script_pictures::take_read(asset_id, std::span<uint8_t>{ out_pixels, static_cast<size_t>(byte_count) }, depth)) {
+        case script_pictures::read_state::WAITING: return 0;
+        case script_pictures::read_state::CAME: return 1;
+        default: return 2;
+      }
+    }
+
+    nbool32 native_screen_capture(const char* path) {
+      ASSERT_MAIN_THREAD();
+      PROFILE_SECTION("bindings::native_screen_capture");
+      if (assets_that_draw() == nullptr) {
+        CORE_LOG_WARN("Rendering is not enabled, the game's picture is not written to '{}'", text_of(path));
+        return false;
+      }
+      const std::string why = script_pictures::capture(text_of(path));
+      if (!why.empty()) {
+        CORE_LOG_ERROR("The game's picture is not written: {}", why);
+        return false;
+      }
+      return true;
+    }
+
+    int32_t native_screen_capturing() {
+      ASSERT_MAIN_THREAD();
+      return static_cast<int32_t>(script_pictures::capturing());
     }
 
   }  // namespace bindings

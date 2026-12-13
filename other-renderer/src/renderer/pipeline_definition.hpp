@@ -16,6 +16,7 @@
 #include "renderer/render_pass.hpp"
 #include "renderer/resource_tag.hpp"
 #include "renderer/util/validation_result.hpp"
+#include "renderer/view_culling.hpp"
 
 namespace other {
 
@@ -38,7 +39,12 @@ namespace other {
 
   struct pipeline_texture_definition {
     std::string name;
+    /// the window's size times the render scale, or the window's size itself when unscaled
     bool use_window_size = true;
+    bool unscaled = false;
+    /// a texture of the window's size may be that size divided by a whole number, for what
+    ///  can be made from fewer pixels: a pass that writes it draws at its size
+    uint32_t divide = 1;
     glm::ivec2 fixed_size = { 1080, 720 };
     uint32_t depth = 0;  // For 3D textures, store the depth separately
     texture::tex_type type = texture::tex_type::TEXTURE_2D;
@@ -109,16 +115,18 @@ namespace other {
 
     // for passes that need to run multiple times per frame, i.e cascaded shadow maps
     uint32_t iterations_per_frame = 1;
-    // for passes that use the "draw_scene" executor, used to provision per-draw-call resources
-    opt<uint32_t> expected_max_draws;
 
     framebuffer::clear_mask_bit clear_flags = framebuffer::ALL_BITS;
     bool override_fb_clear = false;
   };
 
+  /// what a pipeline's file says as its 'version'. 2: a draw's instances are one list for the
+  ///  frame (instance_buffer, material_buffer) and no longer blocks filled for each draw
+  constexpr uint32_t kPipelineFormatVersion = 2;
+
   struct pipeline_definition {
     std::string name = "unnamed";
-    uint32_t version = 1;
+    uint32_t version = kPipelineFormatVersion;
 
     std::string display_texture_name;
 
@@ -137,6 +145,33 @@ namespace other {
     // source file of pipeline, empty if built in code
     filepath source_path;
   };
+
+  /// what a pass's draws are tested against. NOTHING for a pass that does not bind the
+  ///  frame's visible list: it draws every instance, as a file written before the list
+  ///  does. by_executor: what the pass's executor draws for, when it is no shadow map's
+  cull_against pass_cull_volume(const pipeline_definition& pipeline, const pipeline_pass_definition& pass, cull_against by_executor = cull_against::VIEW);
+
+  /// true for the pass that draws the sun's shadow map: the one that writes the texture
+  ///  some pass reads as OE_shadow_map. it is run once a cascade (its iterations)
+  bool writes_sun_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
+  /// true for the pass that draws the lamps' shadow maps: the one that writes the texture
+  ///  some pass reads as OE_light_shadow_map. it is run once a lamp that has a map
+  bool writes_light_shadow_map(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
+  /// true for a pass that makes the sky's light: one that writes a texture some pass reads
+  ///  as OE_sky_cube or OE_sky_round_cube. it is run when the sky is another one, not each
+  ///  frame. a file with no such pass is lit by the sky's three colours summed
+  bool writes_sky_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  /// whether a pass writes the cube a reflection probe's six faces are taken into, and
+  ///  whether it writes the probes' light that the shading reads
+  bool writes_probe_capture(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  bool writes_probe_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+  /// whether it writes the light of the grid's probes
+  bool writes_grid_light(const pipeline_definition& pipeline, const pipeline_pass_definition& pass);
+
+  /// true when the pass reads a texture under the name
+  bool reads_texture_as(const pipeline_pass_definition& pass, const std::string_view read_as);
 
   executor_type executor_type_from_string(const std::string_view str);
   shader::compute_barrier_type compute_barrier_type_from_string(const std::string_view str);

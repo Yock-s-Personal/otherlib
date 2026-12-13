@@ -27,6 +27,9 @@ namespace other {
       TEXTURE_CUBE_FACE_NEGATIVE_Y,
       TEXTURE_CUBE_FACE_POSITIVE_Z,
       TEXTURE_CUBE_FACE_NEGATIVE_Z,
+      /// as many cubes as its depth, each with its own levels. after the faces: the
+      ///  numbers of the others are what they were
+      TEXTURE_CUBE_ARRAY,
 
       NUM_TEXTURE_TYPES
     };
@@ -124,6 +127,16 @@ namespace other {
       NUM_WRAP_MODES
     };
 
+    /// what its bytes stand for where a material's slot reads them: a colour is read as
+    ///  sRGB. BY_SLOT leaves it to the slot it is bound at
+    enum content : uint32_t {
+      BY_SLOT = 0,
+      COLOR,
+      DATA,
+
+      NUM_CONTENTS
+    };
+
     texture() = default;
     texture(resource_handle handle)
         : resource(handle) {}
@@ -138,6 +151,8 @@ namespace other {
                                   const std::tuple<wrap, wrap, wrap>& wraps = { CLAMP_TO_EDGE, CLAMP_TO_EDGE, CLAMP_TO_EDGE }, uint32_t mip_levels = 1, bool generate_mips = false, uint32_t width = 0, uint32_t height = 0);
     // advanced, cube map texture creation, mip levels, and mip map generation options
     static resource_handle create3d(const std::string& name, format frmt = format::RGBA8, const glm::vec3& dimensions = glm::vec3(0));
+    /// cubes side by side in one texture, that passes write: no bytes are sent
+    static resource_handle create_cube_array(const std::string& name, format frmt, const std::pair<filter, filter>& filters, uint32_t mip_levels, uint32_t across, uint32_t cubes);
     // advanced 3D texture creation, mip levels, and mip map generation options
     static resource_handle create3d(const std::string& name, format frmt = format::RGBA8, const std::pair<filter, filter>& filters = { LINEAR, LINEAR },
                                     const std::tuple<wrap, wrap, wrap>& wraps = { CLAMP_TO_EDGE, CLAMP_TO_EDGE, CLAMP_TO_EDGE },
@@ -145,6 +160,9 @@ namespace other {
     static void destroy_texture(resource_handle handle);
 
     texture& bind(uint32_t slot = 0);
+    /// bound for a material's slot, which holds a colour or does not: only here is a
+    ///  texture read as sRGB, so the UI and the editor's own pictures are as they were
+    texture& bind_for_material(uint32_t slot, bool color_slot);
     texture& bind_image(uint32_t index, uint32_t level, bool layered, int32_t layer = 0, format frmt = format::RGBA32F, access_flags flags = access_flags::READ_WRITE);
 
     texture& set_type(tex_type type);
@@ -156,6 +174,10 @@ namespace other {
     texture& set_format(format frmt);
     texture& set_filter(filter min_filter, filter mag_filter = NEAREST);
     texture& set_wrap_mode(wrap wrap_s, wrap wrap_t = CLAMP_TO_EDGE, wrap wrap_r = CLAMP_TO_EDGE);
+    texture& set_content(content what);
+    /// how many samples are taken along a surface seen at a slant. 1 is none, and more
+    ///  than the card has is as many as it has
+    texture& set_anisotropy(float samples);
     texture& set_data(void* data, size_t size);
     /// writes a rectangle (x, y, width, height) of a finalized texture from the rectangle's own
     ///  pixels. false, and nothing written, when the rectangle is not inside the texture
@@ -178,6 +200,8 @@ namespace other {
     wrap get_wrap_s() const { return (wrap)wrap_s; }
     wrap get_wrap_t() const { return (wrap)wrap_t; }
     wrap get_wrap_r() const { return (wrap)wrap_r; }
+    content get_content() const { return (content)texture_content; }
+    float get_anisotropy() const { return anisotropy; }
 
     tex_type texture_type = tex_type::TEXTURE_2D;
 
@@ -196,6 +220,9 @@ namespace other {
     wrap wrap_s = wrap::CLAMP_TO_EDGE;
     wrap wrap_t = wrap::CLAMP_TO_EDGE;
     wrap wrap_r = wrap::CLAMP_TO_EDGE;
+
+    content texture_content = content::BY_SLOT;
+    float anisotropy = 1.f;
   };
 
 }  // namespace other

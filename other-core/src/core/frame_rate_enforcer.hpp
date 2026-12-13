@@ -14,8 +14,14 @@ namespace other {
   /// holds a loop to a number of frames a second, by sleeping what is left of each frame.
   ///  a rate of 0 or less holds nothing
   struct frame_rate_enforcer {
-    explicit frame_rate_enforcer(integer_t frames_a_second)
-        : frame_duration(frames_a_second > 0 ? static_cast<natural_t>(1000 / frames_a_second) : 0) {}
+    explicit frame_rate_enforcer(integer_t frames_a_second) {
+      set_rate(frames_a_second);
+    }
+
+    /// may be changed between any two frames
+    void set_rate(integer_t frames_a_second) {
+      frame_duration = frames_a_second > 0 ? static_cast<natural_t>(1000 / frames_a_second) : 0;
+    }
 
     void wait() {
       if (frame_duration == 0) {

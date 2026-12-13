@@ -64,6 +64,52 @@ namespace other {
 #endif
 
 namespace other {
+  namespace {
+
+    /// the version every shader and pipeline of the engine is written for
+    constexpr int32_t kOpenGLMajor = 4;
+    constexpr int32_t kOpenGLMinor = 6;
+
+    struct offered_opengl {
+      std::string version;
+      std::string card;
+    };
+
+    /// what the driver has where it will not give the version asked for: a context with
+    ///  no version named is whatever it has. empty where it has none at all
+    offered_opengl ask_what_is_offered(SDL_Window* window) {
+      SDL_GL_ResetAttributes();
+      SDL_GLContext any = SDL_GL_CreateContext(window);
+      if (any == nullptr) {
+        return {};
+      }
+      offered_opengl offered;
+      gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress));
+      if (glGetString != nullptr) {
+        const GLubyte* version = glGetString(GL_VERSION);
+        const GLubyte* card = glGetString(GL_RENDERER);
+        offered.version = version != nullptr ? reinterpret_cast<const char*>(version) : "";
+        offered.card = card != nullptr ? reinterpret_cast<const char*>(card) : "";
+      }
+      SDL_GL_DestroyContext(any);
+      return offered;
+    }
+
+    /// for whoever runs the program, who can do something about a driver and nothing about a context
+    std::string too_old_message(const offered_opengl& offered) {
+      const std::string has = offered.version.empty() ? std::string{ "no OpenGL at all" } : std::format("OpenGL {}", offered.version);
+      const std::string card = offered.card.empty() ? std::string{ "not named by its driver" } : offered.card;
+      return std::format(
+        "This program draws with OpenGL {}.{}, and the graphics driver of this machine offers {}.\n\n"
+        "Graphics card: {}\n\n"
+        "What can be done:\n"
+        " - Install the newest driver from the maker of the graphics card (NVIDIA, AMD or Intel).\n"
+        " - On a machine with two graphics cards, give this program the stronger one in the Graphics settings of Windows.\n\n"
+        "A card whose newest driver has no OpenGL {}.{} cannot run this program.",
+        kOpenGLMajor, kOpenGLMinor, has, card, kOpenGLMajor, kOpenGLMinor);
+    }
+
+  }  // namespace
 
   opengl_api::~opengl_api() {}
 
@@ -76,31 +122,40 @@ namespace other {
     SDL_Window* window = native_window();
 
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, kOpenGLMajor);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, kOpenGLMinor);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_ACCELERATED_VISUAL, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
-    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
     // SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 1);
 
     SDL_GLContext gpu_context = SDL_GL_CreateContext(window);
     if (gpu_context == nullptr) {
-      CORE_LOG_ERROR("Failed to create OpenGL context: {}", SDL_GetError());
+      CORE_LOG_ERROR("Failed to create an OpenGL {}.{} context: {}", kOpenGLMajor, kOpenGLMinor, SDL_GetError());
+      fail_start(too_old_message(ask_what_is_offered(window)));
       return;
     }
 
     /// the swap interval belongs to the context that is current, so it is set once there is
-    ///  one: set before, it did nothing, and every frame waited for the display. the
-    ///  driver's own loop is what holds the frame rate
-    if (!SDL_GL_SetSwapInterval(0)) {
-      CORE_LOG_WARN("The swap interval could not be set, so frames wait for the display: {}", SDL_GetError());
-    }
+    ///  one: set before, it did nothing, and every frame waited for the display. off until
+    ///  the backend says what the config asks for
+    set_vsync(vsync_mode::OFF);
 
     if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
       CORE_LOG_ERROR("Failed to initialize GLAD: {}", SDL_GetError());
+      fail_start(too_old_message({}));
+      return;
+    }
+
+    /// a driver may answer a request for a version with an older one
+    int32_t major = 0;
+    int32_t minor = 0;
+    glGetIntegerv(GL_MAJOR_VERSION, &major);
+    glGetIntegerv(GL_MINOR_VERSION, &minor);
+    if (major < kOpenGLMajor || (major == kOpenGLMajor && minor < kOpenGLMinor)) {
+      const GLubyte* card = glGetString(GL_RENDERER);
+      fail_start(too_old_message({ .version = std::format("{}.{}", major, minor), .card = card != nullptr ? reinterpret_cast<const char*>(card) : "" }));
       return;
     }
 
@@ -111,26 +166,41 @@ namespace other {
     glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
     glDebugMessageCallback(gl_debug_message_callback, nullptr);
     glDebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DEBUG_SEVERITY_NOTIFICATION, 0, nullptr, GL_FALSE);
+    /// one driver's remark, made at the frame's end for every texture read asked
+    ///  (begin_texture_read), that the transfer keeps its place among the drawing: it is
+    ///  what is asked for, and said once a read it would bury what else a log says
+    const GLuint kept_in_step = 0x20052;
+    glDebugMessageControl(GL_DEBUG_SOURCE_API, GL_DEBUG_TYPE_PERFORMANCE, GL_DONT_CARE, 1, &kept_in_step, GL_FALSE);
 #endif
 
     std::string gl_version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     std::string gl_renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    int32_t buffers = 0;
-    int32_t samples = 0;
-    glGetIntegerv(GL_SAMPLE_BUFFERS, &buffers);
-    glGetIntegerv(GL_SAMPLES, &samples);
 
     CORE_LOG_DEBUG("OpenGL Version: {}", gl_version);
     CORE_LOG_DEBUG("OpenGL Renderer: {}", gl_renderer);
-    CORE_LOG_DEBUG(" - Buffers: {}", buffers);
-    CORE_LOG_DEBUG(" - Samples: {}", samples);
     set_gpu_context(gpu_context);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
+    /// a cube is filtered across its faces' edges: without this each face ends at its own
+    ///  texels and the edges show as lines in what mirrors it
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
     SDL_GL_MakeCurrent(window_mgr->get_main_window(), gl_ctx(get_gpu_context()));
     PROFILE_GPU_CONTEXT();
+  }
+
+  vsync_mode opengl_api::on_set_vsync(const vsync_mode wanted) {
+    /// -1 is a refresh waited for unless the frame is late, which not every driver has
+    if (wanted == vsync_mode::ADAPTIVE && SDL_GL_SetSwapInterval(-1)) {
+      return vsync_mode::ADAPTIVE;
+    }
+    const vsync_mode plain = wanted == vsync_mode::OFF ? vsync_mode::OFF : vsync_mode::ON;
+    if (!SDL_GL_SetSwapInterval(plain == vsync_mode::ON ? 1 : 0)) {
+      CORE_LOG_WARN("Whether a frame waits for the display could not be set to '{}', and stays '{}': {}", vsync_mode_word(wanted), vsync_mode_word(vsync()), SDL_GetError());
+      return vsync();
+    }
+    return plain;
   }
 
   void opengl_api::on_shutdown(scope<window_manager>& window_mgr) {
@@ -165,6 +235,23 @@ namespace other {
       glDeleteTextures(1, &scaled_scratch_texture);
       scaled_scratch_texture = 0;
       scaled_scratch_size = { 0, 0, 0 };
+    }
+    while (!texture_reads.empty()) {
+      drop_texture_read(texture_reads.begin()->first);
+    }
+    for (size_t kind = 0; kind < read_scratch_textures.size(); ++kind) {
+      if (read_scratch_textures[kind] != 0) {
+        glDeleteTextures(1, &read_scratch_textures[kind]);
+        read_scratch_textures[kind] = 0;
+        read_scratch_sizes[kind] = { 0, 0 };
+        read_scratch_formats[kind] = 0;
+      }
+    }
+    if (depth_read_framebuffer != 0) {
+      glDeleteFramebuffers(1, &depth_read_framebuffer);
+      glDeleteFramebuffers(1, &depth_draw_framebuffer);
+      depth_read_framebuffer = 0;
+      depth_draw_framebuffer = 0;
     }
 
     SDL_GLContext ctx = gl_ctx(get_gpu_context());
@@ -353,11 +440,22 @@ namespace other {
     glLineWidth(call.line_thickness);
     glPolygonMode(GL_FRONT_AND_BACK, get_gl_render_polygon_mode(render_state));
 
-    glBindVertexArray(gpu_mesh_handle->second);
-    glDrawElementsInstancedBaseVertexBaseInstance(get_gl_prim_type(draw_mode), call.index_count, GL_UNSIGNED_INT, (void*)(call.index_offset * sizeof(uint32_t)), call.instance_count, call.vertex_offset, 0);
-    glBindVertexArray(0);
+    /// a model's parts are ranges of one vertex array: binding it again for each of them
+    ///  cost the GPU about a microsecond a draw
+    if (drawn_vertex_array != gpu_mesh_handle->second) {
+      glBindVertexArray(gpu_mesh_handle->second);
+      drawn_vertex_array = gpu_mesh_handle->second;
+    }
+    glDrawElementsInstancedBaseVertexBaseInstance(get_gl_prim_type(draw_mode), call.index_count, GL_UNSIGNED_INT, (void*)(call.index_offset * sizeof(uint32_t)), call.instance_count, call.vertex_offset, call.base_instance);
 
     CHECKGL();
+  }
+
+  void opengl_api::end_draw_calls() {
+    if (drawn_vertex_array != 0) {
+      glBindVertexArray(0);
+      drawn_vertex_array = 0;
+    }
   }
 
   void opengl_api::set_viewport(int32_t x, int32_t y, int32_t width, int32_t height) {
@@ -407,6 +505,17 @@ namespace other {
     } else {
       glDisable(GL_BLEND);
     }
+    CHECKGL();
+  }
+
+  void opengl_api::set_face_culling(bool cull_back_faces, bool clockwise_front) {
+    if (cull_back_faces) {
+      glEnable(GL_CULL_FACE);
+      glCullFace(GL_BACK);
+    } else {
+      glDisable(GL_CULL_FACE);
+    }
+    glFrontFace(clockwise_front ? GL_CW : GL_CCW);
     CHECKGL();
   }
 
@@ -531,13 +640,19 @@ namespace other {
     CHECKGL();
 
     int success;
-    char info_log[512];
-    memset(info_log, 0, sizeof(info_log));
-
     glGetShaderiv(shader_src_id, GL_COMPILE_STATUS, &success);
     if (!success) {
-      glGetShaderInfoLog(shader_src_id, 512, nullptr, info_log);
-      CORE_LOG_ERROR("Failed to compile OpenGL shader source : {} ({})", info_log, glGetError());
+      int32_t length = 0;
+      glGetShaderiv(shader_src_id, GL_INFO_LOG_LENGTH, &length);
+      std::string said(static_cast<size_t>(std::max(length, 1)), '\0');
+      glGetShaderInfoLog(shader_src_id, static_cast<GLsizei>(said.size()), nullptr, said.data());
+      if (const shader* made = get_resource_as<shader>(handle); made != nullptr) {
+        made->report("did not compile", said.c_str());
+      } else {
+        CORE_LOG_ERROR("Failed to compile OpenGL shader source : {}", said.c_str());
+      }
+      /// its linking fails for this, and says the same again: it is not said twice
+      unbuilt_shaders.insert(handle.id);
     }
     CHECKGL();
 
@@ -588,17 +703,25 @@ namespace other {
     char info_log[512];
     memset(info_log, 0, sizeof(info_log));
     glGetProgramiv(shader_id, GL_LINK_STATUS, &success);
+    const bool stage_failed = unbuilt_shaders.contains(handle.id);
 
-    if (!success) {
-      glGetProgramInfoLog(shader_id, sizeof(info_log), nullptr, info_log);
-      CORE_LOG_ERROR("Failed to link OpenGL shader program: {} ({})", info_log, glGetError());
-      memset(info_log, 0, sizeof(info_log));
+    if (!success && !stage_failed) {
+      int32_t length = 0;
+      glGetProgramiv(shader_id, GL_INFO_LOG_LENGTH, &length);
+      std::string said(static_cast<size_t>(std::max(length, 1)), '\0');
+      glGetProgramInfoLog(shader_id, static_cast<GLsizei>(said.size()), nullptr, said.data());
+      if (const shader* made = get_resource_as<shader>(handle); made != nullptr) {
+        made->report("did not link", said.c_str());
+      } else {
+        CORE_LOG_ERROR("Failed to link OpenGL shader program: {}", said.c_str());
+      }
+      unbuilt_shaders.insert(handle.id);
     }
     CHECKGL();
 
     glValidateProgram(shader_id);
     glGetProgramiv(shader_id, GL_VALIDATE_STATUS, &success);
-    if (!success) {
+    if (!success && !unbuilt_shaders.contains(handle.id)) {
       glGetProgramInfoLog(shader_id, sizeof(info_log), nullptr, info_log);
       CORE_LOG_ERROR("OpenGL shader program validation failed: {} ({})", info_log, glGetError());
       memset(info_log, 0, sizeof(info_log));
@@ -650,7 +773,7 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::bind_texture_resource(const resource_handle& handle, uint32_t index) {
+  void opengl_api::bind_texture_resource(const resource_handle& handle, uint32_t index, bool as_srgb) {
     PROFILE_SECTION("opengl_api::bind_texture_resource");
     auto itr = gpu_resources.find(handle.id);
     if (itr == gpu_resources.end()) {
@@ -668,6 +791,9 @@ namespace other {
         glActiveTexture(GL_TEXTURE0 + index);
         glBindTexture(GL_TEXTURE_CUBE_MAP, texture_id);
       } else {
+        if (as_srgb) {
+          texture_id = srgb_view_of(handle.id, texture_id, texture_itr->second);
+        }
         glActiveTexture(GL_TEXTURE0 + index);
         glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), texture_id);
       }
@@ -723,6 +849,7 @@ namespace other {
       glTexParameteri(get_gl_texture_type(texture_itr->second.get_type()), GL_TEXTURE_MAG_FILTER, get_gl_texture_filter(mag_filter));
       glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), 0);  // Unbind the texture
     }
+    drop_srgb_view(handle.id);
     CHECKGL();
   }
 
@@ -754,7 +881,72 @@ namespace other {
       glTexParameteri(get_gl_texture_type(texture_itr->second.get_type()), GL_TEXTURE_WRAP_R, get_gl_texture_wrap_mode(wrap_r));
       glBindTexture(get_gl_texture_type(texture_itr->second.get_type()), 0);  // Unbind the texture
     }
+    drop_srgb_view(handle.id);
     CHECKGL();
+  }
+
+  void opengl_api::set_texture_anisotropy(const resource_handle& handle, float samples) {
+    PROFILE_SECTION("opengl_api::set_texture_anisotropy");
+    const auto itr = gpu_resources.find(handle.id);
+    const auto texture_itr = texture_resources.find(handle.id);
+    if (itr == gpu_resources.end() || texture_itr == texture_resources.end()) {
+      CORE_LOG_ERROR("Texture resource with ID {} not found. Can't set anisotropy", handle.id);
+      return;
+    }
+
+    GLfloat most = 1.f;
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &most);
+    const int32_t gl_type = get_gl_texture_type(texture_itr->second.get_type());
+    glBindTexture(gl_type, itr->second);
+    glTexParameterf(gl_type, GL_TEXTURE_MAX_ANISOTROPY, std::clamp(samples, 1.f, std::max(most, 1.f)));
+    glBindTexture(gl_type, 0);
+    drop_srgb_view(handle.id);
+    CHECKGL();
+  }
+
+  uint32_t opengl_api::srgb_view_of(natural_t id, uint32_t texture_id, const texture& text) {
+    if (const auto held = srgb_views.find(id); held != srgb_views.end()) {
+      return held->second != 0 ? held->second : texture_id;
+    }
+
+    /// a view is of storage that cannot change, and only these bytes have an sRGB reading
+    GLint fixed = GL_FALSE;
+    GLint levels = 0;
+    if (text.get_type() == texture::tex_type::TEXTURE_2D && text.get_format() == texture::format::RGBA8) {
+      glGetTextureParameteriv(texture_id, GL_TEXTURE_IMMUTABLE_FORMAT, &fixed);
+      glGetTextureParameteriv(texture_id, GL_TEXTURE_IMMUTABLE_LEVELS, &levels);
+    }
+    if (fixed == GL_FALSE || levels <= 0) {
+      srgb_views[id] = 0;
+      return texture_id;
+    }
+
+    uint32_t view = 0;
+    glGenTextures(1, &view);
+    glTextureView(view, GL_TEXTURE_2D, texture_id, GL_SRGB8_ALPHA8, 0, static_cast<GLuint>(levels), 0, 1);
+    for (const GLenum name : { GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER, GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T }) {
+      GLint value = 0;
+      glGetTextureParameteriv(texture_id, name, &value);
+      glTextureParameteri(view, name, value);
+    }
+    GLfloat samples = 1.f;
+    glGetTextureParameterfv(texture_id, GL_TEXTURE_MAX_ANISOTROPY, &samples);
+    glTextureParameterf(view, GL_TEXTURE_MAX_ANISOTROPY, samples);
+    CHECKGL();
+
+    srgb_views[id] = view;
+    return view;
+  }
+
+  void opengl_api::drop_srgb_view(natural_t id) {
+    const auto held = srgb_views.find(id);
+    if (held == srgb_views.end()) {
+      return;
+    }
+    if (held->second != 0) {
+      glDeleteTextures(1, &held->second);
+    }
+    srgb_views.erase(held);
   }
 
   void opengl_api::upload_texture(const resource_handle& handle, texture::tex_type type, texture::format format, uint32_t mip_levels, bool generate_mipmaps, const glm::ivec2& img_size, uint32_t depth, void* data, size_t data_size) {
@@ -765,6 +957,7 @@ namespace other {
       CORE_LOG_ERROR("GPU resource for texture ID {} not found. Can't upload texture", handle.id);
       return;
     }
+    drop_srgb_view(handle.id);
 
     const uint32_t levels = generate_mipmaps ? std::max(mip_levels, full_mip_chain_count(img_size, type, depth)) : mip_levels;
     const int32_t gl_type = get_gl_texture_type(type);
@@ -834,6 +1027,18 @@ namespace other {
             glTexSubImage3D(gl_type, 0, 0, 0, 0, img_size.x, img_size.y, depth, gl_cformat, gl_ctype, data);
           }
           break;
+        /// a cube that passes write: its six faces and their levels, and no bytes sent
+        case GL_TEXTURE_CUBE_MAP:
+          if (has_storage == GL_FALSE) {
+            glTexStorage2D(gl_type, levels, gl_iformat, img_size.x, img_size.y);
+          }
+          break;
+        /// cubes side by side, six faces each
+        case GL_TEXTURE_CUBE_MAP_ARRAY:
+          if (has_storage == GL_FALSE) {
+            glTexStorage3D(gl_type, levels, gl_iformat, img_size.x, img_size.y, static_cast<GLsizei>(std::max(depth, 1u) * 6));
+          }
+          break;
         default:
           CORE_LOG_ERROR("Unsupported texture type for OpenGL texture: {}", gl_type);
           glBindTexture(gl_type, 0);
@@ -871,6 +1076,17 @@ namespace other {
     }
 
     glBindTexture(GL_TEXTURE_2D, 0);
+    CHECKGL();
+  }
+
+  void opengl_api::make_texture_mips(const resource_handle& handle) {
+    PROFILE_SECTION("opengl_api::make_texture_mips");
+    auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Texture resource with ID {} not found. Can't make its smaller levels", handle.id);
+      return;
+    }
+    glGenerateTextureMipmap(itr->second);
     CHECKGL();
   }
 
@@ -995,6 +1211,187 @@ namespace other {
     CHECKGL();
   }
 
+  void opengl_api::copy_texture_into(const resource_handle& src, const resource_handle& dest, const glm::ivec4& dest_rect) {
+    PROFILE_SECTION("opengl_api::copy_texture_into");
+    PROFILE_GPU_SECTION("opengl_api::copy_texture_into");
+    const auto src_itr = gpu_resources.find(src.id);
+    const auto dest_itr = gpu_resources.find(dest.id);
+    const auto src_texture = texture_resources.find(src.id);
+    if (src_itr == gpu_resources.end() || dest_itr == gpu_resources.end() || src_texture == texture_resources.end()) {
+      CORE_LOG_ERROR("A texture of a copy into a rectangle ({} to {}) was not found. Nothing is copied.", src.id, dest.id);
+      return;
+    }
+    const glm::ivec2 from = src_texture->second.get_size();
+    if (from.x <= 0 || from.y <= 0 || dest_rect.z <= 0 || dest_rect.w <= 0) {
+      return;
+    }
+
+    if (scaled_read_framebuffer == 0) {
+      glCreateFramebuffers(1, &scaled_read_framebuffer);
+      glCreateFramebuffers(1, &scaled_draw_framebuffer);
+    }
+    /// as copy_texture_scaled: to a much smaller rectangle it is halved, each pixel the
+    ///  mean of four, from the nearest size that is the rectangle's doubled
+    int32_t halvings = 0;
+    while (halvings < 3 && (dest_rect.z << (halvings + 1)) <= from.x && (dest_rect.w << (halvings + 1)) <= from.y) {
+      ++halvings;
+    }
+
+    debug_group_begin("Copy Into Rectangle");
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, src_itr->second, 0);
+    if (halvings == 0) {
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, from.x, from.y, dest_rect.x, dest_rect.y, dest_rect.x + dest_rect.z, dest_rect.y + dest_rect.w,
+                             GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    } else {
+      const glm::ivec3 wanted = { dest_rect.z << halvings, dest_rect.w << halvings, halvings + 1 };
+      if (scaled_scratch_texture == 0 || scaled_scratch_size != wanted) {
+        if (scaled_scratch_texture != 0) {
+          glDeleteTextures(1, &scaled_scratch_texture);
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &scaled_scratch_texture);
+        glTextureStorage2D(scaled_scratch_texture, wanted.z, GL_RGBA8, wanted.x, wanted.y);
+        scaled_scratch_size = wanted;
+      }
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, from.x, from.y, 0, 0, wanted.x, wanted.y, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+      glGenerateTextureMipmap(scaled_scratch_texture);
+      /// from the level that is the rectangle's size, whatever the two textures' formats
+      glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, scaled_scratch_texture, halvings);
+      glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, dest_itr->second, 0);
+      glBlitNamedFramebuffer(scaled_read_framebuffer, scaled_draw_framebuffer, 0, 0, dest_rect.z, dest_rect.w, dest_rect.x, dest_rect.y, dest_rect.x + dest_rect.z,
+                             dest_rect.y + dest_rect.w, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
+    /// neither texture is kept hold of: either may be gone before the next copy
+    glNamedFramebufferTexture(scaled_read_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
+    glNamedFramebufferTexture(scaled_draw_framebuffer, GL_COLOR_ATTACHMENT0, 0, 0);
+    debug_group_end();
+    CHECKGL();
+  }
+
+  void opengl_api::clear_texture(const resource_handle& handle, const glm::vec4& color) {
+    PROFILE_SECTION("opengl_api::clear_texture");
+    const auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      return;
+    }
+    glClearTexImage(itr->second, 0, GL_RGBA, GL_FLOAT, &color.x);
+    CHECKGL();
+  }
+
+  uint64_t opengl_api::begin_texture_read(const resource_handle& src, const glm::ivec2& size, const texture_read_as as, const bool flip_rows) {
+    PROFILE_SECTION("opengl_api::begin_texture_read");
+    PROFILE_GPU_SECTION("opengl_api::begin_texture_read");
+    const auto src_itr = gpu_resources.find(src.id);
+    const auto src_texture = texture_resources.find(src.id);
+    if (src_itr == gpu_resources.end() || src_texture == texture_resources.end() || size.x <= 0 || size.y <= 0) {
+      return 0;
+    }
+    const glm::ivec2 from = src_texture->second.get_size();
+    if (from.x <= 0 || from.y <= 0) {
+      return 0;
+    }
+    const bool floats = as == texture_read_as::FLOATS;
+    GLint depth_bits = 0;
+    GLint stencil_bits = 0;
+    GLint kept_as = 0;
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_DEPTH_SIZE, &depth_bits);
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_STENCIL_SIZE, &stencil_bits);
+    glGetTextureLevelParameteriv(src_itr->second, 0, GL_TEXTURE_INTERNAL_FORMAT, &kept_as);
+    const bool of_depth = depth_bits > 0;
+    /// a depth is one number a pixel, and one kept beside a stencil is not brought back
+    if ((of_depth && !floats) || stencil_bits > 0) {
+      return 0;
+    }
+    uint32_t read_from = src_itr->second;
+
+    debug_group_begin("Read Texture");
+    /// at another size or the other way up, it is brought to a texture of the read's own
+    ///  first, and a depth always is. how far a pixel is, is its nearest pixel's: never
+    ///  the mean of two
+    if (of_depth || flip_rows || from != size) {
+      const size_t kind = of_depth ? 2 : floats ? 1 :
+                                                  0;
+      const GLenum scratch_as = of_depth ? static_cast<GLenum>(kept_as) : floats ? GL_R32F :
+                                                                                   GL_RGBA8;
+      if (read_scratch_textures[kind] == 0 || read_scratch_sizes[kind] != size || read_scratch_formats[kind] != scratch_as) {
+        if (read_scratch_textures[kind] != 0) {
+          glDeleteTextures(1, &read_scratch_textures[kind]);
+        }
+        glCreateTextures(GL_TEXTURE_2D, 1, &read_scratch_textures[kind]);
+        glTextureStorage2D(read_scratch_textures[kind], 1, scratch_as, size.x, size.y);
+        read_scratch_sizes[kind] = size;
+        read_scratch_formats[kind] = scratch_as;
+      }
+      if (scaled_read_framebuffer == 0) {
+        glCreateFramebuffers(1, &scaled_read_framebuffer);
+        glCreateFramebuffers(1, &scaled_draw_framebuffer);
+      }
+      if (depth_read_framebuffer == 0) {
+        /// a depth is copied only to one kept the same way, between framebuffers of depth alone
+        glCreateFramebuffers(1, &depth_read_framebuffer);
+        glCreateFramebuffers(1, &depth_draw_framebuffer);
+        for (const uint32_t of_depth_alone : { depth_read_framebuffer, depth_draw_framebuffer }) {
+          glNamedFramebufferDrawBuffer(of_depth_alone, GL_NONE);
+          glNamedFramebufferReadBuffer(of_depth_alone, GL_NONE);
+        }
+      }
+      const uint32_t read_framebuffer = of_depth ? depth_read_framebuffer : scaled_read_framebuffer;
+      const uint32_t draw_framebuffer = of_depth ? depth_draw_framebuffer : scaled_draw_framebuffer;
+      const GLenum attached = of_depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+      glNamedFramebufferTexture(read_framebuffer, attached, src_itr->second, 0);
+      glNamedFramebufferTexture(draw_framebuffer, attached, read_scratch_textures[kind], 0);
+      glBlitNamedFramebuffer(read_framebuffer, draw_framebuffer, 0, flip_rows ? from.y : 0, from.x, flip_rows ? 0 : from.y, 0, 0, size.x, size.y,
+                             of_depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT, floats ? GL_NEAREST : GL_LINEAR);
+      read_from = read_scratch_textures[kind];
+    }
+
+    /// asked into a buffer of the GPU's: nothing waits here for the pixels
+    texture_read asked{ .bytes = static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * 4 };
+    glCreateBuffers(1, &asked.buffer);
+    glNamedBufferData(asked.buffer, static_cast<GLsizeiptr>(asked.bytes), nullptr, GL_STREAM_READ);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, asked.buffer);
+    glGetTextureImage(read_from, 0, of_depth ? GL_DEPTH_COMPONENT : floats ? GL_RED :
+                                                                             GL_RGBA,
+                      floats ? GL_FLOAT : GL_UNSIGNED_BYTE, static_cast<GLsizei>(asked.bytes), nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    asked.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    CHECKGL();
+    debug_group_end();
+
+    texture_reads[++last_texture_read] = asked;
+    return last_texture_read;
+  }
+
+  texture_read_state opengl_api::take_texture_read(const uint64_t read, const std::span<uint8_t> into) {
+    PROFILE_SECTION("opengl_api::take_texture_read");
+    const auto itr = texture_reads.find(read);
+    if (itr == texture_reads.end()) {
+      return texture_read_state::GONE;
+    }
+    /// asked, not waited for: the frame that asked has been given to the GPU since
+    const GLenum passed = glClientWaitSync(static_cast<GLsync>(itr->second.fence), 0, 0);
+    if (passed == GL_TIMEOUT_EXPIRED) {
+      return texture_read_state::WAITING;
+    }
+    const bool came = passed != GL_WAIT_FAILED && into.size() == itr->second.bytes;
+    if (came) {
+      glGetNamedBufferSubData(itr->second.buffer, 0, static_cast<GLsizeiptr>(itr->second.bytes), into.data());
+    }
+    drop_texture_read(read);
+    return came ? texture_read_state::CAME : texture_read_state::GONE;
+  }
+
+  void opengl_api::drop_texture_read(const uint64_t read) {
+    const auto itr = texture_reads.find(read);
+    if (itr == texture_reads.end()) {
+      return;
+    }
+    glDeleteSync(static_cast<GLsync>(itr->second.fence));
+    glDeleteBuffers(1, &itr->second.buffer);
+    texture_reads.erase(itr);
+  }
+
   void opengl_api::present_texture(const resource_handle& handle) {
     PROFILE_SECTION("opengl_api::present_texture");
     PROFILE_GPU_SECTION("opengl_api::present_texture");
@@ -1065,11 +1462,6 @@ namespace other {
     CHECKGL();
   }
 
-  void opengl_api::set_shader_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) {
-    PROFILE_SECTION("opengl_api::set_shader_block_binding");
-    ensure_block_binding(shader_handle, name, binding_point, buffer_type);
-  }
-
   ostd::vector<std::string> opengl_api::shader_block_names(const resource_handle& shader_handle) {
     PROFILE_SECTION("opengl_api::shader_block_names");
     ostd::vector<std::string> names;
@@ -1094,6 +1486,13 @@ namespace other {
   }
 
   void opengl_api::ensure_block_binding(const resource_handle& shader_handle, const std::string_view name, uint32_t binding_point, gpu_buffer::buf_type buffer_type) {
+    if (const auto followed = followed_shaders.find(shader_handle.id); followed != followed_shaders.end()) {
+      /// the two kinds of buffer may have a block of one name each
+      followed_block& block = followed->second.blocks[FNV(name) ^ (static_cast<natural_t>(buffer_type) + 1)];
+      if (block.changed == 0 || block.binding_point != binding_point) {
+        block = followed_block{ .name = std::string{ name }, .binding_point = binding_point, .buffer_type = buffer_type, .changed = ++followed->second.changes };
+      }
+    }
     auto key = block_binding_key{ shader_handle.id, FNV(name), buffer_type };
     auto cached = shader_block_bindings.find(key);
     if (cached != shader_block_bindings.end() && (cached->second.block_index == GL_INVALID_INDEX || cached->second.binding_point == binding_point)) {
@@ -1254,6 +1653,24 @@ namespace other {
     } else {
       glDrawArrays(get_gl_prim_type(prim_type), 0, vertex_count);
     }
+    CHECKGL();
+
+    glBindVertexArray(0);
+    CHECKGL();
+  }
+
+  void opengl_api::draw_mesh_part(const resource_handle& handle, mesh::primitive_type prim_type, size_t first_index, size_t index_count, size_t base_vertex) {
+    PROFILE_SECTION("opengl_api::draw_mesh_part");
+    PROFILE_GPU_SECTION("opengl_api::draw_mesh_part");
+    auto itr = gpu_resources.find(handle.id);
+    if (itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Mesh resource with ID {} not found.", handle.id);
+      return;
+    }
+
+    glBindVertexArray(itr->second);
+    glDrawElementsBaseVertex(get_gl_prim_type(prim_type), static_cast<GLsizei>(index_count), GL_UNSIGNED_INT,
+                             reinterpret_cast<const void*>(first_index * sizeof(uint32_t)), static_cast<GLint>(base_vertex));
     CHECKGL();
 
     glBindVertexArray(0);
@@ -1478,7 +1895,85 @@ namespace other {
     CHECKGL();
   }
 
+  bool opengl_api::shader_built(const resource_handle& handle) {
+    return !unbuilt_shaders.contains(handle.id);
+  }
+
+  void opengl_api::follow_shader(const resource_handle& shader) {
+    followed_shaders.try_emplace(shader.id);
+  }
+
+  void opengl_api::keep_followed(const resource_handle& shader, const std::string_view name, followed_value::kind as, int64_t whole, std::span<const float> numbers) {
+    if (followed_shaders.empty()) {
+      return;
+    }
+    const auto followed = followed_shaders.find(shader.id);
+    if (followed == followed_shaders.end()) {
+      return;
+    }
+    followed_value given{ .as = as, .whole = whole };
+    std::ranges::copy(numbers, given.numbers.begin());
+    const auto [kept, added] = followed->second.values.try_emplace(FNV(name));
+    if (!added && kept->second.as == given.as && kept->second.whole == given.whole && kept->second.numbers == given.numbers) {
+      return;
+    }
+    given.name = added ? std::string{ name } : std::move(kept->second.name);
+    given.changed = ++followed->second.changes;
+    kept->second = std::move(given);
+  }
+
+  void opengl_api::use_shader_twin(const resource_handle& followed_handle, const resource_handle& twin) {
+    PROFILE_SECTION("opengl_api::use_shader_twin");
+    const auto gpu_itr = gpu_resources.find(twin.id);
+    if (gpu_itr == gpu_resources.end()) {
+      CORE_LOG_ERROR("Shader resource with ID {} not found.", twin.id);
+      return;
+    }
+    glUseProgram(gpu_itr->second);
+    CHECKGL();
+
+    const auto followed_itr = followed_shaders.find(followed_handle.id);
+    if (followed_itr == followed_shaders.end()) {
+      return;
+    }
+    followed_shader& followed = followed_itr->second;
+    uint64_t& given = followed.given[twin.id];
+    if (given == followed.changes) {
+      return;
+    }
+    for (const auto& [hash, value] : followed.values) {
+      if (value.changed <= given) {
+        continue;
+      }
+      if (value.as == followed_value::kind::WHOLE) {
+        set_integer_uniform(twin, value.name, value.whole);
+        continue;
+      }
+      const uint32_t location = get_shader_uniform_location(twin, value.name);
+      if (location == static_cast<uint32_t>(-1)) {
+        continue;
+      }
+      switch (value.as) {
+        case followed_value::kind::FLOAT: glUniform1f(location, value.numbers[0]); break;
+        case followed_value::kind::VEC2: glUniform2fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::VEC3: glUniform3fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::VEC4: glUniform4fv(location, 1, value.numbers.data()); break;
+        case followed_value::kind::MAT4: glUniformMatrix4fv(location, 1, GL_FALSE, value.numbers.data()); break;
+        case followed_value::kind::MAT4_TRANSPOSED: glUniformMatrix4fv(location, 1, GL_TRUE, value.numbers.data()); break;
+        default: break;
+      }
+    }
+    for (const auto& [hash, block] : followed.blocks) {
+      if (block.changed > given) {
+        ensure_block_binding(twin, block.name, block.binding_point, block.buffer_type);
+      }
+    }
+    given = followed.changes;
+    CHECKGL();
+  }
+
   void opengl_api::set_integer_uniform(const resource_handle& shader, const std::string_view name, int64_t value) {
+    keep_followed(shader, name, followed_value::kind::WHOLE, value, {});
     const kept_uniform found = find_shader_uniform(shader, name);
     if (found.location == -1) {
       return;
@@ -1538,6 +2033,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, real_t value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::FLOAT, 0, std::span<const float>{ &value, 1 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1550,6 +2046,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec2& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC2, 0, std::span<const float>{ glm::value_ptr(value), 2 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1562,6 +2059,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec3& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC3, 0, std::span<const float>{ glm::value_ptr(value), 3 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1574,6 +2072,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::vec4& value) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, followed_value::kind::VEC4, 0, std::span<const float>{ glm::value_ptr(value), 4 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1586,6 +2085,7 @@ namespace other {
 
   void opengl_api::set_shader_uniform(const resource_handle& shader, const std::string_view name, const glm::mat4& value, bool transpose) {
     PROFILE_SECTION("opengl_api::set_shader_uniform");
+    keep_followed(shader, name, transpose ? followed_value::kind::MAT4_TRANSPOSED : followed_value::kind::MAT4, 0, std::span<const float>{ glm::value_ptr(value), 16 });
 
     uint32_t shader_id = get_shader_uniform_location(shader, name);
     if (shader_id == -1) {
@@ -1594,20 +2094,6 @@ namespace other {
 
     glUniformMatrix4fv(shader_id, 1, transpose ? GL_TRUE : GL_FALSE, glm::value_ptr(value));
     CHECKGL();
-  }
-
-  uint32_t opengl_api::uniform_buffer_offset_alignment() const {
-    GLint alignment = 0;
-    glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
-    CHECKGL();
-    return static_cast<uint32_t>(alignment);
-  }
-
-  uint32_t opengl_api::storage_buffer_offset_alignment() const {
-    GLint alignment = 0;
-    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
-    CHECKGL();
-    return static_cast<uint32_t>(alignment);
   }
 
   int32_t opengl_api::get_gpu_api_window_flags() const {
@@ -1852,6 +2338,7 @@ namespace other {
 
   void opengl_api::destroy_texture_resource(const resource_handle& handle) {
     PROFILE_SECTION("opengl_api::destroy_texture_resource");
+    drop_srgb_view(handle.id);
 
     auto itr = texture_resources.find(handle.id);
     if (itr == texture_resources.end()) {
@@ -1973,6 +2460,11 @@ namespace other {
     }
 
     std::erase_if(shader_uniforms, [&](const auto& entry) { return entry.first.resource_id == handle.id; });
+    followed_shaders.erase(handle.id);
+    unbuilt_shaders.erase(handle.id);
+    for (auto& [id, followed] : followed_shaders) {
+      followed.given.erase(handle.id);
+    }
     std::erase_if(shader_block_bindings, [&](const auto& entry) { return entry.first.shader_id == handle.id; });
 
     resource_types.erase(handle.id);
@@ -2063,6 +2555,12 @@ namespace other {
       case texture::tex_type::TEXTURE_3D:
         return GL_TEXTURE_3D;
 
+      case texture::tex_type::TEXTURE_CUBE:
+        return GL_TEXTURE_CUBE_MAP;
+
+      case texture::tex_type::TEXTURE_CUBE_ARRAY:
+        return GL_TEXTURE_CUBE_MAP_ARRAY;
+
       case texture::tex_type::TEXTURE_CUBE_FACE_POSITIVE_X:
         return GL_TEXTURE_CUBE_MAP_POSITIVE_X;
 
@@ -2093,6 +2591,7 @@ namespace other {
       case texture::format::RG8: return GL_RG8;
 
       case texture::format::R16F: return GL_R16F;
+      case texture::format::R32F: return GL_R32F;
       case texture::format::RG16F: return GL_RG16F;
       case texture::format::RGBA16F: return GL_RGBA16F;
       case texture::format::RGBA32U:
@@ -2115,6 +2614,7 @@ namespace other {
       case texture::format::RGB8: return GL_RGB;
       case texture::format::DEPTHF: return GL_DEPTH_COMPONENT;
       case texture::format::R16F: return GL_RED;
+      case texture::format::R32F: return GL_RED;
       case texture::format::RG16F: return GL_RG;
       case texture::format::RGBA16F:
       case texture::format::RGBA32F:
@@ -2131,6 +2631,7 @@ namespace other {
   int32_t opengl_api::get_gl_texture_format_type(texture::format format) const {
     switch (format) {
       case texture::format::R16F:
+      case texture::format::R32F:
       case texture::format::RG16F:
       case texture::format::RGBA16F:
       case texture::format::RGBA32F:

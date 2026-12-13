@@ -26,5 +26,15 @@ namespace Other
     /// how large the sun is drawn: degrees from its middle to its edge
     [NativeField("sun_size")]
     public float SunSize { get => GetF32(); set => SetF32(value); }
+    /// a picture of the whole sky laid flat, from a texture a script holds; null for none.
+    ///  with one the background is the picture
+    [NativeField("texture_asset_id")]
+    public AssetHold? TextureAsset { set => SetAsset(value); }
+    /// how far the picture is turned about the upward axis, in degrees
+    [NativeField("rotation")]
+    public float Rotation { get => GetF32(); set => SetF32(value); }
+    /// how strong the picture is drawn
+    [NativeField("intensity")]
+    public float Intensity { get => GetF32(); set => SetF32(value); }
   }
 }

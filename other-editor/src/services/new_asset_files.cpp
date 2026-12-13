@@ -123,6 +123,45 @@ namespace other {
     return out;
   }
 
+  namespace {
+
+    /// both functions, each doing nothing, with what each is given said beside it
+    constexpr std::string_view kSurfaceShaderText = R"(// {0}: a material's own shader. a material names it in its file: surface = "{0}.surface"
+//
+// a 'uniform' line is a number or a picture of the shader's own. a material gives a
+// number with 'set name value' and a picture with 'map name "file"'; what it leaves
+// unsaid is what the line gives it here. OE_time is the seconds that have passed.
+uniform float strength = 1.0;
+
+// once a vertex, before the object's pose and its place. v.position and v.normal are in
+// the model's own space; v.uv; v.own is four numbers carried to surface as at.own.
+// oe_model_matrix() is where the object is
+void vertex(inout oe_vertex v) {{
+}}
+
+// once a pixel. at is the point: at.position and at.normal in the world, at.uv, at.tint
+// (the object's), at.own, at.front, at.tangent, at.eye (the way to the eye) and
+// at.depth_behind (how far behind a see-through surface the solid scene is). s is the
+// surface as the material makes it without this shader, to change: s.color, s.alpha,
+// s.normal (the world's), s.roughness, s.metalness, s.emission, s.occlusion, s.lit
+// (false: it takes no light), s.shadowed, and s.mirror (how much it mirrors what is
+// round it: a see-through surface's, and one's with a light function). a see-through
+// surface may bend what is behind it with s.bend and colour it with s.through
+void surface(in oe_point at, inout oe_surface s) {{
+  s.color *= strength;
+}}
+
+// how one light is sent to the eye, asked once for each lamp and for the sun. without
+// it the engine's own answer is used, which is oe_light_default(s, l). l.direction is
+// the way to the light and l.eye the way to the eye, l.color the light as it arrives,
+// l.reach how much of it the shadows let through (0 to 1), l.sun whether it is the sun
+// vec3 light(in oe_point at, in oe_surface s, in oe_light l) {{
+//   return oe_light_default(s, l);
+// }}
+)";
+
+  }  // namespace
+
   new_asset_text new_asset_file_text(const new_asset_file kind, const std::string_view name, const std::string_view default_pipeline) {
     switch (kind) {
       case new_asset_file::SCENE: return { .text = cli::starter_scene_text(name) };
@@ -132,6 +171,7 @@ namespace other {
       case new_asset_file::DECLARATIONS: return { .text = std::format("# {}: declarations of the command language\n", name) };
       case new_asset_file::INPUT_MAP: return declaration_text(name, input_map_text(name));
       case new_asset_file::RENDER_PIPELINE: return declaration_text(name, renamed_pipeline_text(default_pipeline, name));
+      case new_asset_file::SURFACE_SHADER: return { .text = std::format(kSurfaceShaderText, name) };
       default: return { .refusal = "That is not a kind of file the editor makes." };
     }
   }

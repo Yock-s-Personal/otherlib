@@ -126,10 +126,10 @@ namespace other {
     std::string get_project_author() const;
     std::string get_project_version() const;
     bool should_auto_play_scenes() const;
-    /// every scene of a project is kept loaded while it is open, as an editor wants. without
-    ///  it a project's loading follows its scene graph: the active scene and the scenes
-    ///  its edges lead to. [application] load-every-scene
-    bool loads_every_scene() const;
+    /// the driver edits the project it has open: while its scene is stopped only that
+    ///  scene is loaded, whatever its edges load in a game, and a project's plugins for an
+    ///  editor are loaded
+    virtual bool edits_projects() const { return false; }
 
     bool project_loaded() const;
 
@@ -143,6 +143,10 @@ namespace other {
     /// the frames' lengths added up since the loop began, and how many there were
     double elapsed_seconds() const { return elapsed; }
     uint64_t frame_number() const { return statistics.frame_count(); }
+    /// frames a second the loop is held to, 0 for none: what the config says
+    ///  (`[application] frame-rate-limit`, and `uncap-frame-rate` for none) until it is set
+    natural_t frame_rate_limit() const;
+    void set_frame_rate_limit(natural_t frames_a_second);
     renderer& get_renderer();
     asset* get_asset(natural_t asset_id);
 
@@ -361,6 +365,7 @@ namespace other {
     delta_time frame_delta_time;
     double last_frame_seconds = 0.0;
     double elapsed = 0.0;
+    opt<natural_t> frame_limit = std::nullopt;
 
     frame_statistics statistics;
     /// the scene whose fixed steps were last counted, and how many it had taken then

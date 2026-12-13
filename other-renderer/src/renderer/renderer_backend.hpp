@@ -12,6 +12,7 @@
 
 #include "gpu_resource/imgui_fwd.hpp"
 #include "gpu_resource/material.hpp"
+#include "gpu_resource/surface_shader.hpp"
 #include "model/animation_graph.hpp"
 #include "model/model.hpp"
 #include "model/model_source.hpp"
@@ -98,6 +99,20 @@ namespace other {
     const material* get_material(natural_t handle) const;
     void remove_material(natural_t handle);
 
+    /// a material's own shader, read from its file and kept under what is given back. 0
+    ///  for one that cannot be read, and the log says why. one read before is read again
+    ///  when its file has been written since: its revision goes up, and every pass
+    ///  builds it anew
+    natural_t load_surface_shader(const filepath& file);
+    /// the same from text, under a handle that need not be a file's
+    bool set_surface_shader(natural_t handle, const std::string_view text, const std::string_view name);
+    const surface_shader* get_surface_shader(natural_t handle) const;
+    /// the file of every surface shader that was read, added to @p into
+    void surface_shader_files(ostd::vector<filepath>& into) const;
+    /// true where @p file is a surface shader's: it is read again, and one that is no
+    ///  surface shader any more leaves the one before
+    bool reload_surface_shader(const filepath& file);
+
     /// standalone animation clips keyed by asset path hash, immutable after registration (playback
     ///  state lives with the player); same refresh contract as materials - embedded clips stay on model_source
     void add_animation(natural_t handle, animation_clip clip);
@@ -115,8 +130,11 @@ namespace other {
     const animation_graph* get_animation_graph(natural_t handle) const;
     void remove_animation_graph(natural_t handle);
 
+    /// CUBE stands in for a cube's sampler that a pass does not bind
     enum class fallback_texture : uint8_t { WHITE,
-                                            FLAT_NORMAL };
+                                            FLAT_NORMAL,
+                                            CUBE,
+                                            CUBE_ARRAY };
     /// 1x1 stand-ins for material texture slots with no loaded texture (samples white * params,
     ///  so zero shader variants); created lazily on first use, destroyed in unload_backend
     resource_handle get_fallback_texture(fallback_texture kind);
@@ -133,6 +151,9 @@ namespace other {
     filepath kept_fonts = {};
     ostd::map<natural_t, material> material_assets;
     ostd::map<natural_t, uint32_t> material_revisions;  //< high-water marks, survive remove_material
+    ostd::map<natural_t, surface_shader> surface_shaders;
+    ostd::map<natural_t, std::filesystem::file_time_type> surface_written;
+    uint32_t surface_revision = 0;
     ostd::map<natural_t, animation_clip> animation_assets;
     uint64_t animation_serial = 0;
     ostd::map<natural_t, animation_graph> animation_graphs;
@@ -141,6 +162,8 @@ namespace other {
 
     resource_handle fallback_white = {};
     resource_handle fallback_flat_normal = {};
+    resource_handle fallback_cube = {};
+    resource_handle fallback_cube_array = {};
 
     struct {
       bool backend_loaded = false;

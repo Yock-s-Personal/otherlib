@@ -125,6 +125,7 @@ namespace other {
       bind<native_editor_scenes_at>(host, "EditorScenesAt", refused);
       bind<native_editor_scenes_scene_name>(host, "EditorScenesSceneName", refused);
       bind<native_editor_scenes_activate>(host, "EditorScenesActivate", refused);
+      bind<native_editor_scenes_opening>(host, "EditorScenesOpening", refused);
       /// Commands.
       bind<native_editor_set_frame_function>(host, "EditorSetFrameFunction", refused);
       bind<native_editor_set_command_functions>(host, "EditorSetCommandFunctions", refused);
@@ -169,6 +170,9 @@ namespace other {
       bind<native_editor_material_set>(host, "EditorMaterialSet", refused);
       bind<native_editor_material_unset>(host, "EditorMaterialUnset", refused);
       bind<native_editor_material_set_texture>(host, "EditorMaterialSetTexture", refused);
+      bind<native_editor_material_slot_in_surface>(host, "EditorMaterialSlotInSurface", refused);
+      bind<native_editor_material_surface>(host, "EditorMaterialSurface", refused);
+      bind<native_editor_material_set_surface>(host, "EditorMaterialSetSurface", refused);
       bind<native_editor_material_step_begin>(host, "EditorMaterialStepBegin", refused);
       bind<native_editor_material_step_end>(host, "EditorMaterialStepEnd", refused);
       bind<native_editor_material_undo>(host, "EditorMaterialUndo", refused);
@@ -245,6 +249,35 @@ namespace other {
       bind<native_editor_animation_graph_preview_command>(host, "EditorAnimationGraphPreviewCommand", refused);
       bind<native_editor_animation_graph_preview_text>(host, "EditorAnimationGraphPreviewText", refused);
       bind<native_editor_animation_graph_preview_set_model>(host, "EditorAnimationGraphPreviewSetModel", refused);
+      /// The surface graph that is being edited.
+      bind<native_editor_surface_graph_open>(host, "EditorSurfaceGraphOpen", refused);
+      bind<native_editor_surface_graph_close>(host, "EditorSurfaceGraphClose", refused);
+      bind<native_editor_surface_graph_state>(host, "EditorSurfaceGraphState", refused);
+      bind<native_editor_surface_graph_text>(host, "EditorSurfaceGraphText", refused);
+      bind<native_editor_surface_graph_save>(host, "EditorSurfaceGraphSave", refused);
+      bind<native_editor_surface_graph_check_disk>(host, "EditorSurfaceGraphCheckDisk", refused);
+      bind<native_editor_surface_graph_reload>(host, "EditorSurfaceGraphReload", refused);
+      bind<native_editor_surface_graph_keep_copy>(host, "EditorSurfaceGraphKeepCopy", refused);
+      bind<native_editor_surface_graph_create>(host, "EditorSurfaceGraphCreate", refused);
+      bind<native_editor_surface_graph_undo>(host, "EditorSurfaceGraphUndo", refused);
+      bind<native_editor_surface_graph_redo>(host, "EditorSurfaceGraphRedo", refused);
+      bind<native_editor_surface_graph_step_begin>(host, "EditorSurfaceGraphStepBegin", refused);
+      bind<native_editor_surface_graph_step_end>(host, "EditorSurfaceGraphStepEnd", refused);
+      bind<native_editor_surface_graph_kind_count>(host, "EditorSurfaceGraphKindCount", refused);
+      bind<native_editor_surface_graph_kind_at>(host, "EditorSurfaceGraphKindAt", refused);
+      bind<native_editor_surface_graph_node_count>(host, "EditorSurfaceGraphNodeCount", refused);
+      bind<native_editor_surface_graph_node_at>(host, "EditorSurfaceGraphNodeAt", refused);
+      bind<native_editor_surface_graph_node_text>(host, "EditorSurfaceGraphNodeText", refused);
+      bind<native_editor_surface_graph_input_at>(host, "EditorSurfaceGraphInputAt", refused);
+      bind<native_editor_surface_graph_output_at>(host, "EditorSurfaceGraphOutputAt", refused);
+      bind<native_editor_surface_graph_add_node>(host, "EditorSurfaceGraphAddNode", refused);
+      bind<native_editor_surface_graph_remove_node>(host, "EditorSurfaceGraphRemoveNode", refused);
+      bind<native_editor_surface_graph_link>(host, "EditorSurfaceGraphLink", refused);
+      bind<native_editor_surface_graph_unlink>(host, "EditorSurfaceGraphUnlink", refused);
+      bind<native_editor_surface_graph_set_text>(host, "EditorSurfaceGraphSetText", refused);
+      bind<native_editor_surface_graph_set_value>(host, "EditorSurfaceGraphSetValue", refused);
+      bind<native_editor_surface_graph_set_size>(host, "EditorSurfaceGraphSetSize", refused);
+      bind<native_editor_surface_graph_move>(host, "EditorSurfaceGraphMove", refused);
       bind<native_editor_open_with_system>(host, "EditorOpenWithSystem", refused);
       bind<native_editor_create_project>(host, "EditorCreateProject", refused);
       bind<native_editor_created_project>(host, "EditorCreatedProject", refused);
@@ -493,6 +526,14 @@ namespace other {
       if (editor != nullptr && scene_id != 0) {
         editor->pending_scene_activation = scene_id;
       }
+    }
+
+    natural_t native_editor_scenes_opening() {
+      if (editor == nullptr) {
+        return 0;
+      }
+      /// asked for this frame, it is on its way from the next
+      return editor->pending_scene_activation.value_or(editor->opening_scene.value_or(0));
     }
 
     void native_editor_set_frame_function(void* fn) {

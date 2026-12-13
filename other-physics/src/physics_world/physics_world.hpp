@@ -38,15 +38,28 @@ namespace other {
     void stop_simulation();
 
     void step_simulation(double delta_time);
+    /// a step in its two halves: the backend's step, and its poses taken. between the two
+    ///  the bodies' poses are still those of the step before
+    /// beside: the step runs on the thread that steps and this comes back at once.
+    ///  whatever then reaches the backend waits for it, and end_step is the first to
+    void begin_step(double delta_time, bool beside = false);
+    void end_step();
+    bool step_is_begun() const { return step_begun; }
 
     /// hard-set a body's pose. as the options stand: zero velocities, and not woken
     void teleport_body(physics_body* body, const glm::mat4& world_transform, const teleport_options& how = {});
     /// sweep a kinematic body toward the target pose over one fixed step
     void move_kinematic(physics_body* body, const glm::mat4& world_transform, double step);
-    void interpolate_active_transforms(double alpha);
+    /// a_step_later: between the two steps before the one that is begun, which a frame
+    ///  can be shown from without waiting for it
+    void interpolate_active_transforms(double alpha, bool a_step_later = false);
 
     /// the backend, each step, for a body that is awake: where it is now
     void take_pose(physics_body* body, const glm::mat4& pose);
+    /// take_pose in its two halves, for a backend that poses its bodies over the workers:
+    ///  the first writes the body alone, the second the world's list and is one thread's
+    void pose_body(physics_body* body, const glm::mat4& pose);
+    void keep_moving(physics_body* body);
     /// the bodies whose pose changed in the last steps. one that stopped stays until a
     ///  frame has shown it where it stopped, and release_rested is that frame's last word
     const ostd::vector<physics_body*>& moving_bodies() const { return moving; }
@@ -138,6 +151,10 @@ namespace other {
     bool every_contact_heard = false;
     uint64_t bodies_made = 0;
     uint64_t steps = 0;
+    bool step_begun = false;
+    double begun_step = 0.0;
+    /// how many were awake when a step was begun beside the frame: the answer while it runs
+    size_t awake_at_begin = 0;
     ostd::vector<physics_body*> moving;
 
     void forget_moving(physics_body* body);

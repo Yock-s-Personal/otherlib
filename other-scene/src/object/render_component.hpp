@@ -27,9 +27,21 @@ namespace other {
     natural_t last_material_asset_id = 0;
     natural_t material_asset_id = 0;
 
-    /// per-instance multiplier folded into the packed base_color at bind time - the
+    /// multiplies the material's base colour for this object alone, in the shader - the
     ///  per-object-color use case without a material asset
     glm::vec4 tint = glm::vec4(1.f);
+
+    /// the share of a view's height the whole thing covers under which that view does not
+    ///  draw it, nor its shadow there. 0: drawn however small
+    float hidden_below = 0.f;
+
+    /// off, it is in no shadow map: neither the sun nor a lamp is shaded by it
+    bool casts_shadows = true;
+    /// off, it is lit as if nothing stood between it and any light
+    bool receives_shadows = true;
+    /// the layers it is drawn in, a bit for each as the project names them: a camera
+    ///  draws it when it draws one of them. the first as it stands
+    uint32_t layers = 1;
 
     /// what the ids above came to when the picture's data last asked, and the two counts
     ///  it asked under (asset_handler::tables_changed_count, the renderer's
@@ -46,6 +58,16 @@ namespace other {
       ostd::vector<const material*> part_materials;
     };
     resolved_draw resolved;
+
+    /// where it was drawn the frame before and, posed, its bone matrices then: how the
+    ///  picture's data knows how far it moved. frame: which of the scene's frames that
+    ///  was. kept only while a Post Effects of the scene asks for what moved
+    struct drawn_before {
+      uint64_t frame = 0;
+      glm::mat4 world{ 1.f };
+      ostd::vector<glm::mat4> pose;
+    };
+    drawn_before before;
   };
 
   struct render_component_lua_proxy {
@@ -65,6 +87,12 @@ OTHER_REFLECT(
         other::attr::asset_identifier_field(other::asset::MODEL_SOURCE)),
   field(material_asset_id, other::attr::serializable("Material"),
         other::attr::asset_identifier_field(other::asset::MATERIAL),
-        other::attr::tooltip("Drawn with this material in place of the model's own. With none, the model's own are used.")))
+        other::attr::tooltip("Drawn with this material in place of the model's own. With none, the model's own are used.")),
+  field(hidden_below, other::attr::serializable("Hidden Below"), other::attr::clamp<float>(0.f, 1.f),
+        other::attr::tooltip("The share of a view's height the whole thing covers under which that view does not draw it. 0 draws it however small.")),
+  field(casts_shadows, other::attr::serializable("Casts Shadows"), other::attr::tooltip("Off, it shades nothing from the sun or from a lamp.")),
+  field(receives_shadows, other::attr::serializable("Receives Shadows"), other::attr::tooltip("Off, no shadow falls on it: it is lit as if nothing stood between it and any light.")),
+  field(layers, other::attr::serializable("Layers"), other::attr::layer_mask(),
+        other::attr::tooltip("The layers it is drawn in, as the project file names them. A camera draws it when it draws one of them; in none, nothing draws it.")))
 
 #endif  // OTHER_SCENE_OBJECT_RENDER_COMPONENT_HPP

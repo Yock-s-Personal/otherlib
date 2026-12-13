@@ -11,6 +11,7 @@
 
 #include "gpu_resource/mesh.hpp"
 #include "gpu_resource/renderer_resource.hpp"
+#include "model/vertex.hpp"
 #include "renderer/gpu_structs.hpp"
 
 namespace other {
@@ -69,14 +70,20 @@ namespace other {
     ///  component override material path_hash, or 0 = the model's imported material
     natural_t material_key = 0;
 
+    /// the object is scaled by a negative number, so its faces go round the other way: such
+    ///  instances are a draw of their own, told so, or they would be drawn inside out
+    bool mirrored = false;
+
     constexpr auto operator<=>(const mesh_key&) const = default;
   };
 
   /// which half of the draw-list partition a scene pass consumes (opaque feeds gbuffer/shadow/voxelize,
-  ///  transparent only the blended forward pass); k-prefixed because wingdi.h claims OPAQUE/TRANSPARENT
+  ///  transparent only the blended forward pass); k-prefixed because wingdi.h claims OPAQUE/TRANSPARENT.
+  ///  own light: those of the opaque whose material's shader says how a light is sent to the eye
   enum class draw_set : uint8_t {
     kOpaque,
     kTransparent,
+    kOwnLight,
   };
 
   struct draw_call {
@@ -93,6 +100,11 @@ namespace other {
 
     uint32_t index_offset = 0;
     uint32_t index_count = 0;
+
+    /// its part's coarser runs of triangles, finest first: a view draws an instance that
+    ///  is small there with one of these in place of the run above
+    std::array<detail_level, kMostDetailLevels> levels{};
+    uint32_t level_count = 0;
 
     float line_thickness = 1.f;
   };

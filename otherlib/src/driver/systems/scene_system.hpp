@@ -77,6 +77,12 @@ namespace other {
     bool request_scene_load(const std::string_view scene_name);
     /// where the project's scene of that name is. UNKNOWN when the project has none
     scene_load_state load_state_of(const std::string_view scene_name);
+    /// the same by its id
+    scene_load_state load_state_of(natural_t scene_id);
+    /// a scene of the project that is kept is loaded, and stays so, whatever is active and
+    ///  whatever the edges say: one a driver is on its way to, or is not done with
+    void keep_scene(natural_t scene_id, bool keep);
+    inline bool keeps_scene(natural_t scene_id) const { return std::ranges::contains(kept_scenes, scene_id); }
     /// what is to be loaded is worked out again at the start of the next tick
     inline void scene_graph_changed() { graph_stale = true; }
     /// the scene a play was started in by hand, which a stop comes back to. 0 for none
@@ -129,6 +135,7 @@ namespace other {
     bool roots_stale = false;
     /// scenes that left the project while they were being loaded
     ostd::vector<natural_t> leaving_scenes;
+    ostd::vector<natural_t> kept_scenes;
     /// loads what the graph wants for the active scene and is not loaded, and unloads what
     ///  it does not want and is
     void follow_scene_graph();

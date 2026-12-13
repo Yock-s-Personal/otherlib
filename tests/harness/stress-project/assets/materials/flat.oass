@@ -1,0 +1,5 @@
+# takes no light: its colour as it is
+material flat {
+  base_color = [0.95, 0.35, 0.6, 1.0]
+  unlit = true
+}

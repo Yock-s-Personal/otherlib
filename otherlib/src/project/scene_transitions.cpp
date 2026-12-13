@@ -134,10 +134,10 @@ namespace other {
         transition.on_enter = read_functions(written->get("on-enter"), std::format("'on-enter' of {}", edge), reading.problems);
         if (const toml::node* load = written->get("load"); load != nullptr) {
           const std::string when = load->value_or(std::string{});
-          if (when == "when-asked") {
-            transition.load_when_asked = true;
-          } else if (when != "with-scene") {
-            reading.problems.push_back(std::format("'load' of {} is neither \"with-scene\" nor \"when-asked\": it is read as \"with-scene\"", edge));
+          if (when == "with-scene") {
+            transition.load_when_asked = false;
+          } else if (when != "when-asked") {
+            reading.problems.push_back(std::format("'load' of {} is neither \"with-scene\" nor \"when-asked\": it is read as \"when-asked\"", edge));
           }
         }
         reading.graph.transitions.push_back(std::move(transition));
@@ -474,7 +474,7 @@ namespace other {
     text += std::format("transitions = [{}", line_end);
     for (const scene_transition& edge : graph.transitions) {
       text += std::format("  {{ from = {}, to = {}{}{}{} }},{}", toml_text(edge.from), toml_text(edge.to), functions_text("on-exit", edge.on_exit), functions_text("on-enter", edge.on_enter),
-                          edge.load_when_asked ? ", load = \"when-asked\"" : "", line_end);
+                          edge.load_when_asked ? "" : ", load = \"with-scene\"", line_end);
     }
     text += std::format("]{}", line_end);
     return text;

@@ -60,9 +60,17 @@ namespace Other
     }
 
     /// how strong it is: its colour is multiplied by this, and the colour's fourth number
-    ///  is not read
+    ///  is not read. it is what a white surface facing the light shows one unit away
     [NativeField("light.intensity")]
     public float Intensity { get => GetF32(); set => SetF32(value); }
+    /// how far it reaches: it falls off by the square of the distance and has come to
+    ///  nothing here
+    [NativeField("light.range")]
+    public float Range { get => GetF32(); set => SetF32(value); }
+    /// whether what stands in its light shades what is behind it. on, it still needs a
+    ///  shadow map, drawn six times: only the few lamps nearest a camera have one
+    [NativeField("light.casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
   }
 
   [NativeComponent("direction_light_component")]
@@ -125,5 +133,42 @@ namespace Other
     ///  is not read. tagged ObjectTags.kSun it is the scene's sun
     [NativeField("light.intensity")]
     public float Intensity { get => GetF32(); set => SetF32(value); }
+    /// false on the scene's sun, the sun casts no shadow. only the sun has one: on any
+    ///  other directional light it does nothing
+    [NativeField("light.casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
+  }
+
+  /// a light in a cone. it shines from its object's place the way its object faces
+  ///  (Transform.Forward): turn the object to aim it
+  [NativeComponent("spot_light_component")]
+  public class SpotLightComponent : Component
+  {
+    public SpotLightComponent(ulong object_id)
+      : base(object_id)
+    {
+    }
+
+    /// its fourth number is not read: Intensity says how strong it is
+    [NativeField("color")]
+    public Vec4 Color { get => GetVec4(); set => SetVec4(value); }
+    /// its colour is multiplied by this: what a white surface facing it shows one unit away
+    [NativeField("intensity")]
+    public float Intensity { get => GetF32(); set => SetF32(value); }
+    /// how far it reaches: it falls off by the square of the distance and has come to
+    ///  nothing here
+    [NativeField("range")]
+    public float Range { get => GetF32(); set => SetF32(value); }
+    /// the whole width of its cone, in degrees
+    [NativeField("angle")]
+    public float Angle { get => GetF32(); set => SetF32(value); }
+    /// the width of the part of the cone at full strength, in degrees: from there to Angle
+    ///  it fades
+    [NativeField("inner_angle")]
+    public float InnerAngle { get => GetF32(); set => SetF32(value); }
+    /// what stands in its light shades what is behind it, where a view gives it a shadow
+    ///  map: only the few lamps nearest a camera have one
+    [NativeField("casts_shadows")]
+    public bool CastsShadows { get => GetBool(); set => SetBool(value); }
   }
 }

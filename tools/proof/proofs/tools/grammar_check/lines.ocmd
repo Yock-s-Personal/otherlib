@@ -1,0 +1,20 @@
+time set_scale 0.5
+let s = time.scale()
+core log "at " + time Log.INFO
+let hit = physics.ray(from, dir, 100.0, Layers.ALL, false)
+draw sphere at 2.0 red
+camera.camera.fov = 60.0
+door.physics.settings.mass = 2.0
+let time = 3.0
+if (input.key_down(Key.SPACE)) { object set_active door false }
+return math.sin(x)
+storage set_int "progress" "runs" 2
+on "audio.finished" (object object) {
+  core log object.name(object) Log.INFO
+}
+myplugin.thing(1)
+window quit
+fn now() { return time scene_time }
+asset load "a" |> scene load "b"
+let returned = 3
+let x = returned time

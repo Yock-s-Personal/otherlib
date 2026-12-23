@@ -1,0 +1,15 @@
+
+[[objects]]
+id = 50
+name = "Box"
+[objects.components.transform]
+local_position = [ 0.0, 1.0, 0.0 ]
+local_scale = [ 1.0, 1.0, 1.0 ]
+local_rotation_quat = [ 1.0, 0.0, 0.0, 0.0 ]
+[objects.components.render]
+model_asset_id = "engine://resources/meshes/box.glb"
+material_asset_id = "pack-test://assets/materials/gold.oass"
+visible = true
+tint = [ 1.0, 1.0, 1.0, 1.0 ]
+[objects.components.script]
+behaviors = [ "Spin" ]

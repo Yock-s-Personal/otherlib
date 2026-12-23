@@ -1,0 +1,176 @@
+> time set_scale 0.5
+    "time"                support.class.builtin.ocmd
+    "set_scale"           support.function.builtin.ocmd
+    "0.5"                 constant.numeric.float.ocmd
+> let s = time.scale()
+    "let"                 storage.type.ocmd
+    "s"                   variable.other.definition.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "time"                support.class.builtin.ocmd
+    "."                   punctuation.accessor.ocmd
+    "scale"               support.function.builtin.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+> core log "at " + time Log.INFO
+    "core"                support.class.builtin.ocmd
+    "log"                 support.function.builtin.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "at "                 string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+    "+"                   keyword.operator.arithmetic.ocmd
+    "time"                variable.other.readwrite.ocmd
+    "Log"                 entity.name.type.enum.ocmd
+    "."                   punctuation.accessor.ocmd
+    "INFO"                constant.other.enum-member.ocmd
+> let hit = physics.ray(from, dir, 100.0, Layers.ALL, false)
+    "let"                 storage.type.ocmd
+    "hit"                 variable.other.definition.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "physics"             support.class.builtin.ocmd
+    "."                   punctuation.accessor.ocmd
+    "ray"                 support.function.builtin.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "from"                variable.other.readwrite.ocmd
+    ","                   punctuation.separator.comma.ocmd
+    "dir"                 variable.other.readwrite.ocmd
+    ","                   punctuation.separator.comma.ocmd
+    "100.0"               constant.numeric.float.ocmd
+    ","                   punctuation.separator.comma.ocmd
+    "Layers"              entity.name.type.enum.ocmd
+    "."                   punctuation.accessor.ocmd
+    "ALL"                 constant.other.enum-member.ocmd
+    ","                   punctuation.separator.comma.ocmd
+    "false"               constant.language.boolean.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+> draw sphere at 2.0 red
+    "draw"                support.class.builtin.ocmd
+    "sphere"              support.function.builtin.ocmd
+    "at"                  variable.other.readwrite.ocmd
+    "2.0"                 constant.numeric.float.ocmd
+    "red"                 variable.other.readwrite.ocmd
+> camera.camera.fov = 60.0
+    "camera"              variable.other.readwrite.ocmd
+    "."                   punctuation.accessor.ocmd
+    "camera"              entity.name.type.component.ocmd
+    "."                   punctuation.accessor.ocmd
+    "fov"                 variable.other.member.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "60.0"                constant.numeric.float.ocmd
+> door.physics.settings.mass = 2.0
+    "door"                variable.other.readwrite.ocmd
+    "."                   punctuation.accessor.ocmd
+    "physics"             entity.name.type.component.ocmd
+    "."                   punctuation.accessor.ocmd
+    "settings"            variable.other.member.ocmd
+    "."                   punctuation.accessor.ocmd
+    "mass"                variable.other.member.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "2.0"                 constant.numeric.float.ocmd
+> let time = 3.0
+    "let"                 storage.type.ocmd
+    "time"                variable.other.definition.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "3.0"                 constant.numeric.float.ocmd
+> if (input.key_down(Key.SPACE)) { object set_active door false }
+    "if"                  keyword.control.conditional.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "input"               support.class.builtin.ocmd
+    "."                   punctuation.accessor.ocmd
+    "key_down"            support.function.builtin.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "Key"                 entity.name.type.enum.ocmd
+    "."                   punctuation.accessor.ocmd
+    "SPACE"               constant.other.enum-member.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+    "{"                   punctuation.section.block.begin.ocmd
+    "object"              support.class.builtin.ocmd
+    "set_active"          support.function.builtin.ocmd
+    "door"                variable.other.readwrite.ocmd
+    "false"               constant.language.boolean.ocmd
+    "}"                   punctuation.section.block.end.ocmd
+> return math.sin(x)
+    "return"              keyword.control.flow.ocmd
+    "math"                support.class.builtin.ocmd
+    "."                   punctuation.accessor.ocmd
+    "sin"                 support.function.builtin.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "x"                   variable.other.readwrite.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+> storage set_int "progress" "runs" 2
+    "storage"             support.class.builtin.ocmd
+    "set_int"             support.function.builtin.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "progress"            string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "runs"                string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+    "2"                   constant.numeric.decimal.ocmd
+> on "audio.finished" (object object) {
+    "on"                  storage.type.handler.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "audio.finished"      string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+    "("                   punctuation.definition.parameters.begin.ocmd
+    "object"              storage.type.primitive.ocmd
+    "object"              variable.parameter.ocmd
+    ")"                   punctuation.definition.parameters.end.ocmd
+    "{"                   punctuation.section.block.begin.ocmd
+>   core log object.name(object) Log.INFO
+    "core"                support.class.builtin.ocmd
+    "log"                 support.function.builtin.ocmd
+    "object"              support.class.builtin.ocmd
+    "."                   punctuation.accessor.ocmd
+    "name"                support.function.builtin.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "object"              variable.other.readwrite.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+    "Log"                 entity.name.type.enum.ocmd
+    "."                   punctuation.accessor.ocmd
+    "INFO"                constant.other.enum-member.ocmd
+> }
+    "}"                   punctuation.section.block.end.ocmd
+> myplugin.thing(1)
+    "myplugin"            variable.other.object.ocmd
+    "."                   punctuation.accessor.ocmd
+    "thing"               entity.name.function.ocmd
+    "("                   punctuation.section.group.begin.ocmd
+    "1"                   constant.numeric.decimal.ocmd
+    ")"                   punctuation.section.group.end.ocmd
+> window quit
+    "window"              support.class.builtin.ocmd
+    "quit"                support.function.builtin.ocmd
+> fn now() { return time scene_time }
+    "fn"                  storage.type.function.ocmd
+    "now"                 entity.name.function.ocmd
+    "("                   punctuation.definition.parameters.begin.ocmd
+    ")"                   punctuation.definition.parameters.end.ocmd
+    "{"                   punctuation.section.block.begin.ocmd
+    "return"              keyword.control.flow.ocmd
+    "time"                support.class.builtin.ocmd
+    "scene_time"          support.function.builtin.ocmd
+    "}"                   punctuation.section.block.end.ocmd
+> asset load "a" |> scene load "b"
+    "asset"               support.class.builtin.ocmd
+    "load"                support.function.builtin.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "a"                   string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+    "|>"                  keyword.operator.edge.ocmd
+    "scene"               support.class.builtin.ocmd
+    "load"                support.function.builtin.ocmd
+    "\""                  punctuation.definition.string.begin.ocmd
+    "b"                   string.quoted.double.ocmd
+    "\""                  punctuation.definition.string.end.ocmd
+> let returned = 3
+    "let"                 storage.type.ocmd
+    "returned"            variable.other.definition.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "3"                   constant.numeric.decimal.ocmd
+> let x = returned time
+    "let"                 storage.type.ocmd
+    "x"                   variable.other.definition.ocmd
+    "="                   keyword.operator.assignment.ocmd
+    "returned"            entity.name.function.ocmd
+    "time"                variable.other.readwrite.ocmd

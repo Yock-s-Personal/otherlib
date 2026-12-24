@@ -149,6 +149,15 @@ def click(pid, x, y, hold=0.15):
   user32.mouse_event(0x0004, 0, 0, 0, 0)
 
 
+def double_click(pid, x, y):
+  """two clicks at a place inside the window, as close as a double click's are"""
+  click(pid, x, y, hold=0.06)
+  time.sleep(0.08)
+  user32.mouse_event(0x0002, 0, 0, 0, 0)
+  time.sleep(0.06)
+  user32.mouse_event(0x0004, 0, 0, 0, 0)
+
+
 def press(pid, name, hold=0.08):
   """a key pressed and let go, by its name in KEYS, in the program's window"""
   bring_forward(pid)

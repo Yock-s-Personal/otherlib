@@ -9,15 +9,19 @@ namespace Other.Editor
   public sealed class AssetEditor : IDisposable
   {
     public AssetKind Kind { get; }
+    /// the ending of the files it opens (".surface"), for files of no kind the engine
+    ///  knows. empty for the editor of a kind
+    public string Ending { get; }
     /// what a menu calls opening with it: "Open in the Material Editor"
     public string Label { get; }
 
     internal readonly Func<Asset, string> open;
     internal readonly Assembly owner;
 
-    internal AssetEditor(AssetKind kind, string label, Func<Asset, string> open, Assembly owner)
+    internal AssetEditor(AssetKind kind, string ending, string label, Func<Asset, string> open, Assembly owner)
     {
       Kind = kind;
+      Ending = ending;
       Label = label;
       this.open = open;
       this.owner = owner;
@@ -41,12 +45,23 @@ namespace Other.Editor
     ///  was not
     public static AssetEditor Register(AssetKind kind, string label, Func<Asset, string> open)
     {
+      return Register(kind, "", label, open, open.Method.DeclaringType?.Assembly ?? Assembly.GetCallingAssembly());
+    }
+
+    /// for files of no kind the engine knows, by their ending with its dot (".surface")
+    public static AssetEditor Register(string ending, string label, Func<Asset, string> open)
+    {
+      return Register(AssetKind.Other, ending.ToLowerInvariant(), label, open, open.Method.DeclaringType?.Assembly ?? Assembly.GetCallingAssembly());
+    }
+
+    private static AssetEditor Register(AssetKind kind, string ending, string label, Func<Asset, string> open, Assembly owner)
+    {
       if (!watching_unloads)
       {
         watching_unloads = true;
         ScriptAssemblies.Unloading += Forget;
       }
-      var editor = new AssetEditor(kind, label, open, open.Method.DeclaringType?.Assembly ?? Assembly.GetCallingAssembly());
+      var editor = new AssetEditor(kind, ending, label, open, owner);
       editors.Add(editor);
       return editor;
     }
@@ -61,7 +76,29 @@ namespace Other.Editor
     {
       for (int i = editors.Count - 1; i >= 0; i--)
       {
-        if (editors[i].Kind == kind)
+        if (editors[i].Kind == kind && editors[i].Ending.Length == 0)
+        {
+          return editors[i];
+        }
+      }
+      return null;
+    }
+
+    /// what opens that file: its kind's editor, and for a file of no kind its ending's
+    public static AssetEditor? For(Asset asset)
+    {
+      if (asset.IsFolder)
+      {
+        return null;
+      }
+      if (asset.Kind != AssetKind.Other)
+      {
+        return For(asset.Kind);
+      }
+      string ending = System.IO.Path.GetExtension(asset.Path).ToLowerInvariant();
+      for (int i = editors.Count - 1; i >= 0; i--)
+      {
+        if (editors[i].Ending.Length > 0 && editors[i].Ending == ending)
         {
           return editors[i];
         }
@@ -76,7 +113,7 @@ namespace Other.Editor
       {
         return "A folder is not opened in an editor.";
       }
-      AssetEditor? editor = For(asset.Kind);
+      AssetEditor? editor = For(asset);
       if (editor == null)
       {
         return $"Nothing in the editor opens a {Assets.KindName(asset.Kind).ToLowerInvariant()} yet.";

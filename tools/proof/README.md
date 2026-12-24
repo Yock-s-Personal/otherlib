@@ -28,6 +28,7 @@ held and its pictures have been looked at.
 | `editor/stable_ids` | a scene's file keeps its ids through play, stop, undo, redo and a new object |
 | `editor/mesh_replay` | a mesh a script makes at start, through several plays |
 | `editor/frame_cost` | what the editor's frame costs with the scene's views shown and closed |
+| `editor/open_surface_shader` | a double click on a surface shader opens its graph, or hands it to the system: takes the pointer |
 | `memory/editor` | what the editor holds with a project open, and over time |
 | `stress/frame_time` | what a frame of the stress arena costs in the harness |
 | `perf/tracy_zones` | where a frame's time goes, from a Tracy capture (Profile) |

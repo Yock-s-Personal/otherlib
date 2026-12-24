@@ -6,7 +6,7 @@ namespace Other.Editor
 {
   /// what the editor itself opens each kind of asset with, for the kinds that need nothing
   ///  new: a scene of the project becomes the scene in the editor, a rendering pipeline
-  ///  opens the pipeline editor, and a script is handed to the system
+  ///  opens the pipeline editor, and a script or a surface shader is handed to the system
   internal static class AssetOpeners
   {
     private static readonly List<AssetEditor> registered = new();
@@ -23,6 +23,7 @@ namespace Other.Editor
       {
         registered.Add(AssetEditors.Register(script, "Open with the System", OpenWithSystem));
       }
+      registered.Add(AssetEditors.Register(".surface", "Open", OpenSurfaceShader));
     }
 
     public static void Remove()
@@ -78,6 +79,18 @@ namespace Other.Editor
     private static string OpenWithSystem(Asset asset)
     {
       return Shell.Open(asset.File) ? "" : $"The system opened nothing for '{asset.Name}'.";
+    }
+
+    /// a shader with a graph of its name beside it is that graph's: what is typed into it
+    ///  is lost at the graph's next save, so the graph is opened. any other is text, and
+    ///  is handed to the system
+    private static string OpenSurfaceShader(Asset asset)
+    {
+      if (Assets.Get(System.IO.Path.ChangeExtension(asset.File, ".oass")) is Asset graph && graph.Kind == AssetKind.SurfaceGraph)
+      {
+        return AssetEditors.Open(graph);
+      }
+      return OpenWithSystem(asset);
     }
   }
 }

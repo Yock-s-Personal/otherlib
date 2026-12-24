@@ -69,8 +69,8 @@ def exe_of(pid):
   return name.value if got else ''
 
 
-def children_of(pid):
-  """every process started by this one or by one it started: [(pid, the name of its program)]"""
+def every_process():
+  """every process there is: [(pid, its parent's pid, the name of its program)]"""
   snapshot = kernel32.CreateToolhelp32Snapshot(ALL_PROCESSES, 0)
   if snapshot in (None, INVALID):
     return []
@@ -82,6 +82,17 @@ def children_of(pid):
     every.append((entry.pid, entry.parent, entry.exe))
     more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
   kernel32.CloseHandle(snapshot)
+  return every
+
+
+def running_as(name):
+  """the processes of a program, by its file's name (OpenWith.exe): their pids"""
+  return [pid for pid, _, exe in every_process() if exe.lower() == name.lower()]
+
+
+def children_of(pid):
+  """every process started by this one or by one it started: [(pid, the name of its program)]"""
+  every = every_process()
   found, parents = [], {pid}
   grew = True
   while grew:

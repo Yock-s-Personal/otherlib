@@ -78,7 +78,7 @@ namespace Other.Editor
         }
         else
         {
-          AssetEditor? editor = AssetEditors.For(asset.Kind);
+          AssetEditor? editor = AssetEditors.For(asset);
           if (UIWidgets.MenuItem(editor?.Label ?? "Open", "Enter", false, editor != null))
           {
             Open(asset);

@@ -163,6 +163,9 @@ namespace Other.Proof
         case "close":
           return $"closed {Windows.Close(rest)}";
 
+        case "surface-graph":
+          return $"surface-graph open={SurfaceGraphEdit.IsOpen} file={(SurfaceGraphEdit.IsOpen ? Path.GetFileName(SurfaceGraphEdit.File) : "none")}";
+
         case "grid":
           SceneViewport.GridShown = rest == "on";
           return $"grid {SceneViewport.GridShown}";

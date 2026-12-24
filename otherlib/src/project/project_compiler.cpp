@@ -197,6 +197,42 @@ namespace other {
       return text.contains("\r\n") ? "\r\n" : "\n";
     }
 
+    /// the last line of the value that begins on a key's line: a list may run over several
+    size_t value_end(std::span<const std::string> lines, const size_t key_line) {
+      int32_t depth = 0;
+      for (size_t i = key_line; i < lines.size(); ++i) {
+        const std::string_view line = lines[i];
+        char quote = '\0';
+        for (size_t at = i == key_line ? line.find('=') + 1 : 0; at < line.size(); ++at) {
+          const char c = line[at];
+          if (quote != '\0') {
+            if (c == '\\' && quote == '"') {
+              ++at;
+            } else if (c == quote) {
+              quote = '\0';
+            }
+            continue;
+          }
+          if (c == '#') {
+            break;
+          }
+          if (c == '"' || c == '\'') {
+            quote = c;
+          }
+          if (c == '[') {
+            ++depth;
+          } else if (c == ']') {
+            --depth;
+          }
+        }
+        if (depth <= 0) {
+          return i;
+        }
+      }
+      /// a list that never ends is not this function's to mend: the key's own line
+      return key_line;
+    }
+
     /// what a compile needs of the process for its own run, put back when it ends.
     ///  the mounts: the engine's, and the project's under its folder's name, as a project load
     ///  makes it. one that is already there (a compile run from inside the editor) is left alone.
@@ -286,8 +322,12 @@ namespace other {
       if (pattern.contains('\\')) {
         return "folders are separated by '/'";
       }
-      if (pattern.front() == '/' || pattern.back() == '/') {
-        return "it is a path from the project's folder, with no '/' at either end";
+      if (pattern.front() == '/') {
+        return "it is a path from the project's folder, with no '/' at its start";
+      }
+      /// the one '/' that names a folder was taken off by whoever asks
+      if (pattern.back() == '/') {
+        return "it has an empty folder name";
       }
       if (pattern.find_first_of("{}[]") != std::string_view::npos) {
         return "braces and brackets are not supported";
@@ -304,6 +344,11 @@ namespace other {
         rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
       }
       return std::nullopt;
+    }
+
+    /// a pattern that names a folder by a '/' at its end, without that '/'
+    std::string_view without_folder_slash(const std::string_view pattern) {
+      return pattern.size() > 1 && pattern.back() == '/' ? pattern.substr(0, pattern.size() - 1) : pattern;
     }
 
     struct scene_entry {
@@ -654,10 +699,15 @@ namespace other {
           if (!pattern.has_value()) {
             return fail(std::format("[package] {} holds something that is not a pattern in quotes", key));
           }
-          if (const opt<std::string> reason = invalid_pattern_reason(*pattern); reason.has_value()) {
+          const std::string_view written = without_folder_slash(*pattern);
+          if (const opt<std::string> reason = invalid_pattern_reason(written); reason.has_value()) {
             return fail(std::format("[package] {} has the pattern '{}', which cannot be used: {}", key, *pattern, *reason));
           }
-          into.include(*pattern);
+          /// a folder is everything under it: one written with '/' at its end, or the plain
+          ///  name of a folder the project has. a file of that name is the file
+          std::error_code ec;
+          const bool is_folder = written.size() != pattern->size() || (written.find_first_of("*?") == std::string_view::npos && std::filesystem::is_directory(project_folder / written, ec));
+          into.include(is_folder ? std::format("{}/**", written) : std::string{ written });
         }
         return true;
       };
@@ -1612,11 +1662,15 @@ namespace other {
       const table_position position = find_in_table(lines, table, key);
 
       if (position.key.has_value()) {
-        /// the line's own indent and ending stay
+        /// the line's own indent stays, and the ending of the last line the old value had
+        const size_t last = value_end(lines, *position.key);
+        const std::string& end_line = lines[last];
+        const size_t body_end = end_line.find_last_not_of("\r\n");
+        const std::string line_end = body_end == std::string::npos ? end_line : end_line.substr(body_end + 1);
         std::string& line = lines[*position.key];
         const size_t indent = line.find_first_not_of(" \t");
-        const size_t body_end = line.find_last_not_of("\r\n");
-        line = std::format("{}{}{}", line.substr(0, indent), entry, line.substr(body_end + 1));
+        line = std::format("{}{}{}", line.substr(0, indent), entry, line_end);
+        lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(*position.key) + 1, lines.begin() + static_cast<std::ptrdiff_t>(last) + 1);
       } else if (position.header < lines.size()) {
         if (!lines[position.header].ends_with('\n')) {
           lines[position.header] += ending;
@@ -1654,7 +1708,7 @@ namespace other {
     ostd::vector<std::string> lines = split_lines(text);
     const table_position position = find_in_table(lines, table, key);
     if (position.key.has_value()) {
-      lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(*position.key));
+      lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(*position.key), lines.begin() + static_cast<std::ptrdiff_t>(value_end(lines, *position.key)) + 1);
     }
     return joined(lines);
   }
@@ -1681,6 +1735,13 @@ namespace other {
     preview.public_name = default_public_name(table, file.parent_path().filename().string());
     if (const opt<bool> scripts = debug_scripts_named(table.at_path("package.scripts").value_or(std::string{})); scripts.has_value()) {
       preview.scripts_configuration = *scripts ? "debug" : "release";
+    }
+    if (const toml::array* kept = table.at_path("package.keep").as_array(); kept != nullptr) {
+      for (const toml::node& entry : *kept) {
+        if (const opt<std::string> pattern = entry.value<std::string>(); pattern.has_value()) {
+          preview.keep.push_back(*pattern);
+        }
+      }
     }
 
     if (const toml::array* listed = table.at_path("scene-graph.scenes").as_array(); listed != nullptr) {
@@ -1777,6 +1838,55 @@ namespace other {
       }
     } else if (!choices.scripts_configuration.empty() && choices.scripts_configuration != table.at_path("package.scripts").value_or(std::string{})) {
       text = set_toml_string(text, "package", "scripts", choices.scripts_configuration);
+    }
+
+    if (text != *original && !write_text(*found, text)) {
+      return std::format("could not write '{}'", found->string());
+    }
+    return std::nullopt;
+  }
+
+  opt<std::string> save_package_keep(const filepath& project_file, const std::span<const std::string> patterns) {
+    PROFILE_SECTION("save_package_keep");
+    const opt<filepath> found = project::find_project_file(project_file);
+    const opt<std::string> original = found.has_value() ? read_text(*found) : std::nullopt;
+    if (!original.has_value()) {
+      return std::format("project file '{}' cannot be read", project_file.string());
+    }
+    toml::table table;
+    try {
+      table = toml::parse(*original);
+    } catch (const std::exception& e) {
+      return std::format("'{}' is not a project file: {}", found->string(), e.what());
+    }
+    /// one the file holds already is not looked at: a list with several that cannot be
+    ///  used is mended one at a time
+    const toml::array* held = table.at_path("package.keep").as_array();
+    for (const std::string& pattern : patterns) {
+      const bool is_held = held != nullptr && std::ranges::any_of(*held, [&](const toml::node& entry) -> bool { return entry.value<std::string>() == pattern; });
+      if (const opt<std::string> reason = invalid_pattern_reason(without_folder_slash(pattern)); reason.has_value() && !is_held) {
+        return std::format("the pattern '{}' cannot be used: {}", pattern, *reason);
+      }
+    }
+
+    std::string text;
+    if (patterns.empty()) {
+      text = remove_toml_key(*original, "package", "keep");
+    } else if (patterns.size() == 1) {
+      text = set_toml_string_array(*original, "package", "keep", patterns);
+    } else {
+      /// one pattern a line, under the key's own indent
+      const ostd::vector<std::string> lines = split_lines(*original);
+      const table_position position = find_in_table(lines, "package", "keep");
+      const std::string_view key_line = position.key.has_value() ? std::string_view{ lines[*position.key] } : std::string_view{};
+      const std::string_view indent = key_line.substr(0, std::min(key_line.find_first_not_of(" \t"), key_line.size()));
+      const std::string_view ending = line_ending_of(*original);
+      std::string written = "[";
+      for (const std::string& pattern : patterns) {
+        written += std::format("{}{}  {},", ending, indent, toml_string(pattern));
+      }
+      written += std::format("{}{}]", ending, indent);
+      text = set_toml_value(*original, "package", "keep", written);
     }
 
     if (text != *original && !write_text(*found, text)) {

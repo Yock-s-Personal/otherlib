@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -165,6 +166,14 @@ namespace Other.Proof
 
         case "surface-graph":
           return $"surface-graph open={SurfaceGraphEdit.IsOpen} file={(SurfaceGraphEdit.IsOpen ? Path.GetFileName(SurfaceGraphEdit.File) : "none")}";
+
+        case "compile":
+        {
+          /// what the Compile window shows, which is read while that window is open
+          var left_out = new List<string>(Compile.LeftOut);
+          int shown = Math.Min(left_out.Count, 8);
+          return $"compile left-out={left_out.Count} first={string.Join('|', left_out.GetRange(0, shown))} keep={string.Join('|', Compile.Keep)} problems={Compile.Problems.Count}";
+        }
 
         case "grid":
           SceneViewport.GridShown = rest == "on";

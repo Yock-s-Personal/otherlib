@@ -118,6 +118,22 @@ namespace other {
     return {};
   }
 
+  std::string compile_service::set_keep(const std::span<const std::string> patterns) {
+    PROFILE_SECTION("compile_service::set_keep");
+    if (shown_project.empty()) {
+      return "No project is open.";
+    }
+    /// a compile reads the file as it goes
+    if (session.running()) {
+      return "A compile is running: what it keeps is changed when it has ended.";
+    }
+    if (const opt<std::string> error = save_package_keep(shown_project, patterns); error.has_value()) {
+      return *error;
+    }
+    refresh();
+    return {};
+  }
+
   compile_service::result compile_service::last_result() const {
     const opt<compile_report>& report = session.last_report();
     if (!report.has_value()) {

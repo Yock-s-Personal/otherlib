@@ -7,6 +7,7 @@
 #ifndef OTHER_EDITOR_SERVICES_COMPILE_SERVICE_HPP
 #define OTHER_EDITOR_SERVICES_COMPILE_SERVICE_HPP
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -70,6 +71,10 @@ namespace other {
     ///  numbers a window has them. empty when it started, otherwise why it did not
     std::string start(driver* drvr, const std::string_view public_name, const std::string_view output_folder, const std::string_view starting_scene,
                       const std::string_view main_pipeline, int32_t kind, int32_t scripts);
+
+    /// writes [package] keep of the shown project as those patterns, in place of what its
+    ///  file has, and reads the project again. empty when it is done, otherwise why not
+    std::string set_keep(std::span<const std::string> patterns);
 
     result last_result() const;
   };

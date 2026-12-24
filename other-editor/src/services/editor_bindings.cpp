@@ -147,6 +147,7 @@ namespace other {
       bind<native_editor_compile_progress>(host, "EditorCompileProgress", refused);
       bind<native_editor_compile_stage_label>(host, "EditorCompileStageLabel", refused);
       bind<native_editor_compile_cancel>(host, "EditorCompileCancel", refused);
+      bind<native_editor_compile_set_keep>(host, "EditorCompileSetKeep", refused);
       bind<native_editor_compile_result>(host, "EditorCompileResult", refused);
       /// Dialogs, Projects.
       bind<native_editor_pick_folder>(host, "EditorPickFolder", refused);

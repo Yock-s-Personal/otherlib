@@ -65,6 +65,8 @@ namespace Other.Editor
     internal static delegate* unmanaged[Cdecl]<byte*> NativeStageLabel;
     [NativeFunction("EditorCompileCancel")]
     internal static delegate* unmanaged[Cdecl]<void> NativeCancel;
+    [NativeFunction("EditorCompileSetKeep")]
+    internal static delegate* unmanaged[Cdecl]<byte*, byte*> NativeSetKeep;
     [NativeFunction("EditorCompileResult")]
     internal static delegate* unmanaged[Cdecl]<int> NativeResult;
 
@@ -89,6 +91,7 @@ namespace Other.Editor
       ReportLeftOut,
       ReportLeftOutSize,
       ScriptsConfiguration,
+      Keep,
     }
 
     private static ulong revision;
@@ -108,6 +111,7 @@ namespace Other.Editor
     private static readonly List<string> hooks = new();
     private static readonly List<string> problems = new();
     private static readonly List<string> left_out = new();
+    private static readonly List<string> keep = new();
 
     private static CompileResult result;
     private static string package = "";
@@ -160,6 +164,9 @@ namespace Other.Editor
     ///  their size as a person reads it
     public static IReadOnlyList<string> LeftOut { get { Read(); return left_out; } }
     public static string LeftOutSize { get { Read(); return left_out_size; } }
+    /// [package] keep as the project file writes it: the files and folders a package
+    ///  carries although nothing a compile can see uses them
+    public static IReadOnlyList<string> Keep { get { Read(); return keep; } }
 
     /// what came of the last compile
     public static CompileResult Result { get { Read(); return result; } }
@@ -188,6 +195,15 @@ namespace Other.Editor
       using var pipeline_utf8 = new Utf8Arg(main_pipeline, stackalloc byte[Utf8Arg.StackSize]);
       error = Utf8Arg.Read(NativeStart(name_utf8.Pointer, folder_utf8.Pointer, scene_utf8.Pointer, pipeline_utf8.Pointer, (int)kind, (int)scripts));
       return error.Length == 0;
+    }
+
+    /// writes [package] keep in the project file as those patterns, in place of what it
+    ///  has, and reads the project again. a pattern is a file, a folder ("assets/levels/")
+    ///  or names with * and ** in them. empty when it is done, otherwise why not
+    public static string SetKeep(IEnumerable<string> patterns)
+    {
+      using var patterns_utf8 = new Utf8Arg(string.Join('\n', patterns), stackalloc byte[Utf8Arg.StackSize]);
+      return Utf8Arg.Read(NativeSetKeep(patterns_utf8.Pointer));
     }
 
     public static bool Running
@@ -294,6 +310,7 @@ namespace Other.Editor
       Many(CompileText.Hooks, hooks);
       Many(CompileText.Problems, problems);
       Many(CompileText.LeftOut, left_out);
+      Many(CompileText.Keep, keep);
 
       result = (CompileResult)NativeResult();
       package = One(CompileText.ReportPackage);

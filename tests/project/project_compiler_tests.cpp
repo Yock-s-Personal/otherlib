@@ -1024,6 +1024,92 @@ namespace other {
     EXPECT_EQ(own_warnings(report).size(), 1);
   }
 
+  TEST_F(project_compiler_tests, a_folder_in_keep_or_exclude_is_everything_under_it) {
+    write_content();
+    write("game/assets/prefabs", "a file with a folder's kind of name");
+    /// a folder by its '/', a folder by its plain name, a file by its plain name, and a
+    ///  name the project has nothing of, which is nothing
+    write("game/game.toml", std::format("{}\n[package]\n"
+                                        "keep = [ \"assets/audio/\", \"assets/textures\", \"assets/extras\" ]\n"
+                                        "exclude = [ \"notes/\", \"assets/data\", \"assets/prefabs\" ]\n",
+                                        kProject));
+    const compile_report report = compile(settings());
+    ASSERT_TRUE(report.success) << (report.errors.empty() ? "" : report.errors.front());
+    const filepath game = report.package_root / "game";
+
+    EXPECT_EQ(read(game / "assets/audio/voice/line-1.wav"), "a sound a script plays by path");
+    EXPECT_TRUE(std::filesystem::is_regular_file(game / "assets/textures/poster.png"));
+    EXPECT_FALSE(std::filesystem::exists(game / "notes"));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/data"));
+    EXPECT_FALSE(std::filesystem::exists(game / "assets/prefabs"));
+    ostd::vector<std::string> left_out = report.left_out;
+    std::ranges::sort(left_out);
+    EXPECT_EQ(left_out, (ostd::vector<std::string>{ "assets/models/statue.fbx", "assets/scenes/cut.oscn" }));
+
+    /// a preview reads the list the same way, and gives it as the file writes it
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    const compile_preview preview = preview_project_compile(bus, project_folder);
+    EXPECT_TRUE(preview.problems.empty()) << (preview.problems.empty() ? "" : preview.problems.front());
+    EXPECT_EQ(preview.left_out.size(), 2);
+    EXPECT_EQ(preview.keep, (ostd::vector<std::string>{ "assets/audio/", "assets/textures", "assets/extras" }));
+  }
+
+  TEST_F(project_compiler_tests, the_keep_list_is_written_to_the_project_file_and_everything_else_stays) {
+    write_content();
+    command_bus bus;
+    register_builtin_command_devices(bus);
+    const filepath file = project_folder / "game.toml";
+
+    /// a file with no [package]: the table is added with the one pattern on the key's line
+    const std::string one[] = { "assets/audio/voice/line-1.wav" };
+    EXPECT_FALSE(save_package_keep(project_folder, one).has_value());
+    EXPECT_EQ(read(file), std::format("{}\n[package]\nkeep = [ \"assets/audio/voice/line-1.wav\" ]\n", kProject));
+    EXPECT_EQ(preview_project_compile(bus, project_folder).left_out.size(), 3);
+
+    /// several are one a line, in place of the list as it was
+    const std::string three[] = { "assets/audio/voice/line-1.wav", "assets/textures/", "assets/models/statue.fbx" };
+    EXPECT_FALSE(save_package_keep(project_folder, three).has_value());
+    const std::string listed = "keep = [\n  \"assets/audio/voice/line-1.wav\",\n  \"assets/textures/\",\n  \"assets/models/statue.fbx\",\n]\n";
+    EXPECT_EQ(read(file), std::format("{}\n[package]\n{}", kProject, listed));
+    compile_preview preview = preview_project_compile(bus, project_folder);
+    EXPECT_TRUE(preview.problems.empty()) << (preview.problems.empty() ? "" : preview.problems.front());
+    EXPECT_EQ(preview.left_out, (ostd::vector<std::string>{ "assets/scenes/cut.oscn" }));
+    EXPECT_EQ(preview.keep.size(), 3);
+
+    /// a list a person wrote over several lines, with its own indent, between other keys
+    write("game/game.toml", std::format("{}\n[package]\n  exclude = [ \"notes/\" ] # not for players\n  keep = [ # by hand\n    \"assets/a]b.png\", 'assets/#.png',\n  ]\n  scripts = \"debug\"\n\n[other]\nkeep = [ \"left alone\" ]\n", kProject));
+    EXPECT_FALSE(save_package_keep(project_folder, three).has_value());
+    EXPECT_EQ(read(file), std::format("{}\n[package]\n  exclude = [ \"notes/\" ] # not for players\n  keep = [\n    \"assets/audio/voice/line-1.wav\",\n    \"assets/textures/\",\n    \"assets/models/statue.fbx\",\n  ]\n"
+                                      "  scripts = \"debug\"\n\n[other]\nkeep = [ \"left alone\" ]\n",
+                                      kProject));
+    /// the same list again writes nothing, and none takes the whole key out
+    const std::string written = read(file);
+    EXPECT_FALSE(save_package_keep(project_folder, three).has_value());
+    EXPECT_EQ(read(file), written);
+    EXPECT_FALSE(save_package_keep(project_folder, {}).has_value());
+    EXPECT_EQ(read(file), std::format("{}\n[package]\n  exclude = [ \"notes/\" ] # not for players\n  scripts = \"debug\"\n\n[other]\nkeep = [ \"left alone\" ]\n", kProject));
+    EXPECT_TRUE(preview_project_compile(bus, project_folder).keep.empty());
+
+    /// a pattern a compile would refuse is not written
+    const std::string bad[] = { "assets/**.png" };
+    const opt<std::string> refused = save_package_keep(project_folder, bad);
+    ASSERT_TRUE(refused.has_value());
+    EXPECT_TRUE(refused->contains("the pattern 'assets/**.png' cannot be used: '**' has to be a whole folder name"));
+    EXPECT_FALSE(read(file).contains("keep = [ \"assets"));
+
+    /// one the file holds already is left as it is, so that a list is mended one at a time
+    write("game/game.toml", std::format("{}\n[package]\nkeep = [ \"assets/**.png\", \"assets/{{a,b}}\" ]\n", kProject));
+    const std::string other_bad[] = { "assets/{a,b}" };
+    EXPECT_FALSE(save_package_keep(project_folder, other_bad).has_value());
+    EXPECT_TRUE(read(file).ends_with("\n[package]\nkeep = [ \"assets/{a,b}\" ]\n"));
+
+    /// the file's own line ending is the list's
+    write("game/game.toml", "[package]\r\nkeep = []\r\n");
+    EXPECT_FALSE(save_package_keep(project_folder, std::span{ three, 2 }).has_value());
+    EXPECT_EQ(read(file), "[package]\r\nkeep = [\r\n  \"assets/audio/voice/line-1.wav\",\r\n  \"assets/textures/\",\r\n]\r\n");
+  }
+
   TEST_F(project_compiler_tests, an_id_written_through_the_working_directory_is_given_the_mount_of_its_file) {
     write_content();
     /// as an editor started beside the project's folder used to save a scene
@@ -1177,7 +1263,9 @@ namespace other {
       EXPECT_TRUE(nothing_was_written()) << rules;
     };
     refused("keep = [ 'assets\\audio' ]", "[package] keep has the pattern 'assets\\audio', which cannot be used: folders are separated by '/'");
-    refused("keep = [ \"/assets\" ]", "with no '/' at either end");
+    refused("keep = [ \"/assets\" ]", "with no '/' at its start");
+    refused("keep = [ \"/\" ]", "with no '/' at its start");
+    refused("keep = [ \"assets//\" ]", "it has an empty folder name");
     refused("exclude = [ \"assets/**.png\" ]", "[package] exclude has the pattern 'assets/**.png', which cannot be used: '**' has to be a whole folder name");
     refused("exclude = [ \"assets//x\" ]", "it has an empty folder name");
     refused("keep = [ \"assets/{a,b}\" ]", "braces and brackets are not supported");
@@ -1494,6 +1582,9 @@ namespace other {
     EXPECT_EQ(set_toml_string_array("[input]\nmaps = []\n", "input", "maps", maps), "[input]\nmaps = [ \"game/a.oass\", \"game/b.oass\" ]\n");
     EXPECT_EQ(set_toml_string_array("[vm]\n", "input", "maps", std::span{ maps, 1 }), "[vm]\n\n[input]\nmaps = [ \"game/a.oass\" ]\n");
     EXPECT_EQ(set_toml_string_array("[input]\n", "input", "maps", {}), "[input]\nmaps = []\n");
+    /// a list that was written over several lines is replaced, and taken out, whole
+    EXPECT_EQ(set_toml_string_array("[input]\nmaps = [\n  \"game/old.oass\", # the first\n]\nafter = 1\n", "input", "maps", std::span{ maps, 1 }), "[input]\nmaps = [ \"game/a.oass\" ]\nafter = 1\n");
+    EXPECT_EQ(remove_toml_key("[input]\nmaps = [\n  \"game/old.oass\",\n]\nafter = 1\n", "input", "maps"), "[input]\nafter = 1\n");
   }
 
   /// the same project, compiled through a session on a real job system

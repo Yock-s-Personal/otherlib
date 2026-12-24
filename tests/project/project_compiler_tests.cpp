@@ -1075,7 +1075,6 @@ namespace other {
 
   TEST_F(project_compiler_tests, what_an_editor_in_the_projects_own_folder_saved_through_the_working_directory_is_packaged) {
     write_content();
-    /// as the 1.1.0 editor, started in the project's own folder, saved a scene and its prefabs
     write("game/assets/prefabs/crate.oprefab",
           "[scene]\nschema-version = 4\nname = \"Crate\"\n\n"
           "[[objects]]\nid = 1\nname = \"Crate\"\n"

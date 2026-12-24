@@ -110,6 +110,9 @@ class Proof:
   def click(self, program, x, y):
     window.click(self.take_pointer(program), x, y)
 
+  def double_click(self, program, x, y):
+    window.double_click(self.take_pointer(program), x, y)
+
   def press(self, program, key):
     window.press(self.take_pointer(program), key)
 

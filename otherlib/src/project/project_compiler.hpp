@@ -166,7 +166,8 @@ namespace other {
   ///  the table's header when it is not, and the table is added at the end when that is
   ///  missing. every other line, comments included, is left as it was
   std::string set_toml_string(std::string_view text, std::string_view table, std::string_view key, std::string_view value);
-  /// as set_toml_string, with the value an array of strings on one line
+  /// as set_toml_string, with the value an array of strings on one line. a value that was
+  ///  written over several lines is replaced whole
   std::string set_toml_string_array(std::string_view text, std::string_view table, std::string_view key, std::span<const std::string> values);
   /// text without key's line in [table]; unchanged when there is none
   std::string remove_toml_key(std::string_view text, std::string_view table, std::string_view key);
@@ -195,6 +196,8 @@ namespace other {
     ///  there are problems
     ostd::vector<std::string> left_out;
     uint64_t left_out_bytes = 0;
+    /// [package] keep as the project file writes it
+    ostd::vector<std::string> keep;
   };
 
   /// reads the project, builds its boot program in memory and works out what a compile would
@@ -219,6 +222,11 @@ namespace other {
   ///  text edit that keeps everything else. the file is not touched when nothing differs.
   ///  returns why it could not, or nothing when it is done
   opt<std::string> save_compile_choices(const filepath& project_file, const compile_choices& choices);
+
+  /// writes [package] keep in the project file as those patterns, in place of what it has:
+  ///  one on the key's line, several one a line, and none takes the key out. a text edit
+  ///  that keeps everything else. returns why it could not, or nothing when it is done
+  opt<std::string> save_package_keep(const filepath& project_file, std::span<const std::string> patterns);
 
   /// builds the package in a staging folder and swaps it in when every stage has passed, so
   ///  a failed compile never replaces a good package. commands resolve against the devices

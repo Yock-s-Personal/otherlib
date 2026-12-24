@@ -188,6 +188,7 @@ namespace other {
       REPORT_LEFT_OUT,
       REPORT_LEFT_OUT_SIZE,
       SCRIPTS_CONFIGURATION,
+      KEEP,
     };
 
     /// once a frame by the window that shows a compile: a compile_service::state, and the
@@ -205,6 +206,9 @@ namespace other {
     /// true while a compile runs: how many of its stages are done, and whether it was told to stop
     nbool32 native_editor_compile_progress(int32_t* out_stage, int32_t* out_stages, nbool32* out_cancelling);
     const char* native_editor_compile_stage_label();
+    /// [package] keep of the open project written as those patterns, one a line, in place
+    ///  of what its file has. empty when it is done, otherwise why not
+    const char* native_editor_compile_set_keep(const char* patterns);
     void native_editor_compile_cancel();
     /// a compile_service::result: what came of the last compile
     int32_t native_editor_compile_result();

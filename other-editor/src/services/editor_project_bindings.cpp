@@ -67,6 +67,7 @@ namespace other {
         case compile_text::HOOKS: count = preview.hooks.size(); break;
         case compile_text::PROBLEMS: count = preview.problems.size(); break;
         case compile_text::LEFT_OUT: count = preview.left_out.size(); break;
+        case compile_text::KEEP: count = preview.keep.size(); break;
         case compile_text::REPORT_ERRORS: count = report.has_value() ? report->errors.size() : 0; break;
         case compile_text::REPORT_WARNINGS: count = report.has_value() ? report->warnings.size() : 0; break;
         case compile_text::REPORT_LEFT_OUT: count = report.has_value() ? report->left_out.size() : 0; break;
@@ -112,6 +113,7 @@ namespace other {
         case compile_text::REPORT_LEFT_OUT: return returned_string(at(report.has_value() ? report->left_out : kNone, index));
         case compile_text::REPORT_LEFT_OUT_SIZE: return returned_string(readable_size(report.has_value() ? report->left_out_bytes : 0));
         case compile_text::SCRIPTS_CONFIGURATION: return returned_string(preview.scripts_configuration);
+        case compile_text::KEEP: return returned_string(at(preview.keep, index));
         default: return returned_string({});
       }
     }
@@ -148,6 +150,23 @@ namespace other {
       if (editor_services* editor = get_editor_services(); editor != nullptr && editor->compile.session.running()) {
         editor->compile.session.cancel();
       }
+    }
+
+    const char* native_editor_compile_set_keep(const char* patterns) {
+      PROFILE_SECTION("bindings::native_editor_compile_set_keep");
+      editor_services* editor = get_editor_services();
+      if (editor == nullptr) {
+        return returned_string("There is no editor to write the project file with.");
+      }
+      ostd::vector<std::string> list;
+      for (std::string_view rest = text_or_empty(patterns); !rest.empty();) {
+        const size_t end = rest.find('\n');
+        if (const std::string_view pattern = rest.substr(0, end); !pattern.empty()) {
+          list.emplace_back(pattern);
+        }
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+      }
+      return returned_string(editor->compile.set_keep(list));
     }
 
     int32_t native_editor_compile_result() {

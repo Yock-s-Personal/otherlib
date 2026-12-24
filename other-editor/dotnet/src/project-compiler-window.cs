@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Other.UI;
 
@@ -38,6 +39,14 @@ namespace Other.Editor
     private string name_problem = "";
     /// why a compile could not be started; cleared by the next attempt
     private string start_error = "";
+
+    /// the files picked in the Left Out list, as it names them, and the one last clicked,
+    ///  which a click with Shift selects from
+    private readonly HashSet<string> picked = new();
+    private string anchor = "";
+    private string keep_label = "";
+    /// why the project file's keep list could not be written; cleared by the next attempt
+    private string keep_error = "";
 
     private Vec4 error_red;
 
@@ -90,7 +99,14 @@ namespace Other.Editor
         main_pipeline = Compile.MainPipeline;
       }
 
-      left_out_text = $"{Compile.LeftOut.Count} file(s) that nothing in the project uses will be left out ({Compile.LeftOutSize}). Name the ones the game loads by path in [package] keep.";
+      left_out_text = $"{Compile.LeftOut.Count} file(s) that nothing in the project uses will be left out ({Compile.LeftOutSize}). Select the ones the game loads by path and keep them: they are named in [package] keep.";
+      /// what is no longer left out is no longer picked
+      picked.RemoveWhere(name => !Contains(Compile.LeftOut, name));
+      if (!picked.Contains(anchor))
+      {
+        anchor = "";
+      }
+      keep_label = $"Keep Selected ({picked.Count})###keep-selected";
       was_left_out_text = $"{Compile.WasLeftOut.Count} file(s) that nothing in the project uses were left out ({Compile.WasLeftOutSize}). Name the ones the game loads by path in [package] keep.";
       packaged_text = $"Packaged as {Compile.Package}";
       reason_name = "\0";
@@ -240,13 +256,123 @@ namespace Other.Editor
         UIWidgets.TextWrapped(left_out_text);
         if (UIWidgets.BeginChild("##will-be-left-out", 0f, kListHeight, kListFlags))
         {
-          Lines(left_out);
+          for (int i = 0; i < left_out.Count; i++)
+          {
+            if (UIWidgets.Selectable(left_out[i], picked.Contains(left_out[i])))
+            {
+              Pick(left_out, i);
+            }
+          }
         }
         UIWidgets.EndChild();
+        UIWidgets.BeginDisabled(picked.Count == 0 || Compile.Running);
+        if (UIWidgets.SmallButton(keep_label))
+        {
+          KeepPicked();
+        }
+        UIWidgets.EndDisabled();
+        UIWidgets.SameLine();
       }
       if (UIWidgets.SmallButton("Refresh"))
       {
         Compile.Refresh();
+      }
+      if (keep_error.Length > 0)
+      {
+        ErrorText(keep_error);
+      }
+      DrawKept();
+    }
+
+    /// a click picks that file alone, with Ctrl it is added or taken away, and with Shift
+    ///  every file from the one last clicked to it is picked
+    private void Pick(IReadOnlyList<string> left_out, int index)
+    {
+      KeyMods mods = UIWidgets.KeyMods;
+      int from = -1;
+      for (int i = 0; mods.HasFlag(KeyMods.Shift) && i < left_out.Count; i++)
+      {
+        if (left_out[i] == anchor)
+        {
+          from = i;
+        }
+      }
+      if (from >= 0)
+      {
+        if (!mods.HasFlag(KeyMods.Ctrl))
+        {
+          picked.Clear();
+        }
+        for (int i = Math.Min(from, index); i <= Math.Max(from, index); i++)
+        {
+          picked.Add(left_out[i]);
+        }
+      }
+      else if (mods.HasFlag(KeyMods.Ctrl))
+      {
+        if (!picked.Remove(left_out[index]))
+        {
+          picked.Add(left_out[index]);
+        }
+        anchor = left_out[index];
+      }
+      else
+      {
+        picked.Clear();
+        picked.Add(left_out[index]);
+        anchor = left_out[index];
+      }
+      keep_label = $"Keep Selected ({picked.Count})###keep-selected";
+    }
+
+    /// the picked files are added to what the project file keeps, in the list's order
+    private void KeepPicked()
+    {
+      var kept = new List<string>(Compile.Keep);
+      IReadOnlyList<string> left_out = Compile.LeftOut;
+      for (int i = 0; i < left_out.Count; i++)
+      {
+        if (picked.Contains(left_out[i]))
+        {
+          kept.Add(left_out[i]);
+        }
+      }
+      keep_error = Compile.SetKeep(kept);
+    }
+
+    /// what the project file keeps, each with a button that takes it out of the file again
+    private void DrawKept()
+    {
+      IReadOnlyList<string> kept = Compile.Keep;
+      if (kept.Count == 0)
+      {
+        return;
+      }
+      UIWidgets.SeparatorText("Kept");
+      UIWidgets.TextWrapped("What [package] keep names goes into every package, used or not.");
+      int removed = -1;
+      UIWidgets.BeginDisabled(Compile.Running);
+      if (UIWidgets.BeginChild("##kept", 0f, kListHeight, kListFlags))
+      {
+        for (int i = 0; i < kept.Count; i++)
+        {
+          UIWidgets.PushID(i);
+          if (UIWidgets.SmallButton("x"))
+          {
+            removed = i;
+          }
+          UIWidgets.PopID();
+          UIWidgets.SameLine();
+          UIWidgets.Text(kept[i]);
+        }
+      }
+      UIWidgets.EndChild();
+      UIWidgets.EndDisabled();
+      if (removed >= 0)
+      {
+        var left = new List<string>(kept);
+        left.RemoveAt(removed);
+        keep_error = Compile.SetKeep(left);
       }
     }
 

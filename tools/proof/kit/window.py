@@ -44,7 +44,8 @@ PRINT_CLIENT_AS_DRAWN = 3
 
 ## a key by its name: its code, and whether Windows calls it an extended key
 KEYS = {'LEFT': (0x25, 1), 'UP': (0x26, 1), 'RIGHT': (0x27, 1), 'DOWN': (0x28, 1), 'ENTER': (0x0D, 0), 'ESCAPE': (0x1B, 0),
-        'SPACE': (0x20, 0), 'TAB': (0x09, 0), 'W': (0x57, 0), 'A': (0x41, 0), 'S': (0x53, 0), 'D': (0x44, 0)}
+        'SPACE': (0x20, 0), 'TAB': (0x09, 0), 'W': (0x57, 0), 'A': (0x41, 0), 'S': (0x53, 0), 'D': (0x44, 0),
+        'SHIFT': (0x10, 0), 'CTRL': (0x11, 0)}
 
 
 class BitmapHeader(ctypes.Structure):
@@ -134,8 +135,9 @@ def bring_forward(pid):
   return window
 
 
-def click(pid, x, y, hold=0.15):
-  """a click at a place inside the window. the real pointer is moved"""
+def click(pid, x, y, hold=0.15, held=()):
+  """a click at a place inside the window. the real pointer is moved. held: the keys, by
+  their names in KEYS, that are down while it is made"""
   window = bring_forward(pid)
   corner = wintypes.POINT(0, 0)
   user32.ClientToScreen(window[0], ctypes.byref(corner))
@@ -144,9 +146,18 @@ def click(pid, x, y, hold=0.15):
   user32.mouse_event(0x0001, 1, 0, 0, 0)
   user32.mouse_event(0x0001, -1, 0, 0, 0)
   time.sleep(0.4)
-  user32.mouse_event(0x0002, 0, 0, 0, 0)
-  time.sleep(hold)
-  user32.mouse_event(0x0004, 0, 0, 0, 0)
+  for name in held:
+    user32.keybd_event(KEYS[name][0], 0, KEYS[name][1], 0)
+  ## the keys are let go whatever happens: one left down is the user's keyboard held
+  try:
+    time.sleep(0.1 if held else 0)
+    user32.mouse_event(0x0002, 0, 0, 0, 0)
+    time.sleep(hold)
+    user32.mouse_event(0x0004, 0, 0, 0, 0)
+    time.sleep(0.1 if held else 0)
+  finally:
+    for name in held:
+      user32.keybd_event(KEYS[name][0], 0, KEYS[name][1] | 2, 0)
 
 
 def double_click(pid, x, y):

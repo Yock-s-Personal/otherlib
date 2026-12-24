@@ -107,8 +107,8 @@ class Proof:
       self.say('THE POINTER IS TAKEN: the mouse and the keyboard are the proof\'s until it says they are free')
     return program.pid
 
-  def click(self, program, x, y):
-    window.click(self.take_pointer(program), x, y)
+  def click(self, program, x, y, held=()):
+    window.click(self.take_pointer(program), x, y, held=held)
 
   def double_click(self, program, x, y):
     window.double_click(self.take_pointer(program), x, y)

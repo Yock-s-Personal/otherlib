@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- the editor tool a proof drives the editor with. built by the proof kit into the
+       proof's own folder, against the C# libraries of the tree's build (OtherBuild) -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <AssemblyName>ProofTool</AssemblyName>
+    <RootNamespace></RootNamespace>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OtherCs">
+      <HintPath>$(OtherBuild)\other-csharp\$(Configuration)\OtherCs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="OtherCsBindings">
+      <HintPath>$(OtherBuild)\other-csharp\$(Configuration)\OtherCsBindings.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="OtherEditor">
+      <HintPath>$(OtherBuild)\other-editor\api\$(Configuration)\OtherEditor.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

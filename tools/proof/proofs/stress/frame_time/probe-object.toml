@@ -1,0 +1,14 @@
+
+[[objects]]
+id = {id}
+name = "StatsProbe"
+[objects.components.transform]
+local_position = [ 0, 0, 0 ]
+local_scale = [ 1, 1, 1 ]
+local_rotation_quat = [ 0.0, 0.0, 0.0, 0.0 ]
+[objects.components.transform.local_basis]
+i = [ 0.0, 0.0, 1.0 ]
+j = [ 0.0, 1.0, 0.0 ]
+k = [ -1.0, 0.0, 0.0 ]
+[objects.components.script]
+behaviors = [ "StatsProbe" ]
